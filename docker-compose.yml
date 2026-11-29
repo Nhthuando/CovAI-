@@ -37,11 +37,11 @@ services:
       context: .
       dockerfile: client/Dockerfile
       args:
-        - VITE_API_URL=https://covai.tech/api
-        - VITE_SOCKET_URL=https://covai.tech
+        - VITE_API_URL=/api
         - VITE_GITHUB_CLIENT_ID=Ov23liQ1Hyb1oaqmSTXi
     container_name: covai_client_prod
     ports:
+      - "127.0.0.1:5173:80"
       - "127.0.0.1:4173:80"
     mem_limit: 128m
     depends_on:

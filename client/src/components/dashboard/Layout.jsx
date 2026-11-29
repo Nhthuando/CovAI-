@@ -42,10 +42,8 @@ import Billing from "./settings/Billing";
 import Usage from "./settings/Usage";
 import { ToastProvider, useToast } from "./ToastContext";
 import MissingTestFilesModal from "./MissingTestFilesModal";
-import GlobalAiTokenPill from "./GlobalAiTokenPill";
 import PanelResizer from "./PanelResizer";
 import ConfirmDialog from "../common/ConfirmDialog";
-import ProjectExportDialog from "./ProjectExportDialog";
 import SpotlightTourOverlay from "./guidance/SpotlightTourOverlay";
 import { resolveTourKey } from "./guidance/platformGuidanceData";
 import {
@@ -63,7 +61,6 @@ import {
   X,
   MoreHorizontal,
   LogOut,
-  Download,
   FlaskConical,
   Network,
   Layers,
@@ -148,10 +145,7 @@ function LayoutInner() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const [showExport, setShowExport] = useState(false);
   const [showCFG, setShowCFG] = useState(false);
-  const [showGuidance, setShowGuidance] = useState(false);
-  const [guidanceInitialStepId, setGuidanceInitialStepId] = useState(null);
   const [activeActivity, setActiveActivity] = useState(initialTab);
   const [visitedPanels, setVisitedPanels] = useState(
     () => new Set([initialTab]),
@@ -1787,8 +1781,6 @@ function LayoutInner() {
             onGenerate={handleGenerateTests}
           />
 
-          <GlobalAiTokenPill />
-
           {!isMobile && (
             <button
               type="button"
@@ -1798,18 +1790,6 @@ function LayoutInner() {
             >
               <FolderPlus size={12} />
               {!isTablet && <span>Projects</span>}
-            </button>
-          )}
-
-          {project?.id && (
-            <button
-              type="button"
-              onClick={() => setShowExport(true)}
-              aria-label="Export project and analysis"
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)] bg-[var(--ps-surface-2)] hover:border-[var(--ps-line-strong)] border border-[var(--ps-line)] transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--ps-cobalt)]"
-            >
-              <Download size={13} />
-              {!isMobile && <span>Export</span>}
             </button>
           )}
 
@@ -2510,18 +2490,6 @@ function LayoutInner() {
         variant="danger"
         icon={LogOut}
       />
-      {showExport && project?.id && (
-        <ProjectExportDialog
-          key={project.id}
-          project={project}
-          initialSnapshotId={
-            project.snapshots?.[0]?.id ||
-            project.latestSnapshotId ||
-            localStorage.getItem(`latestSnapshot_${project.id}`)
-          }
-          onClose={() => setShowExport(false)}
-        />
-      )}
       <SpotlightTourOverlay
         tourKey={resolveTourKey({
           page: "workspace",
@@ -2532,7 +2500,6 @@ function LayoutInner() {
         userId={user?.id}
         suppressed={
           showImport ||
-          showExport ||
           showLogoutConfirm ||
           showQualityDashboard ||
           showMissingTestFilesModal

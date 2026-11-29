@@ -1,4 +1,29 @@
-import { fmtPct, fmtCount, fmtDuration, fmtRelativeTime } from "./format.js";
+import { fmtPct, fmtCount, fmtDuration } from "./format.js";
+import { UNIFIED_DASHBOARD_CONFIG } from "./unifiedDashboard.config.js";
+import {
+  nfc,
+  normalizeReportLanguage,
+  formatHumanDate,
+  translateGateStatus,
+  translatePyramidShape,
+  translateChecklistItem,
+  translateSuspectLayer,
+  translateMatrixCellLabel,
+  translateHistoryStatus,
+  LAYER_GUIDES,
+  METHODOLOGY_ITEMS,
+  FAILURE_CATEGORY_LABELS,
+  REPORT_COPY,
+} from "./unifiedDashboard.reportI18n.js";
+import {
+  buildReportMetricsModel,
+  extractMatrixCellCounts,
+  sortMatrixRowsByRisk,
+  renderTierBarComparisonSvg,
+  renderTierOutcomeDonutSvg,
+  renderCoveragePassRateTrendSvg,
+  renderModuleTierHeatmapSvg,
+} from "./unifiedDashboard.reportDiagrams.js";
 
 export const DEFAULT_EXPORT_SECTIONS = {
   executive: true,
@@ -8,11 +33,106 @@ export const DEFAULT_EXPORT_SECTIONS = {
   trendsHistory: true,
 };
 
-/**
- * Triggers a browser download of a generated string blob.
- */
+const SECTION_KEYS = Object.keys(DEFAULT_EXPORT_SECTIONS);
+
+function resolveSectionsAndOptions(sectionsOrOptions, maybeOptions) {
+  let sections = { ...DEFAULT_EXPORT_SECTIONS };
+  let options = {};
+
+  if (sectionsOrOptions && typeof sectionsOrOptions === "object") {
+    const hasSectionKey = SECTION_KEYS.some((k) => k in sectionsOrOptions);
+    if (hasSectionKey) {
+      sections = { ...DEFAULT_EXPORT_SECTIONS, ...sectionsOrOptions };
+      if (maybeOptions && typeof maybeOptions === "object") {
+        options = { ...maybeOptions };
+      }
+    } else {
+      options = { ...sectionsOrOptions, ...(maybeOptions || {}) };
+    }
+  } else if (maybeOptions && typeof maybeOptions === "object") {
+    options = { ...maybeOptions };
+  }
+
+  return {
+    sections,
+    options: {
+      language: normalizeReportLanguage(options.language),
+      printMode: Boolean(options.printMode),
+    },
+  };
+}
+
+function escapeHtml(value) {
+  return nfc(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeMarkdownCell(value) {
+  return nfc(value ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/\r?\n+/g, " ")
+    .trim();
+}
+
+function safeCount(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function formatSuiteDuration(ms) {
+  if (ms === null || ms === undefined || Number.isNaN(Number(ms)) || ms < 0) {
+    return "—";
+  }
+  const val = Number(ms);
+  if (val >= 100 && val < 1000) {
+    return `${(val / 1000).toFixed(1)}s`;
+  }
+  return fmtDuration(val);
+}
+
+function formatIntegrationDurationCell(intLayer) {
+  if (!intLayer || intLayer.state === "NOT_RUN") return "—";
+  const base = formatSuiteDuration(intLayer.durationMs);
+  const avgEp = Number(intLayer.avgEndpointLatencyMs ?? 0);
+  if (avgEp > 0) {
+    return `${base} (avg ${fmtDuration(avgEp)}/ep)`;
+  }
+  return base;
+}
+
+function formatSystemFlowShort(layers, coverage) {
+  if (layers.system.state === "NOT_RUN") return "Not Run";
+  if (layers.system.coverage?.coverageAvailable && layers.system.coverage.flow !== null) {
+    return fmtPct(coverage.flowPct);
+  }
+  return "Pending";
+}
+
+function resolveDisplayRootCause(row) {
+  const intCounts = extractMatrixCellCounts(row?.integration);
+  const rawSummary = nfc(row?.rootCause?.summary || "");
+  const rawLayer = row?.rootCause?.suspectLayer || "none";
+  const isZeroApiGap =
+    intCounts.total === 0 && rawSummary.toLowerCase().includes("api coverage gap");
+  if (isZeroApiGap || rawSummary === "Unit verified (no APIs)") {
+    return {
+      summary: REPORT_COPY.notices.unitVerifiedNoApis.en,
+      suspectLayer: "none",
+    };
+  }
+  return {
+    summary: rawSummary || "—",
+    suspectLayer: rawLayer,
+  };
+}
+
 function downloadBlob(content, filename, mimeType) {
-  const blob = new Blob([content], { type: mimeType });
+  const blob = new Blob([nfc(content)], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -23,610 +143,434 @@ function downloadBlob(content, filename, mimeType) {
   setTimeout(() => URL.revokeObjectURL(url), 20000);
 }
 
-/**
- * Generates a clean technical Markdown report from UnifiedDashboardVM based on selected sections.
- */
-export function generateMarkdownReport(vm, sections = DEFAULT_EXPORT_SECTIONS) {
-  const {
-    context = {},
-    qualityGate = {},
-    health = {},
-    execution = {},
-    coverage = {},
-    pillars = {},
-    pyramid = {},
-    matrix = {},
-    actions = {},
-    history = {},
-    ai = {},
-  } = vm || {};
-
-  const sec = { ...DEFAULT_EXPORT_SECTIONS, ...(sections || {}) };
-
-  const lines = [
-    `# Unified Quality & Testing Report — ${context.projectName || "Project"}`,
-    ``,
-    `> **Branch:** \`${context.branch || "main"}\` | **Snapshot:** \`${context.snapshotLabel || context.snapshotId || "N/A"}\` (\`${context.snapshotId || "N/A"}\`)`,
-    `> **Generated:** ${new Date().toISOString()} (${fmtRelativeTime(context.updatedAt)})`,
-    `> **Quality Gate Status:** **${qualityGate.label || "N/A"}** (${qualityGate.status || "N/A"})`,
-    ``,
-  ];
-
-  if (sec.executive) {
-    lines.push(
-      `---`,
-      ``,
-      `## 1. Executive Summary & Quality Gate Checklist`,
-      ``,
-      `- **Quality Health Score:** **${health.score ?? "—"}/100** (Grade ${health.grade ?? "—"})`,
-      `- **Overall Test Execution:** ${fmtCount(execution.total)} tests run (${execution.passRate}% pass rate)`,
-      `  - **Passed:** ${fmtCount(execution.passed)} | **Failed:** ${fmtCount(execution.failed)} | **Skipped:** ${fmtCount(execution.skipped)} | **Flaky:** ${fmtCount(execution.flaky)} | **Uncovered APIs:** ${fmtCount(execution.uncoveredApis ?? 0)}`,
-      `  - **Total Execution Duration:** ${fmtDuration(execution.durationMs)}`,
-      `- **Multi-Layer Coverage Index:** ${fmtPct(coverage.overall)} average`,
-      `  - **Code Coverage (Unit):** ${fmtPct(coverage.codePct)} (Branches: ${fmtPct(coverage.branchPct)})`,
-      `  - **API Endpoint Coverage (Integration):** ${fmtPct(coverage.apiPct)}`,
-      `  - **User Flow Coverage (System E2E):** ${fmtPct(coverage.flowPct)}`,
-      `- **AI Assistance & Coverage Gaps:** ${ai.aiGenerated || 0} generated, ${ai.aiRepaired || 0} repaired, ${ai.gaps || 0} gaps remaining`,
-      ``,
-      `### Quality Gate Prerequisite Checklist`,
-      ...(qualityGate.checklist || []).map(
-        (chk) => `- [${chk.passed ? "x" : " "}] **${chk.label}** — \`${chk.currentValue}\``
-      ),
-      ``
-    );
+function formatLayerStateBadge(state) {
+  if (state === "ALL_PASSING") {
+    return { tone: "pass", text: "ALL PASSING" };
   }
-
-  if (sec.pyramidPillars && pillars.unit && pillars.integration && pillars.system) {
-    lines.push(
-      `---`,
-      ``,
-      `## 2. Testing Pyramid & Three Pillar Status`,
-      ``,
-      `**Pyramid Assessment:** \`${pyramid.badgeTitle || pyramid.shape || "N/A"}\`${
-        pyramid.warning ? ` — *${pyramid.warning}*` : ""
-      }`,
-      ``,
-      `| Layer | Framework | Executed (P/F/Total) | Pass Rate | Coverage | Avg Latency |`,
-      `|---|---|---|---|---|---|`,
-      `| **Unit Tests** | ${pillars.unit.framework} | ${pillars.unit.passedTests} / ${pillars.unit.failedTests} / ${pillars.unit.totalTests} | ${pillars.unit.passRate}% | Lines: ${fmtPct(pillars.unit.coverageMetrics?.lines)} (Branches: ${fmtPct(pillars.unit.coverageMetrics?.branches)}) | ${fmtDuration(pillars.unit.avgDurationMs)} |`,
-      `| **Integration** | ${pillars.integration.framework} | ${pillars.integration.passedTests} / ${pillars.integration.failedTests} / ${pillars.integration.totalTests} (Uncovered: ${pillars.integration.coverageMetrics?.uncoveredApis ?? 0}) | ${pillars.integration.passRate}% | API: ${fmtPct(pillars.integration.coverageMetrics?.apiEndpoint)} (Code: ${fmtPct(pillars.integration.coverageMetrics?.lines)}) | ${fmtDuration(pillars.integration.avgDurationMs)} |`,
-      `| **System (E2E)** | ${pillars.system.framework} | ${pillars.system.passedTests} / ${pillars.system.failedTests} / ${pillars.system.totalTests} | ${pillars.system.passRate}% | Flow: ${fmtPct(pillars.system.coverageMetrics?.flow)} | ${fmtDuration(pillars.system.avgDurationMs)} |`,
-      ``
-    );
+  if (state === "HAS_FAILURES") {
+    return { tone: "fail", text: "HAS FAILURES" };
   }
-
-  if (sec.traceMatrix) {
-    lines.push(
-      `---`,
-      ``,
-      `## 3. Cross-Layer Traceability Matrix`,
-      ``,
-      `| Module | Unit Status | Integration Status | System Status | Root Cause & Suspect Layer |`,
-      `|---|---|---|---|---|`,
-      ...((matrix.rows || []).length > 0
-        ? matrix.rows.map(
-            (r) =>
-              `| **${r.moduleName}** | ${r.unit?.label} | ${r.integration?.label} | ${r.system?.label} | ${r.rootCause?.summary} (${r.rootCause?.suspectLayer}) |`
-          )
-        : [`| *No modules recorded* | — | — | — | — |`]),
-      ``
-    );
-  }
-
-  if (sec.actionCenter) {
-    lines.push(
-      `---`,
-      ``,
-      `## 4. Smart Action Center`,
-      ``,
-      ...((actions.items || []).length > 0
-        ? actions.items.map(
-            (act, idx) =>
-              `${idx + 1}. **[${act.priority}] ${act.title}** (${act.pillar.toUpperCase()})\n   - Target: \`${act.targetName}\`\n   - Description: ${act.description}`
-          )
-        : [`*No pending actions.*`]),
-      ``
-    );
-  }
-
-  if (sec.trendsHistory) {
-    lines.push(
-      `---`,
-      ``,
-      `## 5. Recent Test Execution History`,
-      ``,
-      `| Run ID | Suite | Status | Pass / Fail | Coverage | Duration | Commit |`,
-      `|---|---|---|---|---|---|---|`,
-      ...((history.runs || []).length > 0
-        ? history.runs.map(
-            (run) =>
-              `| \`${run.shortId || run.id}\` | ${run.type.toUpperCase()} | ${run.status.toUpperCase()} | ${run.passed} / ${run.failed} | ${fmtPct(run.coveragePct)} | ${fmtDuration(run.durationMs)} | \`${run.commitSha || "N/A"}\` |`
-          )
-        : [`| *No runs recorded* | — | — | — | — | — | — |`]),
-      ``
-    );
-  }
-
-  lines.push(`---`, ``, `*Report generated by CovAI Unified Quality & Testing Platform.*`);
-
-  return lines.join("\n");
+  return { tone: "neutral", text: "NOT RUN" };
 }
 
-/**
- * Filter VM payload by selected sections for JSON export.
- */
-export function buildFilteredJsonPayload(vm, sections = DEFAULT_EXPORT_SECTIONS) {
-  const sec = { ...DEFAULT_EXPORT_SECTIONS, ...(sections || {}) };
-  const payload = {
-    reportMeta: {
-      schemaVersion: "1.0",
-      generator: "CovAI Unified Quality Analytics",
-      exportedAt: new Date().toISOString(),
-      projectName: vm?.context?.projectName || "Project",
-      branch: vm?.context?.branch || "main",
-      snapshotId: vm?.context?.snapshotId || null,
-      snapshotLabel: vm?.context?.snapshotLabel || null,
-      qualityGateStatus: vm?.qualityGate?.status || "NOT_RUN",
-    },
-    context: vm?.context,
-  };
-
-  if (sec.executive) {
-    payload.qualityGate = vm?.qualityGate;
-    payload.health = vm?.health;
-    payload.execution = vm?.execution;
-    payload.coverage = vm?.coverage;
-    payload.ai = vm?.ai;
+function resolveStatusClass(status) {
+  const s = String(status || "").toUpperCase();
+  if (s === "PASS" || s === "PASSED" || s === "COMPLETED" || s === "ALL_PASSING" || s === "SUCCESS") {
+    return "badge-pass";
   }
-  if (sec.pyramidPillars) {
-    payload.pyramid = vm?.pyramid;
-    payload.pillars = vm?.pillars;
+  if (s === "FAIL" || s === "FAILED" || s === "BLOCKED" || s === "HAS_FAILURES" || s === "ERROR") {
+    return "badge-fail";
   }
-  if (sec.traceMatrix) {
-    payload.matrix = vm?.matrix;
+  if (s === "WARN" || s === "WARNING" || s === "PARTIAL" || s === "INCOMPLETE" || s === "RUNNING" || s === "QUEUED" || s === "PROCESSING") {
+    return "badge-warn";
   }
-  if (sec.actionCenter) {
-    payload.actions = vm?.actions;
-  }
-  if (sec.trendsHistory) {
-    payload.trend = vm?.trend;
-    payload.history = vm?.history;
-  }
-
-  return payload;
+  return "badge-neutral";
 }
 
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+function formatAiEvalScoreText(aiEval) {
+  if (!aiEval?.hasRun || aiEval.status === "NOT_RUN") return "Not Run";
+  if (aiEval.scoreHidden) return "Hidden (Partial)";
+  if (aiEval.score !== null && aiEval.score !== undefined) {
+    return `${Number(aiEval.score).toFixed(1)}/100`;
+  }
+  return "—";
+}
+
+function formatAiEvalVerdictLabel(aiEval) {
+  if (!aiEval?.hasRun || aiEval.status === "NOT_RUN") return "NOT RUN";
+  const st = String(aiEval.status || "").toUpperCase();
+  if (["QUEUED", "RUNNING", "PROCESSING"].includes(st)) return st;
+  if (["ERROR", "FAILED", "CANCELLED", "CANCELED"].includes(st)) return st === "CANCELED" ? "CANCELLED" : st;
+  return String(aiEval.verdict || "INCOMPLETE").toUpperCase();
 }
 
 function renderStatusBadgeHtml(status, label) {
   const s = String(status || "").toUpperCase();
-  let bg = "#f1f5f9";
-  let fg = "#475569";
-  let bd = "#cbd5e1";
-  if (s === "PASS" || s === "PASSED" || s === "COMPLETED") {
-    bg = "#ecfdf5";
-    fg = "#047857";
-    bd = "#a7f3d0";
-  } else if (s === "FAIL" || s === "FAILED" || s === "BLOCKED") {
-    bg = "#fff1f2";
-    fg = "#be123c";
-    bd = "#fecdd3";
-  } else if (s === "WARN" || s === "WARNING" || s === "PARTIAL") {
-    bg = "#fffbeb";
-    fg = "#b45309";
-    bd = "#fde68a";
-  }
-  return `<span style="display:inline-block;padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:${bg};color:${fg};border:1px solid ${bd};">${escapeHtml(label || s || "N/A")}</span>`;
+  const cls = resolveStatusClass(s);
+  return `<span class="badge ${cls}">${escapeHtml(label || s || "N/A")}</span>`;
 }
 
-function renderPdfHealthRingSvg(score, grade) {
-  const num = Number(score);
-  const valid = Number.isFinite(num);
-  const clamped = valid ? Math.max(0, Math.min(100, num)) : 0;
-  const r = 24;
-  const c = 2 * Math.PI * r;
-  const dash = (clamped / 100) * c;
-  const stroke = clamped >= 80 ? "#10b981" : clamped >= 60 ? "#f59e0b" : "#ef4444";
-
-  return `
-    <div style="display:flex;align-items:center;gap:10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:7px 12px;">
-      <svg width="60" height="60" viewBox="0 0 60 60">
-        <circle cx="30" cy="30" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="5.5"/>
-        <circle cx="30" cy="30" r="${r}" fill="none" stroke="${stroke}" stroke-width="5.5"
-          stroke-dasharray="${dash.toFixed(1)} ${c.toFixed(1)}" stroke-linecap="round"
-          transform="rotate(-90 30 30)"/>
-        <text x="30" y="34" text-anchor="middle" font-size="13" font-weight="700" font-family="ui-monospace,monospace" fill="#0f172a">${valid ? clamped : "—"}</text>
-      </svg>
-      <div>
-        <div style="font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;">Health Score</div>
-        <div style="font-size:15px;font-weight:700;color:#0f172a;">Grade ${escapeHtml(grade || "—")}</div>
-        <div style="font-size:9.5px;color:#475569;">Scale 0–100</div>
-      </div>
-    </div>
-  `;
+function renderMatrixPillHtml(status, label) {
+  const s = String(status || "").toUpperCase();
+  const cls = resolveStatusClass(s);
+  return `<span class="matrix-pill ${cls}">${escapeHtml(label || s || "N/A")}</span>`;
 }
 
-function renderPdfCoverageSvg(pillars = {}) {
-  const tiers = [
-    {
-      label: "Unit Tests",
-      cov: Number(pillars?.unit?.coverageMetrics?.lines ?? 0) || 0,
-      pass: Number(pillars?.unit?.passRate ?? 0) || 0,
-    },
-    {
-      label: "Integration",
-      cov: Number(pillars?.integration?.coverageMetrics?.apiEndpoint ?? 0) || 0,
-      pass: Number(pillars?.integration?.passRate ?? 0) || 0,
-    },
-    {
-      label: "System E2E",
-      cov: Number(pillars?.system?.coverageMetrics?.flow ?? 0) || 0,
-      pass: Number(pillars?.system?.passRate ?? 0) || 0,
-    },
-  ];
+function buildExecutiveBullets(vm, model) {
+  const ctx = vm?.context || {};
+  const project = nfc(ctx.projectName || "Project");
+  const { layers, execution, coverage, health, qualityGate, pyramid, actionItems, ai } = model;
+  const gateInfo = translateGateStatus(qualityGate.status, qualityGate.label);
+  const pyrInfo = translatePyramidShape(pyramid.shape, pyramid.badgeTitle, pyramid.warning);
 
-  const width = 420;
-  const height = 172;
-  const padL = 78;
-  const padR = 54;
-  const chartW = width - padL - padR;
-  const targetX = padL + (80 / 100) * chartW;
+  const unrunEn = [];
+  if (layers.unit.state === "NOT_RUN") unrunEn.push("Unit");
+  if (layers.integration.state === "NOT_RUN") unrunEn.push("Integration");
+  if (layers.system.state === "NOT_RUN") unrunEn.push("System");
 
-  const gridLines = [0, 25, 50, 75, 100]
-    .map((pct) => {
-      const gx = padL + (pct / 100) * chartW;
-      return `
-        <line x1="${gx}" y1="24" x2="${gx}" y2="${height - 22}" stroke="#e2e8f0" stroke-width="0.8"/>
-        <text x="${gx}" y="${height - 8}" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" fill="#64748b">${pct}%</text>
-      `;
-    })
-    .join("");
-
-  const rows = tiers
-    .map((t, i) => {
-      const yBase = 30 + i * 40;
-      const covW = Math.max(0, Math.min(100, t.cov)) * (chartW / 100);
-      const passW = Math.max(0, Math.min(100, t.pass)) * (chartW / 100);
-      return `
-        <text x="${padL - 8}" y="${yBase + 16}" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">${escapeHtml(t.label)}</text>
-        <rect x="${padL}" y="${yBase}" width="${chartW}" height="9" rx="2" fill="#f1f5f9"/>
-        <rect x="${padL}" y="${yBase}" width="${covW.toFixed(1)}" height="9" rx="2" fill="#2563eb"/>
-        <text x="${width - 6}" y="${yBase + 8}" text-anchor="end" font-size="9.5" font-weight="600" font-family="ui-monospace,monospace" fill="#1d4ed8">${t.cov.toFixed(1)}%</text>
-        <rect x="${padL}" y="${yBase + 13}" width="${chartW}" height="9" rx="2" fill="#f1f5f9"/>
-        <rect x="${padL}" y="${yBase + 13}" width="${passW.toFixed(1)}" height="9" rx="2" fill="#10b981"/>
-        <text x="${width - 6}" y="${yBase + 21}" text-anchor="end" font-size="9.5" font-weight="600" font-family="ui-monospace,monospace" fill="#047857">${t.pass.toFixed(1)}%</text>
-      `;
-    })
-    .join("");
-
-  return `
-    <div style="border:1px solid #e2e8f0;border-radius:6px;background:#ffffff;padding:10px 12px;">
-      <div style="font-size:10.5px;font-weight:700;color:#1e293b;margin-bottom:6px;">Multi-Tier Coverage vs Pass Rate</div>
-      <svg viewBox="0 0 ${width} ${height}" width="100%" style="display:block;">
-        <g>
-          <rect x="${padL}" y="4" width="9" height="8" rx="2" fill="#2563eb"/>
-          <text x="${padL + 13}" y="11.5" font-size="9" fill="#475569">Coverage %</text>
-          <rect x="${padL + 84}" y="4" width="9" height="8" rx="2" fill="#10b981"/>
-          <text x="${padL + 97}" y="11.5" font-size="9" fill="#475569">Pass Rate %</text>
-          <line x1="${targetX}" y1="22" x2="${targetX}" y2="${height - 20}" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3 2.5"/>
-          <text x="${targetX + 4}" y="11.5" font-size="8.5" font-family="ui-monospace,monospace" fill="#b45309">Target 80%</text>
-        </g>
-        ${gridLines}
-        ${rows}
-      </svg>
-    </div>
-  `;
-}
-
-function renderPdfExecutionDonutSvg(execution = {}, pillars = {}) {
-  const passed = Number(execution.passed || 0);
-  const failed = Number(execution.failed || 0);
-  const skipped = Number(execution.skipped || 0) + Number(execution.flaky || 0);
-  const total = Math.max(0, passed + failed + skipped);
-
-  const r = 30;
-  const c = 2 * Math.PI * r;
-  const pLen = total > 0 ? (passed / total) * c : 0;
-  const fLen = total > 0 ? (failed / total) * c : 0;
-  const sLen = total > 0 ? (skipped / total) * c : 0;
-
-  const uCnt = Number(pillars?.unit?.totalTests || 0);
-  const iCnt = Number(pillars?.integration?.totalTests || 0);
-  const sCnt = Number(pillars?.system?.totalTests || 0);
-  const maxTier = Math.max(1, uCnt, iCnt, sCnt);
-
-  const barRow = (label, cnt, color) => {
-    const pct = total > 0 ? ((cnt / total) * 100).toFixed(0) : "0";
-    const w = Math.round((cnt / maxTier) * 100);
-    return `
-      <div style="display:flex;align-items:center;gap:6px;margin-bottom:5px;font-size:9.5px;">
-        <span style="width:66px;color:#334155;font-weight:600;">${label}</span>
-        <div style="flex:1;height:7px;background:#f1f5f9;border-radius:3px;overflow:hidden;">
-          <div style="width:${w}%;height:100%;background:${color};"></div>
-        </div>
-        <span style="width:46px;text-align:right;font-family:ui-monospace,monospace;color:#0f172a;">${cnt} (${pct}%)</span>
-      </div>
-    `;
+  const bullet1 = {
+    enTopic: "Release Verdict:",
+    enBody:
+      execution.total === 0
+        ? `${project} is ${gateInfo.en} with 0 executed tests; run suites to establish a Health Score baseline.`
+        : `${project} is ${gateInfo.en} with Health Score ${health.score ?? "—"}/100 (Grade ${health.grade ?? "—"}).`,
   };
 
-  return `
-    <div style="border:1px solid #e2e8f0;border-radius:6px;background:#ffffff;padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between;">
-      <div style="font-size:10.5px;font-weight:700;color:#1e293b;margin-bottom:6px;">Outcome &amp; Pyramid Distribution</div>
-      <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
-        <svg width="78" height="78" viewBox="0 0 80 80" style="shrink:0;">
-          <circle cx="40" cy="40" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="10"/>
-          ${total > 0 ? `<circle cx="40" cy="40" r="${r}" fill="none" stroke="#10b981" stroke-width="10" stroke-dasharray="${pLen.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 40 40)"/>` : ""}
-          ${failed > 0 ? `<circle cx="40" cy="40" r="${r}" fill="none" stroke="#ef4444" stroke-width="10" stroke-dasharray="${fLen.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(-pLen).toFixed(1)}" transform="rotate(-90 40 40)"/>` : ""}
-          ${skipped > 0 ? `<circle cx="40" cy="40" r="${r}" fill="none" stroke="#94a3b8" stroke-width="10" stroke-dasharray="${sLen.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(-(pLen + fLen)).toFixed(1)}" transform="rotate(-90 40 40)"/>` : ""}
-          <text x="40" y="38" text-anchor="middle" font-size="13" font-weight="700" font-family="ui-monospace,monospace" fill="#0f172a">${total}</text>
-          <text x="40" y="49" text-anchor="middle" font-size="8" fill="#64748b">TESTS</text>
-        </svg>
-        <div style="font-size:9.5px;line-height:1.6;color:#334155;">
-          <div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#10b981;margin-right:5px;"></span>Passed: <strong class="mono">${passed}</strong></div>
-          <div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#ef4444;margin-right:5px;"></span>Failed: <strong class="mono">${failed}</strong></div>
-          <div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#94a3b8;margin-right:5px;"></span>Skipped: <strong class="mono">${skipped}</strong></div>
-        </div>
-      </div>
-      <div style="border-top:1px solid #f1f5f9;padding-top:7px;">
-        ${barRow("Unit", uCnt, "#3b82f6")}
-        ${barRow("Integration", iCnt, "#8b5cf6")}
-        ${barRow("System E2E", sCnt, "#06b6d4")}
-      </div>
-    </div>
-  `;
+  const bullet2 = {
+    enTopic: "3-Tier Execution:",
+    enBody:
+      execution.total === 0
+        ? `Unit (0), Integration (0), and System (0) are NOT RUN.${execution.uncoveredApis > 0 ? ` ${execution.uncoveredApis} AST APIs await integration tests.` : ""}`
+        : `${fmtCount(execution.total)} tests ran (${execution.passRate}% pass: ${fmtCount(execution.passed)}P/${fmtCount(execution.failed)}F/${fmtCount(execution.skipped)}S) — ${pyrInfo.enTitle}.${unrunEn.length > 0 ? ` Unrun: ${unrunEn.join(", ")}.` : ""}`,
+  };
+
+  const bullet3 = {
+    enTopic: "Coverage & Gaps:",
+    enBody: `Weighted coverage is ${fmtPct(coverage.overall)} (Unit ${layers.unit.state === "NOT_RUN" ? "Not Run" : fmtPct(coverage.codePct)}, API ${layers.integration.state === "NOT_RUN" ? "Not Run" : fmtPct(coverage.apiPct)}, E2E ${formatSystemFlowShort(layers, coverage)}), with ${fmtCount(ai.gaps ?? 0)} open gaps and ${fmtCount(execution.uncoveredApis)} untested APIs.`,
+  };
+
+  const topAction = actionItems[0];
+  const topPriority = nfc(topAction?.priority || "INFO").toUpperCase();
+  const topTitleEn = nfc(topAction?.title || "Recommended remediation action");
+  const topTarget = nfc(topAction?.targetName || "");
+  const topTargetSuffix = topTarget ? ` (${topTarget})` : "";
+
+  const bullet4 = {
+    enTopic: "Immediate Priority:",
+    enBody: topAction
+      ? `[${topPriority}] ${topTitleEn}${topTargetSuffix}.`
+      : unrunEn.length > 0
+        ? `Run missing ${unrunEn.join(" & ")} suite(s) to close unverified blind spots.`
+        : "Maintain current suite coverage and monitor branch gates on upcoming commits.",
+  };
+
+  return [bullet1, bullet2, bullet3, bullet4];
 }
 
-function renderPdfTrendOrTargetSvg(trend = {}, coverage = {}) {
-  const series = Array.isArray(trend?.series) ? trend.series : [];
-  if (series.length >= 2) {
-    const width = 680;
-    const height = 135;
-    const padL = 40;
-    const padR = 16;
-    const padT = 18;
-    const padB = 24;
-    const chartW = width - padL - padR;
-    const chartH = height - padT - padB;
-    const pts = series.slice(-10);
+function buildChartTakeaways(model) {
+  const { layers, execution, coverage, trendSeries, matrixRows } = model;
+  const unitTxtEn = layers.unit.state === "NOT_RUN" ? "Unit Not Run" : `Unit ${fmtPct(coverage.codePct)} cov`;
+  const intTxtEn = layers.integration.state === "NOT_RUN" ? "Integration Not Run" : `API ${fmtPct(coverage.apiPct)} cov`;
+  const sysTxtEn =
+    layers.system.state === "NOT_RUN"
+      ? "System Not Run"
+      : layers.system.coverage?.coverageAvailable
+      ? `E2E ${fmtPct(coverage.flowPct)} cov`
+      : "E2E Pending";
 
-    const toX = (idx) => padL + (pts.length === 1 ? 0 : (idx / (pts.length - 1)) * chartW);
-    const toY = (val) => padT + chartH - (Math.max(0, Math.min(100, Number(val) || 0)) / 100) * chartH;
+  const failingMods = matrixRows.filter((r) =>
+    ["fail", "failed"].includes(String(r.unit?.status || "").toLowerCase()) ||
+    ["fail", "failed"].includes(String(r.integration?.status || "").toLowerCase()) ||
+    ["fail", "failed"].includes(String(r.system?.status || "").toLowerCase())
+  ).length;
 
-    const lineFor = (getter, color) => {
-      const coords = pts.map((p, i) => `${toX(i).toFixed(1)},${toY(getter(p)).toFixed(1)}`).join(" ");
-      const dots = pts
-        .map((p, i) => `<circle cx="${toX(i).toFixed(1)}" cy="${toY(getter(p)).toFixed(1)}" r="2.6" fill="${color}"/>`)
-        .join("");
-      return `<polyline fill="none" stroke="${color}" stroke-width="1.8" points="${coords}"/>${dots}`;
-    };
+  const firstTrend = trendSeries[0];
+  const lastTrend = trendSeries[trendSeries.length - 1];
+  const trendDelta =
+    trendSeries.length >= 2
+      ? Number(((lastTrend?.overallCoverage ?? 0) - (firstTrend?.overallCoverage ?? 0)).toFixed(1))
+      : null;
 
-    const labels = pts
-      .map(
-        (p, i) =>
-          `<text x="${toX(i).toFixed(1)}" y="${height - 6}" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" fill="#64748b">${escapeHtml(p.runLabel || p.label || p.snapshotLabel || `#${i + 1}`)}</text>`
-      )
-      .join("");
-
-    return `
-      <div style="border:1px solid #e2e8f0;border-radius:6px;background:#ffffff;padding:10px 12px;margin-top:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-          <span style="font-size:10.5px;font-weight:700;color:#1e293b;">Historical Coverage Trend</span>
-          <span style="font-size:9px;color:#475569;">
-            <span style="color:#2563eb;font-weight:700;">● Overall</span> ·
-            <span style="color:#0ea5e9;font-weight:700;">● Unit</span> ·
-            <span style="color:#8b5cf6;font-weight:700;">● API</span> ·
-            <span style="color:#10b981;font-weight:700;">● Flow</span>
-          </span>
-        </div>
-        <svg viewBox="0 0 ${width} ${height}" width="100%" style="display:block;">
-          ${[0, 50, 80, 100]
-            .map((v) => {
-              const y = toY(v);
-              return `<line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" stroke="${v === 80 ? "#f59e0b" : "#e2e8f0"}" stroke-width="0.9" ${v === 80 ? 'stroke-dasharray="4 3"' : ""}/><text x="${padL - 6}" y="${y + 3}" text-anchor="end" font-size="8.5" font-family="ui-monospace,monospace" fill="#64748b">${v}%</text>`;
-            })
-            .join("")}
-          ${lineFor((p) => p.overallCoverage ?? p.overall ?? p.coveragePct ?? 0, "#2563eb")}
-          ${lineFor((p) => p.unitCoverage ?? p.codePct ?? p.unit ?? 0, "#0ea5e9")}
-          ${lineFor((p) => p.integrationCoverage ?? p.apiPct ?? p.integration ?? 0, "#8b5cf6")}
-          ${lineFor((p) => p.systemCoverage ?? p.flowPct ?? p.system ?? 0, "#10b981")}
-          ${labels}
-        </svg>
-      </div>
-    `;
-  }
-
-  const metrics = [
-    { label: "Unit Lines", val: Number(coverage.codePct || 0), target: 80, color: "#2563eb" },
-    { label: "Unit Branches", val: Number(coverage.branchPct || 0), target: 75, color: "#0ea5e9" },
-    { label: "API Endpoints", val: Number(coverage.apiPct || 0), target: 80, color: "#8b5cf6" },
-    { label: "System Flows", val: Number(coverage.flowPct || 0), target: 80, color: "#10b981" },
-  ];
-
-  return `
-    <div style="border:1px solid #e2e8f0;border-radius:6px;background:#ffffff;padding:10px 12px;margin-top:10px;">
-      <div style="font-size:10.5px;font-weight:700;color:#1e293b;margin-bottom:8px;">Coverage Baseline vs Quality Gate Targets</div>
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
-        ${metrics
-          .map((m) => {
-            const gap = Math.max(0, m.target - m.val).toFixed(1);
-            return `
-              <div style="border:1px solid #f1f5f9;border-radius:5px;padding:7px 9px;background:#f8fafc;">
-                <div style="font-size:9.5px;font-weight:600;color:#475569;">${m.label}</div>
-                <div style="font-size:15px;font-weight:700;font-family:ui-monospace,monospace;color:#0f172a;margin:2px 0;">${m.val.toFixed(1)}%</div>
-                <div style="height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;margin:4px 0;">
-                  <div style="width:${Math.min(100, m.val)}%;height:100%;background:${m.color};"></div>
-                </div>
-                <div style="font-size:8.5px;color:${Number(gap) > 0 ? "#b45309" : "#047857"};font-family:ui-monospace,monospace;">Target ${m.target}% · ${Number(gap) > 0 ? `Gap -${gap}%` : "On Target"}</div>
-              </div>
-            `;
-          })
-          .join("")}
-      </div>
-    </div>
-  `;
+  return {
+    tierBar: `${unitTxtEn}, ${intTxtEn}, ${sysTxtEn} against dashed 70%/80% Quality Gate thresholds.`,
+    outcomeDonut:
+      execution.total === 0
+        ? `0 executed tests across all 3 tiers; ${fmtCount(execution.uncoveredApis)} untested AST API(s) await coverage.`
+        : `${fmtCount(execution.passed)} passed, ${fmtCount(execution.failed)} failed, ${fmtCount(execution.skipped)} skipped (${execution.passRate}% pass); ${fmtCount(execution.uncoveredApis)} untested API(s).`,
+    trendLine:
+      trendSeries.length >= 2
+        ? `Overall coverage ${trendDelta >= 0 ? "gained" : "shifted"} ${trendDelta >= 0 ? "+" : ""}${trendDelta} pp across ${Math.min(10, trendSeries.length)} runs (latest pass rate: ${lastTrend?.passRate ?? execution.passRate ?? "—"}%).`
+        : `Single snapshot (${trendSeries.length} run); shows current tier baselines vs. 80% gate without projecting a trend line.`,
+    moduleHeatmap:
+      matrixRows.length > 0
+        ? `${failingMods} of ${matrixRows.length} tracked module(s) show cross-tier failures; failed rows are prioritized at top.`
+        : "No module traceability rows recorded yet; top tiles show per-tier readiness status.",
+  };
 }
 
 /**
- * Generates a clean, publication-grade A4 HTML report and triggers browser Print / Save as PDF
- * via an isolated hidden iframe (never captures dark-mode UI or triggers popup blockers).
+ * Generates a standalone, self-contained English-only HTML5 executive report (for `.html` download and print-to-PDF).
  */
-export function exportUnifiedDashboardPdf(vm, sections = DEFAULT_EXPORT_SECTIONS) {
+export function generateHtmlReport(
+  vm,
+  sectionsOrOptions = DEFAULT_EXPORT_SECTIONS,
+  maybeOptions = {}
+) {
+  const { sections, options } = resolveSectionsAndOptions(sectionsOrOptions, maybeOptions);
+  const lang = options.language;
+  const printMode = options.printMode;
+  const ctx = vm?.context || {};
+  const model = buildReportMetricsModel(vm);
   const {
-    context = {},
-    qualityGate = {},
-    health = {},
-    execution = {},
-    coverage = {},
-    pillars = {},
-    pyramid = {},
-    matrix = {},
-    actions = {},
-    trend = {},
-    history = {},
-    ai = {},
-  } = vm || {};
+    layers,
+    execution,
+    coverage,
+    health,
+    qualityGate,
+    pyramid,
+    ai,
+    trendSeries,
+    matrixRows,
+    actionItems,
+    historyRuns,
+    failureDistribution,
+    featureDurations,
+    aiTrustworthiness,
+  } = model;
 
-  const sec = { ...DEFAULT_EXPORT_SECTIONS, ...(sections || {}) };
-  const generatedAt = new Date().toLocaleString();
+  const showFeatureDurations = Boolean(
+    sections.featureDurations ?? (sections.pyramidPillars || sections.trendsHistory)
+  );
+  const showAiTrustworthiness = Boolean(
+    sections.aiTrustworthiness ??
+      (sections.pyramidPillars ||
+        sections.traceMatrix ||
+        sections.actionCenter ||
+        sections.trendsHistory)
+  );
 
-  const executiveHtml = sec.executive
+  const gateInfo = translateGateStatus(qualityGate.status, qualityGate.label);
+  const pyrInfo = translatePyramidShape(pyramid.shape, pyramid.badgeTitle, pyramid.warning);
+  const bullets = buildExecutiveBullets(vm, model);
+  const takeaways = buildChartTakeaways(model);
+  const humanDate = formatHumanDate(new Date());
+  const snapshotUpdated = ctx.updatedAt ? formatHumanDate(ctx.updatedAt) : "Not recorded";
+
+  const svgBar = renderTierBarComparisonSvg(model);
+  const svgDonut = renderTierOutcomeDonutSvg(model);
+  const svgTrend = renderCoveragePassRateTrendSvg(model);
+  const svgHeatmap = renderModuleTierHeatmapSvg(model);
+
+  const projectTitle = nfc(ctx.projectName || "Project");
+  const docTitle = `${REPORT_COPY.titlePrefix.en} — ${projectTitle}`;
+
+  const toolbarHtml = printMode
+    ? ""
+    : `
+      <div class="report-toolbar no-print" role="region" aria-label="Report display controls">
+        <div class="toolbar-group">
+          <span class="toolbar-brand">CovAI Quality Analytics</span>
+          <span class="toolbar-sep">·</span>
+          <span class="toolbar-meta">Interactive HTML Report</span>
+        </div>
+        <div class="toolbar-group">
+          <button type="button" class="tb-btn tb-btn-primary" onclick="window.print()">Print / Save PDF</button>
+        </div>
+      </div>
+    `;
+
+  const executiveSummaryHtml = sections.executive
     ? `
-      <section class="sec">
-        <h2>1. Executive Summary &amp; Quality Gate</h2>
-        <p class="summary-banner">
-          Project <strong>${escapeHtml(context.projectName || "Project")}</strong> currently holds a Quality Health Score of
-          <strong>${escapeHtml(health.score ?? "—")}/100 (Grade ${escapeHtml(health.grade ?? "—")})</strong> across
-          <strong>${escapeHtml(fmtCount(execution.total))}</strong> executed tests (${escapeHtml(execution.passRate ?? 0)}% pass rate).
-          Multi-layer coverage stands at <strong>${escapeHtml(fmtPct(coverage.overall))}</strong>
-          (Unit: ${escapeHtml(fmtPct(coverage.codePct))}, API: ${escapeHtml(fmtPct(coverage.apiPct))}, Flow: ${escapeHtml(fmtPct(coverage.flowPct))}),
-          with <strong>${escapeHtml(ai.gaps ?? 0)}</strong> open coverage gaps and <strong>${escapeHtml(execution.uncoveredApis ?? 0)}</strong> uncovered API endpoints.
-        </p>
+      <section class="sec sec-exec" id="sec-executive-summary">
+        <h2>${escapeHtml(REPORT_COPY.sectionTitles.executiveSummary.en)}</h2>
+        <ul class="exec-list">
+          ${bullets
+            .map(
+              (b) =>
+                `<li><strong>${escapeHtml(b.enTopic)}</strong> ${escapeHtml(b.enBody)}</li>`
+            )
+            .join("")}
+        </ul>
+      </section>
+
+      <section class="sec sec-kpi" id="sec-kpi-strip" aria-label="${escapeHtml(REPORT_COPY.sectionTitles.kpiStrip.en)}">
         <div class="kpi-grid">
-          <div class="kpi-card" style="border-top:3px solid #2563eb;">
-            <div class="kpi-label">Quality Health Score</div>
-            <div class="kpi-val">${escapeHtml(health.score ?? "—")}<span class="kpi-sub">/100 (Grade ${escapeHtml(health.grade ?? "—")})</span></div>
-            <div class="kpi-foot">${escapeHtml(qualityGate.label || "Pending")}</div>
+          <div class="kpi-card">
+            <div class="kpi-label">Health Score</div>
+            <div class="kpi-val">${escapeHtml(health.score !== null ? `${health.score}/100` : "—")}</div>
+            <div class="kpi-sub">${escapeHtml(`Grade ${health.grade ?? "Unverified"}`)}</div>
           </div>
-          <div class="kpi-card" style="border-top:3px solid #10b981;">
-            <div class="kpi-label">Total Test Execution</div>
-            <div class="kpi-val">${escapeHtml(fmtCount(execution.total))}<span class="kpi-sub"> (${escapeHtml(execution.passRate ?? 0)}% pass)</span></div>
-            <div class="kpi-foot">Passed: ${escapeHtml(fmtCount(execution.passed))} · Failed: ${escapeHtml(fmtCount(execution.failed))} · Skipped: ${escapeHtml(fmtCount(execution.skipped))}</div>
+          <div class="kpi-card">
+            <div class="kpi-label">Executed &amp; Pass Rate</div>
+            <div class="kpi-val">${escapeHtml(execution.total > 0 ? `${fmtCount(execution.total)} (${execution.passRate}%)` : "Not Run")}</div>
+            <div class="kpi-sub">${escapeHtml(`${fmtCount(execution.passed)}P · ${fmtCount(execution.failed)}F · ${fmtCount(execution.skipped)}S`)}</div>
           </div>
-          <div class="kpi-card" style="border-top:3px solid #6366f1;">
-            <div class="kpi-label">Multi-Layer Coverage Index</div>
-            <div class="kpi-val">${escapeHtml(fmtPct(coverage.overall))}</div>
-            <div class="kpi-foot">Code: ${escapeHtml(fmtPct(coverage.codePct))} · API: ${escapeHtml(fmtPct(coverage.apiPct))} · Flow: ${escapeHtml(fmtPct(coverage.flowPct))}</div>
+          <div class="kpi-card">
+            <div class="kpi-label">Weighted Coverage</div>
+            <div class="kpi-val">${escapeHtml(execution.total > 0 ? fmtPct(coverage.overall) : "—")}</div>
+            <div class="kpi-sub"><span class="nowrap">${escapeHtml(`Unit ${fmtPct(coverage.codePct)}`)}</span> · <span class="nowrap">${escapeHtml(`API ${fmtPct(coverage.apiPct)}`)}</span> · <span class="nowrap">${escapeHtml(`E2E ${layers.system.state === "NOT_RUN" ? "—" : layers.system.coverage?.coverageAvailable ? fmtPct(coverage.flowPct) : "Pending"}`)}</span></div>
           </div>
-          <div class="kpi-card" style="border-top:3px solid #f59e0b;">
-            <div class="kpi-label">AI Assistance &amp; Gaps</div>
-            <div class="kpi-val">${escapeHtml(ai.gaps ?? 0)}<span class="kpi-sub"> gaps open</span></div>
-            <div class="kpi-foot">AI Generated: ${escapeHtml(ai.aiGenerated ?? 0)} · Repaired: ${escapeHtml(ai.aiRepaired ?? 0)} · Uncovered APIs: ${escapeHtml(execution.uncoveredApis ?? 0)}</div>
+          <div class="kpi-card">
+            <div class="kpi-label">Gaps &amp; Untested APIs</div>
+            <div class="kpi-val">${escapeHtml(`${fmtCount(ai.gaps ?? 0)} / ${fmtCount(execution.uncoveredApis)}`)}</div>
+            <div class="kpi-sub">${escapeHtml(`AI: ${fmtCount(ai.aiGenerated ?? 0)} gen · ${fmtCount(ai.aiRepaired ?? 0)} fix`)}</div>
           </div>
         </div>
-        ${
-          (qualityGate.checklist || []).length > 0
-            ? `<table>
-                <thead><tr><th>Quality Gate Prerequisite</th><th>Current Value</th><th>Status</th></tr></thead>
-                <tbody>
-                  ${qualityGate.checklist
-                    .map(
-                      (chk) => `<tr>
-                        <td><strong>${escapeHtml(chk.label)}</strong></td>
-                        <td class="mono">${escapeHtml(chk.currentValue)}</td>
-                        <td>${renderStatusBadgeHtml(chk.passed ? "PASS" : "FAIL", chk.passed ? "PASSED" : "BLOCKED")}</td>
-                      </tr>`
-                    )
-                    .join("")}
-                </tbody>
-              </table>`
-            : ""
-        }
       </section>
     `
     : "";
 
-  const lowCovSections = [
-    { title: "Unit Low-Coverage Targets", items: pillars?.unit?.lowCoverageItems || [] },
-    { title: "Integration Uncovered / Failing APIs", items: pillars?.integration?.lowCoverageItems || [] },
-    { title: "System E2E Flow Gaps", items: pillars?.system?.lowCoverageItems || [] },
-  ].filter((g) => Array.isArray(g.items) && g.items.length > 0);
+  const showCharts =
+    sections.executive || sections.pyramidPillars || sections.traceMatrix || sections.trendsHistory;
+  const hasPage1Content = Boolean(sections.executive || showCharts);
 
-  const pyramidHtml =
-    sec.pyramidPillars && pillars.unit && pillars.integration && pillars.system
-      ? `
-      <section class="sec">
-        <h2>2. Visual Quality Analytics &amp; Three-Pillar Breakdown</h2>
-        <p class="note"><strong>Pyramid Assessment:</strong> ${escapeHtml(pyramid.badgeTitle || pyramid.shape || "N/A")}${pyramid.warning ? ` — ${escapeHtml(pyramid.warning)}` : ""}</p>
-        <div class="charts-grid">
-          ${renderPdfCoverageSvg(pillars)}
-          ${renderPdfExecutionDonutSvg(execution, pillars)}
+  const trendSubEn =
+    trendSeries.length >= 2
+      ? REPORT_COPY.charts.trendLine.enSubtitle
+      : REPORT_COPY.charts.trendLine.enBaselineSubtitle;
+
+  const heatmapSubEn =
+    matrixRows.length > 0
+      ? REPORT_COPY.charts.moduleHeatmap.enSubtitle
+      : REPORT_COPY.charts.moduleHeatmap.enEmptySubtitle;
+
+  const page1ChartsHtml = showCharts
+    ? `
+      <section class="sec sec-charts" id="sec-overview-charts">
+        <h2>${escapeHtml(REPORT_COPY.sectionTitles.overviewCharts.en)}</h2>
+        <p class="sec-sub">${escapeHtml(REPORT_COPY.sectionTitles.overviewChartsSubtitle.en)}</p>
+        <div class="charts-stack">
+          <article class="chart-card">
+            <div class="chart-head">
+              <h3>${escapeHtml(REPORT_COPY.charts.tierBar.enTitle)}</h3>
+              <p class="chart-sub">${escapeHtml(REPORT_COPY.charts.tierBar.enSubtitle)}</p>
+            </div>
+            <figure class="chart-fig">${svgBar}</figure>
+            <div class="chart-takeaway-box"><p class="chart-takeaway">${escapeHtml(takeaways.tierBar)}</p></div>
+          </article>
+
+          <article class="chart-card">
+            <div class="chart-head">
+              <h3>${escapeHtml(REPORT_COPY.charts.outcomeDonut.enTitle)}</h3>
+              <p class="chart-sub">${escapeHtml(REPORT_COPY.charts.outcomeDonut.enSubtitle)}</p>
+            </div>
+            <figure class="chart-fig">${svgDonut}</figure>
+            <div class="chart-takeaway-box"><p class="chart-takeaway">${escapeHtml(takeaways.outcomeDonut)}</p></div>
+          </article>
         </div>
-        ${renderPdfTrendOrTargetSvg(trend, coverage)}
-        <table style="margin-top:12px;">
-          <thead>
-            <tr>
-              <th>Layer</th>
-              <th>Framework</th>
-              <th>Executed (P / F / Total)</th>
-              <th>Pass Rate</th>
-              <th>Coverage</th>
-              <th>Avg Latency</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>Unit Tests</strong></td>
-              <td class="mono">${escapeHtml(pillars.unit.framework)}</td>
-              <td class="mono">${escapeHtml(pillars.unit.passedTests)} / ${escapeHtml(pillars.unit.failedTests)} / ${escapeHtml(pillars.unit.totalTests)}</td>
-              <td class="mono">${escapeHtml(pillars.unit.passRate)}%</td>
-              <td class="mono">Lines: ${escapeHtml(fmtPct(pillars.unit.coverageMetrics?.lines))} · Branches: ${escapeHtml(fmtPct(pillars.unit.coverageMetrics?.branches))}</td>
-              <td class="mono">${escapeHtml(fmtDuration(pillars.unit.avgDurationMs))}</td>
-            </tr>
-            <tr>
-              <td><strong>Integration</strong></td>
-              <td class="mono">${escapeHtml(pillars.integration.framework)}</td>
-              <td class="mono">${escapeHtml(pillars.integration.passedTests)} / ${escapeHtml(pillars.integration.failedTests)} / ${escapeHtml(pillars.integration.totalTests)}</td>
-              <td class="mono">${escapeHtml(pillars.integration.passRate)}%</td>
-              <td class="mono">API: ${escapeHtml(fmtPct(pillars.integration.coverageMetrics?.apiEndpoint))} · Code: ${escapeHtml(fmtPct(pillars.integration.coverageMetrics?.lines))}</td>
-              <td class="mono">${escapeHtml(fmtDuration(pillars.integration.avgDurationMs))}</td>
-            </tr>
-            <tr>
-              <td><strong>System (E2E)</strong></td>
-              <td class="mono">${escapeHtml(pillars.system.framework)}</td>
-              <td class="mono">${escapeHtml(pillars.system.passedTests)} / ${escapeHtml(pillars.system.failedTests)} / ${escapeHtml(pillars.system.totalTests)}</td>
-              <td class="mono">${escapeHtml(pillars.system.passRate)}%</td>
-              <td class="mono">Flow: ${escapeHtml(fmtPct(pillars.system.coverageMetrics?.flow))}</td>
-              <td class="mono">${escapeHtml(fmtDuration(pillars.system.avgDurationMs))}</td>
-            </tr>
-          </tbody>
-        </table>
+      </section>
+    `
+    : "";
+
+  const page2ChartsHtml = showCharts
+    ? `
+      <section class="sec sec-charts" id="sec-overview-charts-2">
+        <h2>Trend Trajectory &amp; Module Health</h2>
+        <p class="sec-sub">Multi-run coverage trajectory and per-module cross-tier health risk breakdown.</p>
+        <div class="charts-stack">
+          <article class="chart-card">
+            <div class="chart-head">
+              <h3>${escapeHtml(REPORT_COPY.charts.trendLine.enTitle)}</h3>
+              <p class="chart-sub">${escapeHtml(trendSubEn)}</p>
+            </div>
+            <figure class="chart-fig">${svgTrend}</figure>
+            <div class="chart-takeaway-box"><p class="chart-takeaway">${escapeHtml(takeaways.trendLine)}</p></div>
+          </article>
+
+          <article class="chart-card">
+            <div class="chart-head">
+              <h3>${escapeHtml(REPORT_COPY.charts.moduleHeatmap.enTitle)}</h3>
+              <p class="chart-sub">${escapeHtml(heatmapSubEn)}</p>
+            </div>
+            <figure class="chart-fig">${svgHeatmap}</figure>
+            <div class="chart-takeaway-box"><p class="chart-takeaway">${escapeHtml(takeaways.moduleHeatmap)}</p></div>
+          </article>
+        </div>
+      </section>
+    `
+    : "";
+
+  const keyFindingsHtml = sections.pyramidPillars
+    ? `
+      <section class="sec" id="sec-key-findings">
+        <h2>${escapeHtml(REPORT_COPY.sectionTitles.keyFindings.en)}</h2>
+        <p class="finding-lead"><strong>${escapeHtml(pyrInfo.enTitle)}:</strong> ${escapeHtml(pyrInfo.enExplain)}</p>
+        <div class="table-wrap">
+          <table>
+            <colgroup>
+              <col style="width:15%" />
+              <col style="width:12%" />
+              <col style="width:16%" />
+              <col style="width:14%" />
+              <col style="width:9%" />
+              <col style="width:24%" />
+              <col style="width:10%" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Tier</th>
+                <th>Framework</th>
+                <th>Status</th>
+                <th>Executed (P / F / S / Total)</th>
+                <th>Pass Rate</th>
+                <th>Primary Coverage</th>
+                <th>Duration</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="wrap-cell"><strong>Unit Tests</strong></td>
+                <td class="mono wrap-cell">${escapeHtml(layers.unit.framework)}</td>
+                <td class="status-cell">${renderStatusBadgeHtml(layers.unit.state, formatLayerStateBadge(layers.unit.state).text)}</td>
+                <td class="mono wrap-cell">${layers.unit.passedTests}/<wbr>${layers.unit.failedTests}/<wbr>${layers.unit.skippedTests}/<wbr>${layers.unit.totalTests}</td>
+                <td class="mono wrap-cell">${escapeHtml(layers.unit.passRate !== null ? `${layers.unit.passRate}%` : "—")}</td>
+                <td class="mono wrap-cell">${escapeHtml(
+                  layers.unit.state === "NOT_RUN"
+                    ? "—"
+                    : `Lines ${fmtPct(layers.unit.coverage.lines)} · Branch ${fmtPct(layers.unit.coverage.branches)} · Fn ${fmtPct(layers.unit.coverage.functions)} · Stmt ${fmtPct(layers.unit.coverage.statements)}`
+                )}</td>
+                <td class="mono wrap-cell">${escapeHtml(layers.unit.state === "NOT_RUN" ? "—" : formatSuiteDuration(layers.unit.durationMs))}</td>
+              </tr>
+              <tr>
+                <td class="wrap-cell"><strong>Integration Tests</strong></td>
+                <td class="mono wrap-cell">${escapeHtml(layers.integration.framework)}</td>
+                <td class="status-cell">${renderStatusBadgeHtml(layers.integration.state, formatLayerStateBadge(layers.integration.state).text)}</td>
+                <td class="mono wrap-cell">${layers.integration.passedTests}/<wbr>${layers.integration.failedTests}/<wbr>${layers.integration.skippedTests}/<wbr>${layers.integration.totalTests}</td>
+                <td class="mono wrap-cell">${escapeHtml(layers.integration.passRate !== null ? `${layers.integration.passRate}%` : "—")}</td>
+                <td class="mono wrap-cell">${escapeHtml(
+                  layers.integration.state === "NOT_RUN"
+                    ? `API — (${layers.integration.coverage.uncoveredApis} untested)`
+                    : `API ${fmtPct(layers.integration.coverage.apiEndpoint)} (${layers.integration.coverage.coveredApis}/${layers.integration.coverage.totalApis}) · Stmt ${fmtPct(layers.integration.coverage.statements)}`
+                )}</td>
+                <td class="mono wrap-cell">${escapeHtml(formatIntegrationDurationCell(layers.integration))}</td>
+              </tr>
+              <tr>
+                <td class="wrap-cell"><strong>System Tests (E2E)</strong></td>
+                <td class="mono wrap-cell">${escapeHtml(layers.system.framework)}</td>
+                <td class="status-cell">${renderStatusBadgeHtml(layers.system.state, formatLayerStateBadge(layers.system.state).text)}</td>
+                <td class="mono wrap-cell">${layers.system.passedTests}/<wbr>${layers.system.failedTests}/<wbr>${layers.system.skippedTests}/<wbr>${layers.system.totalTests}</td>
+                <td class="mono wrap-cell">${escapeHtml(layers.system.passRate !== null ? `${layers.system.passRate}%` : "—")}</td>
+                <td class="mono wrap-cell">${escapeHtml(
+                  layers.system.state === "NOT_RUN"
+                    ? "—"
+                    : layers.system.coverage?.coverageAvailable && layers.system.coverage.flow !== null
+                    ? `Flow ${fmtPct(layers.system.coverage.flow)}`
+                    : "Flow Pending"
+                )}</td>
+                <td class="mono wrap-cell">${escapeHtml(layers.system.state === "NOT_RUN" ? "—" : formatSuiteDuration(layers.system.durationMs))}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         ${
-          lowCovSections.length > 0
-            ? `<div class="hotspot-grid">
-                ${lowCovSections
-                  .map(
-                    (g) => `
-                  <div class="hotspot-card">
-                    <div class="hotspot-title">${escapeHtml(g.title)}</div>
-                    <ul>
-                      ${g.items
-                        .slice(0, 5)
-                        .map(
-                          (it) =>
-                            `<li><span class="mono">${escapeHtml(it.label || it.path || it.name || "Item")}</span> <strong class="mono">${escapeHtml(it.value ?? it.coverage ?? "")}</strong></li>`
-                        )
-                        .join("")}
-                    </ul>
-                  </div>`
-                  )
-                  .join("")}
+          (qualityGate.checklist || []).length > 0
+            ? `<div class="table-wrap">
+                <table>
+                  <colgroup>
+                    <col style="width:58%" />
+                    <col style="width:24%" />
+                    <col style="width:18%" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th>Quality Gate Criterion</th>
+                      <th>Measured</th>
+                      <th>Gate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${qualityGate.checklist
+                      .map((chk) => {
+                        const trChk = translateChecklistItem(chk);
+                        return `<tr>
+                          <td class="wrap-cell"><strong>${escapeHtml(trChk.label)}</strong></td>
+                          <td class="mono wrap-cell">${escapeHtml(trChk.currentValue)}</td>
+                          <td class="status-cell ${chk.passed ? "cell-pass" : "cell-fail"}">${renderStatusBadgeHtml(chk.passed ? "PASS" : "FAIL", chk.passed ? "PASSED" : "BLOCKED")}</td>
+                        </tr>`;
+                      })
+                      .join("")}
+                  </tbody>
+                </table>
               </div>`
             : ""
         }
@@ -634,178 +578,1674 @@ export function exportUnifiedDashboardPdf(vm, sections = DEFAULT_EXPORT_SECTIONS
     `
       : "";
 
-  const matrixHtml = sec.traceMatrix
-    ? `
-      <section class="sec">
-        <h2>3. Cross-Layer Traceability Matrix</h2>
-        <table>
-          <thead>
-            <tr><th>Module</th><th>Unit</th><th>Integration</th><th>System</th><th>Root Cause &amp; Suspect Layer</th></tr>
-          </thead>
-          <tbody>
-            ${
-              (matrix.rows || []).length > 0
-                ? matrix.rows
-                    .map(
-                      (r) => `<tr>
-                        <td><strong>${escapeHtml(r.moduleName)}</strong></td>
-                        <td>${renderStatusBadgeHtml(r.unit?.status, r.unit?.label)}</td>
-                        <td>${renderStatusBadgeHtml(r.integration?.status, r.integration?.label)}</td>
-                        <td>${renderStatusBadgeHtml(r.system?.status, r.system?.label)}</td>
-                        <td>${escapeHtml(r.rootCause?.summary || "—")} <span class="mono" style="color:#64748b;">(${escapeHtml(r.rootCause?.suspectLayer || "none")})</span></td>
-                      </tr>`
-                    )
-                    .join("")
-                : `<tr><td colspan="5" style="text-align:center;color:#64748b;">No modules recorded for this snapshot.</td></tr>`
-            }
-          </tbody>
-        </table>
+  const prioritizedMatrixRows = sortMatrixRowsByRisk(matrixRows);
+  const unitLowItems = layers.unit.lowCoverageHotspots || layers.unit.lowCoverageItems || [];
+  const intCovSummary = layers.integration.coverage;
+  const hasDiscoveredApis = Number(intCovSummary?.totalApis ?? 0) > 0;
+  const nonZeroFailures = [
+    { key: "unitFailed", count: safeCount(failureDistribution?.unit?.failedTests) },
+    { key: "route", count: safeCount(failureDistribution?.integration?.route) },
+    { key: "middlewareAuth", count: safeCount(failureDistribution?.integration?.middlewareAuth) },
+    { key: "controller", count: safeCount(failureDistribution?.integration?.controller) },
+    { key: "database", count: safeCount(failureDistribution?.integration?.database) },
+    { key: "selectorNotFound", count: safeCount(failureDistribution?.system?.selectorNotFound) },
+    { key: "networkTimeout", count: safeCount(failureDistribution?.system?.networkTimeout) },
+    { key: "assertion", count: safeCount(failureDistribution?.system?.assertion) },
+    { key: "flaky", count: safeCount(failureDistribution?.system?.flaky) },
+  ].filter((item) => item.count > 0);
+
+  const criticalGapsHtml =
+    sections.traceMatrix || sections.pyramidPillars
+      ? `
+      <section class="sec" id="sec-critical-gaps">
+        <h2>${escapeHtml(REPORT_COPY.sectionTitles.criticalGaps.en)}</h2>
+        ${
+          sections.traceMatrix && prioritizedMatrixRows.length > 0
+            ? `<div class="table-wrap">
+                <table>
+                  <colgroup>
+                    <col style="width:20%" />
+                    <col style="width:17%" />
+                    <col style="width:15%" />
+                    <col style="width:14%" />
+                    <col style="width:34%" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th>Module</th>
+                      <th>Unit</th>
+                      <th>Integration</th>
+                      <th>System</th>
+                      <th>Diagnosis &amp; Suspect Layer</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${prioritizedMatrixRows
+                      .slice(0, 12)
+                      .map((r) => {
+                        const diag = resolveDisplayRootCause(r);
+                        return `<tr>
+                          <td class="wrap-cell"><strong>${escapeHtml(r.moduleName || "Module")}</strong></td>
+                          <td class="status-cell">${renderMatrixPillHtml(r.unit?.status, translateMatrixCellLabel(r.unit?.label, r.unit?.status))}</td>
+                          <td class="status-cell">${renderMatrixPillHtml(r.integration?.status, translateMatrixCellLabel(r.integration?.label, r.integration?.status))}</td>
+                          <td class="status-cell">${renderMatrixPillHtml(r.system?.status, translateMatrixCellLabel(r.system?.label, r.system?.status))}</td>
+                          <td class="wrap-cell">${escapeHtml(diag.summary)} <span class="mono muted">(${escapeHtml(translateSuspectLayer(diag.suspectLayer))})</span></td>
+                        </tr>`;
+                      })
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>`
+            : ""
+        }
+        <div class="gaps-split">
+          ${
+            unitLowItems.length > 0
+              ? `<div class="table-wrap">
+                  <table>
+                    <colgroup>
+                      <col style="width:55%" />
+                      <col style="width:15%" />
+                      <col style="width:15%" />
+                      <col style="width:15%" />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>Low-Coverage Hotspot</th>
+                        <th>Branches</th>
+                        <th>Lines</th>
+                        <th>Functions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${unitLowItems
+                        .map(
+                          (item) => `<tr>
+                            <td class="mono path-cell">${escapeHtml(item.filePath || item.name || item.label || item.path || "file")}</td>
+                            <td class="mono">${escapeHtml(fmtPct(item.branchesPct ?? item.coverage ?? item.value ?? 0))}</td>
+                            <td class="mono">${escapeHtml(fmtPct(item.linesPct ?? 0))}</td>
+                            <td class="mono">${escapeHtml(item.functionsPct !== null && item.functionsPct !== undefined ? fmtPct(item.functionsPct) : "—")}</td>
+                          </tr>`
+                        )
+                        .join("")}
+                    </tbody>
+                  </table>
+                </div>`
+              : layers.unit.hasUnitFiles
+                ? `<div class="zero-api-note"><strong>Low-Coverage Hotspot:</strong> ${escapeHtml(REPORT_COPY.notices.allFilesCovered.en)}</div>`
+                : ""
+          }
+          ${
+            hasDiscoveredApis
+              ? `<div class="table-wrap">
+                  <table>
+                    <colgroup>
+                      <col style="width:40%" />
+                      <col style="width:15%" />
+                      <col style="width:15%" />
+                      <col style="width:15%" />
+                      <col style="width:15%" />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>AST API Summary</th>
+                        <th>Covered</th>
+                        <th>Failed</th>
+                        <th>Uncovered</th>
+                        <th>Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>Endpoints</strong></td>
+                        <td class="mono">${escapeHtml(fmtCount(intCovSummary.coveredApis))}</td>
+                        <td class="mono">${escapeHtml(fmtCount(intCovSummary.failedApis))}</td>
+                        <td class="mono">${escapeHtml(fmtCount(intCovSummary.uncoveredApis))}</td>
+                        <td class="mono">${escapeHtml(fmtCount(intCovSummary.totalApis))}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>`
+              : `<div class="zero-api-note"><strong>AST API Summary:</strong> ${escapeHtml(REPORT_COPY.notices.zeroApisDiscovered.en)}</div>`
+          }
+        </div>
+        <div class="failure-line">
+          ${
+            execution.total === 0
+              ? `<span><strong>Failure Breakdown:</strong> Not Run (0 executed tests).</span>`
+              : nonZeroFailures.length > 0
+                ? `<span class="mono"><strong>Failure Breakdown:</strong> ${nonZeroFailures
+                    .map((f) => {
+                      const d = FAILURE_CATEGORY_LABELS[f.key] || { en: f.key };
+                      return `${escapeHtml(d.en)}: ${f.count}`;
+                    })
+                    .join(" · ")}</span>`
+                : `<span><strong>Failure Breakdown:</strong> 0 execution failures recorded.</span>`
+          }
+        </div>
       </section>
     `
-    : "";
+      : "";
 
-  const actionsHtml = sec.actionCenter
+  const actionsHtml = sections.actionCenter
     ? `
-      <section class="sec">
-        <h2>4. Prioritized Remediation Actions</h2>
+      <section class="sec" id="sec-actions">
+        <h2>${escapeHtml(REPORT_COPY.sectionTitles.actions.en)}</h2>
         ${
-          (actions.items || []).length > 0
-            ? `<table>
-                <thead><tr><th>Priority</th><th>Pillar</th><th>Action</th><th>Target</th></tr></thead>
-                <tbody>
-                  ${actions.items
-                    .map(
-                      (act) => `<tr>
-                        <td>${renderStatusBadgeHtml(
-                          ["CRITICAL", "P0"].includes(act.priority)
-                            ? "FAIL"
-                            : ["HIGH", "P1", "MEDIUM"].includes(act.priority)
-                              ? "WARN"
-                              : "NEUTRAL",
-                          act.priority
-                        )}</td>
-                        <td class="mono">${escapeHtml(String(act.pillar || "").toUpperCase())}</td>
-                        <td><strong>${escapeHtml(act.title)}</strong><div style="font-size:10.5px;color:#475569;margin-top:2px;">${escapeHtml(act.description)}</div></td>
-                        <td class="mono">${escapeHtml(act.targetName)}</td>
-                      </tr>`
-                    )
-                    .join("")}
-                </tbody>
-              </table>`
-            : `<p class="note">No pending remediation actions.</p>`
+          actionItems.length > 0
+            ? `<ol class="action-list">
+                ${actionItems
+                  .slice(0, 8)
+                  .map((act) => {
+                    const priority = String(act?.priority || "INFO").toUpperCase();
+                    const pillarTag = String(act?.pillar || "").toUpperCase();
+                    const title = nfc(act?.title || "Remediation Action");
+                    const targetName = nfc(act?.targetName || "");
+                    const desc = nfc(
+                      act?.description ||
+                        act?.ctaLabel ||
+                        targetName ||
+                        "Investigate and resolve layer issue."
+                    );
+                    return `<li class="action-item">
+                      <div class="action-head">
+                        ${renderStatusBadgeHtml(["CRITICAL", "P0"].includes(priority) ? "FAIL" : ["HIGH", "P1", "MEDIUM"].includes(priority) ? "WARN" : "NEUTRAL", priority)}
+                        ${pillarTag ? `<span class="mono muted">${escapeHtml(pillarTag)}</span>` : ""}
+                        <strong>${escapeHtml(title)}</strong>
+                        ${targetName ? `<code class="target-code">${escapeHtml(targetName)}</code>` : ""}
+                      </div>
+                      <p class="action-desc">${escapeHtml(desc)}</p>
+                    </li>`;
+                  })
+                  .join("")}
+              </ol>`
+            : `<p class="empty-note">No critical remediation actions pending; monitor branch coverage and flaky counts on upcoming runs.</p>`
         }
       </section>
     `
     : "";
 
-  const historyHtml = sec.trendsHistory
+  const historyHtml = sections.trendsHistory
     ? `
-      <section class="sec">
-        <h2>5. Recent Test Execution History</h2>
-        <table>
-          <thead><tr><th>Run ID</th><th>Suite</th><th>Status</th><th>Pass / Fail</th><th>Coverage</th><th>Duration</th><th>Commit</th></tr></thead>
-          <tbody>
-            ${
-              (history.runs || []).length > 0
-                ? history.runs
-                    .slice(0, 15)
-                    .map(
-                      (run) => `<tr>
-                        <td class="mono">${escapeHtml(run.shortId || run.id)}</td>
-                        <td class="mono">${escapeHtml(String(run.type || "").toUpperCase())}</td>
-                        <td>${renderStatusBadgeHtml(run.status, String(run.status || "").toUpperCase())}</td>
-                        <td class="mono">${escapeHtml(run.passed)} / ${escapeHtml(run.failed)}</td>
-                        <td class="mono">${escapeHtml(fmtPct(run.coveragePct))}</td>
-                        <td class="mono">${escapeHtml(fmtDuration(run.durationMs))}</td>
-                        <td class="mono">${escapeHtml(run.commitSha || "N/A")}</td>
-                      </tr>`
-                    )
-                    .join("")
-                : `<tr><td colspan="7" style="text-align:center;color:#64748b;">No runs recorded for this snapshot.</td></tr>`
-            }
-          </tbody>
-        </table>
+      <section class="sec" id="sec-history">
+        <h2>${escapeHtml(REPORT_COPY.sectionTitles.history.en)}</h2>
+        <div class="table-wrap">
+          <table>
+            <colgroup>
+              <col style="width:15%" />
+              <col style="width:14%" />
+              <col style="width:15%" />
+              <col style="width:13%" />
+              <col style="width:12%" />
+              <col style="width:12%" />
+              <col style="width:19%" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Run ID</th>
+                <th>Tier</th>
+                <th>Status</th>
+                <th>Pass / Fail</th>
+                <th>Coverage</th>
+                <th>Duration</th>
+                <th>Commit</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                historyRuns.length > 0
+                  ? historyRuns
+                      .slice(0, 8)
+                      .map(
+                        (run) => `<tr>
+                          <td class="mono wrap-cell">${escapeHtml(run.shortId || run.id || "—")}</td>
+                          <td class="mono wrap-cell">${escapeHtml(String(run.type || "—").toUpperCase())}</td>
+                          <td class="status-cell">${renderStatusBadgeHtml(run.status, translateHistoryStatus(run.status))}</td>
+                          <td class="mono wrap-cell">${escapeHtml(`${run.passed ?? 0} / ${run.failed ?? 0}`)}</td>
+                          <td class="mono wrap-cell">${escapeHtml(fmtPct(run.coveragePct))}</td>
+                          <td class="mono wrap-cell">${escapeHtml(formatSuiteDuration(run.durationMs))}</td>
+                          <td class="mono wrap-cell">${escapeHtml(run.commitSha || "N/A")}</td>
+                        </tr>`
+                      )
+                      .join("")
+                  : `<tr><td colspan="7" class="empty-cell">No execution runs recorded for this snapshot.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>
       </section>
     `
     : "";
 
-  const html = `<!doctype html>
-<html lang="en">
+  const featureDurationsHtml = showFeatureDurations
+    ? `
+      <section class="sec" id="sec-feature-durations">
+        <h2>${escapeHtml(REPORT_COPY.sectionTitles.featureDurations.en)}</h2>
+        <div class="table-wrap">
+          <table>
+            <colgroup>
+              <col style="width:28%" />
+              <col style="width:10%" />
+              <col style="width:15%" />
+              <col style="width:17%" />
+              <col style="width:15%" />
+              <col style="width:15%" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>Runs</th>
+                <th>Latest</th>
+                <th>Cumulative Total</th>
+                <th>Average</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(featureDurations || [])
+                .map((row) => {
+                  const hasRuns = Number(row?.runCount || 0) > 0;
+                  const statusLabel = hasRuns ? String(row.lastStatus || "SUCCESS").toUpperCase() : "NOT RUN";
+                  return `<tr>
+                    <td class="wrap-cell"><strong>${escapeHtml(row.label)}</strong></td>
+                    <td class="mono wrap-cell">${hasRuns ? fmtCount(row.runCount) : "0"}</td>
+                    <td class="mono wrap-cell">${escapeHtml(hasRuns ? fmtDuration(row.latestDurationMs) : "—")}</td>
+                    <td class="mono wrap-cell">${escapeHtml(hasRuns ? fmtDuration(row.totalDurationMs) : "—")}</td>
+                    <td class="mono wrap-cell">${escapeHtml(hasRuns ? fmtDuration(row.avgDurationMs) : "—")}</td>
+                    <td class="status-cell">${renderStatusBadgeHtml(hasRuns ? row.lastStatus : "NOT_RUN", statusLabel)}</td>
+                  </tr>`;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `
+    : "";
+
+  const aiTrustworthinessHtml = showAiTrustworthiness
+    ? (() => {
+        const evalData = aiTrustworthiness || { hasRun: false, status: "NOT_RUN", verdict: "NOT_RUN" };
+        const hasRun = Boolean(evalData.hasRun && evalData.status !== "NOT_RUN");
+        const verdictLabel = formatAiEvalVerdictLabel(evalData);
+        const designAudit = evalData.designAudit || null;
+        if (!hasRun) {
+          return `
+            <section class="sec" id="sec-ai-trustworthiness">
+              <h2>${escapeHtml(REPORT_COPY.sectionTitles.aiTrustworthiness.en)}</h2>
+              <div class="zero-api-note">
+                <strong>Status:</strong> Not Run — No AI trustworthiness evaluation has been executed for this project yet.
+                ${
+                  designAudit?.status === "READY"
+                    ? `Design Audit: ${escapeHtml(designAudit.detected ? `Chatbot Detected (${designAudit.designScore ?? "—"}/100, ${designAudit.findingsCount} findings)` : "No Chatbot Detected")}.`
+                    : ""
+                }
+              </div>
+            </section>
+          `;
+        }
+
+        const spr = evalData.scenarioPassRate;
+        const stab = evalData.stability;
+        const lat = evalData.latency;
+        const criteria = Array.isArray(evalData.criteriaSummary) ? evalData.criteriaSummary : [];
+        return `
+          <section class="sec" id="sec-ai-trustworthiness">
+            <h2>${escapeHtml(REPORT_COPY.sectionTitles.aiTrustworthiness.en)}</h2>
+            <p class="finding-lead">
+              ${renderStatusBadgeHtml(verdictLabel, verdictLabel)}
+              <strong>Trust Score:</strong> <span class="mono">${escapeHtml(formatAiEvalScoreText(evalData))}</span>
+              ${evalData.passMark !== null ? ` · <strong>Pass Mark:</strong> <span class="mono">${escapeHtml(`${evalData.passMark}/100`)}</span>` : ""}
+              ${evalData.targetName ? ` · <strong>Target:</strong> ${escapeHtml(evalData.targetName)}` : ""}
+              ${evalData.profileName ? ` · <strong>Profile:</strong> ${escapeHtml(evalData.profileName)}` : ""}
+            </p>
+            <div class="table-wrap">
+              <table>
+                <colgroup>
+                  <col style="width:25%" />
+                  <col style="width:25%" />
+                  <col style="width:25%" />
+                  <col style="width:25%" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Trust Score</th>
+                    <th>Scenario Pass Rate</th>
+                    <th>Response Stability</th>
+                    <th>Latency (Avg / P95)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono wrap-cell">${escapeHtml(formatAiEvalScoreText(evalData))}</td>
+                    <td class="mono wrap-cell">${escapeHtml(
+                      spr
+                        ? `${spr.rate !== null ? fmtPct(spr.rate) : "—"} (${spr.passed}/${spr.evaluated})`
+                        : "—"
+                    )}</td>
+                    <td class="mono wrap-cell">${escapeHtml(
+                      stab?.stabilityRate !== null && stab?.stabilityRate !== undefined
+                        ? `${fmtPct(stab.stabilityRate)} (${stab.stableCases}/${stab.eligibleCases})`
+                        : "—"
+                    )}</td>
+                    <td class="mono wrap-cell">${escapeHtml(
+                      lat?.avgMs !== null && lat?.avgMs !== undefined
+                        ? `${fmtDuration(lat.avgMs)} / ${lat.p95Ms !== null ? fmtDuration(lat.p95Ms) : "—"}`
+                        : "—"
+                    )}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            ${
+              criteria.length > 0
+                ? `<div class="table-wrap">
+                    <table>
+                      <colgroup>
+                        <col style="width:52%" />
+                        <col style="width:24%" />
+                        <col style="width:24%" />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>Evaluation Criterion</th>
+                          <th>Score</th>
+                          <th>Checks Scored</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${criteria
+                          .map(
+                            (c) => `<tr>
+                              <td class="wrap-cell"><strong>${escapeHtml(c.label || c.criterionKey)}</strong></td>
+                              <td class="mono wrap-cell">${escapeHtml(c.score !== null && c.score !== undefined ? fmtPct(c.score) : "—")}</td>
+                              <td class="mono wrap-cell">${escapeHtml(c.applicable > 0 ? `${c.scored}/${c.applicable}` : "Not checked")}</td>
+                            </tr>`
+                          )
+                          .join("")}
+                      </tbody>
+                    </table>
+                  </div>`
+                : ""
+            }
+          </section>
+        `;
+      })()
+    : "";
+
+  const followupSectionsHtml = [
+    keyFindingsHtml,
+    featureDurationsHtml,
+    aiTrustworthinessHtml,
+    criticalGapsHtml,
+    actionsHtml,
+    historyHtml,
+  ]
+    .filter(Boolean)
+    .join("");
+  const hasFollowup = followupSectionsHtml.trim().length > 0;
+  const page1Break = hasPage1Content && (showCharts || hasFollowup);
+  const page2Break = showCharts && hasFollowup;
+
+  const caveatsHtml = hasFollowup
+    ? `
+      <section class="sec sec-caveats" id="sec-caveats">
+        <h2>${escapeHtml(REPORT_COPY.sectionTitles.caveats.en)}</h2>
+        <ul class="compact-list">
+          <li><strong>NOT RUN vs. Failures:</strong> Unexecuted layers (0 tests) and untested AST APIs remain unverified blind spots and do not count as failed tests.</li>
+          <li><strong>Snapshot &amp; Questions:</strong> Metrics reflect snapshot <code>${escapeHtml(ctx.snapshotLabel || ctx.snapshotId || "Active")}</code>. ${trendSeries.length < 2 ? "Establish >= 2 consecutive runs to track trajectory." : "Monitor failing modules and gate gaps before release."}</li>
+        </ul>
+      </section>
+    `
+    : "";
+
+  const pageOneCompactCss = `
+      .page-one .report-header { gap: 6px 10px; padding-bottom: 6px; margin-bottom: 7px; }
+      .page-one h1 { font-size: 14.5pt; line-height: 1.2; }
+      .page-one .provenance { margin-top: 3px; gap: 2px 10px; font-size: 8pt; line-height: 1.28; }
+      .page-one .gate-box { padding: 5px 9px; gap: 3px; }
+      .page-one .gate-score { font-size: 12.5pt; }
+      .page-one .gate-box .badge { font-size: 7.5pt; padding: 2px 6px; }
+      .page-one .sec-exec { margin-bottom: 6px; }
+      .page-one .sec-kpi { margin-bottom: 7px; }
+      .page-one .sec-charts { margin-bottom: 4px; }
+      .page-one h2 { margin: 0 0 4px 0; font-size: 11pt; line-height: 1.25; }
+      .page-one .sec-sub { margin: -1px 0 5px 0; font-size: 8.2pt; line-height: 1.24; }
+      .page-one .exec-list { padding-left: 16px; }
+      .page-one .exec-list li { margin-bottom: 2.5px; font-size: 8.8pt; line-height: 1.32; }
+      .page-one .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+      .page-one .kpi-card { padding: 6px 8px; }
+      .page-one .kpi-label { font-size: 7.2pt; }
+      .page-one .kpi-val { margin: 1.5px 0; font-size: 12.8pt; }
+      .page-one .kpi-sub { font-size: 7.6pt; }
+      .page-one .charts-stack { grid-template-columns: 1fr; gap: 10px; }
+      .page-one .chart-card { padding: 8px 10px 7px; gap: 4px; }
+      .page-one .chart-head { min-height: 26px; }
+      .page-one .chart-fig svg { max-height: 278px; }
+      .page-one h3 { margin: 0 0 1.5px 0; font-size: 9.8pt; line-height: 1.22; }
+      .page-one .chart-sub { font-size: 8pt; line-height: 1.24; }
+      .page-one .chart-takeaway-box { padding-top: 4px; }
+      .page-one .chart-takeaway { font-size: 8.2pt; line-height: 1.28; }
+      .page-one .page1-footnote { margin-top: 5px; font-size: 7.8pt; line-height: 1.24; }
+      .charts-page-two .sec-charts { margin-bottom: 0; }
+      .charts-page-two .charts-stack { grid-template-columns: 1fr; gap: 14px; }
+      .charts-page-two .chart-card { padding: 10px 12px 9px; gap: 6px; }
+      .charts-page-two .chart-fig svg { max-height: 365px; }
+  `;
+
+  return nfc(`<!doctype html>
+<html lang="${lang}">
 <head>
   <meta charset="utf-8" />
-  <title>CovAI Quality Report — ${escapeHtml(context.projectName || "Project")}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light" />
+  <title>${escapeHtml(docTitle)}</title>
   <style>
-    @page { size: A4; margin: 13mm 15mm; }
+    @page { size: A4; margin: 9mm 10mm; }
     * { box-sizing: border-box; }
+    :root {
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --bg: #f8fafc;
+      --paper: #ffffff;
+      --surface-2: #f8fafc;
+      --surface-3: #f1f5f9;
+      --ink: #0f172a;
+      --ink-2: #334155;
+      --muted: #64748b;
+      --border: #d0d7de;
+      --border-soft: #e2e8f0;
+      --accent: #0969da;
+      --pass-bg: #dcfce7;
+      --pass-fg: #14532d;
+      --pass-bd: #86efac;
+      --fail-bg: #ffe4e6;
+      --fail-fg: #881337;
+      --fail-bd: #fda4af;
+      --warn-bg: #fef3c7;
+      --warn-fg: #78350f;
+      --warn-bd: #fcd34d;
+    }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      color: #0f172a;
-      background: #ffffff;
-      font-size: 11.5px;
-      line-height: 1.45;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 10.5pt;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-    .header {
+    .page-shell {
+      max-width: ${printMode ? "100%" : "1020px"};
+      min-width: 0;
+      margin: ${printMode ? "0" : "24px auto"};
+      padding: ${printMode ? "0" : "26px 32px"};
+      background: var(--paper);
+      border: ${printMode ? "none" : "1px solid var(--border)"};
+      border-radius: ${printMode ? "0" : "8px"};
+      overflow-wrap: break-word;
+    }
+    .report-toolbar {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 2px solid #0f172a;
-      padding-bottom: 12px;
+      gap: 10px;
+      padding: 8px 12px;
       margin-bottom: 16px;
+      background: var(--surface-3);
+      border: 1px solid var(--border-soft);
+      border-radius: 6px;
     }
-    .brand { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #2563eb; margin-bottom: 3px; }
-    h1 { margin: 0; font-size: 20px; font-weight: 700; color: #0f172a; }
-    .meta { margin-top: 5px; font-size: 10px; color: #475569; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .summary-banner { margin: 0 0 12px 0; padding: 9px 12px; background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; border-radius: 6px; font-size: 11px; color: #1e293b; }
-    .sec { margin-bottom: 18px; page-break-inside: avoid; }
-    h2 { font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #1e293b; border-left: 3px solid #2563eb; padding-left: 8px; margin: 0 0 10px 0; }
-    .note { margin: 0 0 8px 0; font-size: 11px; color: #334155; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
-    .kpi-card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 9px 10px; background: #f8fafc; }
-    .kpi-label { font-size: 9.5px; font-weight: 700; text-transform: uppercase; color: #64748b; margin-bottom: 4px; }
-    .kpi-val { font-size: 18px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #0f172a; }
-    .kpi-sub { font-size: 10.5px; font-weight: 500; color: #475569; }
-    .kpi-foot { font-size: 9.5px; color: #475569; margin-top: 4px; }
-    .charts-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; }
-    .hotspot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-top: 10px; }
-    .hotspot-card { border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; background: #f8fafc; }
-    .hotspot-title { font-size: 10px; font-weight: 700; text-transform: uppercase; color: #334155; margin-bottom: 5px; }
-    .hotspot-card ul { margin: 0; padding-left: 14px; font-size: 10px; color: #334155; }
-    .hotspot-card li { margin-bottom: 2px; display: flex; justify-content: space-between; gap: 6px; }
-    table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+    .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .toolbar-brand { font-size: 9.5pt; font-weight: 700; color: var(--ink); }
+    .toolbar-sep { color: var(--muted); }
+    .toolbar-meta { font-size: 9pt; font-weight: 500; color: var(--muted); }
+    .tb-btn {
+      padding: 6px 12px;
+      font-family: var(--font-sans);
+      font-size: 9pt;
+      font-weight: 600;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--paper);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .tb-btn-primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    .page-one.has-followup, .charts-page-two.has-followup {
+      ${printMode ? "break-after: page; page-break-after: always;" : "margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border-soft);"}
+    }
+    .report-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: ${printMode ? "8px 12px" : "14px"};
+      padding-bottom: ${printMode ? "8px" : "12px"};
+      margin-bottom: ${printMode ? "10px" : "16px"};
+      border-bottom: 2px solid var(--ink);
+      min-width: 0;
+      max-width: 100%;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .report-header > div { min-width: 0; max-width: 100%; }
+    .report-header > div:first-child { flex: 1 1 320px; }
+    h1 {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 17.5pt;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.22;
+      color: var(--ink);
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .provenance {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      font-size: 9pt;
+      line-height: 1.35;
+      color: var(--muted);
+      min-width: 0;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .provenance > span, .provenance .mono {
+      min-width: 0;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .gate-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      flex-shrink: 0;
+      gap: 5px;
+      padding: 8px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      max-width: 100%;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .gate-score {
+      font-size: 14pt;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .sec { margin-bottom: ${printMode ? "14px" : "22px"}; min-width: 0; max-width: 100%; }
+    .sec-exec { margin-bottom: 14px; }
+    .sec-kpi { margin-bottom: 16px; }
+    .sec-charts { margin-bottom: 16px; }
+    h2 {
+      margin: 0 0 10px 0;
+      padding-left: 9px;
+      border-left: 3px solid var(--accent);
+      font-family: var(--font-sans);
+      font-size: 12.5pt;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      line-height: 1.28;
+      color: var(--ink);
+      overflow-wrap: normal;
+      word-break: normal;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .sec-sub {
+      margin: -4px 0 10px 0;
+      padding-left: 12px;
+      font-size: 9pt;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+    h3 {
+      margin: 0 0 3px 0;
+      font-family: var(--font-sans);
+      font-size: 10pt;
+      font-weight: 700;
+      line-height: 1.28;
+      color: var(--ink);
+      overflow-wrap: normal;
+      word-break: normal;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .exec-list {
+      margin: 0;
+      padding-left: 18px;
+    }
+    .exec-list li {
+      margin-bottom: 5px;
+      font-size: 10pt;
+      line-height: 1.48;
+      color: var(--ink-2);
+      min-width: 0;
+      max-width: 100%;
+      overflow-wrap: break-word;
+    }
+    .compact-list, .action-list { margin: 0; padding-left: 18px; }
+    .compact-list li, .action-list li {
+      margin-bottom: 6px;
+      font-size: 9.5pt;
+      line-height: 1.45;
+      color: var(--ink-2);
+      min-width: 0;
+      max-width: 100%;
+      overflow-wrap: break-word;
+    }
+    .action-item { break-inside: avoid; page-break-inside: avoid; }
+    .empty-note { margin: 0; font-size: 9.5pt; color: var(--muted); }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 680px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .kpi-card {
+      padding: 10px 12px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-top: 2.5px solid var(--accent);
+      border-radius: 6px;
+      min-width: 0;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .kpi-card:nth-child(2) { border-top-color: #15803d; }
+    .kpi-card:nth-child(3) { border-top-color: #8250df; }
+    .kpi-card:nth-child(4) { border-top-color: #b45309; }
+    .kpi-label {
+      font-size: 7.8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .kpi-val {
+      margin: 3px 0 2px;
+      font-size: 15.5pt;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+    .kpi-sub {
+      font-size: 8.5pt;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-2);
+      overflow-wrap: break-word;
+    }
+    .charts-stack {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    .chart-card {
+      padding: 12px 14px 10px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .chart-head {
+      min-width: 0;
+      min-height: 30px;
+    }
+    .chart-sub {
+      margin: 0;
+      font-size: 8.6pt;
+      color: var(--muted);
+      line-height: 1.3;
+    }
+    .chart-fig {
+      margin: 0;
+      padding: 0;
+      min-width: 0;
+      background: #ffffff;
+    }
+    .chart-fig svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 360px;
+      margin: 0 auto;
+    }
+    .chart-takeaway-box {
+      margin-top: auto;
+      padding-top: 6px;
+      border-top: 1px solid var(--border-soft);
+    }
+    .chart-takeaway {
+      margin: 0;
+      font-size: 8.8pt;
+      color: var(--ink-2);
+      line-height: 1.36;
+    }
+    .page1-footnote {
+      margin-top: 8px;
+      font-size: 8.5pt;
+      line-height: 1.35;
+      color: var(--muted);
+    }
+    .finding-lead {
+      margin: 0 0 8px 0;
+      font-size: 9.5pt;
+      line-height: 1.42;
+      color: var(--ink-2);
+    }
+    .gaps-split {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .failure-line, .zero-api-note {
+      margin-top: 8px;
+      padding: 7px 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-soft);
+      border-radius: 4px;
+      font-size: 9pt;
+      line-height: 1.42;
+      color: var(--ink-2);
+    }
+    .table-wrap { overflow-x: ${printMode ? "visible" : "auto"}; max-width: 100%; margin-top: 8px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-family: var(--font-sans);
+      font-size: 9pt;
+    }
     thead { display: table-header-group; }
-    th, td { border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; vertical-align: top; }
-    th { background: #f1f5f9; font-weight: 700; color: #334155; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.03em; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .footer { margin-top: 20px; padding-top: 8px; border-top: 1px solid #e2e8f0; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
+    th, td {
+      border: 1px solid var(--border-soft);
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: top;
+      overflow-wrap: normal;
+      word-break: normal;
+      font-family: var(--font-sans);
+      font-size: 9pt;
+      line-height: 1.38;
+    }
+    th {
+      background: var(--surface-3);
+      color: var(--ink-2);
+      font-size: 7.8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      line-height: 1.3;
+    }
+    td.wrap-cell { overflow-wrap: break-word; }
+    td.path-cell { overflow-wrap: anywhere; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    .cell-pass { background: var(--pass-bg); color: var(--pass-fg); font-weight: 700; }
+    .cell-fail { background: var(--fail-bg); color: var(--fail-fg); font-weight: 700; }
+    .empty-cell { text-align: center; color: var(--muted); }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-family: var(--font-sans);
+      font-size: 7.8pt;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow-wrap: normal;
+      word-break: normal;
+      border: 1px solid var(--border-soft);
+    }
+    .matrix-pill {
+      display: inline-block;
+      max-width: 100%;
+      padding: 3px 7px;
+      border-radius: 4px;
+      font-family: var(--font-sans);
+      font-size: 8.2pt;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: normal;
+      overflow-wrap: break-word;
+      word-break: normal;
+      border: 1px solid var(--border-soft);
+    }
+    .badge-pass { background: var(--pass-bg); color: var(--pass-fg); border-color: var(--pass-bd); }
+    .badge-fail { background: var(--fail-bg); color: var(--fail-fg); border-color: var(--fail-bd); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-bd); }
+    .badge-neutral { background: var(--surface-3); color: var(--muted); }
+    .mono {
+      font-family: var(--font-mono);
+      font-size: 8.5pt;
+      font-variant-numeric: tabular-nums;
+    }
+    .nowrap { white-space: nowrap; }
+    .muted { color: var(--muted); }
+    .target-code {
+      font-family: var(--font-mono);
+      font-size: 8.4pt;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--surface-3);
+      border: 1px solid var(--border-soft);
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .action-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 2px;
+      min-width: 0;
+      max-width: 100%;
+      overflow-wrap: break-word;
+    }
+    .action-desc {
+      margin: 0;
+      font-size: 9.2pt;
+      line-height: 1.42;
+      color: var(--ink-2);
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .sec-caveats {
+      padding-top: 8px;
+      border-top: 1px solid var(--border-soft);
+      font-size: 9pt;
+    }
+    .report-footer {
+      margin-top: 14px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-soft);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 6px 12px;
+      font-size: 8.5pt;
+      color: var(--muted);
+      min-width: 0;
+      max-width: 100%;
+      overflow-wrap: break-word;
+    }
+    ${printMode ? pageOneCompactCss : ""}
+    @media print {
+      body { background: #ffffff !important; color: #0f172a !important; font-family: var(--font-sans); font-size: 9.5pt; }
+      .page-shell { margin: 0; padding: 0; border: none; max-width: 100%; }
+      .no-print { display: none !important; }
+      .page-one.has-followup, .charts-page-two.has-followup { margin-bottom: 0; padding-bottom: 0; border-bottom: none; break-after: page; page-break-after: always; }
+      .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .charts-stack { grid-template-columns: 1fr; }
+      .table-wrap { overflow: visible; }
+      th, td { padding: 5px 7px; font-size: 8.4pt; }
+      th { font-size: 7.4pt; }
+      .mono { font-size: 8pt; }
+      .badge { font-size: 7.4pt; padding: 2px 6px; }
+      .matrix-pill { font-size: 7.8pt; padding: 2.5px 6px; }
+      ${pageOneCompactCss}
+    }
   </style>
 </head>
-<body>
-  <header class="header">
-    <div>
-      <div class="brand">CovAI Unified Quality &amp; Testing Report</div>
-      <h1>${escapeHtml(context.projectName || "Project")}</h1>
-      <div class="meta">Branch: ${escapeHtml(context.branch || "main")} · Snapshot: ${escapeHtml(context.snapshotLabel || context.snapshotId || "N/A")} · Generated: ${escapeHtml(generatedAt)}</div>
+<body data-report-lang="${lang}">
+  <main class="page-shell">
+    ${toolbarHtml}
+    <div class="page-one${page1Break ? " has-followup" : ""}">
+      <header class="report-header">
+        <div>
+          <h1>${escapeHtml(docTitle)}</h1>
+          <div class="provenance">
+            <span><strong>Branch:</strong> <span class="mono">${escapeHtml(ctx.branch || "main")}</span></span>
+            <span><strong>Snapshot:</strong> <span class="mono">${escapeHtml(ctx.snapshotLabel || ctx.snapshotId || "Active")}</span></span>
+            <span><strong>Updated:</strong> ${escapeHtml(snapshotUpdated)}</span>
+            <span><strong>Generated:</strong> ${escapeHtml(humanDate)}</span>
+          </div>
+        </div>
+        <div class="gate-box">
+          <div class="gate-score">${escapeHtml(health.score !== null ? `${health.score}/100 (${health.grade ?? "—"})` : "Unverified")}</div>
+          ${renderStatusBadgeHtml(qualityGate.status, gateInfo.en)}
+        </div>
+      </header>
+      ${executiveSummaryHtml}
+      ${page1ChartsHtml}
+      ${
+        hasPage1Content
+          ? `<div class="page1-footnote">
+        Note: Layers marked NOT RUN (0 executed tests) are unverified and excluded from executed failure counts.
+      </div>`
+          : ""
+      }
     </div>
-    <div style="display:flex;align-items:center;gap:10px;">
-      ${renderPdfHealthRingSvg(health.score, health.grade)}
-    </div>
-  </header>
-  ${executiveHtml}
-  ${pyramidHtml}
-  ${matrixHtml}
-  ${actionsHtml}
-  ${historyHtml}
-  <footer class="footer">
-    <span>Generated by CovAI Quality Analytics Platform</span>
-    <span class="mono">Snapshot ${escapeHtml((context.snapshotId || "").slice(0, 12) || "N/A")}</span>
-  </footer>
+    ${
+      showCharts
+        ? `<div class="charts-page-two${page2Break ? " has-followup" : ""}">
+            ${page2ChartsHtml}
+          </div>`
+        : ""
+    }
+    ${
+      hasFollowup
+        ? `<div class="followup-pages">
+            ${followupSectionsHtml}
+            ${caveatsHtml}
+          </div>`
+        : ""
+    }
+    <footer class="report-footer">
+      <span>CovAI Quality Analytics — Unit, Integration &amp; System Verification</span>
+      <span class="mono">${escapeHtml(ctx.snapshotId ? `Snapshot ${(ctx.snapshotId || "").slice(0, 12)}` : "Snapshot Active")}</span>
+    </footer>
+  </main>
 </body>
-</html>`;
+</html>`);
+}
+
+/**
+ * Pure helper generating print-ready A4 HTML for PDF export and verification.
+ */
+export function generatePdfHtmlReport(
+  vm,
+  sectionsOrOptions = DEFAULT_EXPORT_SECTIONS,
+  maybeOptions = {}
+) {
+  const { sections, options } = resolveSectionsAndOptions(sectionsOrOptions, maybeOptions);
+  return generateHtmlReport(vm, sections, { ...options, printMode: true });
+}
+
+/**
+ * Generates an answer-first English-only Markdown report aligned with the 2-page executive structure.
+ */
+export function generateMarkdownReport(
+  vm,
+  sectionsOrOptions = DEFAULT_EXPORT_SECTIONS,
+  maybeOptions = {}
+) {
+  const { sections } = resolveSectionsAndOptions(sectionsOrOptions, maybeOptions);
+  const ctx = vm?.context || {};
+  const model = buildReportMetricsModel(vm);
+  const {
+    layers,
+    execution,
+    coverage,
+    health,
+    qualityGate,
+    pyramid,
+    ai,
+    trendSeries,
+    matrixRows,
+    actionItems,
+    historyRuns,
+    varianceItems,
+    failureDistribution,
+    featureDurations,
+    aiTrustworthiness,
+  } = model;
+
+  const showFeatureDurations = Boolean(
+    sections.featureDurations ?? (sections.pyramidPillars || sections.trendsHistory)
+  );
+  const showAiTrustworthiness = Boolean(
+    sections.aiTrustworthiness ??
+      (sections.pyramidPillars ||
+        sections.traceMatrix ||
+        sections.actionCenter ||
+        sections.trendsHistory)
+  );
+
+  const gateInfo = translateGateStatus(qualityGate.status, qualityGate.label);
+  const pyrInfo = translatePyramidShape(pyramid.shape, pyramid.badgeTitle, pyramid.warning);
+  const bullets = buildExecutiveBullets(vm, model);
+  const humanDate = formatHumanDate(new Date());
+  const snapshotUpdated = ctx.updatedAt ? formatHumanDate(ctx.updatedAt) : "Not recorded";
+  const projectTitle = nfc(ctx.projectName || "Project");
+
+  const lines = [
+    `# ${REPORT_COPY.titlePrefix.en} — ${projectTitle}`,
+    ``,
+    `> **Branch:** \`${ctx.branch || "main"}\` | **Snapshot:** \`${ctx.snapshotLabel || ctx.snapshotId || "Active"}\``,
+    `> **Updated:** ${snapshotUpdated} | **Generated:** ${humanDate}`,
+    `> **Quality Gate:** **${gateInfo.en}**`,
+    ``,
+  ];
+
+  if (sections.executive) {
+    lines.push(
+      `## ${REPORT_COPY.sectionTitles.executiveSummary.en}`,
+      ``
+    );
+    for (const b of bullets) {
+      lines.push(`- **${b.enTopic}** ${b.enBody}`);
+    }
+    lines.push(
+      ``,
+      `### ${REPORT_COPY.sectionTitles.kpiStrip.en}`,
+      ``,
+      `- **Health Score:** ${health.score !== null ? `**${health.score}/100** (Grade ${health.grade ?? "—"})` : "Unverified (0 executed tests)"}`,
+      `- **Executed & Pass Rate:** ${fmtCount(execution.total)} (${execution.passRate !== null ? `${execution.passRate}%` : "—"}) — Passed: ${fmtCount(execution.passed)} | Failed: ${fmtCount(execution.failed)} | Skipped: ${fmtCount(execution.skipped)}`,
+      `- **Weighted Coverage:** ${fmtPct(coverage.overall)} (Unit ${fmtPct(coverage.codePct)} · API ${fmtPct(coverage.apiPct)} · E2E ${formatSystemFlowShort(layers, coverage)})`,
+      `- **Open Gaps & Untested APIs:** ${fmtCount(ai.gaps ?? 0)} gaps | ${fmtCount(execution.uncoveredApis)} untested AST APIs`,
+      ``
+    );
+  }
+
+  if (sections.pyramidPillars) {
+    const unitCovCell =
+      layers.unit.state === "NOT_RUN"
+        ? "—"
+        : `Lines ${fmtPct(layers.unit.coverage.lines)}, Branches ${fmtPct(layers.unit.coverage.branches)}, Fn ${fmtPct(layers.unit.coverage.functions)}, Stmt ${fmtPct(layers.unit.coverage.statements)}`;
+    const intCovCell =
+      layers.integration.state === "NOT_RUN"
+        ? `— (Uncovered APIs: ${layers.integration.coverage.uncoveredApis})`
+        : `API ${fmtPct(layers.integration.coverage.apiEndpoint)} (${layers.integration.coverage.coveredApis}/${layers.integration.coverage.totalApis})`;
+    const sysCovCell =
+      layers.system.state === "NOT_RUN"
+        ? "—"
+        : layers.system.coverage?.coverageAvailable && layers.system.coverage.flow !== null
+        ? `Flow ${fmtPct(layers.system.coverage.flow)}`
+        : "Flow Pending";
+
+    lines.push(
+      `---`,
+      ``,
+      `## ${REPORT_COPY.sectionTitles.keyFindings.en}`,
+      ``,
+      `**Pyramid Profile:** ${pyrInfo.enTitle}`,
+      ``,
+      `| Layer | Framework | Status | Executed (P/F/S/Total) | Pass Rate | Coverage | Duration |`,
+      `|---|---|---|---|---|---|---|`,
+      `| **Unit** | ${escapeMarkdownCell(layers.unit.framework)} | ${escapeMarkdownCell(formatLayerStateBadge(layers.unit.state).text)} | ${layers.unit.passedTests} / ${layers.unit.failedTests} / ${layers.unit.skippedTests} / ${layers.unit.totalTests} | ${layers.unit.passRate !== null ? `${layers.unit.passRate}%` : "—"} | ${escapeMarkdownCell(unitCovCell)} | ${layers.unit.state === "NOT_RUN" ? "—" : escapeMarkdownCell(formatSuiteDuration(layers.unit.durationMs))} |`,
+      `| **Integration** | ${escapeMarkdownCell(layers.integration.framework)} | ${escapeMarkdownCell(formatLayerStateBadge(layers.integration.state).text)} | ${layers.integration.passedTests} / ${layers.integration.failedTests} / ${layers.integration.skippedTests} / ${layers.integration.totalTests} | ${layers.integration.passRate !== null ? `${layers.integration.passRate}%` : "—"} | ${escapeMarkdownCell(intCovCell)} | ${escapeMarkdownCell(formatIntegrationDurationCell(layers.integration))} |`,
+      `| **System (E2E)** | ${escapeMarkdownCell(layers.system.framework)} | ${escapeMarkdownCell(formatLayerStateBadge(layers.system.state).text)} | ${layers.system.passedTests} / ${layers.system.failedTests} / ${layers.system.skippedTests} / ${layers.system.totalTests} | ${layers.system.passRate !== null ? `${layers.system.passRate}%` : "—"} | ${escapeMarkdownCell(sysCovCell)} | ${layers.system.state === "NOT_RUN" ? "—" : escapeMarkdownCell(formatSuiteDuration(layers.system.durationMs))} |`,
+      ``
+    );
+
+    if (trendSeries.length >= 2) {
+      lines.push(
+        `### ${REPORT_COPY.charts.trendLine.enTitle}`,
+        ``,
+        `| Run | Overall | Unit | Integration | System | Pass Rate |`,
+        `|---|---|---|---|---|---|`,
+        ...trendSeries.slice(-6).map(
+          (pt, i) =>
+            `| ${escapeMarkdownCell(pt.runLabel || pt.label || `#${i + 1}`)} | ${fmtPct(pt.overallCoverage ?? pt.overall ?? pt.coveragePct)} | ${fmtPct(pt.unitCoverage ?? pt.codePct ?? pt.unit)} | ${fmtPct(pt.integrationCoverage ?? pt.apiPct ?? pt.integration)} | ${fmtPct(pt.systemCoverage ?? pt.flowPct ?? pt.system)} | ${pt.passRate != null ? fmtPct(pt.passRate) : "—"} |`
+        ),
+        ``
+      );
+    } else {
+      lines.push(
+        `### ${REPORT_COPY.sectionTitles.diagram3Variance.en}`,
+        ``,
+        `| Metric | Measured | Target | Variance (pp) |`,
+        `|---|---|---|---|`,
+        ...varianceItems.map(
+          (v) =>
+            `| ${escapeMarkdownCell(v.enLabel)} | ${v.state === "NOT_RUN" || v.actual === null ? "—" : `${v.actual.toFixed(1)}%`} | ${v.target}% | ${escapeMarkdownCell(v.state === "NOT_RUN" || v.delta === null ? "Not Run" : `${v.delta > 0 ? "+" : ""}${v.delta.toFixed(1)} pp`)} |`
+        ),
+        ``
+      );
+    }
+
+    if ((qualityGate.checklist || []).length > 0) {
+      lines.push(
+        `### Quality Gate Checklist`,
+        ...(qualityGate.checklist || []).map((chk) => {
+          const trChk = translateChecklistItem(chk);
+          return `- [${chk.passed ? "x" : " "}] **${trChk.label}** — \`${trChk.currentValue}\``;
+        }),
+        ``
+      );
+    }
+  }
+
+  if (sections.traceMatrix || sections.pyramidPillars) {
+    const prioritizedMatrix = sortMatrixRowsByRisk(matrixRows);
+    const unitLow = layers.unit.lowCoverageHotspots || layers.unit.lowCoverageItems || [];
+    const intCov = layers.integration.coverage;
+    const hasDiscoveredApis = Number(intCov?.totalApis ?? 0) > 0;
+    const nonZeroFails = [
+      { key: "unitFailed", count: safeCount(failureDistribution?.unit?.failedTests) },
+      { key: "route", count: safeCount(failureDistribution?.integration?.route) },
+      { key: "middlewareAuth", count: safeCount(failureDistribution?.integration?.middlewareAuth) },
+      { key: "controller", count: safeCount(failureDistribution?.integration?.controller) },
+      { key: "database", count: safeCount(failureDistribution?.integration?.database) },
+      { key: "selectorNotFound", count: safeCount(failureDistribution?.system?.selectorNotFound) },
+      { key: "networkTimeout", count: safeCount(failureDistribution?.system?.networkTimeout) },
+      { key: "assertion", count: safeCount(failureDistribution?.system?.assertion) },
+      { key: "flaky", count: safeCount(failureDistribution?.system?.flaky) },
+    ].filter((f) => f.count > 0);
+
+    lines.push(
+      `---`,
+      ``,
+      `## ${REPORT_COPY.sectionTitles.criticalGaps.en}`,
+      ``
+    );
+
+    if (sections.traceMatrix && prioritizedMatrix.length > 0) {
+      lines.push(
+        `### ${REPORT_COPY.sectionTitles.diagram4Matrix.en}`,
+        ``,
+        `| Module | Unit | Integration | System | Root Cause & Suspect Layer |`,
+        `|---|---|---|---|---|`,
+        ...prioritizedMatrix.map((r) => {
+          const diag = resolveDisplayRootCause(r);
+          return `| **${escapeMarkdownCell(r.moduleName || "Module")}** | ${escapeMarkdownCell(translateMatrixCellLabel(r.unit?.label, r.unit?.status))} | ${escapeMarkdownCell(translateMatrixCellLabel(r.integration?.label, r.integration?.status))} | ${escapeMarkdownCell(translateMatrixCellLabel(r.system?.label, r.system?.status))} | ${escapeMarkdownCell(diag.summary)} (${escapeMarkdownCell(translateSuspectLayer(diag.suspectLayer))}) |`;
+        }),
+        ``
+      );
+    }
+
+    lines.push(
+      `### Low-Coverage Code Hotspots`,
+      ``,
+      `| File / Module | Branch Coverage | Line Coverage | Function Coverage | Gate Target |`,
+      `|---|---|---|---|---|`,
+      ...(unitLow.length > 0
+        ? unitLow.map(
+            (item) =>
+              `| \`${escapeMarkdownCell(item.filePath || item.name || item.label || item.path || "file")}\` | ${fmtPct(item.branchesPct ?? item.coverage ?? item.value ?? 0)} | ${fmtPct(item.linesPct ?? 0)} | ${item.functionsPct !== null && item.functionsPct !== undefined ? fmtPct(item.functionsPct) : "—"} | 75.0% |`
+          )
+        : [
+            `| *${escapeMarkdownCell(layers.unit.hasUnitFiles ? REPORT_COPY.notices.allFilesCovered.en : "No low-coverage hotspots recorded")}* | — | — | — | 75.0% |`,
+          ]),
+      ``,
+      `### API Endpoint Coverage Breakdown`,
+      ``,
+      ...(hasDiscoveredApis
+        ? [
+            `| Covered APIs | Failed APIs | Uncovered / Untested APIs | Total AST APIs | API Coverage |`,
+            `|---|---|---|---|---|`,
+            `| ${fmtCount(intCov.coveredApis)} | ${fmtCount(intCov.failedApis)} | ${fmtCount(intCov.uncoveredApis)} | ${fmtCount(intCov.totalApis)} | ${layers.integration.state === "NOT_RUN" ? "—" : fmtPct(intCov.apiEndpoint)} |`,
+          ]
+        : [`> ${REPORT_COPY.notices.zeroApisDiscovered.en}`]),
+      ``
+    );
+
+    if (nonZeroFails.length > 0) {
+      lines.push(
+        `**Failure Distribution:** ${nonZeroFails
+          .map((f) => {
+            const d = FAILURE_CATEGORY_LABELS[f.key] || { en: f.key };
+            return `${d.en} (${f.count})`;
+          })
+          .join(" · ")}`,
+        ``
+      );
+    }
+  }
+
+  if (sections.actionCenter) {
+    lines.push(
+      `---`,
+      ``,
+      `## ${REPORT_COPY.sectionTitles.actions.en}`,
+      ``,
+      ...(actionItems.length > 0
+        ? actionItems.slice(0, 8).map((act, idx) => {
+            const priority = String(act?.priority || "INFO").toUpperCase();
+            const title = nfc(act?.title || "Remediation Action");
+            const pillarTag = String(act?.pillar || "").toUpperCase();
+            const pillarSuffix = pillarTag ? ` (${pillarTag})` : "";
+            const targetName = nfc(act?.targetName || "");
+            const desc = nfc(
+              act?.description ||
+                act?.ctaLabel ||
+                "Investigate and resolve layer issue."
+            );
+            const targetLine = targetName ? ` — \`${targetName}\`` : "";
+            return `${idx + 1}. **[${priority}] ${title}**${pillarSuffix}${targetLine}: ${desc}`;
+          })
+        : [`1. No pending remediation actions; continue monitoring test execution.`]),
+      ``
+    );
+  }
+
+  if (showFeatureDurations) {
+    lines.push(
+      `---`,
+      ``,
+      `## ${REPORT_COPY.sectionTitles.featureDurations.en}`,
+      ``,
+      `| Feature | Runs | Latest | Cumulative Total | Average | Status |`,
+      `|---|---|---|---|---|---|`,
+      ...(featureDurations || []).map((row) => {
+        const hasRuns = Number(row?.runCount || 0) > 0;
+        const statusLabel = hasRuns ? String(row.lastStatus || "SUCCESS").toUpperCase() : "NOT RUN";
+        return `| **${escapeMarkdownCell(row.label)}** | ${hasRuns ? fmtCount(row.runCount) : "0"} | ${escapeMarkdownCell(hasRuns ? fmtDuration(row.latestDurationMs) : "—")} | ${escapeMarkdownCell(hasRuns ? fmtDuration(row.totalDurationMs) : "—")} | ${escapeMarkdownCell(hasRuns ? fmtDuration(row.avgDurationMs) : "—")} | ${escapeMarkdownCell(statusLabel)} |`;
+      }),
+      ``
+    );
+  }
+
+  if (showAiTrustworthiness) {
+    const evalData = aiTrustworthiness || { hasRun: false, status: "NOT_RUN", verdict: "NOT_RUN" };
+    const hasRun = Boolean(evalData.hasRun && evalData.status !== "NOT_RUN");
+    lines.push(
+      `---`,
+      ``,
+      `## ${REPORT_COPY.sectionTitles.aiTrustworthiness.en}`,
+      ``
+    );
+    if (!hasRun) {
+      lines.push(
+        `> **Status:** Not Run — No AI trustworthiness evaluation has been executed for this project yet.`,
+        ``
+      );
+      if (evalData.designAudit?.status === "READY") {
+        lines.push(
+          `- **Design Audit:** ${evalData.designAudit.detected ? `Chatbot Detected (${evalData.designAudit.designScore ?? "—"}/100, ${evalData.designAudit.findingsCount} findings)` : "No Chatbot Detected"}`,
+          ``
+        );
+      }
+    } else {
+      const spr = evalData.scenarioPassRate;
+      const stab = evalData.stability;
+      const lat = evalData.latency;
+      lines.push(
+        `- **Verdict:** **${formatAiEvalVerdictLabel(evalData)}** (${evalData.status})`,
+        `- **Trust Score:** ${formatAiEvalScoreText(evalData)}${evalData.passMark !== null ? ` (Pass Mark: ${evalData.passMark}/100)` : ""}`,
+        `- **Scenario Pass Rate:** ${spr ? `${spr.rate !== null ? fmtPct(spr.rate) : "—"} (${spr.passed}/${spr.evaluated} evaluated)` : "—"}`,
+        `- **Response Stability:** ${stab?.stabilityRate !== null && stab?.stabilityRate !== undefined ? `${fmtPct(stab.stabilityRate)} (${stab.stableCases}/${stab.eligibleCases})` : "—"}`,
+        `- **Response Latency:** ${lat?.avgMs !== null && lat?.avgMs !== undefined ? `Avg ${fmtDuration(lat.avgMs)}${lat.p95Ms !== null ? ` · P95 ${fmtDuration(lat.p95Ms)}` : ""}` : "—"}`,
+        ``
+      );
+      if (Array.isArray(evalData.criteriaSummary) && evalData.criteriaSummary.length > 0) {
+        lines.push(
+          `| Evaluation Criterion | Score | Checks Scored |`,
+          `|---|---|---|`,
+          ...evalData.criteriaSummary.map(
+            (c) =>
+              `| **${escapeMarkdownCell(c.label || c.criterionKey)}** | ${c.score !== null && c.score !== undefined ? fmtPct(c.score) : "—"} | ${c.applicable > 0 ? `${c.scored}/${c.applicable}` : "Not checked"} |`
+          ),
+          ``
+        );
+      }
+    }
+  }
+
+  if (sections.trendsHistory) {
+    lines.push(
+      `---`,
+      ``,
+      `## ${REPORT_COPY.sectionTitles.history.en}`,
+      ``,
+      `| Run ID | Suite | Status | Pass / Fail | Coverage | Duration | Commit |`,
+      `|---|---|---|---|---|---|---|`,
+      ...(historyRuns.length > 0
+        ? historyRuns.slice(0, 8).map(
+            (run) =>
+              `| \`${escapeMarkdownCell(run.shortId || run.id || "—")}\` | ${escapeMarkdownCell(String(run.type || "—").toUpperCase())} | ${escapeMarkdownCell(translateHistoryStatus(run.status))} | ${run.passed ?? 0} / ${run.failed ?? 0} | ${fmtPct(run.coveragePct)} | ${escapeMarkdownCell(formatSuiteDuration(run.durationMs))} | \`${escapeMarkdownCell(run.commitSha || "N/A")}\` |`
+          )
+        : [`| *No runs recorded* | — | — | — | — | — | — |`]),
+      ``
+    );
+  }
+
+  lines.push(
+    `---`,
+    ``,
+    `## ${REPORT_COPY.sectionTitles.caveats.en}`,
+    ``,
+    `- NOT RUN layers (0 executed tests) and untested AST APIs indicate unverified scope rather than 0% test failures.`,
+    `- Metrics reflect the selected snapshot state; re-run missing suites before final release sign-off.`
+  );
+
+  return nfc(lines.join("\n"));
+}
+
+/**
+ * Builds structured schemaVersion "2.0" JSON report payload with full Page-1 diagram parity.
+ */
+export function buildFilteredJsonPayload(
+  vm,
+  sectionsOrOptions = DEFAULT_EXPORT_SECTIONS,
+  maybeOptions = {}
+) {
+  const { sections, options } = resolveSectionsAndOptions(sectionsOrOptions, maybeOptions);
+  const lang = options.language;
+  const model = buildReportMetricsModel(vm);
+  const bullets = buildExecutiveBullets(vm, model);
+  const {
+    layers,
+    execution,
+    coverage,
+    health,
+    qualityGate,
+    pyramid,
+    varianceItems,
+    weightedContributions,
+    trendSeries,
+    matrixRows,
+    failureDistribution,
+    actionPriorityCounts,
+    actionPillarCounts,
+    featureDurations,
+    aiTrustworthiness,
+  } = model;
+
+  const showFeatureDurations = Boolean(
+    sections.featureDurations ?? (sections.pyramidPillars || sections.trendsHistory)
+  );
+  const showAiTrustworthiness = Boolean(
+    sections.aiTrustworthiness ??
+      (sections.pyramidPillars ||
+        sections.traceMatrix ||
+        sections.actionCenter ||
+        sections.trendsHistory)
+  );
+
+  const prioritizedMatrix = sortMatrixRowsByRisk(matrixRows).map((r) => {
+    const diag = resolveDisplayRootCause(r);
+    if (
+      diag.suspectLayer !== (r.rootCause?.suspectLayer || "none") ||
+      diag.summary !== (r.rootCause?.summary || "—")
+    ) {
+      return {
+        ...r,
+        rootCause: {
+          ...(r.rootCause || {}),
+          suspectLayer: diag.suspectLayer,
+          summary: diag.summary,
+        },
+      };
+    }
+    return r;
+  });
+  const unitLowCoverageHotspots =
+    layers.unit.lowCoverageHotspots || layers.unit.lowCoverageItems || [];
+  const totalExec = Math.max(0, execution.total);
+
+  const payload = {
+    reportMeta: {
+      schemaVersion: "2.0",
+      generator: "CovAI Unified Quality Analytics",
+      language: lang,
+      exportedAt: new Date().toISOString(),
+      projectName: nfc(vm?.context?.projectName || "Project"),
+      branch: nfc(vm?.context?.branch || "main"),
+      snapshotId: vm?.context?.snapshotId || null,
+      snapshotLabel: vm?.context?.snapshotLabel ? nfc(vm.context.snapshotLabel) : null,
+      qualityGateStatus: qualityGate?.status || "UNVERIFIED",
+    },
+    context: vm?.context,
+  };
+
+  if (sections.executive) {
+    payload.executiveSummary = {
+      verdict: translateGateStatus(qualityGate.status, qualityGate.label),
+      bullets,
+    };
+    payload.qualityGate = vm?.qualityGate;
+    payload.health = health;
+    payload.execution = execution;
+    payload.coverage = coverage;
+    payload.ai = vm?.ai;
+  }
+
+  if (sections.pyramidPillars) {
+    payload.pyramid = vm?.pyramid;
+    payload.pillars = vm?.pillars;
+    payload.layerDefinitions = {
+      unit: {
+        ...LAYER_GUIDES.unit,
+        state: layers.unit.state,
+        framework: layers.unit.framework,
+        metrics: {
+          totalTests: layers.unit.totalTests,
+          passedTests: layers.unit.passedTests,
+          failedTests: layers.unit.failedTests,
+          skippedTests: layers.unit.skippedTests,
+          passRate: layers.unit.passRate,
+          durationMs: layers.unit.durationMs,
+          avgDurationMs: layers.unit.avgDurationMs,
+          avgTestDurationMs: layers.unit.avgTestDurationMs,
+          coverage: layers.unit.coverage,
+        },
+      },
+      integration: {
+        ...LAYER_GUIDES.integration,
+        state: layers.integration.state,
+        framework: layers.integration.framework,
+        metrics: {
+          totalTests: layers.integration.totalTests,
+          passedTests: layers.integration.passedTests,
+          failedTests: layers.integration.failedTests,
+          skippedTests: layers.integration.skippedTests,
+          passRate: layers.integration.passRate,
+          durationMs: layers.integration.durationMs,
+          avgDurationMs: layers.integration.avgDurationMs,
+          avgEndpointLatencyMs: layers.integration.avgEndpointLatencyMs,
+          coverage: layers.integration.coverage,
+        },
+      },
+      system: {
+        ...LAYER_GUIDES.system,
+        state: layers.system.state,
+        framework: layers.system.framework,
+        metrics: {
+          totalTests: layers.system.totalTests,
+          passedTests: layers.system.passedTests,
+          failedTests: layers.system.failedTests,
+          skippedTests: layers.system.skippedTests,
+          flakyTests: layers.system.flakyTests,
+          passRate: layers.system.passRate,
+          durationMs: layers.system.durationMs,
+          avgDurationMs: layers.system.avgDurationMs,
+          avgTestDurationMs: layers.system.avgTestDurationMs,
+          coverage: layers.system.coverage,
+        },
+      },
+    };
+    payload.coverageSummary = {
+      weights: UNIFIED_DASHBOARD_CONFIG.weights,
+      weightedContributions,
+      overall: coverage.overall,
+      varianceVsGate: varianceItems,
+    };
+  }
+
+  payload.coverageDiagrams = {
+    tierBarComparison: [
+      {
+        tier: "unit",
+        state: layers.unit.state,
+        totalTests: layers.unit.totalTests,
+        passedTests: layers.unit.passedTests,
+        failedTests: layers.unit.failedTests,
+        skippedTests: layers.unit.skippedTests,
+        passRate: layers.unit.passRate,
+        durationMs: layers.unit.durationMs,
+        coverage: coverage.codePct,
+        target: UNIFIED_DASHBOARD_CONFIG.qualityGate.coverageThresholds.unitLinesPct,
+      },
+      {
+        tier: "integration",
+        state: layers.integration.state,
+        totalTests: layers.integration.totalTests,
+        passedTests: layers.integration.passedTests,
+        failedTests: layers.integration.failedTests,
+        skippedTests: layers.integration.skippedTests,
+        passRate: layers.integration.passRate,
+        durationMs: layers.integration.durationMs,
+        avgEndpointLatencyMs: layers.integration.avgEndpointLatencyMs,
+        coverage: coverage.apiPct,
+        target: 80,
+      },
+      {
+        tier: "system",
+        state: layers.system.state,
+        totalTests: layers.system.totalTests,
+        passedTests: layers.system.passedTests,
+        failedTests: layers.system.failedTests,
+        skippedTests: layers.system.skippedTests,
+        passRate: layers.system.passRate,
+        durationMs: layers.system.durationMs,
+        coverageAvailable: layers.system.coverage.coverageAvailable,
+        coverage: layers.system.coverage.coverageAvailable ? coverage.flowPct : null,
+        target: 80,
+      },
+    ],
+    tierOutcomeDonut: {
+      total: execution.total,
+      passed: execution.passed,
+      failed: execution.failed,
+      skipped: execution.skipped,
+      flaky: execution.flaky,
+      passRate: execution.passRate,
+      uncoveredApis: execution.uncoveredApis,
+      tiers: [
+        {
+          tier: "unit",
+          state: layers.unit.state,
+          total: layers.unit.totalTests,
+          passed: layers.unit.passedTests,
+          failed: layers.unit.failedTests,
+          skipped: layers.unit.skippedTests,
+          sharePct: totalExec > 0 ? Number(((layers.unit.totalTests / totalExec) * 100).toFixed(1)) : 0,
+        },
+        {
+          tier: "integration",
+          state: layers.integration.state,
+          total: layers.integration.totalTests,
+          passed: layers.integration.passedTests,
+          failed: layers.integration.failedTests,
+          skipped: layers.integration.skippedTests,
+          uncoveredApis: layers.integration.coverage.uncoveredApis,
+          sharePct: totalExec > 0 ? Number(((layers.integration.totalTests / totalExec) * 100).toFixed(1)) : 0,
+        },
+        {
+          tier: "system",
+          state: layers.system.state,
+          total: layers.system.totalTests,
+          passed: layers.system.passedTests,
+          failed: layers.system.failedTests,
+          skipped: layers.system.skippedTests,
+          flaky: layers.system.flakyTests,
+          sharePct: totalExec > 0 ? Number(((layers.system.totalTests / totalExec) * 100).toFixed(1)) : 0,
+        },
+      ],
+    },
+    coveragePassRateTrend: {
+      mode: trendSeries.length >= 2 ? "trend" : "baseline",
+      seriesCount: trendSeries.length,
+      series: trendSeries,
+      variance: varianceItems,
+      weightedContributions,
+    },
+    moduleTierHeatmap: {
+      mode: prioritizedMatrix.length > 0 ? "heatmap" : "readiness",
+      totalRows: prioritizedMatrix.length,
+      page1RowsShown: Math.min(6, prioritizedMatrix.length),
+      rows: prioritizedMatrix,
+      unitLowCoverageItems: unitLowCoverageHotspots,
+      apiBreakdown: {
+        coveredApis: layers.integration.coverage.coveredApis,
+        failedApis: layers.integration.coverage.failedApis,
+        uncoveredApis: layers.integration.coverage.uncoveredApis,
+        totalApis: layers.integration.coverage.totalApis,
+      },
+    },
+    // Backward-compatible keys preserved for downstream consumers
+    coverageVsTargets: [
+      { metric: "unitLines", actual: coverage.codePct, passRate: layers.unit.passRate, target: 70, state: layers.unit.state },
+      { metric: "unitBranches", actual: coverage.branchPct, passRate: null, target: 75, state: layers.unit.state },
+      { metric: "apiEndpoints", actual: coverage.apiPct, passRate: layers.integration.passRate, target: 80, state: layers.integration.state },
+      { metric: "systemFlows", actual: layers.system.coverage.coverageAvailable ? coverage.flowPct : null, coverageAvailable: layers.system.coverage.coverageAvailable, passRate: layers.system.passRate, target: 80, state: layers.system.state },
+    ],
+    pyramidAndOutcomes: {
+      shape: pyramid.shape,
+      layers: [
+        { pillar: "unit", state: layers.unit.state, total: layers.unit.totalTests, passed: layers.unit.passedTests, failed: layers.unit.failedTests, skipped: layers.unit.skippedTests },
+        { pillar: "integration", state: layers.integration.state, total: layers.integration.totalTests, passed: layers.integration.passedTests, failed: layers.integration.failedTests, skipped: layers.integration.skippedTests, uncoveredApis: layers.integration.coverage.uncoveredApis },
+        { pillar: "system", state: layers.system.state, total: layers.system.totalTests, passed: layers.system.passedTests, failed: layers.system.failedTests, skipped: layers.system.skippedTests, flaky: layers.system.flakyTests },
+      ],
+    },
+    trendOrVariance: {
+      mode: trendSeries.length >= 2 ? "trend" : "variance",
+      seriesCount: trendSeries.length,
+      series: trendSeries,
+      variance: varianceItems,
+      weightedContributions,
+    },
+    moduleOrHotspotGaps: {
+      mode: matrixRows.length > 0 ? "matrix" : "hotspots",
+      matrixRowCount: matrixRows.length,
+      unitLowCoverageItems: unitLowCoverageHotspots,
+      apiBreakdown: {
+        coveredApis: layers.integration.coverage.coveredApis,
+        failedApis: layers.integration.coverage.failedApis,
+        uncoveredApis: layers.integration.coverage.uncoveredApis,
+        totalApis: layers.integration.coverage.totalApis,
+      },
+    },
+    failureDistributionAndActions: {
+      totalExecutedTests: execution.total,
+      failureDistribution,
+      actionPriorityCounts,
+      actionPillarCounts,
+    },
+  };
+
+  if (sections.traceMatrix) {
+    payload.matrix = vm?.matrix;
+  }
+  if (sections.actionCenter) {
+    payload.actions = vm?.actions;
+  }
+  if (sections.trendsHistory) {
+    payload.trend = vm?.trend;
+    payload.history = vm?.history;
+  }
+  if (showFeatureDurations) {
+    payload.featureDurations = featureDurations;
+  }
+  if (showAiTrustworthiness) {
+    payload.aiTrustworthiness = aiTrustworthiness;
+  }
+
+  payload.methodologyAndCaveats = METHODOLOGY_ITEMS;
+
+  return payload;
+}
+
+/**
+ * Generates A4 print-ready HTML via hidden iframe, awaits font/layout settle, and opens Print/Save PDF.
+ */
+export function exportUnifiedDashboardPdf(
+  vm,
+  sectionsOrOptions = DEFAULT_EXPORT_SECTIONS,
+  maybeOptions = {}
+) {
+  const html = generatePdfHtmlReport(vm, sectionsOrOptions, maybeOptions);
 
   const iframe = document.createElement("iframe");
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.tabIndex = -1;
   iframe.style.position = "fixed";
   iframe.style.right = "0";
   iframe.style.bottom = "0";
@@ -814,8 +2254,9 @@ export function exportUnifiedDashboardPdf(vm, sections = DEFAULT_EXPORT_SECTIONS
   iframe.style.border = "0";
   document.body.appendChild(iframe);
 
-  const doc = iframe.contentWindow?.document;
-  if (!doc) {
+  const win = iframe.contentWindow;
+  const doc = win?.document;
+  if (!doc || !win) {
     document.body.removeChild(iframe);
     throw new Error("Could not initialize PDF print frame.");
   }
@@ -824,18 +2265,51 @@ export function exportUnifiedDashboardPdf(vm, sections = DEFAULT_EXPORT_SECTIONS
   doc.write(html);
   doc.close();
 
-  const triggerPrint = () => {
-    try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } finally {
-      setTimeout(() => {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 1500);
+  let cleaned = false;
+  let cleanupTimer = null;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    if (cleanupTimer !== null) {
+      clearTimeout(cleanupTimer);
+      cleanupTimer = null;
+    }
+    win?.removeEventListener?.("afterprint", cleanup);
+    if (typeof window !== "undefined") {
+      window.removeEventListener?.("afterprint", cleanup);
+    }
+    if (iframe.parentNode) {
+      iframe.parentNode.removeChild(iframe);
     }
   };
 
-  setTimeout(triggerPrint, 120);
+  win.addEventListener?.("afterprint", cleanup);
+  if (typeof window !== "undefined") {
+    window.addEventListener?.("afterprint", cleanup);
+  }
+  cleanupTimer = setTimeout(cleanup, 60000);
+  cleanupTimer?.unref?.();
+
+  const triggerPrint = () => {
+    try {
+      win.focus?.();
+      win.print?.();
+    } catch (err) {
+      cleanup();
+      throw err;
+    }
+  };
+
+  const waitFonts = doc.fonts?.ready
+    ? Promise.race([doc.fonts.ready, new Promise((resolve) => setTimeout(resolve, 350))])
+    : Promise.resolve();
+
+  waitFonts.then(() => {
+    const raf = win.requestAnimationFrame || ((cb) => setTimeout(cb, 16));
+    raf(() => raf(triggerPrint));
+  });
+
+  return true;
 }
 
 /**
@@ -870,11 +2344,14 @@ export function buildDashboardAiAnalysisPrompt(vm) {
 
   const lowCovFiles = (pillars.unit?.lowCoverageItems || [])
     .slice(0, 5)
-    .map((item) => `- ${item.label || item.path || item.name}: ${item.value ?? item.coverage ?? "—"}`);
+    .map((item) => `- ${item.label || item.path || item.name}: ${item.value ?? item.coverage ?? item.branchesPct ?? "—"}`);
 
   const topActions = (actions.items || [])
     .slice(0, 5)
-    .map((a) => `- [${a.priority}] (${a.pillar}) ${a.title} -> ${a.targetName}: ${a.description}`);
+    .map(
+      (a) =>
+        `- [${a?.priority || "INFO"}] (${a?.pillar || "general"}) ${a?.title || "Action"} -> ${a?.targetName || "N/A"}: ${a?.description || a?.ctaLabel || "Investigate issue"}`
+    );
 
   return [
     `Analyze the Unified Quality Dashboard for project "${context.projectName || "Project"}" (branch: ${context.branch || "main"}, snapshot: ${context.snapshotLabel || context.snapshotId || "active"}).`,
@@ -882,8 +2359,8 @@ export function buildDashboardAiAnalysisPrompt(vm) {
     `Current Metrics:`,
     `- Quality Gate: ${qualityGate.label || qualityGate.status || "PENDING"}`,
     `- Health Score: ${health.score ?? "—"}/100 (Grade ${health.grade ?? "—"})`,
-    `- Test Execution: ${execution.total ?? 0} total (${execution.passed ?? 0} passed, ${execution.failed ?? 0} failed, ${execution.skipped ?? 0} skipped, pass rate ${execution.passRate ?? 0}%)`,
-    `- Coverage Index: Overall ${fmtPct(coverage.overall)} | Unit Lines ${fmtPct(coverage.codePct)} (Branches ${fmtPct(coverage.branchPct)}) | Integration API ${fmtPct(coverage.apiPct)} (Uncovered APIs: ${execution.uncoveredApis ?? 0}) | System Flow ${fmtPct(coverage.flowPct)}`,
+    `- Test Execution: ${execution.total ?? 0} total (${execution.passRate ?? 0}% pass rate: ${execution.passed ?? 0} passed, ${execution.failed ?? 0} failed, ${execution.skipped ?? 0} skipped)`,
+    `- Coverage Index: Overall ${fmtPct(coverage.overall)} | Unit Lines ${fmtPct(coverage.codePct)} (Branches ${fmtPct(coverage.branchPct)}) | Integration API ${fmtPct(coverage.apiPct)} (Uncovered APIs: ${execution.uncoveredApis ?? 0}) | System Flow ${pillars.system?.totalTests > 0 && pillars.system?.coverageAvailable === false ? "Pending" : fmtPct(coverage.flowPct)}`,
     `- Testing Pyramid: ${pyramid.badgeTitle || pyramid.shape || "N/A"}${pyramid.warning ? ` (${pyramid.warning})` : ""}`,
     ``,
     failingModules.length > 0 ? `Failing Modules:\n${failingModules.join("\n")}` : `Failing Modules: None recorded.`,
@@ -897,26 +2374,36 @@ export function buildDashboardAiAnalysisPrompt(vm) {
 }
 
 /**
- * Export full or partial dashboard as formatted Markdown or JSON file.
+ * Export full or partial dashboard as HTML, Markdown, or JSON file.
  */
 export function exportUnifiedDashboardReport(
   vm,
   format = "markdown",
-  sections = DEFAULT_EXPORT_SECTIONS
+  sectionsOrOptions = DEFAULT_EXPORT_SECTIONS,
+  maybeOptions = {}
 ) {
+  const { sections, options } = resolveSectionsAndOptions(sectionsOrOptions, maybeOptions);
   const snapshotSlug = (vm?.context?.snapshotId || "snapshot").slice(0, 8);
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const fmt = String(format || "markdown").toLowerCase();
 
-  if (format === "json") {
+  if (fmt === "json") {
     const filename = `covai-quality-report-${snapshotSlug}-${timestamp}.json`;
-    const jsonStr = JSON.stringify(buildFilteredJsonPayload(vm, sections), null, 2);
-    downloadBlob(jsonStr, filename, "application/json");
+    const jsonStr = JSON.stringify(buildFilteredJsonPayload(vm, sections, options), null, 2);
+    downloadBlob(jsonStr, filename, "application/json;charset=utf-8");
+    return filename;
+  }
+
+  if (fmt === "html") {
+    const filename = `covai-quality-report-${snapshotSlug}-${timestamp}.html`;
+    const htmlStr = generateHtmlReport(vm, sections, { ...options, printMode: false });
+    downloadBlob(htmlStr, filename, "text/html;charset=utf-8");
     return filename;
   }
 
   const filename = `covai-quality-report-${snapshotSlug}-${timestamp}.md`;
-  const markdownStr = generateMarkdownReport(vm, sections);
-  downloadBlob(markdownStr, filename, "text/markdown");
+  const markdownStr = generateMarkdownReport(vm, sections, options);
+  downloadBlob(markdownStr, filename, "text/markdown;charset=utf-8");
   return filename;
 }
 
