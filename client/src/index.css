@@ -219,6 +219,14 @@ body {
     color 150ms ease;
 }
 
+/* Disable transitions during programmatic theme flips so palette tokens update instantaneously */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
 /* Developer layout container */
 .ide-root {
   overflow: hidden;

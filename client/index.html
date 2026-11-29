@@ -66,6 +66,31 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("covai_theme") || "dark";
+          var resolved =
+            saved === "system"
+              ? window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light"
+              : saved === "light"
+                ? "light"
+                : "dark";
+          var root = document.documentElement;
+          root.setAttribute("data-theme", resolved);
+          root.classList.toggle("dark", resolved === "dark");
+          root.style.colorScheme = resolved;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute("content", resolved === "light" ? "#f8fafc" : "#07080a");
+          }
+        } catch (err) {
+          console.error("[CovAI] Failed to initialize theme:", err);
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

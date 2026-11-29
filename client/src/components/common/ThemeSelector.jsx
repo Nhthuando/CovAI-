@@ -11,19 +11,20 @@ export function ThemeSelector({ className = "", compact = false }) {
   ];
 
   if (compact) {
-    // Quick single-button cycle: light -> dark -> system
-    const nextTheme =
-      theme === "light" ? "dark" : theme === "dark" ? "system" : "light";
-    const ActiveIcon =
-      resolvedTheme === "light" ? Sun : theme === "system" ? Monitor : Moon;
+    // Direct 1-click toggle between light and dark based on the active resolved theme
+    const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
+    const ActiveIcon = resolvedTheme === "light" ? Sun : Moon;
+    const actionLabel =
+      nextTheme === "light" ? "Switch to light mode" : "Switch to dark mode";
 
     return (
       <button
         type="button"
         onClick={() => setTheme(nextTheme)}
-        title={`Theme: ${theme} (Click to switch to ${nextTheme})`}
-        aria-label={`Current theme is ${theme}. Switch to ${nextTheme}`}
-        className={`w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] cursor-pointer ${className}`}
+        title={actionLabel}
+        aria-label={actionLabel}
+        aria-pressed={resolvedTheme === "light"}
+        className={`w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] cursor-pointer ${className}`}
       >
         <ActiveIcon className="w-4 h-4" />
       </button>

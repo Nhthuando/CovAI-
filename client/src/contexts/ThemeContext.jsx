@@ -1,56 +1,98 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+
+const VALID_THEMES = new Set(["light", "dark", "system"]);
+
+function readSavedTheme() {
+  if (typeof window === "undefined") return "dark";
+  try {
+    const saved = localStorage.getItem("covai_theme");
+    return VALID_THEMES.has(saved) ? saved : "dark";
+  } catch (err) {
+    console.error("[ThemeContext] Failed to read saved theme:", err);
+    return "dark";
+  }
+}
+
+function resolveThemeValue(themeValue) {
+  if (themeValue === "system") {
+    if (typeof window === "undefined") return "dark";
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  }
+  return themeValue === "light" ? "light" : "dark";
+}
+
+function applyThemeToDom(resolved, { disableTransitions = false } = {}) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+
+  if (disableTransitions) {
+    root.classList.add("theme-switching");
+  }
+
+  root.setAttribute("data-theme", resolved);
+  root.classList.toggle("dark", resolved === "dark");
+  root.style.colorScheme = resolved;
+
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute(
+      "content",
+      resolved === "light" ? "#f8fafc" : "#07080a",
+    );
+  }
+
+  if (disableTransitions) {
+    // Force style recalc so all CSS custom properties repaint synchronously before re-enabling transitions
+    void root.offsetHeight;
+    window.requestAnimationFrame(() => {
+      root.classList.remove("theme-switching");
+    });
+  }
+}
 
 const ThemeContext = createContext({
-  theme: "system",
+  theme: "dark",
   setTheme: () => {},
   resolvedTheme: "dark",
 });
 
 export function ThemeProvider({ children }) {
-  const [theme, setThemeState] = useState(() => {
-    return localStorage.getItem("covai_theme") || "dark";
-  });
+  const [theme, setThemeState] = useState(readSavedTheme);
+  const [resolvedTheme, setResolvedTheme] = useState(() =>
+    resolveThemeValue(readSavedTheme()),
+  );
 
-  const [resolvedTheme, setResolvedTheme] = useState(() => {
-    if (typeof window === "undefined") return "dark";
-    const saved = localStorage.getItem("covai_theme") || "dark";
-    if (saved === "system") {
-      return window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light";
+  const setTheme = useCallback((newTheme) => {
+    const next = VALID_THEMES.has(newTheme) ? newTheme : "dark";
+    const resolved = resolveThemeValue(next);
+
+    // Apply DOM theme attributes synchronously so the color palette switches instantly on click
+    applyThemeToDom(resolved, { disableTransitions: true });
+
+    try {
+      localStorage.setItem("covai_theme", next);
+    } catch (err) {
+      console.error("[ThemeContext] Failed to persist theme:", err);
     }
-    return saved;
-  });
 
-  const setTheme = (newTheme) => {
-    setThemeState(newTheme);
-    localStorage.setItem("covai_theme", newTheme);
-  };
+    setThemeState(next);
+    setResolvedTheme(resolved);
+  }, []);
 
   useEffect(() => {
-    const root = document.documentElement;
-
-    const updateResolvedTheme = () => {
-      let current = theme;
-      if (theme === "system") {
-        current = window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light";
-      }
-      setResolvedTheme(current);
-      root.setAttribute("data-theme", current);
-      if (current === "dark") {
-        root.classList.add("dark");
-      } else {
-        root.classList.remove("dark");
-      }
+    const syncTheme = (disableTransitions = false) => {
+      const current = resolveThemeValue(theme);
+      applyThemeToDom(current, { disableTransitions });
+      setResolvedTheme((prev) => (prev === current ? prev : current));
     };
 
-    updateResolvedTheme();
+    syncTheme(false);
 
     if (theme === "system") {
       const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-      const handler = () => updateResolvedTheme();
+      const handler = () => syncTheme(true);
       mediaQuery.addEventListener("change", handler);
       return () => mediaQuery.removeEventListener("change", handler);
     }
