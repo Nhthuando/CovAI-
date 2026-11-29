@@ -1,0 +1,78 @@
+@startuml CovAI_Use_Case_Overview_v2
+title CovAI Use Case Overview
+caption System-level use cases derived from the current client/server implementation
+left to right direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+skinparam packageStyle rectangle
+
+actor "Developer / QA Engineer" as User
+actor "AI Engineer / Domain Expert" as Expert
+actor "GitHub" as GitHub <<external>>
+actor "Gemini API" as Gemini <<external>>
+actor "Docker Runtime" as Docker <<external>>
+actor "Target Chatbot" as Chatbot <<external>>
+actor "Email / SMTP" as SMTP <<external>>
+
+rectangle "CovAI System" {
+  package "Identity & project workspace" {
+    usecase "Authenticate and\nmanage account" as UC1
+    usecase "Manage projects,\nmembers and snapshots" as UC2
+    usecase "Import ZIP / GitHub\nsource and version history" as UC3
+    usecase "Explore, edit and\ncollaborate on code" as UC4
+  }
+  package "Software quality engineering" {
+    usecase "Run quality analysis" as UC5
+    usecase "Inspect coverage,\nCFG and complexity" as UC6
+    usecase "Generate, repair,\nreview and apply AI tests" as UC7
+    usecase "Run system tests and\nmeasure evidence" as UC8
+  }
+  package "Chatbot trustworthiness" {
+    usecase "Configure evaluation\nprofile and target" as UC9
+    usecase "Generate benchmark\nscenarios" as UC10
+    usecase "Run chatbot evaluation\nand collect traces" as UC11
+    usecase "Review scores, evidence,\nrisk and improvement" as UC12
+  }
+  package "Communication & outputs" {
+    usecase "View live progress and\nnotifications" as UC13
+    usecase "View, compare and\nexport reports" as UC14
+  }
+}
+
+User --> UC1
+User --> UC2
+User --> UC3
+User --> UC4
+User --> UC5
+User --> UC6
+User --> UC7
+User --> UC8
+User --> UC13
+User --> UC14
+Expert --> UC9
+Expert --> UC10
+Expert --> UC11
+Expert --> UC12
+GitHub --> UC3 : OAuth / repository / webhook
+Gemini --> UC7 : test generation / repair
+Gemini --> UC11 : model-assisted judging
+Docker --> UC5 : isolated test execution
+Docker --> UC8 : AUT / system runtime
+Chatbot --> UC11 : evaluation requests / traces
+SMTP --> UC13 : email delivery
+UC2 ..> UC1 : <<include>>
+UC5 ..> UC3 : <<include>>
+UC6 ..> UC5 : <<extend>>
+UC7 ..> UC5 : <<extend>>
+UC8 ..> UC3 : <<include>>
+UC11 ..> UC9 : <<include>>
+UC11 ..> UC10 : <<include>>
+UC12 ..> UC11 : <<include>>
+UC13 ..> UC5 : <<include>>
+UC13 ..> UC8 : <<include>>
+UC14 ..> UC6 : <<include>>
+UC14 ..> UC12 : <<include>>
+@enduml

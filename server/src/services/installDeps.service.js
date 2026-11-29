@@ -13,7 +13,11 @@ import {
 import { saveJobOutput, appendJobOutput } from "./jobOutput.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
-import { ensureWorkspaceNodeModulesLinked } from "./dependencyResolution.service.js";
+import {
+  ensureWorkspaceNodeModulesLinked,
+  detachNodeModulesLinksForWrite,
+  publishInstalledNodeModulesAtomically,
+} from "./dependencyResolution.service.js";
 import { currentProjectOperation } from "./projectOperationWorkspace.service.js";
 import { dockerRunner } from "./dockerRunner.service.js";
 
@@ -258,6 +262,12 @@ export const processInstallDepsJob = async (jobId) => {
     );
   }
 
+  // Detach any borrowed junctions before running npm install so parallel jobs never mutate canonical node_modules in-place
+  for (const sub of ["", "server", "backend", "api", "client"]) {
+    detachNodeModulesLinksForWrite(sub ? path.join(resolvedRootDir, sub) : resolvedRootDir);
+  }
+  detachNodeModulesLinksForWrite(installTargetDir);
+
   // ── Initialize output ─────────────────────────────────────────────────
   await saveJobOutput(jobId, { stdout: "", stderr: "" }).catch(() => {});
   await updateJobProgress(jobId, 10);
@@ -306,17 +316,12 @@ export const processInstallDepsJob = async (jobId) => {
         if (kind === "success") {
           if (
             origRootDir &&
-            path.resolve(origRootDir) !== path.resolve(resolvedRootDir) &&
-            fs.existsSync(path.join(resolvedRootDir, "node_modules")) &&
-            !fs.existsSync(path.join(origRootDir, "node_modules"))
+            path.resolve(origRootDir) !== path.resolve(resolvedRootDir)
           ) {
-            try {
-              fs.cpSync(
-                path.join(resolvedRootDir, "node_modules"),
-                path.join(origRootDir, "node_modules"),
-                { recursive: true },
-              );
-            } catch (_) {}
+            publishInstalledNodeModulesAtomically(
+              path.join(resolvedRootDir, "node_modules"),
+              path.join(origRootDir, "node_modules"),
+            );
           }
           await updateJobProgress(jobId, 100);
           await addJobLog(jobId, "INFO", "npm install completed successfully.");

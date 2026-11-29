@@ -562,6 +562,26 @@ export const runCoverageByType = async (req, res) => {
             (t) => typeof t === "string" && t.trim(),
           )
         : [];
+      const selectedScenarioIds = Array.isArray(req.body?.selectedScenarioIds)
+        ? req.body.selectedScenarioIds
+            .filter((id) => typeof id === "string" && id.trim())
+            .map((id) => id.trim())
+        : [];
+      const selectionMode = req.body?.selectionMode === "selected"
+        ? "selected"
+        : "full";
+      if (
+        selectionMode === "selected" &&
+        targetFiles.length === 0 &&
+        targetTestNames.length === 0 &&
+        selectedScenarioIds.length === 0
+      ) {
+        return res.status(400).json({
+          success: false,
+          code: "NO_UNIT_TEST_SELECTED",
+          message: "Select at least one unit test scenario before running.",
+        });
+      }
       const draftTests = Array.isArray(req.body?.draftTests)
         ? req.body.draftTests
             .filter(
@@ -657,6 +677,8 @@ export const runCoverageByType = async (req, res) => {
             useHermeticMock,
             targetFiles,
             targetTestNames,
+            selectedScenarioIds,
+            selectionMode,
             draftTests,
           });
           await addJobToQueue("RUN_TESTS", job.id, {
@@ -664,6 +686,8 @@ export const runCoverageByType = async (req, res) => {
             useHermeticMock,
             targetFiles,
             targetTestNames,
+            selectedScenarioIds,
+            selectionMode,
           });
         } else {
           job = activeUnitJob;
@@ -685,6 +709,8 @@ export const runCoverageByType = async (req, res) => {
           useHermeticMock,
           targetFiles,
           targetTestNames,
+          selectedScenarioIds,
+          selectionMode,
           draftTests,
         });
         await addJobToQueue("RUN_TESTS", job.id, {
@@ -692,6 +718,8 @@ export const runCoverageByType = async (req, res) => {
           useHermeticMock,
           targetFiles,
           targetTestNames,
+          selectedScenarioIds,
+          selectionMode,
         });
       }
       jobs = [job];
@@ -747,6 +775,7 @@ export const runCoverageByType = async (req, res) => {
             payloadJson: supertestPayload,
           });
           await addJobToQueue("SUPERTEST_COVERAGE", job.id, supertestPayload);
+          invalidateEndpointCache(snapshotId);
           jobs = [job];
         } else {
           const installJob = await createInstallDepsJob({
@@ -761,6 +790,7 @@ export const runCoverageByType = async (req, res) => {
             payloadJson: supertestPayload,
           });
           await addSupertestCoveragePipeline(installJob.id, job.id);
+          invalidateEndpointCache(snapshotId);
           jobs = [installJob, job];
         }
       } else {

@@ -311,6 +311,8 @@ export const createRunTestsJob = ({
   verifyPublishedUnitTests = false,
   targetFiles = [],
   targetTestNames = [],
+  selectedScenarioIds = [],
+  selectionMode = "full",
   draftTests = [],
 }) => {
   const normalizedFramework =
@@ -332,6 +334,8 @@ export const createRunTestsJob = ({
       ...(verifyPublishedUnitTests ? { verifyPublishedUnitTests: true } : {}),
       ...(Array.isArray(targetFiles) && targetFiles.length > 0 ? { targetFiles } : {}),
       ...(Array.isArray(targetTestNames) && targetTestNames.length > 0 ? { targetTestNames } : {}),
+      ...(Array.isArray(selectedScenarioIds) ? { selectedScenarioIds } : {}),
+      ...(selectionMode === "selected" ? { selectionMode: "selected" } : {}),
       ...(Array.isArray(draftTests) && draftTests.length > 0 ? { draftTests } : {}),
       useHermeticMock: useHermeticMock !== false,
     },

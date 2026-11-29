@@ -1,0 +1,38 @@
+@startuml CovAI_DFD_Level1_v2
+title CovAI DFD Level 1
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+left to right direction
+actor User
+rectangle "External systems" as External
+rectangle "P1.0 Access & workspace" as P1
+rectangle "P2.0 Project intake" as P2
+rectangle "P3.0 Quality analysis" as P3
+rectangle "P4.0 AI test assistance" as P4
+rectangle "P5.0 Chatbot evaluation" as P5
+rectangle "P6.0 Reporting & realtime" as P6
+database "D1 Identity" as D1
+database "D2 Projects / snapshots" as D2
+database "D3 Jobs / quality evidence" as D3
+database "D4 AI evaluation" as D4
+User --> P1
+User --> P2
+External --> P2
+P1 --> D1
+P2 --> D2
+P2 --> P3
+P3 --> D3
+P3 --> P4
+P4 --> D3
+P2 --> P5
+External --> P5
+P5 --> D4
+P1 --> P6
+P3 --> P6
+P4 --> P6
+P5 --> P6
+P6 --> User
+@enduml

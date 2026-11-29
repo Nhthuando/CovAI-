@@ -1,0 +1,29 @@
+@startuml CovAI_BFD_v2
+title CovAI Business Function Decomposition
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+top to bottom direction
+rectangle "F0 CovAI platform" as F0
+rectangle "F1 Identity & access" as F1
+rectangle "F2 Project lifecycle" as F2
+rectangle "F3 Quality analysis" as F3
+rectangle "F4 AI test assistance" as F4
+rectangle "F5 System testing" as F5
+rectangle "F6 Chatbot evaluation" as F6
+rectangle "F7 Reporting & realtime" as F7
+F0 --> F1
+F0 --> F2
+F0 --> F3
+F0 --> F4
+F0 --> F5
+F0 --> F6
+F1 --> F7
+F2 --> F7
+F3 --> F7
+F4 --> F7
+F5 --> F7
+F6 --> F7
+@enduml

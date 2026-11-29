@@ -2577,7 +2577,8 @@ export const verifyAndRefineUnitTestDraft = async ({
       bestEval.uncoveredFns.length > 0 ||
       bestEval.linesPct < 100 ||
       bestEval.branchesPct < 100 ||
-      bestEval.funcsPct < 100;
+      bestEval.funcsPct < 100 ||
+      bestEval.stmtsPct < 100;
     if (!needsPassFix && !needsCovFill) break;
 
     const refinePrompt = [
@@ -2721,7 +2722,9 @@ export const verifyAndRefineUnitTestDraft = async ({
         bestEval.failedTests === 0 &&
         bestEval.passedTests > 0 &&
         bestEval.linesPct >= 100 &&
-        bestEval.funcsPct >= 100
+        bestEval.funcsPct >= 100 &&
+        bestEval.branchesPct >= 100 &&
+        bestEval.stmtsPct >= 100
           ? "MET"
           : "PARTIAL",
       passedTests: bestEval.passedTests,

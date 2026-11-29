@@ -38,7 +38,7 @@ import {
   matchesStagedTarget,
   extractBlockTitle,
 } from "../../../lib/stagedScenarioOps.js";
-import { getJobDetailApi } from "../../../services/job.service.js";
+import { getJobDetailApi, getProjectJobsApi } from "../../../services/job.service.js";
 import { openFloatingJobQueue } from "../../../lib/floatingJobQueuePrefs.js";
 import SystemSpecMatrixTable from "./SystemSpecMatrixTable.jsx";
 import SystemTestLiveRun from "./SystemTestLiveRun.jsx";
@@ -260,22 +260,51 @@ export default function SystemTestWorkspace({
     setSetupOpen(true);
   }
 
-  // Restore any queued/running assessment job after refresh
+  // Restore any queued/running System Test job after refresh (strictly System-scoped jobs only)
   useEffect(() => {
     let ignore = false;
     if (!snapshotId) return;
     systemEvidenceRequest(snapshotId, "assessments")
-      .then((record) => {
-        if (ignore || !record?.jobId || !["QUEUED", "RUNNING"].includes(record.status)) return;
-        activeJobRef.current = record.jobId;
-        setActiveJobId(record.jobId);
-        if (record.id) setActiveAssessmentId(record.id);
-        setRunningTests(true);
-        setJobProgress({
-          progress: 5,
-          stage: "Resuming status",
-          message: "Checking the existing system test job...",
-        });
+      .then(async (record) => {
+        if (ignore) return;
+        if (record?.jobId && ["QUEUED", "RUNNING"].includes(record.status)) {
+          activeJobRef.current = record.jobId;
+          setActiveJobId(record.jobId);
+          if (record.id) setActiveAssessmentId(record.id);
+          setRunningTests(true);
+          setJobProgress({
+            progress: 5,
+            stage: "Resuming status",
+            message: "Checking the existing system test job...",
+          });
+          return;
+        }
+        if (!projectId) return;
+        const res = await getProjectJobsApi(projectId, { limit: 15 }).catch(() => null);
+        if (ignore) return;
+        const jobs = res?.data?.jobs || res?.jobs || [];
+        const runningSystemJob = jobs.find(
+          (j) =>
+            j.snapshotId === snapshotId &&
+            ["QUEUED", "RUNNING"].includes(j.status) &&
+            [
+              "SYSTEM_TEST_ANALYSIS",
+              "CYPRESS_SYSTEM_TEST",
+              "PLAYWRIGHT_SYSTEM_TEST",
+              "CYPRESS_SYSTEM_COVERAGE",
+              "PLAYWRIGHT_SYSTEM_COVERAGE",
+            ].includes(j.type),
+        );
+        if (runningSystemJob) {
+          activeJobRef.current = runningSystemJob.id;
+          setActiveJobId(runningSystemJob.id);
+          setRunningTests(true);
+          setJobProgress({
+            progress: typeof runningSystemJob.progress === "number" ? runningSystemJob.progress : 5,
+            stage: "Resuming status",
+            message: "Checking the existing system test job...",
+          });
+        }
       })
       .catch(() => {
         /* Evidence endpoint optional */
@@ -283,7 +312,7 @@ export default function SystemTestWorkspace({
     return () => {
       ignore = true;
     };
-  }, [snapshotId]);
+  }, [snapshotId, projectId]);
 
   // Discover Playwright / Cypress frameworks & spec files
   useEffect(() => {

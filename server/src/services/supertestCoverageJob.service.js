@@ -62,6 +62,11 @@ export const ensureProjectDependencies = async (jobId, rootDir) => {
       const needsInstall =
         !fs.existsSync(modulesPath) || fs.readdirSync(modulesPath).length <= 2;
       if (needsInstall) {
+        try {
+          const { detachNodeModulesLinksForWrite } =
+            await import("./dependencyResolution.service.js");
+          detachNodeModulesLinksForWrite(dir);
+        } catch (_) {}
         const rel = path.relative(rootDir, dir).replace(/\\/g, "/");
         const label = rel ? rel : "root";
         await addJobLog(
@@ -674,20 +679,17 @@ export const processSupertestCoverageJob = async (jobId) => {
         fs.existsSync(path.join(rootDir, "node_modules", "supertest"));
       if (!hasJestAndSupertest) {
         const { runNpmInstall } = await import("./runTestsJob.service.js");
+        const { publishInstalledNodeModulesAtomically } =
+          await import("./dependencyResolution.service.js");
         await runNpmInstall(jobId, rootDir);
         if (
           origRootDir &&
-          path.resolve(origRootDir) !== path.resolve(rootDir) &&
-          fs.existsSync(path.join(rootDir, "node_modules")) &&
-          !fs.existsSync(path.join(origRootDir, "node_modules"))
+          path.resolve(origRootDir) !== path.resolve(rootDir)
         ) {
-          try {
-            fs.cpSync(
-              path.join(rootDir, "node_modules"),
-              path.join(origRootDir, "node_modules"),
-              { recursive: true },
-            );
-          } catch (_) {}
+          publishInstalledNodeModulesAtomically(
+            path.join(rootDir, "node_modules"),
+            path.join(origRootDir, "node_modules"),
+          );
         }
       }
     }
@@ -1384,11 +1386,25 @@ export const processSupertestCoverageJob = async (jobId) => {
     );
     const coverageReport = JSON.parse(fs.readFileSync(finalPath, "utf8"));
     // A unit run owns business-logic rows in the shared coverage tables.
-    const unitRun = await prisma.testRun.findFirst({
-      where: { snapshotId, type: { in: ["JEST", "VITEST"] } },
-      select: { id: true },
-    });
-    const preserveUnitRows = Boolean(unitRun);
+    const [unitRun, activeOrCompletedUnitJob] = await Promise.all([
+      prisma.testRun.findFirst({
+        where: { snapshotId, type: { in: ["JEST", "VITEST"] } },
+        select: { id: true },
+      }),
+      typeof prisma.job?.findFirst === "function"
+        ? prisma.job
+            .findFirst({
+              where: {
+                snapshotId,
+                type: { in: ["RUN_TESTS", "RUN_VITEST_TESTS", "VITEST_COVERAGE"] },
+                status: { in: ["QUEUED", "RUNNING", "SUCCESS"] },
+              },
+              select: { id: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    const preserveUnitRows = Boolean(unitRun || activeOrCompletedUnitJob);
     const integrationFiles = await withOperationPublishGuard(() =>
       parseCoverageFilesForSnapshot({
         projectId,

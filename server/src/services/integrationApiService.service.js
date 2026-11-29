@@ -24,11 +24,17 @@ const stageArtifact = async (run, placeholder) =>
   stagePreparedValue(async (tx) => {
     const value = await run(tx);
     const operation = currentProjectOperation();
-    if (operation && !operation.publicationMetadata?.changedPaths?.length)
+    if (
+      operation &&
+      !operation.publicationMetadata?.changedPaths?.length &&
+      !operation._artifactRevisionIncremented
+    ) {
+      operation._artifactRevisionIncremented = true;
       await tx.project.update({
         where: { id: operation.projectId },
         data: { workspaceRevision: { increment: 1 } },
       });
+    }
     return value;
   }, placeholder);
 const guardedWorkspace = async (args, capability, run) => {

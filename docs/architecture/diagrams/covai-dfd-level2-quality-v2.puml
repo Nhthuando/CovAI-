@@ -1,0 +1,31 @@
+@startuml CovAI_DFD_Level2_Quality_v2
+title CovAI DFD Level 2 — Quality Analysis
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+left to right direction
+rectangle "P3.1 Create analysis job" as P31
+rectangle "P3.2 Prepare workspace" as P32
+rectangle "P3.3 Detect framework" as P33
+rectangle "P3.4 Execute tests" as P34
+rectangle "P3.5 Parse coverage" as P35
+rectangle "P3.6 Analyze structure" as P36
+rectangle "P3.7 Diagnose quality" as P37
+rectangle "P3.8 Persist & publish" as P38
+database "D1 Jobs" as D1
+database "D2 Analysis artifacts" as D2
+database "D3 Test evidence" as D3
+P31 --> D1
+P31 --> P32
+P32 --> P33
+P33 --> P34
+P34 --> P35
+P34 --> P36
+P35 --> P37
+P36 --> P37
+P37 --> P38
+P38 --> D2
+P38 --> D3
+@enduml

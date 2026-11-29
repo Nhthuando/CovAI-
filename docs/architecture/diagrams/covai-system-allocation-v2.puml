@@ -1,0 +1,24 @@
+@startuml CovAI_System_Allocation_v2
+title CovAI System Allocation
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+left to right direction
+node "User browser" as Browser
+node "Application runtime\nExpress + Socket.IO + in-process BullMQ workers" as App
+node "Workspace / runner area" as Workspace
+database "PostgreSQL" as DB
+database "Redis / BullMQ" as Redis
+node "Docker Engine" as Docker
+cloud "Artifact storage" as Storage
+cloud "Gemini / GitHub / SMTP / target chatbot" as External
+Browser --> App : HTTPS / WSS
+App --> Redis : queues / locks / cache
+App --> DB : Prisma SQL
+App --> Workspace : snapshots / temporary work
+App --> Docker : optional isolated execution
+App --> Storage : storage adapter
+App --> External : external adapters
+@enduml

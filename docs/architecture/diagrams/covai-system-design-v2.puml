@@ -1,0 +1,29 @@
+@startuml CovAI_System_Design_v2
+title CovAI System Design
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+left to right direction
+package "CovAI" {
+  component "Web workspace" as Web
+  component "REST API" as Api
+  component "Realtime gateway" as Realtime
+  component "Job orchestration" as Queue
+  component "Domain services" as Services
+  database "PostgreSQL" as DB
+  database "Redis" as Redis
+  component "Project storage" as Storage
+  component "Execution / AI adapters" as Adapters
+}
+Web --> Api : HTTPS
+Web --> Realtime : Socket.IO
+Api --> Queue : enqueue heavy work
+Api --> Services : synchronous domain calls
+Queue --> Services : worker dispatch
+Services --> DB : Prisma
+Queue --> Redis : BullMQ
+Services --> Storage : source / artifacts
+Services --> Adapters : Docker, Gemini, GitHub, SMTP, chatbot
+@enduml

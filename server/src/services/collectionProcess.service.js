@@ -21,8 +21,13 @@ function createProcessLimiter(limit) {
 
 // Both collection and coverage/install subprocesses share the server's budget.
 // Collection additionally serializes imports and test registration.
-export const withRunnerSlot = createProcessLimiter(2);
-export const withCollectionSlot = createProcessLimiter(1);
+const configuredRunnerLimit = Number.parseInt(
+    process.env.COVAI_RUNNER_CONCURRENCY || process.env.COVAI_WORKER_CONCURRENCY || '4',
+    10,
+);
+const runnerSlotLimit = Math.max(3, Math.min(8, Number.isFinite(configuredRunnerLimit) ? configuredRunnerLimit : 4));
+export const withRunnerSlot = createProcessLimiter(runnerSlotLimit);
+export const withCollectionSlot = createProcessLimiter(2);
 
 export const runCollectionProcess = (command, args, options) => withRunnerSlot(() =>
     measureUnitTestPhase('collection', () => executeCollection(command, args, options)));

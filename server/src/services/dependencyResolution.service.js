@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { randomUUID } from "node:crypto";
 import { isBuiltin } from "node:module";
 import { dockerRunner } from "./dockerRunner.service.js";
 import { resolveProjectRoot, resolveSnapshotRootDir } from "../utils/projectRootResolver.js";
@@ -552,6 +553,79 @@ export const cleanupWorkspaceNodeModulesLinks = (linkPaths = []) => {
         }
       }
     } catch { }
+  }
+};
+
+/**
+ * Unlinks any symlinked/junction `node_modules` directory inside `packageDir` (and nested
+ * top-level package symlinks) before running `npm install`, ensuring parallel jobs never
+ * write through a junction into the canonical snapshot `node_modules`.
+ *
+ * @param {string} packageDir
+ */
+export const detachNodeModulesLinksForWrite = (packageDir) => {
+  if (!packageDir || typeof packageDir !== "string") return;
+  const modules = path.join(packageDir, "node_modules");
+  try {
+    if (!fs.existsSync(modules)) {
+      // Handle broken symlink where existsSync is false but lstatSync succeeds
+      try {
+        if (fs.lstatSync(modules).isSymbolicLink()) fs.unlinkSync(modules);
+      } catch (_) {}
+      return;
+    }
+    if (fs.lstatSync(modules).isSymbolicLink()) {
+      fs.unlinkSync(modules);
+      return;
+    }
+    for (const entry of fs.readdirSync(modules, { withFileTypes: true })) {
+      const target = path.join(modules, entry.name);
+      if (entry.isSymbolicLink()) {
+        fs.unlinkSync(target);
+      } else if (entry.name.startsWith("@") && entry.isDirectory()) {
+        for (const child of fs.readdirSync(target, { withFileTypes: true })) {
+          if (child.isSymbolicLink()) {
+            fs.unlinkSync(path.join(target, child.name));
+          }
+        }
+      }
+    }
+  } catch (_) {}
+};
+
+/**
+ * Publishes an isolated workspace's freshly installed `node_modules` back to `origNm`
+ * atomically via a temporary sibling directory + rename, preventing concurrent test
+ * jobs from observing or linking to a partially copied `node_modules` tree.
+ *
+ * @param {string} workNm
+ * @param {string} origNm
+ * @returns {boolean}
+ */
+export const publishInstalledNodeModulesAtomically = (workNm, origNm) => {
+  if (!workNm || !origNm) return false;
+  if (path.resolve(workNm) === path.resolve(origNm)) return false;
+  try {
+    if (fs.existsSync(origNm) || !fs.existsSync(workNm)) return false;
+    if (fs.lstatSync(workNm).isSymbolicLink()) return false;
+  } catch {
+    return false;
+  }
+
+  const stagingNm = `${origNm}.covai-staging-${randomUUID()}`;
+  try {
+    fs.cpSync(workNm, stagingNm, { recursive: true });
+    if (fs.existsSync(origNm)) {
+      fs.rmSync(stagingNm, { recursive: true, force: true });
+      return false;
+    }
+    fs.renameSync(stagingNm, origNm);
+    return true;
+  } catch {
+    try {
+      fs.rmSync(stagingNm, { recursive: true, force: true });
+    } catch (_) {}
+    return false;
   }
 };
 
