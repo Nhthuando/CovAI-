@@ -24,7 +24,7 @@ jobs:
           port: 22
           script_stop: true
           script: |
-            cd /home/dinh/CovAI-
+            cd /home/azureuser/CovAI-
             bash ./deploy.sh
 
             # Safe idempotent schema sync for Version Control v2 (never uses prisma migrate deploy)
