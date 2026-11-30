@@ -9,10 +9,11 @@
 !AGENTS.md
 !api.http
 !docker-compose.yml
-!docker-compose.production.yml
+!docker-compose.prod.yml
 !package.json
 !package-lock.json
 !README.md
+!deploy.sh
 
 # Whitelist các THƯ MỤC duy nhất được phép ở root
 !.agents/
