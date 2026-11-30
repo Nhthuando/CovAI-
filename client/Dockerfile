@@ -13,7 +13,7 @@ ENV VITE_GITHUB_CLIENT_ID=$VITE_GITHUB_CLIENT_ID
 
 # Copy package.json của client vào trước để tận dụng cache
 COPY client/package*.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 
 # Copy chỉ mã nguồn & cấu hình cần build (tránh COPY đè client/node_modules của host vào container)
 COPY client/index.html client/vite.config.js ./

@@ -5,9 +5,14 @@ on:
     branches:
       - main
 
+concurrency:
+  group: covai-deploy-main
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: SSH vào VPS và kích hoạt deploy script
@@ -20,8 +25,7 @@ jobs:
           script_stop: true
           script: |
             cd /home/dinh/CovAI-
-            chmod +x ./deploy.sh
-            ./deploy.sh
+            bash ./deploy.sh
 
             # Safe idempotent schema sync for Version Control v2 (never uses prisma migrate deploy)
             if [ -f "server/scripts/applyVersionControlMigration.mjs" ]; then
