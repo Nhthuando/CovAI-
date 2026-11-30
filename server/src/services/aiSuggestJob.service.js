@@ -8,6 +8,7 @@ import { buildAiPayload } from "./aiContextBuilder.service.js";
 import { buildFinalPrompt } from "./aiPromptBuilder.service.js";
 import { generateText as generateFeatureText } from './gemini.service.js';
 import { withGeminiFeature } from './geminiRouting.service.js';
+import { createThrottledBusyNotifier, withAiBusyNotifier } from './geminiPool.service.js';
 const generateText = (...args) => withGeminiFeature('unit-test', () => generateFeatureText(...args));
 import { processAiSuggestions } from "./aiSuggestionParser.service.js";
 
@@ -65,7 +66,22 @@ const processPreparedAiSuggestJob = async (jobId) => {
 
         // SCRUM-312: Call Gemini
         await addJobLog(jobId, "INFO", "Calling Gemini AI model...");
-        const responseText = await generateText(finalPrompt, JSON.parse(job.payloadJson || '{}').model || null);
+        const responseText = await withAiBusyNotifier(
+            createThrottledBusyNotifier(async event => {
+                await addJobLog(jobId, "WARN", event.message).catch(() => {});
+                if (global.io && job.userId) {
+                    global.io.to(`user:${job.userId}`).emit("job:progress", {
+                        jobId,
+                        progress: 40,
+                        stage: event.message,
+                        message: event.message,
+                        status: "RUNNING",
+                        updatedAt: new Date().toISOString(),
+                    });
+                }
+            }),
+            () => generateText(finalPrompt, JSON.parse(job.payloadJson || '{}').model || null),
+        );
         
         if (!responseText) {
             throw new Error("Gemini returned an empty response.");

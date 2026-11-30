@@ -156,6 +156,32 @@ export async function cancelJobApi(jobId) {
   }
 }
 
+export async function pauseJobApi(jobId) {
+  try {
+    const res = await authAwareFetch(fetch, `${BASE_URL}/job/${jobId}/pause`, {
+      method: "POST",
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(res);
+  } catch (error) {
+    if (error instanceof TypeError) throw new Error("Unable to connect to backend server. The server may be restarting or offline.", { cause: error });
+    throw error;
+  }
+}
+
+export async function resumeJobApi(jobId) {
+  try {
+    const res = await authAwareFetch(fetch, `${BASE_URL}/job/${jobId}/resume`, {
+      method: "POST",
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(res);
+  } catch (error) {
+    if (error instanceof TypeError) throw new Error("Unable to connect to backend server. The server may be restarting or offline.", { cause: error });
+    throw error;
+  }
+}
+
 /**
  * GET /api/performance/snapshot/:snapshotId
  * Returns { metric, slowFunctions }

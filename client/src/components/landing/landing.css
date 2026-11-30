@@ -29,6 +29,10 @@
   --lp-fault-border: rgba(244, 63, 94, 0.4);
   --lp-fault-ink: #fecdd3;
 
+  --lp-shadow-float: 0 20px 50px rgba(0, 0, 0, 0.85);
+  --lp-shadow-stage: 0 36px 90px -20px rgba(0, 0, 0, 0.95);
+  --lp-shadow-card-active: 0 12px 32px -12px rgba(56, 189, 248, 0.28);
+
   --lp-font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --lp-font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --lp-font-mono: "JetBrains Mono", monospace;
@@ -66,6 +70,10 @@
   --lp-fault-bg: rgba(225, 29, 72, 0.08);
   --lp-fault-border: rgba(225, 29, 72, 0.35);
   --lp-fault-ink: #9f1239;
+
+  --lp-shadow-float: 0 18px 40px -12px rgba(15, 23, 42, 0.14);
+  --lp-shadow-stage: 0 30px 70px -22px rgba(15, 23, 42, 0.18);
+  --lp-shadow-card-active: 0 12px 28px -12px rgba(2, 132, 199, 0.22);
 }
 
 .lp ::selection {
@@ -397,6 +405,12 @@
   transform-origin: center top;
   mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), transparent 90%);
   -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), transparent 90%);
+}
+
+[data-theme="light"] .lp .lp-floor-grid {
+  background-image:
+    linear-gradient(to right, rgba(2, 132, 199, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(2, 132, 199, 0.11) 1px, transparent 1px);
 }
 
 @keyframes lpScanSweep {

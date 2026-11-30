@@ -5,6 +5,7 @@ import { withProjectGuard } from './projectAccess.service.js';
 import { withOperationWorkspace,beginPreparedPublications,flushPreparedPublications,assertProjectOperationActive,deliverPreparedCommits,deferPreparedCommit,currentProjectOperation } from './projectOperationWorkspace.service.js';
 import { publishProjectEvent,deliverProjectEvent } from './projectEvent.service.js';
 import { captureWorkspaceFiles,publishPreparedWorkspace } from './projectWorkspacePublish.service.js';
+import { canAdvanceAcrossBenignTestRevisions } from '../utils/projectOperationConcurrency.js';
 import { projectFileError } from './projectFileVersion.service.js';
 import { recoverProjectMutationMarkers } from './projectMutationRecovery.service.js';
 import { measureUnitTestPhase } from './unitTestWork.service.js';
@@ -39,12 +40,26 @@ export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,
             const job = await tx.job.findUnique({where:{id:primaryJobId}});
             if (!job || job.projectId !== projectId || job.snapshotId !== snapshotId || job.userId !== userId) throw projectFileError('RESOURCE_NOT_FOUND','Job does not match this workspace change',404);
         }
-        if (access.project.workspaceRevision !== expectedWorkspaceRevision) throw projectFileError('SNAPSHOT_CHANGED','Workspace changed after this proposal was generated');
+        let effectiveAdmissionRevision = expectedWorkspaceRevision;
+        if (access.project.workspaceRevision !== expectedWorkspaceRevision) {
+            const benign = await canAdvanceAcrossBenignTestRevisions({
+                db: tx,
+                projectId,
+                fromRevision: expectedWorkspaceRevision,
+                toRevision: access.project.workspaceRevision,
+                consumerType: type,
+                consumerInput: input,
+            });
+            if (!benign) {
+                throw projectFileError('SNAPSHOT_CHANGED','Workspace changed after this proposal was generated');
+            }
+            effectiveAdmissionRevision = access.project.workspaceRevision;
+        }
         const snapshot = await tx.projectSnapshot.findFirst({where:{id:snapshotId,projectId}});
         if (!snapshot?.rootDir) throw projectFileError('SNAPSHOT_CHANGED','Snapshot is unavailable');
         const nonce = randomUUID();
         return tx.projectOperation.create({data:{projectId,snapshotId,actorId:userId,capability,type,inputJson:input,
-            requestId:requestId || nonce,semanticKey:semanticKey || nonce,capturedWorkspaceRevision:expectedWorkspaceRevision,status:'QUEUED',primaryJobId}});
+            requestId:requestId || nonce,semanticKey:semanticKey || nonce,capturedWorkspaceRevision:effectiveAdmissionRevision,status:'QUEUED',primaryJobId}});
     });
     if (requestId && !resuming && ['SUCCESS','FAILED','WAITING_FOR_ENV'].includes(operation.status)) return { ...operation.resultJson, operationId: operation.id, requestId, reused: true };
     return withOperationWorkspace(operation.id,async context => {
@@ -57,10 +72,12 @@ export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,
             currentProjectOperation().publicationMetadata = publication;
             await flushPreparedPublications(tx);
             const current = await tx.project.findUnique({where:{id:projectId},select:{workspaceRevision:true}});
+            const baseWorkspaceRevision = publication.baseWorkspaceRevision ?? context.workspaceRevision ?? expectedWorkspaceRevision;
             publication.workspaceRevision = current.workspaceRevision + (publication.changedPaths.length ? 1 : 0);
             const status = result?.status === 'WAITING_FOR_ENV' ? 'WAITING_FOR_ENV' : result?.success === false ? 'FAILED' : 'SUCCESS';
             await tx.projectOperation.update({where:{id:operation.id},data:{status,resultJson:{ ...(requestId ? result : {}),
                 ...(result?.qualityGate ? {qualityGate:result.qualityGate} : {}),
+                baseWorkspaceRevision,
                 workspaceRevision:publication.workspaceRevision,changedPaths:publication.changedPaths}}});
             const event = await publishProjectEvent({tx,projectId,type:'operation.finished',actorId:userId,resourceId:primaryJobId || operation.id,
                 revision:publication.workspaceRevision,payload:{operationId:operation.id,status}});
@@ -69,6 +86,7 @@ export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,
         const completeNonPublish = async (tx) => {
             await assertProjectOperationActive(undefined, tx);
             await flushPreparedPublications(tx);
+            const effectiveRev = context.workspaceRevision ?? expectedWorkspaceRevision;
             const status = result?.status === 'WAITING_FOR_ENV' ? 'WAITING_FOR_ENV' : result?.success === false ? 'FAILED' : 'SUCCESS';
             await tx.projectOperation.update({
                 where: { id: operation.id },
@@ -77,7 +95,7 @@ export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,
                     resultJson: {
                         ...(requestId ? result : {}),
                         ...(result?.qualityGate ? {qualityGate:result.qualityGate} : {}),
-                        workspaceRevision: expectedWorkspaceRevision,
+                        workspaceRevision: effectiveRev,
                         changedPaths: []
                     }
                 }
@@ -88,14 +106,15 @@ export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,
                 type: 'operation.finished',
                 actorId: userId,
                 resourceId: primaryJobId || operation.id,
-                revision: expectedWorkspaceRevision,
+                revision: effectiveRev,
                 payload: { operationId: operation.id, status }
             });
             deferPreparedCommit(() => deliverProjectEvent(event));
         };
         let publication;
         try { publication = shouldPublish ? await measureUnitTestPhase('publication', () => publishPreparedWorkspace({projectId,snapshotId,userId,capability,
-            expectedWorkspaceRevision,beforeFiles,preparedRoot:context.rootDir,requestId:operation.id,afterMutation:complete,includeGitMetadata,
+            expectedWorkspaceRevision:context.workspaceRevision ?? expectedWorkspaceRevision,beforeFiles,preparedRoot:context.rootDir,requestId:operation.id,afterMutation:complete,includeGitMetadata,
+            operationType:type,operationInput:input,
             provenanceSource:/^(AI_|APPLY_UNIT_SUGGESTION|SYSTEM_TEST_IMPROVEMENT)/.test(type) ? 'AI_APPLY' : 'HUMAN_EDIT',
             emitCommittedEvent:async event=>deferPreparedCommit(()=>deliverProjectEvent(event))})) : null;
         } catch (error) {

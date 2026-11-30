@@ -277,7 +277,9 @@ export function summarizeFailureMessage(
 
   // 1. CommonJS / ESM syntax mismatch
   if (/Cannot use import statement outside a module/i.test(rawText)) {
-    const fileMatch = rawText.match(/([A-Za-z0-9_.\-/]+\.(?:test|spec)\.[cm]?[jt]s):(\d+)/);
+    const fileMatch = rawText.match(
+      /([A-Za-z0-9_.\-/]+\.(?:test|spec)\.[cm]?[jt]s):(\d+)/,
+    );
     const loc = fileMatch ? ` (${fileMatch[1]}:${fileMatch[2]})` : "";
     return `Module syntax mismatch${loc}: Test file uses ES module 'import' syntax inside a CommonJS Jest runner. Re-generate or convert imports to require().`;
   }
@@ -348,8 +350,11 @@ export function summarizeFailureMessage(
         !/^\d+\s*\|/.test(l),
     );
 
-  const firstUseful = meaningfulLines[0] || parsed?.headline || rawText.split("\n")[0];
-  return firstUseful.length > 200 ? `${firstUseful.slice(0, 197)}...` : firstUseful;
+  const firstUseful =
+    meaningfulLines[0] || parsed?.headline || rawText.split("\n")[0];
+  return firstUseful.length > 200
+    ? `${firstUseful.slice(0, 197)}...`
+    : firstUseful;
 }
 
 const endpointCache = new Map();
@@ -402,23 +407,35 @@ export function computeIntegrationFingerprintFromData({
 
 export async function getIntegrationWorkspaceFingerprint(snapshotId) {
   try {
-    const [latestRun, latestJob, aiTestsCount, snapshotMeta] = await Promise.all([
-      prisma.testRun.findFirst({
-        where: { snapshotId, type: { in: ["SUPERTEST", "PLAYWRIGHT_API"] } },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, status: true, createdAt: true },
-      }),
-      prisma.job.findFirst({
-        where: { snapshotId },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, status: true, createdAt: true },
-      }),
-      prisma.aiTest.count({ where: { snapshotId } }),
-      prisma.projectSnapshot.findUnique({
-        where: { id: snapshotId },
-        select: { id: true, rootDir: true, createdAt: true },
-      }),
-    ]);
+    const [latestRun, latestJob, aiTestsCount, snapshotMeta] =
+      await Promise.all([
+        prisma.testRun.findFirst({
+          where: { snapshotId, type: { in: ["SUPERTEST", "PLAYWRIGHT_API"] } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, status: true, createdAt: true },
+        }),
+        prisma.job.findFirst({
+          where: {
+            snapshotId,
+            type: {
+              in: [
+                "SUPERTEST_COVERAGE",
+                "PLAYWRIGHT_API",
+                "COVERAGE_PIPELINE",
+                "AI_TESTS",
+                "ANALYSIS",
+              ],
+            },
+          },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, status: true, createdAt: true },
+        }),
+        prisma.aiTest.count({ where: { snapshotId } }),
+        prisma.projectSnapshot.findUnique({
+          where: { id: snapshotId },
+          select: { id: true, rootDir: true, createdAt: true },
+        }),
+      ]);
     if (!snapshotMeta) return null;
     return computeIntegrationFingerprintFromData({
       latestRun,
@@ -1091,8 +1108,25 @@ export const discoverProjectIntegrationTests = async (rootDir) => {
     }
   }
 
-  projectIntegrationTestsCache.set(resolvedRoot, { results, cachedAt: Date.now() });
+  projectIntegrationTestsCache.set(resolvedRoot, {
+    results,
+    cachedAt: Date.now(),
+  });
   return results;
+};
+
+export const getCachedIntegrationSummary = (snapshotId) => {
+  if (!snapshotId) return null;
+  const cached = integrationWorkspacePayloadCache.get(snapshotId);
+  if (!cached || !cached.data) return null;
+  if (Date.now() - (cached.cachedAt || 0) >= INTEGRATION_MAX_TTL_MS) {
+    return null;
+  }
+  return {
+    summary: cached.data.summary || {},
+    framework: cached.data.snapshot?.framework || "Supertest",
+    endpoints: Array.isArray(cached.data.endpoints) ? cached.data.endpoints : [],
+  };
 };
 
 export const buildIntegrationWorkspace = async (snapshotId, options = {}) => {
@@ -1103,7 +1137,10 @@ export const buildIntegrationWorkspace = async (snapshotId, options = {}) => {
     integrationWorkspacePayloadCache.delete(snapshotId);
   }
 
-  if (!options.bypassCache && !options.scanNow) {
+  const usePayloadCache =
+    !options.bypassCache && !options.scanNow && process.env.NODE_ENV !== "test";
+
+  if (usePayloadCache) {
     const cached = integrationWorkspacePayloadCache.get(snapshotId);
     if (
       cached &&
@@ -1111,8 +1148,14 @@ export const buildIntegrationWorkspace = async (snapshotId, options = {}) => {
         cached.data?.generation?.hasScannedEndpoints !== false)
     ) {
       const now = Date.now();
-      // Fast-path within 15s (since any mutation explicitly calls invalidateEndpointCache)
-      if (now - cached.lastVerifiedAt < INTEGRATION_FAST_TTL_MS) {
+      const hasInFlightIntegrationJob =
+        ["QUEUED", "RUNNING"].includes(cached.data?.jobs?.execute?.status) ||
+        ["QUEUED", "RUNNING"].includes(cached.data?.jobs?.generate?.status);
+      // Fast-path within 15s when idle (skip blind fast-TTL while an integration job is in flight)
+      if (
+        !hasInFlightIntegrationJob &&
+        now - cached.lastVerifiedAt < INTEGRATION_FAST_TTL_MS
+      ) {
         return cached.data;
       }
       if (now - cached.cachedAt < INTEGRATION_MAX_TTL_MS) {
@@ -1125,7 +1168,11 @@ export const buildIntegrationWorkspace = async (snapshotId, options = {}) => {
     }
   }
 
-  if (!options.bypassCache && !options.scanNow && inFlightIntegrationBuilds.has(snapshotId)) {
+  if (
+    !options.bypassCache &&
+    !options.scanNow &&
+    inFlightIntegrationBuilds.has(snapshotId)
+  ) {
     return inFlightIntegrationBuilds.get(snapshotId);
   }
   const buildPromise = (async () => {
@@ -1136,13 +1183,15 @@ export const buildIntegrationWorkspace = async (snapshotId, options = {}) => {
         options,
       );
       if (built?.payload) {
-        const now = Date.now();
-        integrationWorkspacePayloadCache.set(snapshotId, {
-          data: built.payload,
-          cachedAt: now,
-          lastVerifiedAt: now,
-          fingerprint: built.fingerprint,
-        });
+        if (process.env.NODE_ENV !== "test") {
+          const now = Date.now();
+          integrationWorkspacePayloadCache.set(snapshotId, {
+            data: built.payload,
+            cachedAt: now,
+            lastVerifiedAt: now,
+            fingerprint: built.fingerprint,
+          });
+        }
         return built.payload;
       }
       return null;
@@ -1170,7 +1219,10 @@ const loadIntegrationScanFromDb = (structureAnalysisRow) => {
       return parsed.integrationScan;
     }
   } catch (err) {
-    console.warn("[IntegrationWorkspace] Failed to parse DB integrationScan:", err.message);
+    console.warn(
+      "[IntegrationWorkspace] Failed to parse DB integrationScan:",
+      err.message,
+    );
   }
   return null;
 };
@@ -1257,7 +1309,9 @@ const buildEndpointDescription = (ep) => {
             : "Handles";
   const authNote =
     ep.authRequired ||
-    (ep.middlewares || []).some((m) => /auth|jwt|token|protect/i.test(String(m)))
+    (ep.middlewares || []).some((m) =>
+      /auth|jwt|token|protect/i.test(String(m)),
+    )
       ? " (protected)"
       : "";
   if (readableHandler) {
@@ -1283,75 +1337,99 @@ const executeBuildIntegrationWorkspace = async (
     jobs,
     structureAnalysis,
   ] = await Promise.all([
-      preloadedData?.testRuns !== undefined
-        ? Promise.resolve(preloadedData.testRuns)
-        : prisma.testRun.findMany({
-            where: { snapshotId, type: { in: ["SUPERTEST", "PLAYWRIGHT_API"] } },
-            orderBy: { createdAt: "desc" },
-            take: 15,
-            include: { scenarios: { omit: { executionDetails: true } } },
-          }),
-      preloadedData?.coverageSummary !== undefined
-        ? Promise.resolve(preloadedData.coverageSummary)
-        : prisma.coverageSummary.findUnique({ where: { snapshotId } }),
-      preloadedData?.coverageFiles !== undefined
-        ? Promise.resolve(preloadedData.coverageFiles)
-        : prisma.coverageFile.findMany({ where: { snapshotId } }),
-      preloadedData?.aiTests !== undefined
-        ? Promise.resolve(preloadedData.aiTests)
-        : prisma.aiTest.findMany({ where: { snapshotId } }),
-      preloadedData?.snapshot !== undefined
-        ? Promise.resolve(preloadedData.snapshot)
-        : prisma.projectSnapshot.findUnique({
-            where: { id: snapshotId },
-            select: { id: true, storagePath: true, rootDir: true, createdAt: true },
-          }),
-      preloadedData?.jobs !== undefined
-        ? Promise.resolve(preloadedData.jobs)
-        : prisma.job.findMany({
-            where: { snapshotId },
-            orderBy: { createdAt: "desc" },
-            take: 100,
-            select: {
-              id: true,
-              type: true,
-              status: true,
-              payloadJson: true,
-              resultJson: true,
-              createdAt: true,
-              startedAt: true,
-              finishedAt: true,
-              errorMessage: true,
-            },
-          }),
-      preloadedData?.structureAnalysis !== undefined
-        ? Promise.resolve(preloadedData.structureAnalysis)
-        : typeof prisma?.projectStructureAnalysis?.findUnique === "function"
-          ? prisma.projectStructureAnalysis
-              .findUnique({
-                where: { snapshotId },
-                select: { schemaVersion: true, resultJson: true },
-              })
-              .catch(() => null)
-          : Promise.resolve(null),
-    ]);
+    preloadedData?.testRuns !== undefined
+      ? Promise.resolve(preloadedData.testRuns)
+      : prisma.testRun.findMany({
+          where: { snapshotId, type: { in: ["SUPERTEST", "PLAYWRIGHT_API"] } },
+          orderBy: { createdAt: "desc" },
+          take: 15,
+          include: { scenarios: { omit: { executionDetails: true } } },
+        }),
+    preloadedData?.coverageSummary !== undefined
+      ? Promise.resolve(preloadedData.coverageSummary)
+      : prisma.coverageSummary.findUnique({ where: { snapshotId } }),
+    preloadedData?.coverageFiles !== undefined
+      ? Promise.resolve(preloadedData.coverageFiles)
+      : prisma.coverageFile.findMany({ where: { snapshotId } }),
+    preloadedData?.aiTests !== undefined
+      ? Promise.resolve(preloadedData.aiTests)
+      : prisma.aiTest.findMany({ where: { snapshotId } }),
+    preloadedData?.snapshot !== undefined
+      ? Promise.resolve(preloadedData.snapshot)
+      : prisma.projectSnapshot.findUnique({
+          where: { id: snapshotId },
+          select: {
+            id: true,
+            storagePath: true,
+            rootDir: true,
+            createdAt: true,
+          },
+        }),
+    preloadedData?.jobs !== undefined
+      ? Promise.resolve(preloadedData.jobs)
+      : prisma.job.findMany({
+          where: { snapshotId },
+          orderBy: { createdAt: "desc" },
+          take: 100,
+          select: {
+            id: true,
+            type: true,
+            status: true,
+            payloadJson: true,
+            resultJson: true,
+            createdAt: true,
+            startedAt: true,
+            finishedAt: true,
+            errorMessage: true,
+          },
+        }),
+    preloadedData?.structureAnalysis !== undefined
+      ? Promise.resolve(preloadedData.structureAnalysis)
+      : typeof prisma?.projectStructureAnalysis?.findUnique === "function"
+        ? prisma.projectStructureAnalysis
+            .findUnique({
+              where: { snapshotId },
+              select: { schemaVersion: true, resultJson: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+  ]);
   const coverageFiles = applyIntegrationFileCoverage(sharedCoverageFiles, jobs);
   const dbTime = Date.now() - startDb;
   const latestRun = (testRuns && testRuns[0]) || null;
   const resolvedSnapshotRoot = snapshot?.rootDir
     ? resolveProjectRoot(snapshot.rootDir) || snapshot.rootDir
     : null;
+  const isIntegrationAiTestsJob = (j) => {
+    if (j?.type !== "AI_TESTS") return false;
+    if (!j.payloadJson) return true;
+    try {
+      const payload =
+        typeof j.payloadJson === "string"
+          ? JSON.parse(j.payloadJson)
+          : j.payloadJson;
+      return !payload?.mode || payload.mode === "INTEGRATION_GENERATION";
+    } catch {
+      return false;
+    }
+  };
   const analyzeJob = (jobs || []).find((j) => j.type === "ANALYSIS");
-  const generateJob = (jobs || []).find((j) => j.type === "AI_TESTS");
+  const generateJob = (jobs || []).find(isIntegrationAiTestsJob);
+  // Strictly match Integration test execution jobs only — never Unit (RUN_TESTS) or System (SYSTEM_TEST_*) jobs.
   const executeJob = (jobs || []).find(
     (j) =>
       j.type === "SUPERTEST_COVERAGE" ||
-      j.type === "COVERAGE_PIPELINE" ||
-      j.type === "RUN_TESTS" ||
-      j.type === "SYSTEM_TEST_ANALYSIS" ||
-      j.type === "PLAYWRIGHT_SYSTEM_TEST" ||
-      j.type === "CYPRESS_SYSTEM_TEST",
+      j.type === "PLAYWRIGHT_API" ||
+      j.type === "COVERAGE_PIPELINE",
   );
+  const activeInstallJob =
+    executeJob?.status === "QUEUED"
+      ? (jobs || []).find(
+          (j) =>
+            j.type === "INSTALL_DEPS" &&
+            (j.status === "RUNNING" || j.status === "QUEUED"),
+        ) || null
+      : null;
 
   // Extract which endpoints were actually targeted/analyzed across historical Supertest executions
   let isFullSupertestAnalysis = false;
@@ -1381,14 +1459,17 @@ const executeBuildIntegrationWorkspace = async (
     } catch (_) {}
     return Array.isArray(jResult?.analyzedEndpoints)
       ? jResult.analyzedEndpoints
-      : Array.isArray(jPayload?.targetEndpoints) && jPayload.targetEndpoints.length > 0
+      : Array.isArray(jPayload?.targetEndpoints) &&
+          jPayload.targetEndpoints.length > 0
         ? jPayload.targetEndpoints
         : null;
   };
 
   if (latestSuccessSupertestJob) {
     const latestList = parseJobAnalyzedEndpoints(latestSuccessSupertestJob);
-    isLatestSupertestTargeted = Boolean(latestList && !latestList.includes("*"));
+    isLatestSupertestTargeted = Boolean(
+      latestList && !latestList.includes("*"),
+    );
   }
 
   for (const jobItem of supertestSuccessJobs) {
@@ -1397,7 +1478,9 @@ const executeBuildIntegrationWorkspace = async (
       isFullSupertestAnalysis = true;
     } else {
       for (const item of list) {
-        const norm = String(item || "").trim().toUpperCase();
+        const norm = String(item || "")
+          .trim()
+          .toUpperCase();
         if (norm) analyzedEndpointSet.add(norm);
       }
     }
@@ -1408,11 +1491,11 @@ const executeBuildIntegrationWorkspace = async (
   const dbIntegrationScan = loadIntegrationScanFromDb(structureAnalysis);
   const hasPriorHistory = Boolean(
     (latestRun && latestRun.status !== "CANCELED") ||
-      (jobs || []).some(
-        (j) =>
-          (j.type === "SUPERTEST_COVERAGE" || j.type === "PLAYWRIGHT_API") &&
-          j.status === "SUCCESS",
-      ),
+    (jobs || []).some(
+      (j) =>
+        (j.type === "SUPERTEST_COVERAGE" || j.type === "PLAYWRIGHT_API") &&
+        j.status === "SUCCESS",
+    ),
   );
 
   let discoveredEndpointsCache = options.scanNow
@@ -1424,9 +1507,9 @@ const executeBuildIntegrationWorkspace = async (
   let loadedSourceCode = null;
   let hasScannedEndpoints = Boolean(
     options.scanNow ||
-      dbIntegrationScan?.explicitlyScanned ||
-      hasPriorHistory ||
-      discoveredEndpointsCache?.explicitlyScanned,
+    dbIntegrationScan?.explicitlyScanned ||
+    hasPriorHistory ||
+    discoveredEndpointsCache?.explicitlyScanned,
   );
 
   if (!discoveredEndpointsCache) {
@@ -1484,13 +1567,17 @@ const executeBuildIntegrationWorkspace = async (
     // 2c. Run AST Scan when explicitly triggered or allowed
     if (shouldRunAstScan) {
       const startSource = Date.now();
-      const sourceCode = await loadSourceCode(snapshotId, snapshot?.rootDir).catch(() => []);
+      const sourceCode = await loadSourceCode(
+        snapshotId,
+        snapshot?.rootDir,
+      ).catch(() => []);
       loadedSourceCode = sourceCode;
       sourceTime = Date.now() - startSource;
       sourceFilesCount = sourceCode.length;
       discoveredEndpoints = extractValidEndpoints(sourceCode);
       const isExplicitlyScanned = Boolean(options.scanNow);
-      hasScannedEndpoints = isExplicitlyScanned || hasPriorHistory || !options.skipAutoScan;
+      hasScannedEndpoints =
+        isExplicitlyScanned || hasPriorHistory || !options.skipAutoScan;
       endpointCache.set(snapshotId, {
         discoveredEndpoints,
         sourceFilesCount,
@@ -1590,7 +1677,13 @@ const executeBuildIntegrationWorkspace = async (
     for (const runItem of testRuns || [latestRun]) {
       for (const s of runItem?.scenarios || []) {
         const cleanFile = cleanStoragePath(s.testFile) || s.testFile || "";
-        const dedupKey = `${String(cleanFile).toLowerCase()}::${String(s.suiteName || "").trim().toLowerCase()}::${String(s.title || "").trim().toLowerCase()}`;
+        const dedupKey = `${String(cleanFile).toLowerCase()}::${String(
+          s.suiteName || "",
+        )
+          .trim()
+          .toLowerCase()}::${String(s.title || "")
+          .trim()
+          .toLowerCase()}`;
         if (seenRunScenarioKeys.has(dedupKey)) continue;
         seenRunScenarioKeys.add(dedupKey);
         mergedRunScenarios.push(s);
@@ -1634,7 +1727,11 @@ const executeBuildIntegrationWorkspace = async (
     let loadedFromDisk = false;
     if (resolvedSnapshotRoot) {
       const candidatePaths = [
-        path.join(resolvedSnapshotRoot, "coverage", "integration-scenarios.json"),
+        path.join(
+          resolvedSnapshotRoot,
+          "coverage",
+          "integration-scenarios.json",
+        ),
         path.join(resolvedSnapshotRoot, ".covai", "integration-scenarios.json"),
         path.join(
           resolvedSnapshotRoot,
@@ -1722,7 +1819,8 @@ const executeBuildIntegrationWorkspace = async (
       runtimeEvidences.length === 0 &&
       artifactPrefix &&
       testScenarios.length > 0 &&
-      (!latestRun || (latestRun.status !== "CANCELED" && (latestRun.totalTests || 0) > 0)) &&
+      (!latestRun ||
+        (latestRun.status !== "CANCELED" && (latestRun.totalTests || 0) > 0)) &&
       Boolean(latestRun || outputJob)
     ) {
       try {
@@ -1775,20 +1873,38 @@ const executeBuildIntegrationWorkspace = async (
   })();
 
   const isStagedDeletedScenario = (item, fallbackFilePath = null) => {
-    if (!stagedDeletedScenarios || stagedDeletedScenarios.length === 0 || !item) {
+    if (
+      !stagedDeletedScenarios ||
+      stagedDeletedScenarios.length === 0 ||
+      !item
+    ) {
       return false;
     }
-    const itemTitle = String(item.testName || item.title || item.name || "").trim().toLowerCase();
+    const itemTitle = String(item.testName || item.title || item.name || "")
+      .trim()
+      .toLowerCase();
     const itemId = item.scenarioId ? String(item.scenarioId) : null;
-    const itemFile = String(item.filePath || item.testFile || fallbackFilePath || "")
+    const itemFile = String(
+      item.filePath || item.testFile || fallbackFilePath || "",
+    )
       .replace(/\\/g, "/")
       .replace(/^\/+/, "")
       .toLowerCase();
     return stagedDeletedScenarios.some((d) => {
-      const dTitle = String(d?.testName || "").trim().toLowerCase();
+      const dTitle = String(d?.testName || "")
+        .trim()
+        .toLowerCase();
       const dId = d?.scenarioId ? String(d.scenarioId) : null;
-      const dFile = String(d?.filePath || "").replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
-      const fileCompatible = !dFile || !itemFile || dFile === itemFile || dFile.endsWith(itemFile) || itemFile.endsWith(dFile);
+      const dFile = String(d?.filePath || "")
+        .replace(/\\/g, "/")
+        .replace(/^\/+/, "")
+        .toLowerCase();
+      const fileCompatible =
+        !dFile ||
+        !itemFile ||
+        dFile === itemFile ||
+        dFile.endsWith(itemFile) ||
+        itemFile.endsWith(dFile);
       if (!fileCompatible) return false;
       if (dTitle && itemTitle && dTitle === itemTitle) return true;
       if (dId && itemId && dId === itemId) return true;
@@ -1818,15 +1934,16 @@ const executeBuildIntegrationWorkspace = async (
   });
 
   const hasAnalyzedCoverage = Boolean(
-    hasPriorHistory || integrationTests.length > 0 || options.includeProjectTests,
+    hasPriorHistory ||
+    integrationTests.length > 0 ||
+    options.includeProjectTests,
   );
 
   // Discover existing integration test files from the project codebase whenever endpoints have been scanned
   if (resolvedSnapshotRoot && hasScannedEndpoints) {
     try {
-      const projectExistingTests = await discoverProjectIntegrationTests(
-        resolvedSnapshotRoot,
-      );
+      const projectExistingTests =
+        await discoverProjectIntegrationTests(resolvedSnapshotRoot);
       const existingFilePaths = new Set(
         integrationTests.map((t) =>
           (t.filePath || "").replace(/\\/g, "/").toLowerCase(),
@@ -2019,7 +2136,9 @@ const executeBuildIntegrationWorkspace = async (
     }
 
     requests = requests.filter((r) => !isStagedDeletedScenario(r, t.filePath));
-    approvedReqs = approvedReqs.filter((r) => !isStagedDeletedScenario(r, t.filePath));
+    approvedReqs = approvedReqs.filter(
+      (r) => !isStagedDeletedScenario(r, t.filePath),
+    );
 
     return {
       test: t,
@@ -2041,7 +2160,45 @@ const executeBuildIntegrationWorkspace = async (
 
   const testParseTime = Date.now() - startTestParse;
 
-  const activeTestScenarios = testScenarios.filter((s) => !isStagedDeletedScenario(s, s.testFile));
+  const aiTestValidTitlesByFile = new Map();
+  for (const pt of parsedTests) {
+    if (String(pt.test?.id || "").startsWith("existing_test_")) continue;
+    const normPtFile = String(
+      cleanStoragePath(pt.test?.filePath) || pt.test?.filePath || "",
+    )
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "")
+      .toLowerCase();
+    if (!normPtFile) continue;
+    const titleSet = aiTestValidTitlesByFile.get(normPtFile) || new Set();
+    for (const r of pt.requests || []) {
+      const tn = String(r.testName || "")
+        .trim()
+        .toLowerCase();
+      if (tn) titleSet.add(tn);
+    }
+    aiTestValidTitlesByFile.set(normPtFile, titleSet);
+  }
+
+  const activeTestScenarios = testScenarios.filter((s) => {
+    if (isStagedDeletedScenario(s, s.testFile)) return false;
+    const normSFile = String(cleanStoragePath(s.testFile) || s.testFile || "")
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "")
+      .toLowerCase();
+    const validTitles = normSFile
+      ? aiTestValidTitlesByFile.get(normSFile)
+      : null;
+    if (validTitles && validTitles.size > 0) {
+      const sTitleLower = String(s.title || "")
+        .trim()
+        .toLowerCase();
+      if (sTitleLower && !validTitles.has(sTitleLower)) {
+        return false;
+      }
+    }
+    return true;
+  });
   const enrichedScenarios = activeTestScenarios.map((s) => {
     const sSuite = String(s.suiteName || "").trim();
     let matchingRequests = allParsedRequests.filter((pr) => {
@@ -2317,13 +2474,9 @@ const executeBuildIntegrationWorkspace = async (
         }
 
         const serverErrorMessage =
-          mainEv?.serverErrorMessage ||
-          rest.serverErrorMessage ||
-          null;
+          mainEv?.serverErrorMessage || rest.serverErrorMessage || null;
         const responseBodyPreview =
-          mainEv?.responseBodyPreview ||
-          rest.responseBodyPreview ||
-          null;
+          mainEv?.responseBodyPreview || rest.responseBodyPreview || null;
 
         const failureDiagnostics =
           rest.status === "failed"
@@ -2513,10 +2666,21 @@ const executeBuildIntegrationWorkspace = async (
           durationMs: mainEv?.durationMs || scDuration,
         };
 
+        const resolvedTestId =
+          rest.aiTestId || rest.testId || req?.testId || null;
+        const resolvedScenarioId =
+          rest.scenarioId || req?.scenarioId || rest.id || null;
+
         return {
           ...rest,
-          aiTestId: rest.aiTestId || rest.testId || req?.testId || null,
-          scenarioId: rest.scenarioId || req?.scenarioId || rest.id || null,
+          id:
+            rest.id ||
+            (resolvedTestId && resolvedScenarioId
+              ? `${resolvedTestId}::${resolvedScenarioId}`
+              : undefined),
+          testId: resolvedTestId,
+          aiTestId: resolvedTestId,
+          scenarioId: resolvedScenarioId,
           filePath: rest.filePath || req?.filePath || req?.testFile || null,
           name: rest.name || rest.title || req?.testName,
           method: rest.method || requestMethod,
@@ -2631,10 +2795,12 @@ const executeBuildIntegrationWorkspace = async (
         (s.actualStatusFromRuntime !== null &&
           s.actualStatusFromRuntime !== undefined),
     );
-    const epSignatureUpper = `${String(ep.method || "GET").toUpperCase()} ${String(ep.fullPath || ep.path || "/").trim()}`.toUpperCase();
+    const epSignatureUpper =
+      `${String(ep.method || "GET").toUpperCase()} ${String(ep.fullPath || ep.path || "/").trim()}`.toUpperCase();
     const hasActualRun = passedCount + failedCount > 0;
     const aiGeneratedCount = parsedTests.reduce((acc, pt) => {
-      if (String(pt.test?.id || pt.id || "").startsWith("existing_test_")) return acc;
+      if (String(pt.test?.id || pt.id || "").startsWith("existing_test_"))
+        return acc;
       return acc + pt.requests.filter((r) => isMatch(r, ep)).length;
     }, 0);
     const wasAnalyzed =
@@ -3033,7 +3199,7 @@ const executeBuildIntegrationWorkspace = async (
 
   const computedFingerprint = computeIntegrationFingerprintFromData({
     latestRun,
-    latestJob: (jobs && jobs[0]) || null,
+    latestJob: executeJob || generateJob || analyzeJob || null,
     aiTestsCount: Array.isArray(aiTests) ? aiTests.length : 0,
     snapshotMeta: snapshot,
   });
@@ -3060,9 +3226,11 @@ const executeBuildIntegrationWorkspace = async (
       execute: executeJob
         ? {
             id: executeJob.id,
+            type: executeJob.type,
             status: executeJob.status,
             errorMessage: executeJob.errorMessage,
             createdAt: executeJob.createdAt,
+            ...(activeInstallJob ? { installJobId: activeInstallJob.id } : {}),
           }
         : null,
     },
@@ -3143,9 +3311,10 @@ const executeBuildIntegrationWorkspace = async (
         const effectiveEpCovPct =
           hasExecutedRun && discoveredEndpoints.length > 0
             ? Number(
-                ((effectiveCoveredEp / discoveredEndpoints.length) * 100).toFixed(
-                  1,
-                ),
+                (
+                  (effectiveCoveredEp / discoveredEndpoints.length) *
+                  100
+                ).toFixed(1),
               )
             : 0;
         return {
@@ -3286,61 +3455,61 @@ const executeBuildIntegrationWorkspace = async (
     endpoints: hasScannedEndpoints ? endpoints : [],
     aiTests: hasScannedEndpoints
       ? integrationTests.map((t) => {
-      const meta =
-        (typeof t.metaJson === "string"
-          ? JSON.parse(t.metaJson)
-          : t.metaJson) || {};
-      const cacheEntry = snapshotParseCache.get(t.id);
-      const cachedRequests = (cacheEntry
-        ? cacheEntry.requests
-        : extractValidatedTestRequests(t)
-      ).filter((r) => !isStagedDeletedScenario(r, t.filePath));
-      return {
-        id: t.id,
-        version: scenarioArtifactVersion(t),
-        filePath: t.filePath,
-        status: meta.status || "DRAFT",
-        isValid: meta.isValid !== false,
-        telemetry: meta.telemetry || null,
-        requests: cachedRequests.map((r) => {
-          const metaReq = meta.requests
-            ? meta.requests.find(
-                (mr) =>
-                  mr.scenarioId &&
-                  (mr.scenarioId === r.scenarioId || mr.scenarioId === r.id),
-              ) ||
-              meta.requests.find(
-                (mr) =>
-                  mr.testName === r.testName &&
-                  String(mr.method || "").toUpperCase() ===
-                    String(r.method || "").toUpperCase() &&
-                  String(mr.path || "").split("?")[0] ===
-                    String(r.path || "").split("?")[0],
-              ) ||
-              meta.requests.find((mr) => mr.testName === r.testName)
-            : null;
-          const fallbackId = crypto
-            .createHash("md5")
-            .update(r.testName)
-            .digest("hex")
-            .substring(0, 8);
+          const meta =
+            (typeof t.metaJson === "string"
+              ? JSON.parse(t.metaJson)
+              : t.metaJson) || {};
+          const cacheEntry = snapshotParseCache.get(t.id);
+          const cachedRequests = (
+            cacheEntry ? cacheEntry.requests : extractValidatedTestRequests(t)
+          ).filter((r) => !isStagedDeletedScenario(r, t.filePath));
           return {
-            ...r,
-            scenarioId: metaReq?.scenarioId || r.scenarioId || fallbackId,
-            category: categorizeScenario(r.testName),
-            enabled: metaReq ? metaReq.enabled !== false : true,
-            userEdited: metaReq ? Boolean(metaReq.userEdited) : false,
-            origin:
-              metaReq?.origin ||
-              (metaReq?.userEdited ? "USER_MODIFIED" : "AI_GENERATED"),
-            createdAt: metaReq?.createdAt || null,
-            lastModifiedAt: metaReq?.lastModifiedAt || null,
-            originalTestName: metaReq?.originalTestName || null,
-            telemetry: metaReq?.telemetry || meta.telemetry || null,
+            id: t.id,
+            version: scenarioArtifactVersion(t),
+            filePath: t.filePath,
+            status: meta.status || "DRAFT",
+            isValid: meta.isValid !== false,
+            telemetry: meta.telemetry || null,
+            requests: cachedRequests.map((r) => {
+              const metaReq = meta.requests
+                ? meta.requests.find(
+                    (mr) =>
+                      mr.scenarioId &&
+                      (mr.scenarioId === r.scenarioId ||
+                        mr.scenarioId === r.id),
+                  ) ||
+                  meta.requests.find(
+                    (mr) =>
+                      mr.testName === r.testName &&
+                      String(mr.method || "").toUpperCase() ===
+                        String(r.method || "").toUpperCase() &&
+                      String(mr.path || "").split("?")[0] ===
+                        String(r.path || "").split("?")[0],
+                  ) ||
+                  meta.requests.find((mr) => mr.testName === r.testName)
+                : null;
+              const fallbackId = crypto
+                .createHash("md5")
+                .update(r.testName)
+                .digest("hex")
+                .substring(0, 8);
+              return {
+                ...r,
+                scenarioId: metaReq?.scenarioId || r.scenarioId || fallbackId,
+                category: categorizeScenario(r.testName),
+                enabled: metaReq ? metaReq.enabled !== false : true,
+                userEdited: metaReq ? Boolean(metaReq.userEdited) : false,
+                origin:
+                  metaReq?.origin ||
+                  (metaReq?.userEdited ? "USER_MODIFIED" : "AI_GENERATED"),
+                createdAt: metaReq?.createdAt || null,
+                lastModifiedAt: metaReq?.lastModifiedAt || null,
+                originalTestName: metaReq?.originalTestName || null,
+                telemetry: metaReq?.telemetry || meta.telemetry || null,
+              };
+            }),
           };
-        }),
-      };
-    })
+        })
       : [],
     execution: latestRun
       ? {
@@ -3369,12 +3538,25 @@ const executeBuildIntegrationWorkspace = async (
  * GET History of Integration Tests for a snapshot
  */
 export const getIntegrationHistoryService = async (snapshotId) => {
-  const jobs = await prisma.job.findMany({
+  const rawJobs = await prisma.job.findMany({
     where: {
       snapshotId,
       type: { in: ["ANALYSIS", "AI_TESTS", "SUPERTEST_COVERAGE"] },
     },
     orderBy: { createdAt: "desc" },
+  });
+  const jobs = (rawJobs || []).filter((j) => {
+    if (j?.type !== "AI_TESTS") return true;
+    if (!j.payloadJson) return true;
+    try {
+      const payload =
+        typeof j.payloadJson === "string"
+          ? JSON.parse(j.payloadJson)
+          : j.payloadJson;
+      return !payload?.mode || payload.mode === "INTEGRATION_GENERATION";
+    } catch {
+      return false;
+    }
   });
 
   const testRuns = await prisma.testRun.findMany({

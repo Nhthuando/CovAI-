@@ -1,13 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { VC_MODES } from "../../../shared/versionControlMode.js";
+import {
+  isVcsSecretFileName,
+  VC_MODES,
+} from "../../../shared/versionControlMode.js";
 import { GIT_REPO_OPERATION_STATE } from "../../../shared/gitProtocol.js";
 import {
+  applyOptimisticStage,
+  applyOptimisticUnstage,
   buildChangesFileTree,
+  buildRemoteSyncBannerState,
   buildVcsPermissions,
   buildVcsSummary,
   computeCommitGraphLayout,
+  extractVcsStatusFromResponse,
+  formatAiCommitSubject,
+  formatRemoteCheckedAgo,
   getVcsStatusMeta,
+  isValidGithubRepoUrl,
   resolveVcsModeMeta,
 } from "./vcsUiHelpers.js";
 import { gitService } from "./git.service.js";
@@ -213,4 +223,194 @@ test("gitService & snapshotVcsService isolate routes and preserve structured err
     globalThis.fetch = prevFetch;
     restoreEnv();
   }
+});
+
+test("isVcsSecretFileName allows env templates and source files while blocking real secrets", () => {
+  assert.equal(isVcsSecretFileName(".env.example"), false);
+  assert.equal(isVcsSecretFileName(".env.sample"), false);
+  assert.equal(isVcsSecretFileName(".env.template"), false);
+  assert.equal(isVcsSecretFileName("gitCredentialHelper.service.js"), false);
+  assert.equal(isVcsSecretFileName("secretManager.ts"), false);
+
+  assert.equal(isVcsSecretFileName(".env"), true);
+  assert.equal(isVcsSecretFileName(".env.production"), true);
+  assert.equal(isVcsSecretFileName("server.key"), true);
+  assert.equal(isVcsSecretFileName("cert.pem"), true);
+  assert.equal(isVcsSecretFileName("service-account.json"), true);
+});
+
+test("formatAiCommitSubject prevents double conventional-commit prefixes and isValidGithubRepoUrl validates URLs strictly", () => {
+  assert.equal(
+    formatAiCommitSubject({
+      type: "feat",
+      scope: "cart",
+      subject: "feat(cart): add quantity validation",
+    }),
+    "feat(cart): add quantity validation",
+  );
+  assert.equal(
+    formatAiCommitSubject({
+      type: "fix",
+      scope: "auth",
+      subject: "handle expired refresh token",
+    }),
+    "fix(auth): handle expired refresh token",
+  );
+  assert.equal(
+    formatAiCommitSubject({
+      type: "chore",
+      subject: "update dependencies",
+    }),
+    "chore: update dependencies",
+  );
+
+  assert.equal(isValidGithubRepoUrl("https://github.com/acme/covai-repo"), true);
+  assert.equal(isValidGithubRepoUrl("  https://github.com/acme/covai.repo.git/  "), true);
+  assert.equal(isValidGithubRepoUrl("https://github.com/acme/repo/tree/main"), false);
+  assert.equal(isValidGithubRepoUrl("https://gitlab.com/acme/repo"), false);
+  assert.equal(isValidGithubRepoUrl("https://github.com/only-owner"), false);
+});
+
+test("optimistic stage/unstage helpers update both Git and Snapshot states cleanly and extractVcsStatusFromResponse parses inline status", () => {
+  const gitBase = {
+    hasGit: true,
+    staged: [],
+    unstaged: [{ path: "src/app.js", status: "M" }],
+    untracked: [{ path: "src/new.js", status: "U", isUntracked: true }],
+    conflicts: [],
+    clean: false,
+  };
+
+  const gitStaged = applyOptimisticStage(VC_MODES.GIT_GITHUB, gitBase, {
+    files: ["src/new.js"],
+  });
+  assert.equal(gitStaged.untracked.length, 0);
+  assert.deepEqual(
+    gitStaged.staged.map((f) => `${f.status}:${f.path}`),
+    ["A:src/new.js"],
+  );
+
+  const gitUnstaged = applyOptimisticUnstage(VC_MODES.GIT_GITHUB, gitStaged, {
+    files: "all",
+  });
+  assert.equal(gitUnstaged.staged.length, 0);
+  assert.deepEqual(
+    gitUnstaged.untracked.map((f) => `${f.status}:${f.path}`),
+    ["U:src/new.js"],
+  );
+
+  const snapBase = {
+    initialized: true,
+    staged: [],
+    unstaged: [
+      { path: "src/a.js", status: "M" },
+      { path: "src/b.js", status: "A" },
+    ],
+  };
+  const snapFolderStaged = applyOptimisticStage(VC_MODES.SNAPSHOT_VCS, snapBase, {
+    folder: "src",
+  });
+  assert.equal(snapFolderStaged.staged.length, 2);
+  assert.equal(snapFolderStaged.unstaged.length, 0);
+
+  assert.equal(
+    extractVcsStatusFromResponse(VC_MODES.GIT_GITHUB, { data: { status: gitBase } }),
+    gitBase,
+  );
+  assert.equal(
+    extractVcsStatusFromResponse(VC_MODES.SNAPSHOT_VCS, { data: snapBase }),
+    snapBase,
+  );
+});
+
+test("gitService.runCommand sends single CLI input string when called without legacy args", async () => {
+  const restoreEnv = setupMockBrowserStorage();
+  const captured = [];
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    captured.push({ url: String(url), body: JSON.parse(init.body) });
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { success: true, result: "Pulled", data: { mutated: true } };
+      },
+    };
+  };
+
+  try {
+    await gitService.runCommand("proj_9", "git pull origin main");
+    assert.ok(captured[0].url.endsWith("/api/git/command"));
+    assert.deepEqual(captured[0].body, {
+      projectId: "proj_9",
+      input: "git pull origin main",
+    });
+  } finally {
+    globalThis.fetch = prevFetch;
+    restoreEnv();
+  }
+});
+
+test("buildRemoteSyncBannerState builds fast-forward, diverged, and fallback tracking descriptors", () => {
+  assert.equal(buildRemoteSyncBannerState(null), null);
+  assert.equal(
+    buildRemoteSyncBannerState({ hasGit: true, branch: "develop", ahead: 2, behind: 0 }),
+    null,
+  );
+  assert.equal(
+    buildRemoteSyncBannerState({
+      hasGit: true,
+      detached: true,
+      ahead: 0,
+      behind: 3,
+    }),
+    null,
+  );
+
+  const behindOne = buildRemoteSyncBannerState({
+    hasGit: true,
+    branch: "develop",
+    tracking: null,
+    ahead: 0,
+    behind: 1,
+  });
+  assert.deepEqual(
+    {
+      kind: behindOne.kind,
+      remoteRef: behindOne.remoteRef,
+      title: behindOne.title,
+      primaryAction: behindOne.primaryAction,
+      primaryLabel: behindOne.primaryLabel,
+    },
+    {
+      kind: "behind",
+      remoteRef: "origin/develop",
+      title: "Your branch 'develop' is behind 'origin/develop' by 1 commit",
+      primaryAction: "pull",
+      primaryLabel: "Pull (↓1)",
+    },
+  );
+  assert.match(behindOne.cliHint, /by 1 commit, and can be fast-forwarded/);
+
+  const diverged = buildRemoteSyncBannerState({
+    hasGit: true,
+    branch: "main",
+    tracking: "origin/main",
+    ahead: 2,
+    behind: 4,
+  });
+  assert.equal(diverged.kind, "diverged");
+  assert.equal(diverged.primaryAction, "sync");
+  assert.equal(diverged.primaryLabel, "Sync (↓4 ↑2)");
+  assert.match(diverged.title, /2 ahead, 4 behind/);
+});
+
+test("formatRemoteCheckedAgo formats relative timestamps cleanly", () => {
+  const base = Date.parse("2026-11-27T12:00:00.000Z");
+  assert.equal(formatRemoteCheckedAgo(null, base), null);
+  assert.equal(formatRemoteCheckedAgo("invalid-date", base), null);
+  assert.equal(formatRemoteCheckedAgo("2026-11-27T11:59:55.000Z", base), "just now");
+  assert.equal(formatRemoteCheckedAgo("2026-11-27T11:59:20.000Z", base), "40s ago");
+  assert.equal(formatRemoteCheckedAgo("2026-11-27T11:55:00.000Z", base), "5m ago");
+  assert.equal(formatRemoteCheckedAgo("2026-11-27T09:00:00.000Z", base), "3h ago");
 });

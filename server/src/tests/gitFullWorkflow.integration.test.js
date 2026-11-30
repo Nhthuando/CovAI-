@@ -13,7 +13,21 @@ import { createAuthTestDatabase } from "./helpers/authTestDatabase.js";
 import { encrypt } from "../utils/crypto.js";
 
 const execFileAsync = promisify(execFile);
-jest.setTimeout(30000);
+
+async function configureLocalGitIdentity(
+  cwd,
+  name = "CovAI Test",
+  email = "test@covai.local",
+) {
+  await execFileAsync("git", ["config", "user.name", name], { cwd, windowsHide: true });
+  await execFileAsync("git", ["config", "user.email", email], { cwd, windowsHide: true });
+  await execFileAsync("git", ["config", "commit.gpgsign", "false"], {
+    cwd,
+    windowsHide: true,
+  });
+}
+
+jest.setTimeout(60000);
 const testDb = await createAuthTestDatabase();
 
 jest.unstable_mockModule("../config/prisma.js", () => ({
@@ -32,12 +46,23 @@ jest.unstable_mockModule("../services/gemini.service.js", () => ({
 }));
 
 let GitService;
+let clearGitRemoteCheckCache;
+let rememberProjectFileRead;
+let recentProjectFileRead;
+let reconcileEditorDocumentsAfterGitChange;
+let seededEditorState;
 let gitRoute;
 let AUTH_PROVIDERS;
 let AUTH_ERROR_CODES;
 
 try {
-  ({ GitService } = await import("../services/git.service.js"));
+  ({ GitService, clearGitRemoteCheckCache } = await import("../services/git.service.js"));
+  ({ rememberProjectFileRead, recentProjectFileRead } = await import(
+    "../services/projectFileReadCache.service.js"
+  ));
+  ({ reconcileEditorDocumentsAfterGitChange, seededEditorState } = await import(
+    "../services/projectEditorBridge.service.js"
+  ));
   ({ default: gitRoute } = await import("../routes/git.route.js"));
   ({ AUTH_PROVIDERS } = await import("../../../shared/versionControlMode.js"));
   ({ AUTH_ERROR_CODES } = await import("../../../shared/authValidation.js"));
@@ -107,6 +132,7 @@ describe("Phase 1 Full Git & GitHub Workflow Integration", () => {
 
   beforeEach(async () => {
     global.fetch = origFetch;
+    clearGitRemoteCheckCache();
     await testDb.db.project.deleteMany({});
     await testDb.resetAuthTables();
 
@@ -434,14 +460,7 @@ describe("Phase 1 Full Git & GitHub Workflow Integration", () => {
     await execFileAsync("git", ["clone", bareRemoteDir, peerCloneDir], {
       windowsHide: true,
     });
-    await execFileAsync("git", ["config", "user.name", "Peer Dev"], {
-      cwd: peerCloneDir,
-      windowsHide: true,
-    });
-    await execFileAsync("git", ["config", "user.email", "peer@covai.test"], {
-      cwd: peerCloneDir,
-      windowsHide: true,
-    });
+    await configureLocalGitIdentity(peerCloneDir, "Peer Dev", "peer@covai.test");
     fs.writeFileSync(path.join(peerCloneDir, "remote-file.js"), "export const r = 1;\n");
     await execFileAsync("git", ["add", "remote-file.js"], {
       cwd: peerCloneDir,
@@ -660,5 +679,479 @@ describe("Phase 1 Full Git & GitHub Workflow Integration", () => {
     expect(checks.status).toBe(200);
     expect(checks.body.data.overallState).toBe("success");
     expect(checks.body.data.checkRuns[0].name).toBe("CI Tests");
+  });
+
+  it("preserves tracked .env.example templates and existing core.autocrlf across stage & commit", async () => {
+    const ownerJwt = makeJwt(owner, AUTH_PROVIDERS.GITHUB);
+
+    fs.writeFileSync(
+      path.join(repoRoot, ".env.example"),
+      "DATABASE_URL=postgresql://localhost:5432/demo\n",
+      "utf8",
+    );
+    fs.mkdirSync(path.join(repoRoot, ".agents"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoRoot, ".agents", "guide.md"),
+      "# Agent Guidelines\n",
+      "utf8",
+    );
+    fs.writeFileSync(path.join(repoRoot, "README.md"), "# Demo Repo\n", "utf8");
+
+    await GitService.initRepo(project.id, owner.id, {
+      defaultBranch: "main",
+      createInitialCommit: true,
+    });
+
+    // Simulate a repo that explicitly uses core.autocrlf=true prior to CovAI staging
+    await execFileAsync("git", ["config", "core.autocrlf", "true"], {
+      cwd: repoRoot,
+      windowsHide: true,
+    });
+    fs.writeFileSync(path.join(repoRoot, "README.md"), "# Demo Repo\nAdded line\n", "utf8");
+
+    const stageRes = await request(app)
+      .post("/api/git/stage")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({ projectId: project.id, files: "all" });
+    expect(stageRes.status).toBe(200);
+
+    const stagedPaths = stageRes.body.data.staged.map((f) => `${f.status}:${f.path}`);
+    expect(stagedPaths).toContain("M:README.md");
+    expect(stagedPaths).not.toContain("D:.env.example");
+    expect(stagedPaths).not.toContain("D:.agents/guide.md");
+    expect(fs.existsSync(path.join(repoRoot, ".env.example"))).toBe(true);
+    expect(fs.existsSync(path.join(repoRoot, ".agents", "guide.md"))).toBe(true);
+
+    // Standard Git mutations execute directly inside repoRoot under per-project VCS lock without sandbox copies
+    const ops = await testDb.db.projectOperation.findMany({
+      where: { projectId: project.id },
+      select: { id: true },
+    });
+    expect(ops).toHaveLength(0);
+
+    const { stdout: autocrlfOut } = await execFileAsync(
+      "git",
+      ["config", "--local", "core.autocrlf"],
+      { cwd: repoRoot, windowsHide: true },
+    );
+    expect(autocrlfOut.trim()).toBe("true");
+  });
+
+  it("Smart Git Console parses CLI commands, executes real git pull against bare remote, enforces RBAC, and blocks shell/destructive injection", async () => {
+    const ownerJwt = makeJwt(owner, AUTH_PROVIDERS.GITHUB);
+    const editorJwt = makeJwt(editor, AUTH_PROVIDERS.GITHUB);
+    const viewerJwt = makeJwt(viewer, AUTH_PROVIDERS.GITHUB);
+
+    await GitService.initRepo(project.id, owner.id, {
+      defaultBranch: "main",
+      createInitialCommit: true,
+    });
+    await execFileAsync("git", ["remote", "add", "origin", bareRemoteDir], {
+      cwd: repoRoot,
+      windowsHide: true,
+    });
+    await execFileAsync("git", ["push", "-u", "origin", "main"], {
+      cwd: repoRoot,
+      windowsHide: true,
+    });
+
+    // Peer pushes a new commit to the bare remote
+    await execFileAsync("git", ["clone", bareRemoteDir, peerCloneDir], {
+      windowsHide: true,
+    });
+    await configureLocalGitIdentity(peerCloneDir, "Peer Dev", "peer@covai.dev");
+    fs.writeFileSync(path.join(peerCloneDir, "from-remote.txt"), "synced via smart console\n", "utf8");
+    await execFileAsync("git", ["add", "from-remote.txt"], {
+      cwd: peerCloneDir,
+      windowsHide: true,
+    });
+    await execFileAsync("git", ["commit", "-m", "feat: peer remote commit"], {
+      cwd: peerCloneDir,
+      windowsHide: true,
+    });
+    await execFileAsync("git", ["push", "origin", "main"], {
+      cwd: peerCloneDir,
+      windowsHide: true,
+    });
+
+    // 1. Read-only console commands (with or without leading "git ")
+    const statusCmd = await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${viewerJwt}`)
+      .send({ projectId: project.id, input: "status -s -b" });
+    expect(statusCmd.status).toBe(200);
+    expect(statusCmd.body.data.mutated).toBe(false);
+    expect(statusCmd.body.result).toContain("main");
+
+    const logCmd = await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${viewerJwt}`)
+      .send({ projectId: project.id, input: "git log -n 3 --oneline" });
+    expect(logCmd.status).toBe(200);
+    expect(logCmd.body.result).toContain("initial");
+
+    const remoteCmd = await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${viewerJwt}`)
+      .send({ projectId: project.id, input: "git remote -v" });
+    expect(remoteCmd.status).toBe(200);
+    expect(remoteCmd.body.result).toContain("origin");
+
+    // 2. EDITOR cannot run remote or branch commands via console
+    for (const blockedForEditor of [
+      "git pull origin main",
+      "git push origin main",
+      "git checkout -b hack",
+      "git branch hack",
+    ]) {
+      const denied = await request(app)
+        .post("/api/git/command")
+        .set("Authorization", `Bearer ${editorJwt}`)
+        .send({ projectId: project.id, input: blockedForEditor });
+      expect(denied.status).toBe(403);
+      expect(denied.body.code).toBe("CAPABILITY_DENIED");
+    }
+
+    // 3. OWNER executes real `git pull origin main` from console -> updates workspace & returns mutated=true + status
+    const pullCmd = await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({ projectId: project.id, input: "git pull origin main" });
+    expect(pullCmd.status).toBe(200);
+    expect(pullCmd.body.data).toMatchObject({
+      command: "git pull origin main",
+      mutated: true,
+      syncWorkspace: true,
+      conflicted: false,
+    });
+    expect(pullCmd.body.data.status.hasGit).toBe(true);
+    expect(fs.readFileSync(path.join(repoRoot, "from-remote.txt"), "utf8")).toBe(
+      "synced via smart console\n",
+    );
+
+    // 4. EDITOR can stage & commit locally via console using EDITOR identity; VIEWER is blocked
+    fs.writeFileSync(path.join(repoRoot, "console-note.md"), "# Console test\n", "utf8");
+
+    const viewerAdd = await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${viewerJwt}`)
+      .send({ projectId: project.id, input: "git add ." });
+    expect(viewerAdd.status).toBe(403);
+
+    const editorAdd = await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${editorJwt}`)
+      .send({ projectId: project.id, input: "git add console-note.md" });
+    expect(editorAdd.status).toBe(200);
+    expect(editorAdd.body.data.mutated).toBe(true);
+    expect(editorAdd.body.data.status.staged.map((f) => f.path)).toContain("console-note.md");
+
+    const editorCommit = await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${editorJwt}`)
+      .send({ projectId: project.id, input: 'git commit -m "feat: console commit"' });
+    expect(editorCommit.status).toBe(200);
+    expect(editorCommit.body.data.mutated).toBe(true);
+    expect(editorCommit.body.data.syncWorkspace).toBe(true);
+    expect(editorCommit.body.data.status.clean).toBe(true);
+
+    const logAfterCommit = await request(app)
+      .get(`/api/git/log?projectId=${project.id}&limit=5`)
+      .set("Authorization", `Bearer ${editorJwt}`);
+    expect(logAfterCommit.body.data[0]).toMatchObject({
+      author: "Editor Octo",
+      email: "editor@gh.dev",
+      subject: "feat: console commit",
+    });
+
+    // 5. Blocked/malicious/unsupported commands fail clearly and NEVER fall back to `git status`
+    for (const [badCmd, expectedStatuses] of [
+      ["git status; echo pwned", [403]],
+      ["git log | cat", [403]],
+      ["git status && ls", [403]],
+      ["git log $(whoami)", [403]],
+      ["git diff --ext-diff", [403]],
+      ["git -c core.sshCommand=bad status", [403]],
+      ["git reset --hard HEAD~1", [403]],
+      ["git push --force origin main", [403]],
+      ["git branch -D main", [403]],
+      ["git config user.name evil", [403]],
+      ["git foobar", [400]],
+    ]) {
+      const badRes = await request(app)
+        .post("/api/git/command")
+        .set("Authorization", `Bearer ${ownerJwt}`)
+        .send({ projectId: project.id, input: badCmd });
+      expect(expectedStatuses).toContain(badRes.status);
+      expect(badRes.body.success).toBe(false);
+    }
+  });
+
+  test("VS Code UX Upgrade: workspaceChanged/updatedFiles/workspaceRevision sync, cache invalidation, and real remote behind-origin detection", async () => {
+    const ownerJwt = makeJwt(owner, AUTH_PROVIDERS.GITHUB);
+
+    await execFileAsync("git", ["init", "--initial-branch=main"], {
+      cwd: repoRoot,
+      windowsHide: true,
+    });
+    await configureLocalGitIdentity(repoRoot, "CovAI Test", "test@covai.local");
+    fs.writeFileSync(path.join(repoRoot, "README.md"), "# Initial\n", "utf8");
+    fs.writeFileSync(path.join(repoRoot, "notes.md"), "base note\n", "utf8");
+    await execFileAsync("git", ["add", "."], { cwd: repoRoot, windowsHide: true });
+    await execFileAsync(
+      "git",
+      [
+        "-c",
+        "user.name=CovAI Test",
+        "-c",
+        "user.email=test@covai.local",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-m",
+        "chore: init",
+      ],
+      {
+        cwd: repoRoot,
+        windowsHide: true,
+      },
+    );
+    await execFileAsync("git", ["remote", "add", "origin", bareRemoteDir], {
+      cwd: repoRoot,
+      windowsHide: true,
+    });
+    await execFileAsync("git", ["push", "-u", "origin", "main"], {
+      cwd: repoRoot,
+      windowsHide: true,
+    });
+
+    // Seed read cache entry that MUST be invalidated on working-tree change
+    rememberProjectFileRead(
+      { projectId: project.id, userId: owner.id },
+      { snapshotId: snapshot.id, path: "README.md", content: "# Stale", size: 7 },
+    );
+    expect(
+      recentProjectFileRead({
+        projectId: project.id,
+        snapshotId: snapshot.id,
+        userId: owner.id,
+        path: "README.md",
+      }),
+    ).toBeTruthy();
+
+    // Peer pushes 2 commits to remote main
+    await execFileAsync("git", ["clone", bareRemoteDir, peerCloneDir], {
+      windowsHide: true,
+    });
+    await configureLocalGitIdentity(peerCloneDir, "Peer Dev", "peer@covai.dev");
+    fs.writeFileSync(path.join(peerCloneDir, "README.md"), "# Updated from remote\n", "utf8");
+    await execFileAsync("git", ["add", "README.md"], {
+      cwd: peerCloneDir,
+      windowsHide: true,
+    });
+    await execFileAsync("git", ["commit", "-m", "feat: peer commit 1"], {
+      cwd: peerCloneDir,
+      windowsHide: true,
+    });
+    fs.writeFileSync(path.join(peerCloneDir, "remote-only.js"), "export const x = 1;\n", "utf8");
+    await execFileAsync("git", ["add", "remote-only.js"], {
+      cwd: peerCloneDir,
+      windowsHide: true,
+    });
+    await execFileAsync("git", ["commit", "-m", "feat: peer commit 2"], {
+      cwd: peerCloneDir,
+      windowsHide: true,
+    });
+    await execFileAsync("git", ["push", "origin", "main"], {
+      cwd: peerCloneDir,
+      windowsHide: true,
+    });
+
+    // 1. GET /status stays purely local & fast (does not fetch from origin automatically)
+    const fastLocalStatus = await request(app)
+      .get(`/api/git/status?projectId=${project.id}`)
+      .set("Authorization", `Bearer ${ownerJwt}`);
+    expect(fastLocalStatus.status).toBe(200);
+    expect(fastLocalStatus.body.data.behind).toBe(0);
+    expect(fastLocalStatus.body.data.trackingMessage).toContain(
+      "Your branch is up to date with 'origin/main'.",
+    );
+
+    // 2. Real remote check detects behind = 2 + exact CLI guidance
+    const checkRes = await request(app)
+      .post("/api/git/remote-check")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({ projectId: project.id, force: true });
+    expect(checkRes.status).toBe(200);
+    expect(checkRes.body.data.checked).toBe(true);
+    expect(checkRes.body.data.status.behind).toBe(2);
+    expect(checkRes.body.data.status.canFastForward).toBe(true);
+    expect(checkRes.body.data.status.remoteCheckedAt).toBeTruthy();
+    expect(checkRes.body.data.status.trackingMessage).toBe(
+      `Your branch is behind 'origin/main' by 2 commits, and can be fast-forwarded.\n  (use "git pull" to update your local branch)`,
+    );
+
+    // Immediate non-forced check respects cooldown throttle
+    const throttledRes = await request(app)
+      .post("/api/git/remote-check")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({ projectId: project.id, force: false });
+    expect(throttledRes.status).toBe(200);
+    expect(throttledRes.body.data.throttled).toBe(true);
+    expect(throttledRes.body.data.status.behind).toBe(2);
+
+    // 3. Even if upstream tracking is unset, status still compares against refs/remotes/origin/main
+    await execFileAsync("git", ["branch", "--unset-upstream", "main"], {
+      cwd: repoRoot,
+      windowsHide: true,
+    });
+    const unsetUpstreamStatus = await request(app)
+      .get(`/api/git/status?projectId=${project.id}`)
+      .set("Authorization", `Bearer ${ownerJwt}`);
+    expect(unsetUpstreamStatus.status).toBe(200);
+    expect(unsetUpstreamStatus.body.data.behind).toBe(2);
+    expect(unsetUpstreamStatus.body.data.remoteRef).toBe("origin/main");
+
+    // Console `git status` reports the tracking guidance line directly under `On branch main`
+    const statusConsole = await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({ projectId: project.id, input: "git status" });
+    expect(statusConsole.status).toBe(200);
+    expect(statusConsole.body.result).toContain("Your branch is behind 'origin/main' by 2 commits");
+
+    // Restore upstream tracking, switch to a new branch, then checkout `main` -> console prints tracking guidance
+    await execFileAsync("git", ["branch", "--set-upstream-to=origin/main", "main"], {
+      cwd: repoRoot,
+      windowsHide: true,
+    });
+    await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({ projectId: project.id, input: "git checkout -b temp-branch" });
+
+    const checkoutBack = await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({ projectId: project.id, input: "git checkout main" });
+    expect(checkoutBack.status).toBe(200);
+    expect(checkoutBack.body.data.workspaceChanged).toBe(true);
+    expect(checkoutBack.body.result).toContain("Switched to branch 'main'");
+    expect(checkoutBack.body.result).toContain(
+      "Your branch is behind 'origin/main' by 2 commits, and can be fast-forwarded.",
+    );
+
+    // 4. Console `git pull` returns workspaceChanged=true, updatedFiles including pulled files,
+    //    incremented workspaceRevision, and invalidates projectFileReadCache
+    const revBeforePull = unsetUpstreamStatus.body.data.workspaceRevision;
+    const pullCmd = await request(app)
+      .post("/api/git/command")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({ projectId: project.id, input: "git pull" });
+    expect(pullCmd.status).toBe(200);
+    expect(pullCmd.body.data.workspaceChanged).toBe(true);
+    expect(pullCmd.body.data.syncWorkspace).toBe(true);
+    expect(pullCmd.body.data.updatedFiles).toEqual(
+      expect.arrayContaining(["README.md", "remote-only.js"]),
+    );
+    expect(pullCmd.body.data.workspaceRevision).toBeGreaterThan(revBeforePull);
+    expect(pullCmd.body.data.status.behind).toBe(0);
+    expect(
+      recentProjectFileRead({
+        projectId: project.id,
+        snapshotId: snapshot.id,
+        userId: owner.id,
+        path: "README.md",
+      }),
+    ).toBeNull();
+  });
+
+  test("reconcileEditorDocumentsAfterGitChange reloads clean Yjs docs, closes deleted docs, and protects dirty drafts", async () => {
+    fs.writeFileSync(path.join(repoRoot, "clean.js"), "export const v = 2;\n", "utf8");
+    fs.writeFileSync(path.join(repoRoot, "dirty.js"), "export const v = 'disk-new';\n", "utf8");
+
+    const cleanDoc = await testDb.db.projectEditorDocument.create({
+      data: {
+        projectId: project.id,
+        snapshotId: snapshot.id,
+        relativePath: "clean.js",
+        generation: 1,
+        revision: 0,
+        checkpointRevision: 0,
+        stateBytes: seededEditorState("export const v = 1;\n"),
+        text: "export const v = 1;\n",
+        contentHash: "oldhash-clean",
+        baseFileHash: "oldhash-clean",
+        baseFileRevision: 0,
+        lineAttributionJson: [],
+        active: true,
+      },
+    });
+    const dirtyDoc = await testDb.db.projectEditorDocument.create({
+      data: {
+        projectId: project.id,
+        snapshotId: snapshot.id,
+        relativePath: "dirty.js",
+        generation: 1,
+        revision: 2,
+        checkpointRevision: 0,
+        stateBytes: seededEditorState("export const v = 'unsaved-user-draft';\n"),
+        text: "export const v = 'unsaved-user-draft';\n",
+        contentHash: "oldhash-dirty",
+        baseFileHash: "oldhash-dirty",
+        baseFileRevision: 0,
+        lineAttributionJson: [],
+        active: true,
+      },
+    });
+    const deletedDoc = await testDb.db.projectEditorDocument.create({
+      data: {
+        projectId: project.id,
+        snapshotId: snapshot.id,
+        relativePath: "removed.js",
+        generation: 1,
+        revision: 0,
+        checkpointRevision: 0,
+        stateBytes: seededEditorState("export const gone = true;\n"),
+        text: "export const gone = true;\n",
+        contentHash: "oldhash-gone",
+        baseFileHash: "oldhash-gone",
+        baseFileRevision: 0,
+        lineAttributionJson: [],
+        active: true,
+      },
+    });
+
+    const summary = await reconcileEditorDocumentsAfterGitChange({
+      projectId: project.id,
+      snapshotId: snapshot.id,
+      rootDir: repoRoot,
+      updatedFiles: ["clean.js", "dirty.js", "removed.js"],
+      db: testDb.db,
+    });
+
+    expect(summary).toEqual({
+      reconciled: 1,
+      closed: 1,
+      skippedDirty: ["dirty.js"],
+    });
+
+    const [afterClean, afterDirty, afterDeleted] = await Promise.all([
+      testDb.db.projectEditorDocument.findUnique({ where: { id: cleanDoc.id } }),
+      testDb.db.projectEditorDocument.findUnique({ where: { id: dirtyDoc.id } }),
+      testDb.db.projectEditorDocument.findUnique({ where: { id: deletedDoc.id } }),
+    ]);
+
+    expect(afterClean.active).toBe(true);
+    expect(afterClean.generation).toBe(2);
+    expect(afterClean.text).toBe("export const v = 2;\n");
+
+    expect(afterDirty.active).toBe(true);
+    expect(afterDirty.generation).toBe(1);
+    expect(afterDirty.revision).toBe(2);
+    expect(afterDirty.text).toBe("export const v = 'unsaved-user-draft';\n");
+
+    expect(afterDeleted.active).toBe(false);
+    expect(afterDeleted.generation).toBe(2);
   });
 });

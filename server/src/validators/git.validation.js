@@ -179,6 +179,13 @@ export const gitRemoteSyncSchema = z.object({
   async: z.boolean().optional(),
 });
 
+export const remoteCheckBodySchema = z.object({
+  projectId: nonEmptyId,
+  force: z.boolean().optional(),
+  branch: z.string().trim().max(GIT_LIMITS.MAX_BRANCH_NAME).optional(),
+  silent: z.boolean().optional(),
+});
+
 export const gitStashPushSchema = z.object({
   projectId: nonEmptyId,
   message: z.string().trim().max(300).optional(),
@@ -207,3 +214,14 @@ export const gitCreatePrSchema = z.object({
   base: z.string().trim().min(1).max(GIT_LIMITS.MAX_BRANCH_NAME).default("main"),
   draft: z.boolean().optional(),
 });
+
+export const gitCommandSchema = z
+  .object({
+    projectId: nonEmptyId,
+    input: z.string().trim().min(1).max(1000).optional(),
+    command: z.string().trim().min(1).max(120).optional(),
+    args: z.array(z.string().max(400)).max(25).optional(),
+  })
+  .refine((value) => Boolean(value.input || value.command), {
+    message: "Git command input is required",
+  });

@@ -117,6 +117,16 @@ if (typeof flowProducer?.on === 'function') {
 }
 
 export const executeJobDirectly = async (type, jobId, customData = {}) => {
+  if (jobId) {
+    const lifecycle = await prisma.job.findUnique({
+      where: { id: jobId },
+      select: { status: true },
+    });
+    if (lifecycle?.status === "PAUSED" || lifecycle?.status === "CANCELED") {
+      console.log(`[DirectExecutor] Skipping ${lifecycle.status} job ${jobId}.`);
+      return;
+    }
+  }
   if (jobId && activeExecutionJobIds.has(jobId)) {
     console.log(`[DirectExecutor] Skipping duplicate in-flight execution: type=${type}, jobId=${jobId}`);
     return;
@@ -317,6 +327,17 @@ const worker = workerConfig.enabled ? new Worker(
     try {
       console.log(`[Queue] job.data = ${JSON.stringify({ type, jobId, ...customData })}`);
 
+      if (jobId) {
+        const lifecycle = await prisma.job.findUnique({
+          where: { id: jobId },
+          select: { status: true },
+        });
+        if (lifecycle?.status === "PAUSED" || lifecycle?.status === "CANCELED") {
+          console.log(`[Queue] Skipping ${lifecycle.status} job ${jobId}.`);
+          return;
+        }
+      }
+
       // Worker Affinity Guard: If the snapshot files do not exist on this machine, do NOT fail the job.
       if (jobId && !['SUPERTEST_COVERAGE_PIPELINE', 'COVERAGE_PIPELINE'].includes(type)) {
         try {
@@ -390,6 +411,17 @@ worker?.on('error', (err) => {
     console.error('[BullMQ Worker Error]', err.message);
   }
 });
+
+export const getQueueRuntimeTelemetry = () => {
+  const redisReady = Boolean(isRedisConnected && connection?.status === 'ready');
+  const workerActive = Boolean(workerConfig?.enabled && worker);
+  return {
+    isRedisConnected: redisReady,
+    workerEnabled: workerActive,
+    activeWorkers: workerActive ? workerConfig.concurrency : 0,
+    runnerStatus: redisReady ? (workerActive ? 'READY' : 'API_ONLY') : 'DEGRADED',
+  };
+};
 
 export const addJobToQueue = async (type, jobId, customData = {}, jobOptions = {}) => {
   if (['AI_EVALUATION', 'AI_EVALUATION_PREPARE'].includes(type) && connection.status !== 'ready') {

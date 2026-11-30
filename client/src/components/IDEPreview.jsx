@@ -120,7 +120,7 @@ export default function IDEPreview() {
   return (
     <section
       id="ide-preview"
-      className="relative py-24 md:py-32 border-b border-[var(--lp-line)] overflow-hidden bg-[#050608]"
+      className="relative py-24 md:py-32 border-b border-[var(--lp-line)] overflow-hidden bg-[var(--lp-bg)]"
     >
       {/* Dark Atmospheric Graphic Layers */}
       <div
@@ -205,16 +205,16 @@ export default function IDEPreview() {
             className="lp-preserve-3d relative mx-auto max-w-[1140px]"
           >
             {/* Floating 3D Parallax Telemetry Card (Top-Right Foreground) */}
-            <div className="hidden xl:flex lp-z-float-lg absolute -top-5 -right-5 z-30 items-center gap-3 px-4 py-2.5 rounded-lg bg-[#0d0e13]/95 border border-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.85)] backdrop-blur-md">
+            <div className="hidden xl:flex lp-z-float-lg absolute -top-5 -right-5 z-30 items-center gap-3 px-4 py-2.5 rounded-lg bg-[var(--lp-surface-glass)] border border-[var(--lp-line-strong)] shadow-[var(--lp-shadow-float)] backdrop-blur-md">
               <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-70" />
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-sky-400" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--lp-signal)] opacity-70" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[var(--lp-signal)]" />
               </span>
               <div className="lp-mono">
-                <div className="text-[10px] text-zinc-400">
+                <div className="text-[10px] text-[var(--lp-ink-secondary)]">
                   {activeScreen.metricLabel}
                 </div>
-                <div className="text-xs font-bold text-zinc-100">
+                <div className="text-xs font-bold text-[var(--lp-ink)]">
                   {activeId === "editor" && !healed
                     ? activeScreen.metricBefore
                     : activeScreen.metricAfter}
@@ -223,13 +223,13 @@ export default function IDEPreview() {
             </div>
 
             {/* Floating 3D Parallax Card (Bottom-Left Foreground) */}
-            <div className="hidden xl:flex lp-z-float-md absolute -bottom-5 -left-5 z-30 items-center gap-2.5 px-3.5 py-2 rounded-lg bg-[#0d0e13]/95 border border-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.85)] backdrop-blur-md text-xs lp-mono text-zinc-200">
-              <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
+            <div className="hidden xl:flex lp-z-float-md absolute -bottom-5 -left-5 z-30 items-center gap-2.5 px-3.5 py-2 rounded-lg bg-[var(--lp-surface-glass)] border border-[var(--lp-line-strong)] shadow-[var(--lp-shadow-float)] backdrop-blur-md text-xs lp-mono text-[var(--lp-ink)]">
+              <ShieldCheck className="w-4 h-4 text-[var(--lp-signal)] shrink-0" />
               <span>Isolated Docker Runner · 0 flaky</span>
             </div>
 
             {/* Main Studio Window Frame */}
-            <div className="relative rounded-xl lp-beam-frame bg-[#090a0d] border border-white/[0.12] shadow-[0_36px_90px_-20px_rgba(0,0,0,0.95)] overflow-hidden">
+            <div className="relative rounded-xl lp-beam-frame bg-[var(--lp-surface)] border border-[var(--lp-line-strong)] shadow-[var(--lp-shadow-stage)] overflow-hidden">
               {/* Subtle animated holographic scan sweep */}
               <div
                 aria-hidden="true"
@@ -241,24 +241,24 @@ export default function IDEPreview() {
               />
 
               {/* Authentic Post-Login Global Studio Header */}
-              <div className="px-4 h-11 border-b border-white/[0.08] bg-[#0e0f13] flex items-center justify-between gap-3 text-xs">
+              <div className="px-4 h-11 border-b border-[var(--lp-line)] bg-[var(--lp-surface-elevated)] flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <CovaiLogo size={20} />
-                  <span className="font-semibold text-zinc-100 hidden sm:inline">
+                  <span className="font-semibold text-[var(--lp-ink)] hidden sm:inline">
                     CovAI Studio
                   </span>
-                  <span className="text-zinc-600 hidden sm:inline">/</span>
-                  <span className="lp-mono text-[11px] text-zinc-400 truncate">
+                  <span className="text-[var(--lp-ink-muted)] hidden sm:inline">/</span>
+                  <span className="lp-mono text-[11px] text-[var(--lp-ink-secondary)] truncate">
                     Projects / payment-kernel
                   </span>
-                  <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-[10px] lp-mono text-zinc-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--lp-hover)] border border-[var(--lp-line)] text-[10px] lp-mono text-[var(--lp-ink-secondary)]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                     Engine Ready
                   </span>
                 </div>
 
                 {/* Top Center Workspace Switcher */}
-                <div className="hidden md:flex items-center gap-1 p-0.5 rounded-md bg-[#090a0d] border border-white/[0.08]">
+                <div className="hidden md:flex items-center gap-1 p-0.5 rounded-md bg-[var(--lp-inset)] border border-[var(--lp-line)]">
                   {[
                     { id: "unit", label: "Unit Test", icon: FlaskConical },
                     {
@@ -286,8 +286,8 @@ export default function IDEPreview() {
                         }}
                         className={`px-2.5 py-1 rounded text-[11px] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                           active
-                            ? "bg-white/[0.1] text-zinc-100 font-medium"
-                            : "text-zinc-400 hover:text-zinc-200"
+                            ? "bg-[var(--lp-pill-active)] text-[var(--lp-ink)] font-medium shadow-xs"
+                            : "text-[var(--lp-ink-secondary)] hover:text-[var(--lp-ink)]"
                         }`}
                       >
                         <TabIcon className="w-3 h-3" />
@@ -298,8 +298,8 @@ export default function IDEPreview() {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-white/[0.08] bg-white/[0.03] text-[11px] text-zinc-300">
-                    <MessageSquare className="w-3 h-3 text-sky-400" />
+                  <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--lp-line)] bg-[var(--lp-surface)] text-[11px] text-[var(--lp-ink-secondary)]">
+                    <MessageSquare className="w-3 h-3 text-[var(--lp-signal)]" />
                     <span>AI Assistant</span>
                   </span>
                 </div>
@@ -308,7 +308,7 @@ export default function IDEPreview() {
               {/* Studio Body: Activity Rail + Explorer + Active Viewport */}
               <div className="flex min-h-[360px]">
                 {/* Left Activity Rail */}
-                <div className="hidden sm:flex flex-col items-center py-3 gap-3 w-11 shrink-0 border-r border-white/[0.07] bg-[#0b0c10]">
+                <div className="hidden sm:flex flex-col items-center py-3 gap-3 w-11 shrink-0 border-r border-[var(--lp-line)] bg-[var(--lp-surface-elevated)]">
                   {STUDIO_SCREENS.map((item) => {
                     const RailIcon = item.icon;
                     const active = activeId === item.id;
@@ -324,8 +324,8 @@ export default function IDEPreview() {
                         aria-label={item.label}
                         className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                           active
-                            ? "bg-white/[0.1] text-sky-400 border border-white/[0.14]"
-                            : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.04]"
+                            ? "bg-[var(--lp-signal-bg)] text-[var(--lp-signal)] border border-[var(--lp-signal-border)]"
+                            : "text-[var(--lp-ink-muted)] hover:text-[var(--lp-ink)] hover:bg-[var(--lp-hover)]"
                         }`}
                       >
                         <RailIcon className="w-4 h-4" />
@@ -333,7 +333,7 @@ export default function IDEPreview() {
                     );
                   })}
                   <div className="mt-auto">
-                    <GitBranch className="w-3.5 h-3.5 text-zinc-600" />
+                    <GitBranch className="w-3.5 h-3.5 text-[var(--lp-ink-muted)]" />
                   </div>
                 </div>
 
@@ -382,28 +382,28 @@ export default function IDEPreview() {
                 }}
                 className={`group text-left p-4 rounded-xl border transition-all duration-200 cursor-pointer ${
                   active
-                    ? "bg-[#12141b] border-sky-400/45 shadow-[0_12px_32px_-12px_rgba(56,189,248,0.28)] -translate-y-0.5"
-                    : "bg-[#0b0c10] border-[var(--lp-line)] hover:border-[var(--lp-line-strong)] hover:-translate-y-0.5"
+                    ? "bg-[var(--lp-surface-elevated)] border-[var(--lp-signal-border)] shadow-[var(--lp-shadow-card-active)] -translate-y-0.5"
+                    : "bg-[var(--lp-surface)] border-[var(--lp-line)] hover:border-[var(--lp-line-strong)] hover:-translate-y-0.5"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <div
                     className={`w-8 h-8 rounded-lg border flex items-center justify-center ${
                       active
-                        ? "bg-sky-500/10 border-sky-400/30 text-sky-400"
-                        : "bg-white/[0.03] border-white/[0.08] text-zinc-400 group-hover:text-zinc-200"
+                        ? "bg-[var(--lp-signal-bg)] border-[var(--lp-signal-border)] text-[var(--lp-signal)]"
+                        : "bg-[var(--lp-inset)] border-[var(--lp-line)] text-[var(--lp-ink-secondary)] group-hover:text-[var(--lp-ink)]"
                     }`}
                   >
                     <Icon className="w-4 h-4" />
                   </div>
-                  <span className="text-[11px] lp-mono text-zinc-400">
+                  <span className="text-[11px] lp-mono text-[var(--lp-ink-secondary)]">
                     {screen.metricAfter}
                   </span>
                 </div>
-                <div className="text-sm font-semibold text-zinc-100">
+                <div className="text-sm font-semibold text-[var(--lp-ink)]">
                   {screen.label}
                 </div>
-                <div className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                <div className="text-xs text-[var(--lp-ink-secondary)] mt-1 leading-relaxed">
                   {screen.caption}
                 </div>
               </button>
@@ -415,7 +415,7 @@ export default function IDEPreview() {
         <div className="mt-8 flex justify-center">
           <Link
             to="/register"
-            className="inline-flex items-center gap-1.5 text-xs lp-mono text-zinc-400 hover:text-sky-400 transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs lp-mono text-[var(--lp-ink-secondary)] hover:text-[var(--lp-signal)] transition-colors"
           >
             <span>Open interactive workspace on your repository</span>
             <ArrowUpRight className="w-3.5 h-3.5" />

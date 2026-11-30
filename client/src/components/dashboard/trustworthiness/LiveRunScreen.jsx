@@ -302,10 +302,13 @@ function RunNotices({ run, data, api, act, busy, navigateView, live }) {
           <RefreshCcw className={cn('size-5 shrink-0 text-sky-400', regrading && 'animate-spin')} aria-hidden="true" />
           <div className="min-w-[220px] flex-1">
             {regrading ? (
-              <p role="status" className="text-sm font-medium text-sky-300">
-                Grading again…{Number.isFinite(live?.completed) && Number.isFinite(live?.total)
-                  && <span className="ml-1.5 font-mono tabular-nums">{live.completed}/{live.total}</span>}
-              </p>
+              <div>
+                <p role="status" className="text-sm font-medium text-sky-300">
+                  Grading again…{Number.isFinite(live?.completed) && Number.isFinite(live?.total)
+                    && <span className="ml-1.5 font-mono tabular-nums">{live.completed}/{live.total}</span>}
+                </p>
+                {live?.judgeNotice && <p className="mt-1 text-xs text-amber-300">{live.judgeNotice}</p>}
+              </div>
             ) : (
               <>
                 <p className="text-sm font-medium text-[var(--color-text)]"><span className="font-mono tabular-nums">{ungraded}</span> checks weren't graded</p>

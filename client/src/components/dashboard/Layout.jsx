@@ -21,10 +21,16 @@ import QualityDashboard from "./QualityDashboard";
 import TrustworthinessWorkspace from "./trustworthiness/TrustworthinessWorkspace";
 import UnifiedDashboard from "./unified/UnifiedDashboard";
 import VersionControlWorkspace from "./VersionControlWorkspace";
-import LifecycleStatusSelect from "./portfolio/primitives/LifecycleStatusSelect";
+import LifecycleStatusBadge from "./portfolio/primitives/LifecycleStatusBadge";
 import { buildWorkspaceUrl } from "../../services/unifiedDashboard/workspaceNavigation";
 import SettingsSidebar from "./settings/SettingsSidebar";
 import ProjectMembersSettings from "./settings/ProjectMembersSettings";
+import ProjectGeneralSettings from "./settings/ProjectGeneralSettings";
+import { shouldShowTopbarLifecycleBadge } from "./settings/lifecycleSettings.utils";
+import {
+  applyProjectPatchToPortfolioCache,
+  applyProjectPatchToProjectsList,
+} from "../../services/portfolioDashboard/portfolioLifecycleCache";
 import { useProjectAccess } from "../../hooks/useProjectAccess";
 import { useProjectEvents } from "../../hooks/useProjectEvents";
 import { useVcsSync } from "../../hooks/useVcsSync";
@@ -36,10 +42,8 @@ import Billing from "./settings/Billing";
 import Usage from "./settings/Usage";
 import { ToastProvider, useToast } from "./ToastContext";
 import MissingTestFilesModal from "./MissingTestFilesModal";
-import GlobalAiTokenPill from "./GlobalAiTokenPill";
 import PanelResizer from "./PanelResizer";
 import ConfirmDialog from "../common/ConfirmDialog";
-import ProjectExportDialog from "./ProjectExportDialog";
 import SpotlightTourOverlay from "./guidance/SpotlightTourOverlay";
 import { resolveTourKey } from "./guidance/platformGuidanceData";
 import {
@@ -57,7 +61,6 @@ import {
   X,
   MoreHorizontal,
   LogOut,
-  Download,
   FlaskConical,
   Network,
   Layers,
@@ -79,7 +82,9 @@ import {
   createProjectFolderApi,
   renameProjectEntryApi,
   deleteProjectEntryApi,
+  invalidateFileContentCache,
 } from "../../services/project.service";
+import { reopenCleanProjectEditors } from "../../lib/editor/editorModelRegistry";
 import {
   insertNodeIntoTree,
   renameNodeInTree,
@@ -140,10 +145,7 @@ function LayoutInner() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const [showExport, setShowExport] = useState(false);
   const [showCFG, setShowCFG] = useState(false);
-  const [showGuidance, setShowGuidance] = useState(false);
-  const [guidanceInitialStepId, setGuidanceInitialStepId] = useState(null);
   const [activeActivity, setActiveActivity] = useState(initialTab);
   const [visitedPanels, setVisitedPanels] = useState(
     () => new Set([initialTab]),
@@ -274,6 +276,7 @@ function LayoutInner() {
     "notifications",
     "usage",
     "billing",
+    "project-general",
     "members",
   ];
   const selectedSetting = searchParams.get("setting");
@@ -557,6 +560,8 @@ function LayoutInner() {
   const [isSubmittingAnalysis, setIsSubmittingAnalysis] = useState(false);
   const [editorRefreshTrigger, setEditorRefreshTrigger] = useState(0);
   const [coverageRunTrigger, setCoverageRunTrigger] = useState(0);
+  const dirtyEditorPathsRef = useRef(new Set());
+  const lastVcsWorkspaceSyncRef = useRef({ key: "", at: 0 });
   useEffect(() => {
     if (![403, 404].includes(projectAccess.error?.status)) return;
     queryClient.cancelQueries({
@@ -583,8 +588,10 @@ function LayoutInner() {
       });
       return;
     }
-    if (/file|workspace|snapshot/i.test(event.type || ""))
+    if (/file|workspace|snapshot/i.test(event.type || "")) {
+      if (project?.id) invalidateFileContentCache(project.id);
       setEditorRefreshTrigger((value) => value + 1);
+    }
   });
 
   const handleSelectCoverageType = (type) => {
@@ -607,48 +614,182 @@ function LayoutInner() {
     setCoverageRunTrigger((prev) => prev + 1);
   };
 
-  const handleVcsSync = async (options = {}) => {
-    const activeProjId = project?.id;
-    if (!activeProjId) return;
-    try {
-      const { invalidateFileContentCache } = await import(
-        "../../services/project.service"
-      );
-      invalidateFileContentCache(activeProjId);
+  const handleVcsSync = useCallback(
+    async (options = {}) => {
+      const activeProjId = project?.id;
+      if (!activeProjId) return;
 
-      if (options?.snapshotId) {
-        const nextSnapId = options.snapshotId;
-        localStorage.setItem(`latestSnapshot_${activeProjId}`, nextSnapId);
-        setProject((prev) =>
-          prev && prev.id === activeProjId
-            ? {
-                ...prev,
-                activeSnapshotId: nextSnapId,
-                latestSnapshotId: nextSnapId,
-              }
-            : prev,
-        );
-        const params = new URLSearchParams(location.search);
-        if (params.get("snapshotId") !== nextSnapId) {
-          params.set("snapshotId", nextSnapId);
-          navigate(`${location.pathname}?${params.toString()}`, {
-            replace: true,
-          });
+      const hasRevisionMarker =
+        options?.workspaceRevision != null || Boolean(options?.headOid);
+      if (hasRevisionMarker && !options?.force) {
+        const dedupeKey = `${activeProjId}:${options.workspaceRevision ?? ""}:${options.headOid ?? ""}`;
+        const now = Date.now();
+        if (
+          lastVcsWorkspaceSyncRef.current.key === dedupeKey &&
+          now - lastVcsWorkspaceSyncRef.current.at < 1200
+        ) {
+          return;
         }
+        lastVcsWorkspaceSyncRef.current = { key: dedupeKey, at: now };
       }
 
-      await queryClient.invalidateQueries({
-        queryKey: ["projectTree", user?.id, activeProjId],
+      try {
+        invalidateFileContentCache(activeProjId);
+
+        const currParams = new URLSearchParams(locationRef.current?.search || "");
+        const resolvedSnapshotId =
+          options?.snapshotId ||
+          currParams.get("snapshotId") ||
+          project?.activeSnapshotId ||
+          project?.latestSnapshotId ||
+          project?.snapshots?.[0]?.id ||
+          null;
+
+        if (options?.snapshotId) {
+          const nextSnapId = options.snapshotId;
+          localStorage.setItem(`latestSnapshot_${activeProjId}`, nextSnapId);
+          setProject((prev) =>
+            prev && prev.id === activeProjId
+              ? {
+                  ...prev,
+                  activeSnapshotId: nextSnapId,
+                  latestSnapshotId: nextSnapId,
+                }
+              : prev,
+          );
+          if (currParams.get("snapshotId") !== nextSnapId) {
+            currParams.set("snapshotId", nextSnapId);
+            navigate(`${locationRef.current.pathname}?${currParams.toString()}`, {
+              replace: true,
+            });
+          }
+        }
+
+        // Trigger Editor reload + collaborative Yjs clean reopen immediately
+        setEditorRefreshTrigger((prev) => prev + 1);
+        reopenCleanProjectEditors(
+          activeProjId,
+          resolvedSnapshotId,
+          options?.updatedFiles,
+        );
+
+        await queryClient.invalidateQueries({
+          queryKey: ["projectTree", user?.id, activeProjId],
+          refetchType: "none",
+        });
+
+        const treePromise = queryClient
+          .fetchQuery({
+            queryKey: ["projectTree", user?.id, activeProjId],
+            queryFn: async () => {
+              const res = await getProjectTreeApi(activeProjId);
+              if (res?.success === false) {
+                throw new Error(res.message || "Project snapshot not ready");
+              }
+              return {
+                tree: res?.data || [],
+                snapshotId: res?.snapshotId ?? null,
+                workspaceRevision: res?.workspaceRevision ?? null,
+              };
+            },
+            staleTime: 0,
+            retry: false,
+          })
+          .then((treeResult) => {
+            if (!isMountedRef.current) return;
+            const sourceTree = Array.isArray(treeResult)
+              ? treeResult
+              : treeResult?.tree || [];
+            const snapId = Array.isArray(treeResult)
+              ? resolvedSnapshotId
+              : (treeResult?.snapshotId ?? resolvedSnapshotId);
+            const wkRev = Array.isArray(treeResult)
+              ? null
+              : (treeResult?.workspaceRevision ?? null);
+
+            loadedTreeProjectIdRef.current = activeProjId;
+            setTreeVersion(
+              snapId !== null || wkRev !== null
+                ? {
+                    snapshotId: snapId,
+                    expectedWorkspaceRevision: wkRev,
+                  }
+                : null,
+            );
+            setFileTree(sourceTree);
+
+            if (sourceTree.length > 0) {
+              const fileExistsInTree = (nodes, targetPath) => {
+                for (const node of nodes) {
+                  if (node.id === targetPath) return true;
+                  if (node.children && fileExistsInTree(node.children, targetPath)) {
+                    return true;
+                  }
+                }
+                return false;
+              };
+              setTabs((prev) => {
+                const remaining = prev.filter(
+                  (t) =>
+                    dirtyEditorPathsRef.current.has(t.id) ||
+                    fileExistsInTree(sourceTree, t.id),
+                );
+                if (remaining.length !== prev.length) {
+                  setActiveTabId((currActive) => {
+                    if (remaining.some((t) => t.id === currActive)) {
+                      return currActive;
+                    }
+                    const nextId = remaining[0]?.id || null;
+                    setActiveFileId(nextId);
+                    return nextId;
+                  });
+                }
+                return remaining;
+              });
+            }
+          });
+
+        const backgroundTasks = [
+          treePromise,
+          queryClient.invalidateQueries({ queryKey: ["projects"] }),
+          queryClient.invalidateQueries({ queryKey: ["unifiedDashboard"] }),
+        ];
+        if (!options?.skipVcsRefetch) {
+          vcsSummary.invalidateAll();
+        }
+        await Promise.all(backgroundTasks);
+      } catch (err) {
+        console.error("Failed to sync after VCS operation", err);
+      }
+    },
+    [
+      navigate,
+      project?.activeSnapshotId,
+      project?.id,
+      project?.latestSnapshotId,
+      project?.snapshots,
+      user?.id,
+      vcsSummary,
+    ],
+  );
+
+  useEffect(() => {
+    const onWorkspaceChanged = (evt) => {
+      const detail = evt?.detail;
+      if (!detail || !project?.id || detail.projectId !== project.id) return;
+      void handleVcsSync({
+        skipVcsRefetch: true,
+        updatedFiles: detail.updatedFiles,
+        workspaceRevision: detail.workspaceRevision,
+        headOid: detail.headOid,
+        fromSocket: true,
       });
-      await queryClient.invalidateQueries({ queryKey: ["projects"] });
-      await queryClient.invalidateQueries({ queryKey: ["unifiedDashboard"] });
-      vcsSummary.invalidateAll();
-      await loadData(activeProjId, 1, 0, { forceRefresh: true });
-      setEditorRefreshTrigger((prev) => prev + 1);
-    } catch (err) {
-      console.error("Failed to sync after VCS operation", err);
-    }
-  };
+    };
+    window.addEventListener("covai:vcs-workspace-changed", onWorkspaceChanged);
+    return () => {
+      window.removeEventListener("covai:vcs-workspace-changed", onWorkspaceChanged);
+    };
+  }, [project?.id, handleVcsSync]);
 
   useEffect(() => {
     const projectId = project?.id;
@@ -956,8 +1097,16 @@ function LayoutInner() {
       const { projectId, lifecycleStatus, isPinned } = event.detail || {};
       if (!projectId) return;
 
-      if (project?.id === projectId && lifecycleStatus !== undefined) {
-        setProject((prev) => (prev ? { ...prev, lifecycleStatus } : prev));
+      if (project?.id === projectId && (lifecycleStatus !== undefined || isPinned !== undefined)) {
+        setProject((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...(lifecycleStatus !== undefined && { lifecycleStatus }),
+                ...(isPinned !== undefined && { isPinned }),
+              }
+            : prev,
+        );
       }
 
       setProjects((prev) => {
@@ -1512,57 +1661,21 @@ function LayoutInner() {
               >
                 {project.name}
               </span>
-              {project?.id && (
-                <LifecycleStatusSelect
-                  projectId={project.id}
-                  align="left"
-                  disabled={!projectAccess.can("files.write")}
-                  currentStatus={
-                    (project.lifecycleStatus &&
-                    project.lifecycleStatus !== "NOT_STARTED"
-                      ? project.lifecycleStatus
-                      : unifiedSummary?.projectId === project.id &&
-                          unifiedSummary?.lifecycleStatus
-                        ? unifiedSummary.lifecycleStatus
-                        : project.lifecycleStatus) || "NOT_STARTED"
-                  }
-                  onStatusChange={(newStatus) => {
-                    setProject((prev) =>
-                      prev ? { ...prev, lifecycleStatus: newStatus } : prev,
-                    );
-                    setProjects((prev) =>
-                      (prev || []).map((p) =>
-                        p.id === project.id
-                          ? { ...p, lifecycleStatus: newStatus }
-                          : p,
-                      ),
-                    );
-                    setUnifiedSummary((prev) =>
-                      prev && prev.projectId === project.id
-                        ? { ...prev, lifecycleStatus: newStatus }
-                        : prev,
-                    );
-                    queryClient.setQueriesData(
-                      { queryKey: ["projects"] },
-                      (old) => {
-                        if (!Array.isArray(old)) return old;
-                        return old.map((p) =>
-                          p.id === project.id
-                            ? { ...p, lifecycleStatus: newStatus }
-                            : p,
-                        );
-                      },
-                    );
-                    queryClient.invalidateQueries({
-                      queryKey: ["projectsPortfolio"],
-                    });
-                    queryClient.invalidateQueries({
-                      queryKey: ["unifiedDashboard"],
-                    });
-                  }}
-                  className="ml-1 shrink-0"
-                />
-              )}
+              {project?.id &&
+                shouldShowTopbarLifecycleBadge(project.lifecycleStatus) && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveSetting("project-general")}
+                    className="ml-1 shrink-0 cursor-pointer hover:opacity-85 transition-opacity"
+                    title="Isolated from Portfolio KPIs — Click to manage in General & Lifecycle settings"
+                    aria-label="Isolated project lifecycle status — open General and Lifecycle settings"
+                  >
+                    <LifecycleStatusBadge
+                      status={project.lifecycleStatus}
+                      size="xs"
+                    />
+                  </button>
+                )}
               {filePathSegments.map((segment, idx) => {
                 const isLast = idx === filePathSegments.length - 1;
                 return (
@@ -1668,8 +1781,6 @@ function LayoutInner() {
             onGenerate={handleGenerateTests}
           />
 
-          <GlobalAiTokenPill />
-
           {!isMobile && (
             <button
               type="button"
@@ -1679,18 +1790,6 @@ function LayoutInner() {
             >
               <FolderPlus size={12} />
               {!isTablet && <span>Projects</span>}
-            </button>
-          )}
-
-          {project?.id && (
-            <button
-              type="button"
-              onClick={() => setShowExport(true)}
-              aria-label="Export project and analysis"
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)] bg-[var(--ps-surface-2)] hover:border-[var(--ps-line-strong)] border border-[var(--ps-line)] transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--ps-cobalt)]"
-            >
-              <Download size={13} />
-              {!isMobile && <span>Export</span>}
             </button>
           )}
 
@@ -1879,6 +1978,61 @@ function LayoutInner() {
                 <Usage isActive={activeActivity === "settings"} />
               )}
               {activeSetting === "billing" && <Billing />}
+              {activeSetting === "project-general" && project?.id && (
+                <ProjectGeneralSettings
+                  key={project.id}
+                  project={project}
+                  vcsSummary={vcsSummary}
+                  unifiedSummary={unifiedSummary}
+                  access={projectAccess.access}
+                  loading={projectAccess.isPending}
+                  error={projectAccess.error}
+                  onRetry={projectAccess.refetch}
+                  onProjectUpdated={(saved) => {
+                    const nextStatus = saved?.lifecycleStatus;
+                    const nextPinned = saved?.isPinned;
+                    const patch = {
+                      ...(nextStatus !== undefined && {
+                        lifecycleStatus: nextStatus,
+                      }),
+                      ...(nextPinned !== undefined && {
+                        isPinned: nextPinned,
+                      }),
+                    };
+                    setProject((prev) =>
+                      prev && prev.id === project.id
+                        ? { ...prev, ...patch }
+                        : prev,
+                    );
+                    setProjects((prev) =>
+                      (prev || []).map((p) =>
+                        p.id === project.id ? { ...p, ...patch } : p,
+                      ),
+                    );
+                    if (nextStatus !== undefined) {
+                      setUnifiedSummary((prev) =>
+                        prev && prev.projectId === project.id
+                          ? { ...prev, lifecycleStatus: nextStatus }
+                          : prev,
+                      );
+                    }
+                    queryClient.setQueryData(
+                      ["projectsPortfolio", "live"],
+                      (old) =>
+                        applyProjectPatchToPortfolioCache(
+                          old,
+                          project.id,
+                          patch,
+                        ),
+                    );
+                    queryClient.setQueriesData(
+                      { queryKey: ["projects"] },
+                      (old) =>
+                        applyProjectPatchToProjectsList(old, project.id, patch),
+                    );
+                  }}
+                />
+              )}
               {activeSetting === "members" && project?.id && (
                 <ProjectMembersSettings
                   key={project.id}
@@ -1902,7 +2056,7 @@ function LayoutInner() {
             <div
               className={
                 activeActivity === "version-control" || activeActivity === "git"
-                  ? "w-full h-full overflow-y-auto"
+                  ? "w-full h-full overflow-hidden flex flex-col min-h-0"
                   : "hidden"
               }
             >
@@ -2163,6 +2317,9 @@ function LayoutInner() {
                 onSuggestTestcase={handleSuggestTestcase}
                 refreshTrigger={editorRefreshTrigger}
                 jumpTarget={editorJumpTarget}
+                onDirtyPathsChange={(paths) => {
+                  dirtyEditorPathsRef.current = new Set(paths);
+                }}
               />
             </div>
           )}
@@ -2333,18 +2490,6 @@ function LayoutInner() {
         variant="danger"
         icon={LogOut}
       />
-      {showExport && project?.id && (
-        <ProjectExportDialog
-          key={project.id}
-          project={project}
-          initialSnapshotId={
-            project.snapshots?.[0]?.id ||
-            project.latestSnapshotId ||
-            localStorage.getItem(`latestSnapshot_${project.id}`)
-          }
-          onClose={() => setShowExport(false)}
-        />
-      )}
       <SpotlightTourOverlay
         tourKey={resolveTourKey({
           page: "workspace",
@@ -2355,7 +2500,6 @@ function LayoutInner() {
         userId={user?.id}
         suppressed={
           showImport ||
-          showExport ||
           showLogoutConfirm ||
           showQualityDashboard ||
           showMissingTestFilesModal

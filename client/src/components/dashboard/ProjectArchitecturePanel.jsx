@@ -117,6 +117,7 @@ export const ROLE_THEMES = {
 const STATUS_COPY = {
   QUEUED: "Queued",
   RUNNING: "Analyzing",
+  PAUSED: "Paused",
   SUCCESS: "Completed",
   FAILED: "Failed",
   CANCELED: "Canceled",
@@ -246,6 +247,20 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
       }
     } finally {
       setLoading(false);
+      void getProjectJobsApi(projectId)
+        .then((jobsResponse) => {
+          const activeAnalysisJob = (jobsResponse.jobs || [])
+            .filter((candidate) =>
+              candidate.type === "ANALYSIS" &&
+              candidate.snapshotId === snapshotId &&
+              ["QUEUED", "RUNNING", "PAUSED"].includes(candidate.status),
+            )
+            .sort((left, right) => new Date(right.createdAt || 0) - new Date(left.createdAt || 0))[0];
+          if (activeAnalysisJob) setJob(activeAnalysisJob);
+        })
+        .catch((jobError) => {
+          console.warn("[ProjectArchitecturePanel] Could not discover active analysis job:", jobError?.message || jobError);
+        });
     }
   }, [projectId, snapshotId, initialFile]);
 
@@ -261,7 +276,7 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
   useEffect(() => {
     if (
       !activeJob ||
-      !["QUEUED", "RUNNING"].includes(activeJob.status) ||
+      !["QUEUED", "RUNNING", "PAUSED"].includes(activeJob.status) ||
       !projectId
     )
       return;

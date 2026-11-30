@@ -188,9 +188,9 @@ function useLiveJobLogs(jobId, onComplete, onError, onCanceled) {
     }
 
     let isClosed = false;
-    const token = localStorage.getItem("token");
+    const token = getAccessToken() || localStorage.getItem("token") || "";
     const eventSource = new EventSource(
-      `${BASE_URL}/job/${jobId}/stream?token=${token}`,
+      `${BASE_URL}/job/${jobId}/stream?token=${encodeURIComponent(token)}`,
     );
 
     eventSource.onmessage = (e) => {
@@ -542,9 +542,15 @@ export default function IntegrationWorkspace({
             setHasScanned(false);
           }
 
-          // Check running background jobs
+          // Check running background jobs (strictly Integration-scoped jobs only)
           if (!activeJobIdRef.current) {
             const fetchedJobs = wsData?.jobs || {};
+            const execType = fetchedJobs.execute?.type;
+            const isValidIntegrationExec =
+              !execType ||
+              ["SUPERTEST_COVERAGE", "PLAYWRIGHT_API", "COVERAGE_PIPELINE"].includes(
+                execType,
+              );
             let runningJobId = null;
             let runningJobType = null;
 
@@ -555,10 +561,19 @@ export default function IntegrationWorkspace({
               runningJobId = fetchedJobs.generate.id;
               runningJobType = "GENERATE";
             } else if (
-              fetchedJobs.execute?.status === "RUNNING" ||
-              fetchedJobs.execute?.status === "QUEUED"
+              isValidIntegrationExec &&
+              (fetchedJobs.execute?.status === "RUNNING" ||
+                fetchedJobs.execute?.status === "QUEUED")
             ) {
-              runningJobId = fetchedJobs.execute.id;
+              if (
+                fetchedJobs.execute.status === "QUEUED" &&
+                fetchedJobs.execute.installJobId
+              ) {
+                pendingExecuteJobIdRef.current = fetchedJobs.execute.id;
+                runningJobId = fetchedJobs.execute.installJobId;
+              } else {
+                runningJobId = fetchedJobs.execute.id;
+              }
               runningJobType = "EXECUTE";
             }
 

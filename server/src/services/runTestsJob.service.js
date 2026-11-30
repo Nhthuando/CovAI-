@@ -107,6 +107,8 @@ import {
   installPackageInWorkspace,
   ensureWorkspaceNodeModulesLinked,
   cleanupWorkspaceNodeModulesLinks,
+  detachNodeModulesLinksForWrite,
+  publishInstalledNodeModulesAtomically,
 } from "./dependencyResolution.service.js";
 import {
   currentProjectOperation,
@@ -1967,6 +1969,7 @@ export const runNpmInstall = async (jobId, rootDir) => {
       "[SCRUM-139] node_modules exists at root.",
     ).catch(() => {});
   } else if (hasRootPkg && !rootHasDeps) {
+    detachNodeModulesLinksForWrite(rootDir);
     await addJobLog(
       jobId,
       "INFO",
@@ -2050,6 +2053,7 @@ export const runNpmInstall = async (jobId, rootDir) => {
         !fs.existsSync(subModules) ||
         fs.readdirSync(subModules).length <= 2
       ) {
+        detachNodeModulesLinksForWrite(subDir);
         await addJobLog(
           jobId,
           "INFO",
@@ -5856,6 +5860,17 @@ export const processRunTestsJob = async (jobId, options = {}) => {
   const targetTestNames = Array.isArray(payload?.targetTestNames)
     ? payload.targetTestNames.map((t) => String(t || "").trim()).filter(Boolean)
     : [];
+  const selectionMode = payload?.selectionMode === "selected" ? "selected" : "full";
+  const selectedScenarioIds = Array.isArray(payload?.selectedScenarioIds)
+    ? payload.selectedScenarioIds.map((id) => String(id || "").trim()).filter(Boolean)
+    : [];
+  if (
+    selectionMode === "selected" &&
+    targetTestNames.length === 0 &&
+    selectedScenarioIds.length === 0
+  ) {
+    throw new Error("No unit test scenarios were selected for this run.");
+  }
   const escapeRegexLiteral = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const testNamePattern =
     targetTestNames.length > 0
@@ -6076,13 +6091,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       try {
         const origNm = path.join(origRootDir, "node_modules");
         const workNm = path.join(rootDir, "node_modules");
-        if (
-          !fs.existsSync(origNm) &&
-          fs.existsSync(workNm) &&
-          !fs.lstatSync(workNm).isSymbolicLink()
-        ) {
-          fs.cpSync(workNm, origNm, { recursive: true });
-        }
+        publishInstalledNodeModulesAtomically(workNm, origNm);
       } catch (_) {}
     }
 
@@ -6591,9 +6600,10 @@ export const processRunTestsJob = async (jobId, options = {}) => {
           "Parsing coverage summaries and files...",
         );
 
+        const runnerElapsedMs = runnerResult?.elapsedMs || 0;
         const testResults =
-          parseVitestResults(activeUnitCoverageDir, { rootDir }) ||
-          parseVitestResults(activeCoverageDir, { rootDir });
+          parseVitestResults(activeUnitCoverageDir, { rootDir, runnerElapsedMs }) ||
+          parseVitestResults(activeCoverageDir, { rootDir, runnerElapsedMs });
         if (testResults) {
           reportedScenarios.push(...(testResults.scenarios || []));
           const dataPayload = buildPrismaTestRunData(
@@ -6642,9 +6652,10 @@ export const processRunTestsJob = async (jobId, options = {}) => {
           "Parsing coverage summaries and files...",
         );
 
+        const runnerElapsedMs = runnerResult?.elapsedMs || 0;
         const testResults =
-          parseJestResults(activeUnitCoverageDir, { rootDir }) ||
-          parseJestResults(activeCoverageDir, { rootDir });
+          parseJestResults(activeUnitCoverageDir, { rootDir, runnerElapsedMs }) ||
+          parseJestResults(activeCoverageDir, { rootDir, runnerElapsedMs });
         if (testResults) {
           reportedScenarios.push(...(testResults.scenarios || []));
           const dataPayload = buildPrismaTestRunData(

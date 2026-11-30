@@ -36,9 +36,34 @@ function RateLimitCountdown({ until }) {
   );
 }
 
+function JudgeBusyNotice({ message, until }) {
+  const [seconds, setSeconds] = useState(() => (until ? secondsUntil(until) : 0));
+  useEffect(() => {
+    if (!until) return undefined;
+    const interval = setInterval(() => {
+      const left = secondsUntil(until);
+      setSeconds(left);
+      if (left === 0) clearInterval(interval);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [until]);
+  if (!message) return null;
+  return (
+    <p role="status" className="flex items-center gap-2 rounded-md border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-300">
+      <span aria-hidden="true" className="relative flex size-2.5 shrink-0">
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-70" />
+        <span className="relative inline-flex size-2.5 rounded-full bg-amber-500" />
+      </span>
+      <span>{message}{until && seconds > 0 ? ` (~${seconds}s)` : ''}</span>
+    </p>
+  );
+}
+
 export default function RunProgress({ run, progress, api, act, busy }) {
   const [confirm, setConfirm] = useState(false);
   const waitingUntil = progress?.waitingReason === 'RATE_LIMIT' ? progress.waitingUntil : undefined;
+  const judgeNotice = progress?.judgeNotice;
+  const judgeWaitingUntil = progress?.judgeWaitingUntil;
   const completed = progress?.completed ?? 0;
   const total = progress?.total ?? 0;
   const active = steps.findIndex(([, phases]) => phases.includes(progress?.phase));
@@ -67,10 +92,11 @@ export default function RunProgress({ run, progress, api, act, busy }) {
           <div role="progressbar" aria-label="Questions completed" aria-valuemin={0}
             aria-valuemax={total || 100} aria-valuenow={total ? Math.min(completed, total) : 0}
             className="h-2 overflow-hidden rounded-md bg-[var(--color-surface-muted)]">
-            <div className="h-full bg-sky-400 transition-all duration-500" style={{ width: `${percent}%` }} />
+            <div className="h-full bg-sky-400 transition-colors duration-500" style={{ width: `${percent}%` }} />
           </div>
           {current && <p className="truncate text-xs text-[var(--color-text-muted)]">Now: {current}</p>}
           {waitingUntil && <RateLimitCountdown key={waitingUntil} until={waitingUntil} />}
+          {judgeNotice && <JudgeBusyNotice key={judgeWaitingUntil || judgeNotice} message={judgeNotice} until={judgeWaitingUntil} />}
         </div>
       </div>
       <ol aria-label="Evaluation phases" className="p-5">

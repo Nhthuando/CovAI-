@@ -1387,6 +1387,8 @@ export default function UnitTestWorkspace({
   const handleRunCoverage = async ({
     targetFiles = [],
     targetTestNames = [],
+    selectedScenarioIds = undefined,
+    selectionMode = undefined,
     targetKey = null,
     includeDrafts = false,
   } = {}) => {
@@ -1414,6 +1416,8 @@ export default function UnitTestWorkspace({
           restart: isGlobalFullRun,
           targetFiles,
           targetTestNames,
+          ...(selectedScenarioIds !== undefined ? { selectedScenarioIds } : {}),
+          ...(selectionMode ? { selectionMode } : {}),
           draftTests,
         },
       );
@@ -2693,6 +2697,10 @@ export default function UnitTestWorkspace({
                   targetTestNames: isAllTestsOfSelectedFiles
                     ? []
                     : tests.map((t) => t.title || t.testName).filter(Boolean),
+                  selectedScenarioIds: tests
+                    .map((t) => t.id)
+                    .filter(Boolean),
+                  selectionMode: "selected",
                   includeDrafts: includesUnappliedDraft,
                 });
               }}

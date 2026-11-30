@@ -203,16 +203,46 @@ export const detectAutPort = (snapshotDir, defaultPort = 4173) => {
   return defaultPort;
 };
 
+const PORT_RESERVATION_TTL_MS = 90_000;
+const reservedAutPorts = new Map();
+let portAllocationChain = Promise.resolve();
+
+const isPortReservedInProcess = (port, now = Date.now()) => {
+  const expiresAt = reservedAutPorts.get(port);
+  if (!expiresAt) return false;
+  if (expiresAt <= now) {
+    reservedAutPorts.delete(port);
+    return false;
+  }
+  return true;
+};
+
+/**
+ * Releases an in-process port reservation when an AUT server stops or aborts startup.
+ */
+export const releaseAutPort = (port) => {
+  const numericPort = Number(port);
+  if (Number.isInteger(numericPort) && numericPort > 0) {
+    reservedAutPorts.delete(numericPort);
+  }
+};
+
 /**
  * Finds an available TCP port starting from the detected or default port.
- * Avoids colliding with host processes (e.g. CovAI dev server on 5173).
+ * Avoids colliding with host processes (e.g. CovAI dev server on 5173) and
+ * serializes concurrent allocations so parallel jobs never claim the same port.
  */
-export const resolveAvailableAutPort = async (snapshotDir, defaultPort = 4173) => {
-  let preferredPort = detectAutPort(snapshotDir, defaultPort);
-  while (await isPortInUse(preferredPort)) {
-    preferredPort += 1;
-  }
-  return preferredPort;
+export const resolveAvailableAutPort = (snapshotDir, defaultPort = 4173) => {
+  const next = portAllocationChain.then(async () => {
+    let preferredPort = detectAutPort(snapshotDir, defaultPort);
+    while (isPortReservedInProcess(preferredPort) || (await isPortInUse(preferredPort))) {
+      preferredPort += 1;
+    }
+    reservedAutPorts.set(preferredPort, Date.now() + PORT_RESERVATION_TTL_MS);
+    return preferredPort;
+  });
+  portAllocationChain = next.catch(() => {});
+  return next;
 };
 
 /**
@@ -243,6 +273,8 @@ export const prepareAutEnvironment = async (snapshotDir, port = 4173, jobId = nu
 /**
  * Runs seed data script if defined in package.json (seed or db:seed).
  */
+const SEED_SCRIPT_NAMES = ["seed", "db:seed", "prisma:seed", "seed:dev", "database:seed", "data:seed"];
+
 export const runSeedDataIfPresent = async ({ snapshotDir, repositoryRoot=snapshotDir, jobId = null, isolatedDatabase=false, env={}, signal, dependencies={} }) => {
   const candidateDirs = ["", "server", "backend", "api", "client", "frontend"];
   let chosenDir = null;
@@ -256,7 +288,11 @@ export const runSeedDataIfPresent = async ({ snapshotDir, repositoryRoot=snapsho
     try {
       const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
       const scripts = pkg.scripts || {};
-      const script = typeof scripts.seed === "string" ? "seed" : typeof scripts["db:seed"] === "string" ? "db:seed" : typeof pkg.prisma?.seed==='string'?'prisma db seed':null;
+      // Common seed script names first, then prisma's own seed config. Names such as
+      // "prisma:seed" or "seed:dev" are as common as "seed" (Kanto uses prisma:seed).
+      const named = SEED_SCRIPT_NAMES.find(name => typeof scripts[name] === "string")
+        || Object.keys(scripts).find(name => /^(?:[\w-]+:)?seed(?::[\w-]+)?$/i.test(name) && !/test|prod|reset|undo|drop|clean/i.test(name));
+      const script = named || (typeof pkg.prisma?.seed==='string'?'prisma db seed':null);
       if (script) {
         chosenDir = targetDir;
         seedScript = script;
@@ -471,7 +507,10 @@ export const formatAutStartupFailure = (output, env = {}) => {
  * Shuts down the AUT web server process tree cleanly using tree-kill.
  */
 export const stopAutServer = async (pid, port = null, jobId = null) => {
-  if (!pid) return;
+  if (!pid) {
+    releaseAutPort(port);
+    return;
+  }
 
   await new Promise((resolve) => {
     // On Linux/Unix, tree-kill uses 'ps'. If ps is missing (e.g. node:20-slim Docker container),
@@ -498,6 +537,7 @@ export const stopAutServer = async (pid, port = null, jobId = null) => {
 
   // Brief pause to allow OS socket cleanup
   await new Promise((resolve) => setTimeout(resolve, 500));
+  releaseAutPort(port);
 
   await safeAddJobLog(jobId, "INFO", `[AUT Lifecycle] Stopped AUT server (PID ${pid}) on port ${port || "4173"}.`);
 };

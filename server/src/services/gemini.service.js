@@ -15,6 +15,16 @@ import {
   recordGeminiTokenUsage,
   recordGeminiRateLimit,
 } from "./geminiTokenTracker.service.js";
+import {
+  getGeminiPoolKeys,
+  getGeminiPoolModels,
+  hasGeminiPoolKeys,
+  isRateLimitOrBusyError,
+  markPoolSlotOverloaded,
+  markPoolSlotRateLimited,
+  notifyAiBusy,
+  selectHealthyPoolSlots,
+} from "./geminiPool.service.js";
 
 export { withGeminiChannel, getCurrentGeminiChannel };
 
@@ -44,6 +54,12 @@ export const TASK_KEY_MAP = {
  * Validates availability of task-specific environment keys on service startup.
  */
 export function validateGeminiKeys() {
+  if (hasGeminiPoolKeys()) {
+    const keys = getGeminiPoolKeys();
+    const models = getGeminiPoolModels();
+    console.log(`[Gemini API] Shared pool active (${keys.length} key(s) x ${models.length} model(s): ${models.join(', ')}).`);
+    return;
+  }
   const REQUIRED = [
     { label: "GEMINI_KEY_UNIT_TEST", vars: ["GEMINI_KEY_UNIT_TEST", "GEMINI_UNIT_TEST_API_KEY"] },
     { label: "GEMINI_KEY_INTEGRATION_TEST", vars: ["GEMINI_KEY_INTEGRATION_TEST", "GEMINI_INTEGRATION_TEST_API_KEY"] },
@@ -82,7 +98,7 @@ export function getGeminiApiKey(taskType = "integration") {
   for (const v of list) {
     if (process.env[v]?.trim()) return process.env[v].trim();
   }
-  return process.env.GEMINI_API_KEY?.trim() || "";
+  return process.env.GEMINI_API_KEY?.trim() || getGeminiPoolKeys()[0] || "";
 }
 
 // Client cache to avoid reinstantiating GoogleGenerativeAI on every request
@@ -120,6 +136,28 @@ const VALID_MODELS = GEMINI_MODEL_IDS;
 const exhaustedModels = new Map();
 const overloadedModels = new Map();
 const OVERLOADED_MODEL_COOLDOWN_MS = 60_000;
+
+function sleepAbortable(ms, signals = []) {
+  const activeSignals = (signals || []).filter(Boolean);
+  if (activeSignals.some(s => s.aborted)) {
+    return Promise.reject(activeSignals.find(s => s.aborted)?.reason || new Error('AI request canceled'));
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      cleanup();
+      reject(activeSignals.find(s => s.aborted)?.reason || new Error('AI request canceled'));
+    };
+    const cleanup = () => {
+      for (const sig of activeSignals) sig.removeEventListener('abort', onAbort);
+    };
+    for (const sig of activeSignals) sig.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 function markModelOverloaded(modelName, configuration) {
   if (!modelName) return;
@@ -393,19 +431,23 @@ export const generateMultimodalText = async (
     }
   }
 
-  const primaryModelName = resolveModelName(modelName, configuration, { strictModel: strictModel === true });
+  const poolKeys = !generationConfig.apiKey && hasGeminiPoolKeys() ? getGeminiPoolKeys() : [];
+  const usePool = poolKeys.length > 0;
+  const primaryModelName = usePool
+    ? getGeminiPoolModels(modelName || configuration.model || process.env.GEMINI_MODEL || null, { strictModel: strictModel === true || allowModelFallback === false })[0]
+    : resolveModelName(modelName, configuration, { strictModel: strictModel === true });
   const triedModels = new Set([primaryModelName]);
   let currentModelName = primaryModelName;
   const budget = currentAiJobBudget();
   const callerSignals = [callerSignal, budget?.signal].filter(Boolean);
 
-  const createModelInstance = (mName) => {
+  const createModelInstance = (mName, client = genAI) => {
     const modelOptions = { model: mName };
     const specialist = ['general', 'chatbox'].includes(configuration.feature) ? '' : buildAgentInstruction(configuration.feature);
     if (specialist || systemInstruction) {
       modelOptions.systemInstruction = [specialist, systemInstruction].filter(Boolean).join('\n');
     }
-    return genAI.getGenerativeModel(modelOptions);
+    return client.getGenerativeModel(modelOptions);
   };
 
   const parts = [];
@@ -427,15 +469,17 @@ export const generateMultimodalText = async (
 
   parts.push({ text: prompt });
 
-  const apiCall = async ({ signal }, activeModel = primaryModelName) => {
+  const apiCall = async ({ signal }, activeModel = primaryModelName, activeClient = genAI, activeKey = resolvedApiKey, credentialLabel = configuration.keyEnv) => {
     const requestSignal = callerSignals.length ? AbortSignal.any([signal, ...callerSignals]) : signal;
     requestSignal.throwIfAborted();
-    const blocked = getModelQuotaError(activeModel, configuration);
-    if (blocked) throw blocked;
+    if (!usePool) {
+      const blocked = getModelQuotaError(activeModel, configuration);
+      if (blocked) throw blocked;
+    }
     await budget?.beforeRequest();
     requestSignal.throwIfAborted();
     try {
-      const model = createModelInstance(activeModel);
+      const model = createModelInstance(activeModel, activeClient);
       const callStartTime = Date.now();
       const result = await model.generateContent({
         contents: [{ role: "user", parts }],
@@ -448,7 +492,7 @@ export const generateMultimodalText = async (
       if (requestSignal.aborted) throw requestSignal.reason || new Error('AI request canceled');
       const durationMs = Date.now() - callStartTime;
       await budget?.record(result.response?.usageMetadata);
-      console.log(`[Gemini API] feature=${configuration.feature} credential=${configuration.keyEnv} model=${activeModel} (${durationMs}ms)`);
+      console.log(`[Gemini API] feature=${configuration.feature} credential=${credentialLabel} model=${activeModel} (${durationMs}ms)`);
       if (result.response && result.response.candidates && result.response.candidates.length > 0) {
         console.log(`[Gemini API] Provider returned version info (if any):`, result.response.modelVersion || 'N/A');
       }
@@ -475,7 +519,7 @@ export const generateMultimodalText = async (
       try {
         recordGeminiTokenUsage({
           taskType,
-          apiKey: resolvedApiKey,
+          apiKey: activeKey,
           modelName: activeModel,
           usageMetadata: result.response?.usageMetadata,
           promptText: prompt,
@@ -523,7 +567,7 @@ export const generateMultimodalText = async (
         try {
           recordGeminiRateLimit({
             taskType,
-            apiKey: resolvedApiKey,
+            apiKey: activeKey,
             modelName: activeModel,
             error: primaryErr,
           });
@@ -533,12 +577,120 @@ export const generateMultimodalText = async (
             rateLimitErr.message,
           );
         }
-        if (isDailyQuotaError(primaryErr)) markModelExhausted(activeModel, primaryErr, configuration);
+        if (!usePool && isDailyQuotaError(primaryErr)) markModelExhausted(activeModel, primaryErr, configuration);
         throw geminiQuotaError(primaryErr, activeModel);
       }
       throw primaryErr;
     }
   };
+
+  if (usePool) {
+    const poolModels = getGeminiPoolModels(modelName || configuration.model || process.env.GEMINI_MODEL || null, {
+      strictModel: strictModel === true || allowModelFallback === false,
+    });
+    const deadline = Date.now() + (totalTimeoutMs ?? 300_000);
+    const perRequestTimeout = requestTimeoutMs ?? 120_000;
+    const maxSlotsPerRound = Math.min(poolKeys.length * poolModels.length, 6);
+    const maxWaitRounds = 2;
+    let lastPoolError = null;
+
+    for (let round = 0; round <= maxWaitRounds; round++) {
+      const triedInRound = new Set();
+      let roundAttempts = 0;
+
+      while (roundAttempts < maxSlotsPerRound) {
+        if (callerSignals.some(s => s.aborted)) {
+          throw callerSignals.find(s => s.aborted)?.reason || new Error('AI request canceled');
+        }
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          throw lastPoolError || new Error('Gemini request deadline exceeded. Retry this job later.');
+        }
+
+        const { healthy, minWaitMs, allDailyExhausted } = selectHealthyPoolSlots({
+          keys: poolKeys,
+          models: poolModels,
+          excludeSlotKeys: triedInRound,
+        });
+
+        if (healthy.length === 0) {
+          if (allDailyExhausted) {
+            throw lastPoolError || geminiQuotaError({ message: 'Daily quota exhausted across all shared pool keys' }, poolModels[0]);
+          }
+          if (round < maxWaitRounds && minWaitMs > 0) {
+            const waitMs = Math.min(minWaitMs, 65_000);
+            if (Date.now() + waitMs < deadline) {
+              const waitSec = Math.ceil(waitMs / 1000);
+              const busyMsg = `AI rate limit reached across keys. Waiting ~${waitSec}s before continuing — this may take extra time.`;
+              await notifyAiBusy({
+                type: 'rate_limit_wait',
+                waitMs,
+                retryAt: new Date(Date.now() + waitMs).toISOString(),
+                message: busyMsg,
+              });
+              await onRetry?.({ attempt: round + 1, maxAttempts: maxWaitRounds + 1, waitMs, reason: 'rate limit (429)' });
+              await sleepAbortable(waitMs, callerSignals);
+              break;
+            }
+          }
+          throw lastPoolError || new Error('All shared Gemini keys are currently rate-limited. Retry shortly.');
+        }
+
+        const slot = healthy[0];
+        triedInRound.add(slot.id);
+        roundAttempts++;
+        const slotClient = getGeminiClient(taskType, slot.apiKey);
+
+        try {
+          return await runGeminiRequest(
+            opts => apiCall(opts, slot.model, slotClient, slot.apiKey, slot.keyLabel),
+            {
+              requestTimeoutMs: Math.min(perRequestTimeout, remaining),
+              totalTimeoutMs: remaining,
+              maxAttempts: 1,
+              onWait,
+              retryBaseDelayMs: 0,
+            },
+          );
+        } catch (slotErr) {
+          lastPoolError = slotErr;
+          if (slotErr?.code === 'AI_JOB_BUDGET_EXCEEDED' || callerSignals.some(s => s.aborted)) {
+            throw slotErr;
+          }
+          const isTimeout = slotErr?.code === 'AI_REQUEST_TIMEOUT';
+          if (isTimeout || isRateLimitOrBusyError(slotErr)) {
+            const is429 = slotErr?.status === 429 || slotErr?.statusCode === 429 || /429|quota exceeded|RESOURCE_EXHAUSTED/i.test(String(slotErr?.message || ''));
+            if (is429) {
+              markPoolSlotRateLimited(slot.apiKey, slot.model, slotErr);
+            } else {
+              markPoolSlotOverloaded(slot.apiKey, slot.model);
+            }
+            const nextPreview = selectHealthyPoolSlots({
+              keys: poolKeys,
+              models: poolModels,
+              excludeSlotKeys: triedInRound,
+            });
+            const nextSlot = nextPreview.healthy[0];
+            if (nextSlot) {
+              const reasonLabel = is429 ? 'rate limit reached' : isTimeout ? 'request timeout' : 'AI overloaded';
+              const switchMsg = `AI is busy (${reasonLabel}). Switching to ${nextSlot.keyLabel} (${nextSlot.model}) — this may take extra time.`;
+              console.warn(`[GeminiPool] ${slot.keyLabel}:${slot.model} ${reasonLabel}; switching to ${nextSlot.keyLabel}:${nextSlot.model}`);
+              await notifyAiBusy({
+                type: is429 ? 'rate_limit_switch' : 'overload_switch',
+                from: `${slot.keyLabel}:${slot.model}`,
+                to: `${nextSlot.keyLabel}:${nextSlot.model}`,
+                message: switchMsg,
+              });
+            }
+            continue;
+          }
+          throw slotErr;
+        }
+      }
+    }
+
+    throw lastPoolError || new Error('Gemini pool attempts exhausted');
+  }
 
   const getFallbackRequest = error => {
     if (strictModel === true || allowModelFallback === false || error.name === 'AbortError' || callerSignals.some(signal => signal.aborted)) return;
@@ -558,5 +710,14 @@ export const generateMultimodalText = async (
     return options => apiCall(options, fallback.id);
   };
 
-  return runGeminiRequest(apiCall, { requestTimeoutMs, totalTimeoutMs, maxAttempts, onRetry, onWait, retryBaseDelayMs, getFallbackRequest });
+  const effectiveOnRetry = onRetry || (({ attempt, maxAttempts, waitMs, reason }) => notifyAiBusy({
+    type: 'rate_limit_wait',
+    waitMs,
+    attempt,
+    maxAttempts,
+    reason,
+    message: `AI is busy (${reason}). Waiting ${Math.ceil(waitMs / 1000)}s to retry (${attempt}/${maxAttempts}) — this may take extra time.`,
+  }));
+
+  return runGeminiRequest(apiCall, { requestTimeoutMs, totalTimeoutMs, maxAttempts, onRetry: effectiveOnRetry, onWait, retryBaseDelayMs, getFallbackRequest });
 };

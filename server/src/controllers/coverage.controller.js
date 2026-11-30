@@ -156,59 +156,24 @@ import {
   readFullSystemConfig,
 } from "../services/fullSystemLifecycle.service.js";
 
+import {
+  resolveProjectRelativePath,
+  getNormalizedMatchKey,
+  resolveSnapshotRootDir,
+  findUnitCoverageArtifacts,
+  hasUnitExecutionEvidence,
+  findBestUnitCoverageSummary,
+  extractThresholdExceptions,
+  computeFilteredUnitCoverageFromRaw,
+} from "../services/unitCoverageSummary.service.js";
+
 // ── Canonical project-relative path resolution & matching ────────────────────
-export const resolveProjectRelativePath = (p, rootDir = "") => {
-  if (!p || typeof p !== "string") return "";
-  let clean = cleanStoragePath(p) || p;
-  clean = clean
-    .replace(/\\/g, "/")
-    .replace(/^\.?\//, "")
-    .trim();
-
-  if (rootDir) {
-    const normRoot = rootDir
-      .replace(/\\/g, "/")
-      .replace(/^\.?\//, "")
-      .replace(/\/+$/, "");
-    if (clean.toLowerCase().startsWith(normRoot.toLowerCase() + "/")) {
-      clean = clean.slice(normRoot.length + 1).replace(/^\/+/, "");
-    }
-    // If file exists as-is relative to rootDir, it is already the canonical project-relative path
-    try {
-      if (fs.existsSync(path.join(rootDir, clean))) {
-        return clean;
-      }
-      // Check standard monorepo/subproject prefixes
-      const candidatePrefixes = [
-        "server",
-        "backend",
-        "client",
-        "frontend",
-        "services",
-        "src",
-        "app",
-        "api",
-      ];
-      for (const prefix of candidatePrefixes) {
-        if (
-          !clean.startsWith(prefix + "/") &&
-          fs.existsSync(path.join(rootDir, prefix, clean))
-        ) {
-          return `${prefix}/${clean}`;
-        }
-      }
-    } catch (_) {}
-  }
-  const canon = canonicalizeFilePath(clean, rootDir);
-  return canon || clean;
-};
-
-export const getNormalizedMatchKey = (p = "") => {
-  return (p || "")
-    .replace(/\\/g, "/")
-    .replace(/^\.?\//, "")
-    .replace(/^(?:server|backend|client|frontend|app|api)\//i, "")
-    .toLowerCase();
+export {
+  resolveProjectRelativePath,
+  getNormalizedMatchKey,
+  resolveSnapshotRootDir,
+  findUnitCoverageArtifacts,
+  hasUnitExecutionEvidence,
 };
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -231,34 +196,37 @@ const ALLOWED_FUNC_SORT_FIELDS = [
 import { isApiFilePath } from "../utils/apiFileDetector.js";
 export { isApiFilePath };
 
-export const resolveSnapshotRootDir = (rootDir) => {
-  if (!rootDir) return null;
-  let candidate = rootDir;
-  if (!fs.existsSync(rootDir)) {
-    if (rootDir.startsWith("/app/")) {
-      const hostCandidate = path.resolve(
-        process.cwd(),
-        rootDir.replace(/^\/app\//, ""),
+const ensureSnapshotSourceOnDisk = async (snapshot, resolvedRootDir) => {
+  if (resolvedRootDir && fs.existsSync(resolvedRootDir)) {
+    return resolvedRootDir;
+  }
+  if (
+    snapshot?.source === "ZIP" &&
+    snapshot?.storagePath &&
+    snapshot?.id
+  ) {
+    try {
+      const { extractZipSnapshot } =
+        await import("../services/zipExtraction.service.js");
+      const extracted = await extractZipSnapshot(
+        snapshot.id,
+        snapshot.storagePath,
       );
-      if (fs.existsSync(hostCandidate)) candidate = hostCandidate;
-    } else {
-      const storageIdx = rootDir.indexOf("storage");
-      if (storageIdx !== -1) {
-        const subPath = rootDir.slice(storageIdx).replace(/\\/g, "/");
-        const containerCandidate = path.join("/app", subPath);
-        if (fs.existsSync(containerCandidate)) candidate = containerCandidate;
-        else {
-          const hostCandidate = path.resolve(process.cwd(), subPath);
-          if (fs.existsSync(hostCandidate)) candidate = hostCandidate;
-        }
+      const restored = resolveSnapshotRootDir(extracted) || extracted;
+      if (restored && fs.existsSync(restored)) {
+        return restored;
       }
+    } catch (restoreErr) {
+      console.warn(
+        `[CoverageController] Unable to restore ZIP snapshot ${snapshot.id} from storage:`,
+        restoreErr?.message,
+      );
     }
   }
-  const resolved =
-    typeof resolveProjectRoot === "function"
-      ? resolveProjectRoot(candidate)
-      : candidate;
-  return resolved || candidate;
+  throw new ServiceError(
+    "Project source files for this snapshot are missing on disk. Please re-import or re-sync the project.",
+    409,
+  );
 };
 
 const findOwnedSnapshot = async (snapshotId, userId) => {
@@ -322,56 +290,6 @@ const frameworksCache = new Map();
 const unitFilesCache = new Map();
 const UNIT_FILES_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
-const findUnitCoverageArtifacts = (rootDir) => {
-  if (!rootDir || !fs.existsSync(rootDir)) {
-    return { summaryPath: null, finalPath: null };
-  }
-  const summaryCandidates = [
-    path.join(rootDir, "coverage", "unit", "coverage-summary.json"),
-    path.join(rootDir, "coverage", "jest-coverage-summary.json"),
-    path.join(rootDir, "coverage", "vitest-coverage-summary.json"),
-    path.join(rootDir, "coverage", "unit", "jest-coverage-summary.json"),
-    path.join(rootDir, "coverage", "unit", "vitest-coverage-summary.json"),
-  ];
-  const finalCandidates = [
-    path.join(rootDir, "coverage", "unit", "coverage-final.json"),
-    path.join(rootDir, "coverage", "jest-coverage-final.json"),
-    path.join(rootDir, "coverage", "vitest-coverage-final.json"),
-  ];
-  return {
-    summaryPath: summaryCandidates.find((p) => fs.existsSync(p)) || null,
-    finalPath: finalCandidates.find((p) => fs.existsSync(p)) || null,
-  };
-};
-
-const hasUnitExecutionEvidence = async (snapshotId, rootDir) => {
-  const artifacts = findUnitCoverageArtifacts(rootDir);
-  if (artifacts.summaryPath || artifacts.finalPath) return true;
-  if (prisma.testRun?.findFirst) {
-    const unitRun = await prisma.testRun
-      .findFirst({
-        where: { snapshotId, type: { in: ["JEST", "VITEST"] } },
-        select: { id: true },
-      })
-      .catch(() => null);
-    if (unitRun) return true;
-  }
-  if (prisma.job?.findFirst) {
-    const unitJob = await prisma.job
-      .findFirst({
-        where: {
-          snapshotId,
-          type: { in: ["RUN_TESTS", "VITEST_COVERAGE"] },
-          status: "SUCCESS",
-        },
-        select: { id: true },
-      })
-      .catch(() => null);
-    if (unitJob) return true;
-  }
-  return false;
-};
-
 export const invalidateCoverageCache = (snapshotId, rootDir = null) => {
   if (snapshotId) {
     unitFilesCache.delete(snapshotId);
@@ -423,8 +341,10 @@ export const getCoverageFrameworks = async (req, res) => {
         message: "Snapshot is not ready for analysis.",
       });
 
-    const resolvedRootDir =
-      resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir;
+    const resolvedRootDir = await ensureSnapshotSourceOnDisk(
+      snapshot,
+      resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir,
+    );
 
     if (frameworksCache.has(snapshot.id)) {
       return res.json({
@@ -488,8 +408,10 @@ export const runCoverageByType = async (req, res) => {
     invalidateCoverageCache(snapshot.id);
     if (snapshotId !== snapshot.id) invalidateCoverageCache(snapshotId);
 
-    const resolvedRootDir =
-      resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir;
+    const resolvedRootDir = await ensureSnapshotSourceOnDisk(
+      snapshot,
+      resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir,
+    );
 
     const detection = detectCoverageFrameworks(resolvedRootDir);
     let job;
@@ -522,6 +444,26 @@ export const runCoverageByType = async (req, res) => {
             (t) => typeof t === "string" && t.trim(),
           )
         : [];
+      const selectedScenarioIds = Array.isArray(req.body?.selectedScenarioIds)
+        ? req.body.selectedScenarioIds
+            .filter((id) => typeof id === "string" && id.trim())
+            .map((id) => id.trim())
+        : [];
+      const selectionMode = req.body?.selectionMode === "selected"
+        ? "selected"
+        : "full";
+      if (
+        selectionMode === "selected" &&
+        targetFiles.length === 0 &&
+        targetTestNames.length === 0 &&
+        selectedScenarioIds.length === 0
+      ) {
+        return res.status(400).json({
+          success: false,
+          code: "NO_UNIT_TEST_SELECTED",
+          message: "Select at least one unit test scenario before running.",
+        });
+      }
       const draftTests = Array.isArray(req.body?.draftTests)
         ? req.body.draftTests
             .filter(
@@ -617,6 +559,8 @@ export const runCoverageByType = async (req, res) => {
             useHermeticMock,
             targetFiles,
             targetTestNames,
+            selectedScenarioIds,
+            selectionMode,
             draftTests,
           });
           await addJobToQueue("RUN_TESTS", job.id, {
@@ -624,6 +568,8 @@ export const runCoverageByType = async (req, res) => {
             useHermeticMock,
             targetFiles,
             targetTestNames,
+            selectedScenarioIds,
+            selectionMode,
           });
         } else {
           job = activeUnitJob;
@@ -645,6 +591,8 @@ export const runCoverageByType = async (req, res) => {
           useHermeticMock,
           targetFiles,
           targetTestNames,
+          selectedScenarioIds,
+          selectionMode,
           draftTests,
         });
         await addJobToQueue("RUN_TESTS", job.id, {
@@ -652,6 +600,8 @@ export const runCoverageByType = async (req, res) => {
           useHermeticMock,
           targetFiles,
           targetTestNames,
+          selectedScenarioIds,
+          selectionMode,
         });
       }
       jobs = [job];
@@ -707,6 +657,7 @@ export const runCoverageByType = async (req, res) => {
             payloadJson: supertestPayload,
           });
           await addJobToQueue("SUPERTEST_COVERAGE", job.id, supertestPayload);
+          invalidateEndpointCache(snapshotId);
           jobs = [job];
         } else {
           const installJob = await createInstallDepsJob({
@@ -721,6 +672,7 @@ export const runCoverageByType = async (req, res) => {
             payloadJson: supertestPayload,
           });
           await addSupertestCoveragePipeline(installJob.id, job.id);
+          invalidateEndpointCache(snapshotId);
           jobs = [installJob, job];
         }
       } else {
@@ -875,116 +827,138 @@ export const getCoverageSummary = async (req, res) => {
     // Read rawTotals from namespaced coverage-summary.json based on typeFilter
     let rawTotals = null;
     if (resolvedRootDir && (typeFilter !== "unit" || hasUnitEvidence)) {
-      let candidateSummaryFiles = [];
-      if (typeFilter === "integration") {
-        candidateSummaryFiles = [
-          path.join(
+      if (typeFilter === "unit") {
+        const bestUnit = findBestUnitCoverageSummary(resolvedRootDir);
+        const raw = bestUnit?.raw || null;
+        if (raw) {
+          const thresholdExceptions = await extractThresholdExceptions(
             resolvedRootDir,
-            "coverage",
-            "integration",
-            "coverage-summary.json",
-          ),
-          path.join(
+            snapshot.jestConfigPath,
+          );
+          const configExclusions =
+            extractProjectCoverageExclusions(resolvedRootDir);
+          const filteredResult = await computeFilteredUnitCoverageFromRaw(raw, {
             resolvedRootDir,
-            "coverage",
-            "supertest-coverage-summary.json",
-          ),
-          path.join(resolvedRootDir, "coverage", "coverage-summary.json"),
-        ];
-      } else if (typeFilter === "system") {
-        candidateSummaryFiles = [
-          path.join(
-            resolvedRootDir,
-            "coverage",
-            "system",
-            "coverage-summary.json",
-          ),
-          path.join(
-            resolvedRootDir,
-            "coverage",
-            "playwright-coverage-summary.json",
-          ),
-          path.join(
-            resolvedRootDir,
-            "coverage",
-            "cypress-coverage-summary.json",
-          ),
-        ];
+            configExclusions,
+            thresholdExceptions,
+            includeUncoveredLogicFiles: true,
+          });
+          if (filteredResult) {
+            if (filteredResult.files.length > 0) {
+              rawTotals = filteredResult.rawTotals;
+              coverage = filteredResult.coverage;
+            } else if (raw.total) {
+              rawTotals = filteredResult.rawTotals;
+              if (
+                !coverage.statements &&
+                !coverage.lines &&
+                raw.total.statements?.pct != null
+              ) {
+                coverage = filteredResult.coverage;
+              }
+            }
+          }
+        }
       } else {
-        // Unit test coverage: strictly read unit/jest/vitest artifacts;
-        // never read root coverage/coverage-summary.json (owned by Integration Supertest).
-        candidateSummaryFiles = [
-          path.join(
-            resolvedRootDir,
-            "coverage",
-            "unit",
-            "coverage-summary.json",
-          ),
-          path.join(
-            resolvedRootDir,
-            "coverage",
-            "unit",
-            "jest-coverage-summary.json",
-          ),
-          path.join(
-            resolvedRootDir,
-            "coverage",
-            "unit",
-            "vitest-coverage-summary.json",
-          ),
-          path.join(resolvedRootDir, "coverage", "jest-coverage-summary.json"),
-          path.join(
-            resolvedRootDir,
-            "coverage",
-            "vitest-coverage-summary.json",
-          ),
-          path.join(
-            resolvedRootDir,
-            "server",
-            "coverage",
-            "unit",
-            "coverage-summary.json",
-          ),
-          path.join(
-            resolvedRootDir,
-            "client",
-            "coverage",
-            "unit",
-            "coverage-summary.json",
-          ),
-          path.join(
-            resolvedRootDir,
-            "backend",
-            "coverage",
-            "unit",
-            "coverage-summary.json",
-          ),
-        ];
-      }
+        let candidateSummaryFiles = [];
+        if (typeFilter === "integration") {
+          candidateSummaryFiles = [
+            path.join(
+              resolvedRootDir,
+              "coverage",
+              "integration",
+              "coverage-summary.json",
+            ),
+            path.join(
+              resolvedRootDir,
+              "coverage",
+              "supertest-coverage-summary.json",
+            ),
+            path.join(resolvedRootDir, "coverage", "coverage-summary.json"),
+          ];
+        } else if (typeFilter === "system") {
+          candidateSummaryFiles = [
+            path.join(
+              resolvedRootDir,
+              "coverage",
+              "system",
+              "coverage-summary.json",
+            ),
+            path.join(
+              resolvedRootDir,
+              "coverage",
+              "playwright-coverage-summary.json",
+            ),
+            path.join(
+              resolvedRootDir,
+              "coverage",
+              "cypress-coverage-summary.json",
+            ),
+          ];
+        } else {
+          // Default (no typeFilter): strictly read unit/jest/vitest artifacts;
+          // never read root coverage/coverage-summary.json (owned by Integration Supertest).
+          candidateSummaryFiles = [
+            path.join(
+              resolvedRootDir,
+              "coverage",
+              "unit",
+              "coverage-summary.json",
+            ),
+            path.join(
+              resolvedRootDir,
+              "coverage",
+              "unit",
+              "jest-coverage-summary.json",
+            ),
+            path.join(
+              resolvedRootDir,
+              "coverage",
+              "unit",
+              "vitest-coverage-summary.json",
+            ),
+            path.join(resolvedRootDir, "coverage", "jest-coverage-summary.json"),
+            path.join(
+              resolvedRootDir,
+              "coverage",
+              "vitest-coverage-summary.json",
+            ),
+            path.join(
+              resolvedRootDir,
+              "server",
+              "coverage",
+              "unit",
+              "coverage-summary.json",
+            ),
+            path.join(
+              resolvedRootDir,
+              "client",
+              "coverage",
+              "unit",
+              "coverage-summary.json",
+            ),
+            path.join(
+              resolvedRootDir,
+              "backend",
+              "coverage",
+              "unit",
+              "coverage-summary.json",
+            ),
+          ];
+        }
 
-      // Scan immediate subdirectories for monorepo packages (e.g. server, app, pkg)
-      try {
-        const subEntries = fs.readdirSync(resolvedRootDir, {
-          withFileTypes: true,
-        });
-        for (const entry of subEntries) {
-          if (
-            entry.isDirectory() &&
-            !["node_modules", ".git", "dist", ".gemini", "storage", "coverage"].includes(
-              entry.name,
-            )
-          ) {
-            if (typeFilter === "unit") {
-              candidateSummaryFiles.push(
-                path.join(
-                  resolvedRootDir,
-                  entry.name,
-                  "coverage",
-                  "unit",
-                  "coverage-summary.json",
-                ),
-              );
-            } else {
+        // Scan immediate subdirectories for monorepo packages (e.g. server, app, pkg)
+        try {
+          const subEntries = fs.readdirSync(resolvedRootDir, {
+            withFileTypes: true,
+          });
+          for (const entry of subEntries) {
+            if (
+              entry.isDirectory() &&
+              !["node_modules", ".git", "dist", ".gemini", "storage", "coverage"].includes(
+                entry.name,
+              )
+            ) {
               candidateSummaryFiles.push(
                 path.join(
                   resolvedRootDir,
@@ -998,280 +972,45 @@ export const getCoverageSummary = async (req, res) => {
               );
             }
           }
+        } catch (_) {}
+
+        let bestSummary = null;
+        let bestSummaryMtime = 0;
+        let bestHasNonZero = false;
+
+        for (const summaryFile of candidateSummaryFiles) {
+          if (fs.existsSync(summaryFile)) {
+            try {
+              const stat = fs.statSync(summaryFile);
+              const parsed = JSON.parse(fs.readFileSync(summaryFile, "utf8"));
+              if (parsed && typeof parsed === "object") {
+                const hasNonZero =
+                  (parsed.total?.lines?.pct || 0) > 0 ||
+                  (parsed.total?.statements?.pct || 0) > 0 ||
+                  Object.values(parsed).some(
+                    (v) =>
+                      v !== parsed.total &&
+                      typeof v === "object" &&
+                      ((v.lines?.pct || 0) > 0 || (v.statements?.pct || 0) > 0),
+                  );
+                if (
+                  !bestSummary ||
+                  (hasNonZero && !bestHasNonZero) ||
+                  (hasNonZero === bestHasNonZero &&
+                    stat.mtimeMs > bestSummaryMtime)
+                ) {
+                  bestSummary = parsed;
+                  bestSummaryMtime = stat.mtimeMs;
+                  bestHasNonZero = hasNonZero;
+                }
+              }
+            } catch (_) {}
+          }
         }
-      } catch (_) {}
+        let raw = bestSummary;
 
-      let bestSummary = null;
-      let bestSummaryMtime = 0;
-      let bestHasNonZero = false;
-
-      for (const summaryFile of candidateSummaryFiles) {
-        if (fs.existsSync(summaryFile)) {
-          try {
-            const stat = fs.statSync(summaryFile);
-            const parsed = JSON.parse(fs.readFileSync(summaryFile, "utf8"));
-            if (parsed && typeof parsed === "object") {
-              const hasNonZero =
-                (parsed.total?.lines?.pct || 0) > 0 ||
-                (parsed.total?.statements?.pct || 0) > 0 ||
-                Object.values(parsed).some(
-                  (v) =>
-                    v !== parsed.total &&
-                    typeof v === "object" &&
-                    ((v.lines?.pct || 0) > 0 || (v.statements?.pct || 0) > 0),
-                );
-              if (
-                !bestSummary ||
-                (hasNonZero && !bestHasNonZero) ||
-                (hasNonZero === bestHasNonZero &&
-                  stat.mtimeMs > bestSummaryMtime)
-              ) {
-                bestSummary = parsed;
-                bestSummaryMtime = stat.mtimeMs;
-                bestHasNonZero = hasNonZero;
-              }
-            }
-          } catch (_) {}
-        }
-      }
-      let raw = bestSummary;
-
-      if (raw) {
-        if (typeFilter === "unit") {
-          // Extract path-matched threshold exceptions from Jest's coverageThreshold (if any)
-          const thresholdExceptions = new Set();
-          try {
-            const { readProjectJestConfig } =
-              await import("../services/runTestsJob.service.js");
-            const projectJestConfig = await readProjectJestConfig(
-              resolvedRootDir,
-              snapshot.jestConfigPath,
-            );
-            const coverageThreshold = projectJestConfig?.coverageThreshold;
-            if (coverageThreshold && typeof coverageThreshold === "object") {
-              for (const pattern of Object.keys(coverageThreshold)) {
-                if (pattern === "global") continue;
-                const normPattern = pattern
-                  .replace(/^\.\//, "")
-                  .replace(/\\/g, "/")
-                  .toLowerCase();
-                thresholdExceptions.add(normPattern);
-              }
-            }
-          } catch {}
-
-          // Filter out non-business logic files (examples, configs, types, hooks, i18n, routes, frontend)
-          const configExclusions =
-            extractProjectCoverageExclusions(resolvedRootDir);
-          const canonicalMap = new Map();
-          const canonicalByMatchKey = new Map();
-          for (const [filePath, data] of Object.entries(raw)) {
-            if (filePath === "total" || !data) continue;
-            const can =
-              resolveProjectRelativePath(filePath, resolvedRootDir) || filePath;
-            const norm = can.replace(/\\/g, "/").toLowerCase();
-            const isThresholdException = Array.from(thresholdExceptions).some(
-              (exc) => norm.endsWith(exc),
-            );
-            if (
-              isBusinessLogicSourceFile(can, configExclusions) &&
-              !isThresholdException
-            ) {
-              const matchKey = getNormalizedMatchKey(can);
-              const existingKey = canonicalMap.has(can)
-                ? can
-                : canonicalByMatchKey.get(matchKey) || null;
-              if (
-                !existingKey ||
-                (canonicalMap.get(existingKey).statements?.total || 0) <
-                  (data.statements?.total || 0)
-              ) {
-                if (existingKey && existingKey !== can)
-                  canonicalMap.delete(existingKey);
-                canonicalMap.set(can, data);
-                canonicalByMatchKey.set(matchKey, can);
-              }
-            }
-          }
-
-          // Ensure ALL project business logic files are accounted for in unit coverage totals
-          const logicFiles = findLogicSourceFiles(resolvedRootDir);
-          for (const lf of logicFiles) {
-            const can =
-              resolveProjectRelativePath(lf.relativePath, resolvedRootDir) ||
-              lf.relativePath;
-            const norm = can.replace(/\\/g, "/").toLowerCase();
-            const isThresholdException = Array.from(thresholdExceptions).some(
-              (exc) => norm.endsWith(exc),
-            );
-            if (
-              isThresholdException ||
-              !isBusinessLogicSourceFile(can, configExclusions)
-            )
-              continue;
-
-            const matchKey = getNormalizedMatchKey(can);
-            const existingKey = canonicalMap.has(can)
-              ? can
-              : canonicalByMatchKey.get(matchKey) || null;
-
-            if (!existingKey) {
-              let content = "";
-              try {
-                content = fs.readFileSync(lf.absolutePath, "utf8");
-              } catch {}
-              const codeLines = content.split("\n");
-              const totalLines = Math.max(1, codeLines.length);
-              let funcs = [];
-              try {
-                funcs = extractFunctions(content) || [];
-              } catch {
-                funcs = [];
-              }
-              let branchList = [];
-              try {
-                branchList = extractBranches(content) || [];
-              } catch {
-                branchList = [];
-              }
-
-              canonicalMap.set(can, {
-                lines: { total: totalLines, covered: 0, skipped: 0, pct: 0 },
-                statements: {
-                  total: totalLines,
-                  covered: 0,
-                  skipped: 0,
-                  pct: 0,
-                },
-                functions: {
-                  total: funcs.length,
-                  covered: 0,
-                  skipped: 0,
-                  pct: 0,
-                },
-                branches: {
-                  total: branchList.reduce(
-                    (s, b) => s + (b.locations?.length || 1),
-                    0,
-                  ),
-                  covered: 0,
-                  skipped: 0,
-                  pct: 0,
-                },
-              });
-              canonicalByMatchKey.set(matchKey, can);
-            } else if (existingKey !== can) {
-              const existingData = canonicalMap.get(existingKey);
-              canonicalMap.delete(existingKey);
-              canonicalMap.set(can, existingData);
-              canonicalByMatchKey.set(matchKey, can);
-            }
-          }
-
-          const unitFileEntries = Array.from(canonicalMap.entries());
-
-          if (unitFileEntries.length > 0) {
-            let stmtsCovered = 0,
-              stmtsTotal = 0;
-            let branchesCovered = 0,
-              branchesTotal = 0;
-            let funcsCovered = 0,
-              funcsTotal = 0;
-            let linesCovered = 0,
-              linesTotal = 0;
-
-            for (const [, data] of unitFileEntries) {
-              stmtsCovered += data.statements?.covered || 0;
-              stmtsTotal += data.statements?.total || 0;
-              branchesCovered += data.branches?.covered || 0;
-              branchesTotal += data.branches?.total || 0;
-              funcsCovered += data.functions?.covered || 0;
-              funcsTotal += data.functions?.total || 0;
-              linesCovered += data.lines?.covered || 0;
-              linesTotal += data.lines?.total || 0;
-            }
-
-            const stmtsPct =
-              stmtsTotal > 0
-                ? Number(((stmtsCovered / stmtsTotal) * 100).toFixed(1))
-                : 0;
-            const linesPct =
-              linesTotal > 0
-                ? Number(((linesCovered / linesTotal) * 100).toFixed(1))
-                : 0;
-            const funcsPct =
-              funcsTotal > 0
-                ? Number(((funcsCovered / funcsTotal) * 100).toFixed(1))
-                : 0;
-            const branchesPct =
-              branchesTotal > 0
-                ? Number(((branchesCovered / branchesTotal) * 100).toFixed(1))
-                : linesCovered > 0 && linesPct === 100
-                  ? 100
-                  : 0;
-
-            rawTotals = {
-              statements: {
-                total: stmtsTotal,
-                covered: stmtsCovered,
-                pct: stmtsPct,
-              },
-              branches: {
-                total: branchesTotal,
-                covered: branchesCovered,
-                pct: branchesPct,
-              },
-              functions: {
-                total: funcsTotal,
-                covered: funcsCovered,
-                pct: funcsPct,
-              },
-              lines: {
-                total: linesTotal,
-                covered: linesCovered,
-                pct: linesPct,
-              },
-            };
-
-            coverage = {
-              statements: stmtsPct,
-              branches: branchesPct,
-              functions: funcsPct,
-              lines: linesPct,
-            };
-          } else if (raw.total) {
-            let rawBranchesPct = raw.total.branches?.pct ?? 0;
-            if (
-              (raw.total.branches?.covered === 0 ||
-                raw.total.branches?.total === 0) &&
-              (raw.total.statements?.pct === 0 ||
-                raw.total.lines?.pct === 0 ||
-                (raw.total.lines?.covered || 0) === 0)
-            ) {
-              rawBranchesPct = 0;
-            }
-            rawTotals = {
-              statements: raw.total.statements || null,
-              branches: raw.total.branches
-                ? { ...raw.total.branches, pct: rawBranchesPct }
-                : null,
-              functions: raw.total.functions || null,
-              lines: raw.total.lines || null,
-            };
-            if (
-              !coverage.statements &&
-              !coverage.lines &&
-              raw.total.statements?.pct != null
-            ) {
-              coverage = {
-                statements: raw.total.statements.pct ?? 0,
-                branches: rawBranchesPct,
-                functions: raw.total.functions.pct ?? 0,
-                lines: raw.total.lines.pct ?? 0,
-              };
-            }
-          }
-        } else if (typeFilter === "integration") {
+        if (raw) {
+          if (typeFilter === "integration") {
           const apiFileEntries = Object.entries(raw).filter(([filePath]) => {
             if (filePath === "total") return false;
             return isApiFilePath(filePath);
@@ -1418,6 +1157,7 @@ export const getCoverageSummary = async (req, res) => {
             functions: raw.total.functions || null,
             lines: raw.total.lines || null,
           };
+        }
         }
       }
     }
@@ -1877,6 +1617,9 @@ export const getCoverageSummary = async (req, res) => {
                 },
               })
               .catch(() => []);
+            const peakConfigExclusions = resolvedRootDir
+              ? extractProjectCoverageExclusions(resolvedRootDir)
+              : [];
             peakReport = await capturePeakUnitReportIfHigher(snapshot.id, {
               summaryTotal: rawTotals || {
                 lines: { total: 100, covered: Math.round(curCov.lines || 0), pct: curCov.lines || 0 },
@@ -1884,7 +1627,7 @@ export const getCoverageSummary = async (req, res) => {
                 functions: { total: 100, covered: Math.round(curCov.functions || 0), pct: curCov.functions || 0 },
                 statements: { total: 100, covered: Math.round(curCov.statements || 0), pct: curCov.statements || 0 },
               },
-              fileCoverages: dbFilesForPeak.filter((f) => isBusinessLogicSourceFile(f.filePath)),
+              fileCoverages: dbFilesForPeak.filter((f) => isBusinessLogicSourceFile(f.filePath, peakConfigExclusions)),
               testStats: latestTestRun
                 ? {
                     total: latestTestRun.totalTests || 0,
@@ -2008,8 +1751,10 @@ export const runCoverage = async (req, res) => {
       });
     }
 
-    const resolvedRootDir =
-      resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir;
+    const resolvedRootDir = await ensureSnapshotSourceOnDisk(
+      snapshot,
+      resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir,
+    );
     const candidateDirs = [
       "",
       "server",
@@ -2023,7 +1768,7 @@ export const runCoverage = async (req, res) => {
     const hasPackageJson = candidateDirs.some((cand) =>
       fs.existsSync(
         cand
-          ? path.join(snapshot.rootDir, cand, "package.json")
+          ? path.join(resolvedRootDir, cand, "package.json")
           : path.join(resolvedRootDir, "package.json"),
       ),
     );
@@ -2095,6 +1840,8 @@ export const runSupertestCoverage = async (req, res) => {
         id: true,
         projectId: true,
         rootDir: true,
+        source: true,
+        storagePath: true,
         project: { select: { ownerId: true } },
       },
     });
@@ -2113,8 +1860,10 @@ export const runSupertestCoverage = async (req, res) => {
         message: "Snapshot is not ready to run tests.",
       });
 
-    const resolvedRootDir =
-      resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir;
+    const resolvedRootDir = await ensureSnapshotSourceOnDisk(
+      snapshot,
+      resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir,
+    );
 
     const candidateDirs = [
       "",
@@ -2129,7 +1878,7 @@ export const runSupertestCoverage = async (req, res) => {
     const hasPackageJson = candidateDirs.some((cand) =>
       fs.existsSync(
         cand
-          ? path.join(snapshot.rootDir, cand, "package.json")
+          ? path.join(resolvedRootDir, cand, "package.json")
           : path.join(resolvedRootDir, "package.json"),
       ),
     );
@@ -5780,6 +5529,10 @@ export const runSystemTestCoverage = async (req, res) => {
       ? req.body.selectedTitles.filter((t) => typeof t === "string" && t.trim())
       : [];
     const headed = Boolean(req.body?.headed);
+    const watch = req.body?.watch;
+    if (watch !== undefined && typeof watch !== "boolean") {
+      throw new ServiceError("watch must be a boolean", 400);
+    }
 
     const job = await createSystemTestAnalysisJob({
       projectId: snapshot.projectId,
@@ -5791,6 +5544,7 @@ export const runSystemTestCoverage = async (req, res) => {
       selectedFiles,
       selectedTitles,
       headed,
+      ...(watch !== undefined ? { watch } : {}),
     });
 
     await addJobToQueue("SYSTEM_TEST_ANALYSIS", job.id, {
@@ -5803,6 +5557,7 @@ export const runSystemTestCoverage = async (req, res) => {
       selectedFiles,
       selectedTitles,
       headed,
+      ...(watch !== undefined ? { watch } : {}),
     });
 
     return res.status(202).json({
@@ -5983,7 +5738,12 @@ export const getSystemTestSummary = async (req, res) => {
       (tier) => tier.status === "MEASURED",
     );
 
-    const systemTestFiles = (latestRun.testFiles || []).map((file) => ({
+    const EXECUTION_COPY_PATH = /(^|[\\/])(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[^\\/]*|\.covai-system-test(?:[\\/]|$))/i;
+    const hasSourceSpec = ({ filePath }) =>
+      typeof filePath === "string" && filePath.length > 0 &&
+      !/^(?:[a-zA-Z]:[\\/]|[\\/])/.test(filePath) &&
+      !EXECUTION_COPY_PATH.test(filePath);
+    const systemTestFiles = (latestRun.testFiles || []).filter(hasSourceSpec).map((file) => ({
       ...file,
       coverageLinesPct: null,
     }));
@@ -6114,6 +5874,7 @@ export const getSystemTestSummary = async (req, res) => {
         testFiles: systemTestFiles,
         testRuns: testRuns.map((run) => ({
           ...run,
+          testFiles: (run.testFiles || []).filter(hasSourceSpec),
           coverageLinesPct: null,
           coverageBranchesPct: null,
           coverageStatementsPct: null,
@@ -6127,6 +5888,7 @@ export const getSystemTestSummary = async (req, res) => {
         scenarios,
         latestRun: {
           ...latestRun,
+          testFiles: systemTestFiles,
           coverageLinesPct: null,
           coverageBranchesPct: null,
           coverageStatementsPct: null,

@@ -22,7 +22,7 @@ const parseDate = (v) => {
     return d;
 };
 
-const JOB_STATUSES = ["QUEUED", "RUNNING", "SUCCESS", "FAILED", "CANCELED"];
+const JOB_STATUSES = ["QUEUED", "RUNNING", "PAUSED", "SUCCESS", "FAILED", "CANCELED"];
 
 /**
  * Update multiple job fields atomically with validations.
@@ -91,15 +91,21 @@ const updateJobStatusNow = async ({
             }
             logs.push(`Status -> FAILED; finishedAt ${updates.finishedAt.toISOString()}`);
         } else if (status === "CANCELED") {
-            if (!["QUEUED", "RUNNING"].includes(currentJob.status)) {
-                throw new ServiceError("Only queued or running jobs can be canceled", 400);
+            if (!["QUEUED", "RUNNING", "PAUSED"].includes(currentJob.status)) {
+                throw new ServiceError("Only queued, running, or paused jobs can be canceled", 400);
             }
             updates.status = "CANCELED";
             updates.finishedAt = parseDate(finishedAt) || new Date();
             logs.push(`Status -> CANCELED; finishedAt ${updates.finishedAt.toISOString()}`);
+        } else if (status === "PAUSED") {
+            if (!["QUEUED", "RUNNING"].includes(currentJob.status)) {
+                throw new ServiceError("Only queued or running jobs can be paused", 400);
+            }
+            updates.status = "PAUSED";
+            updates.finishedAt = null;
+            logs.push("Status -> PAUSED");
         } else if (status === "QUEUED") {
-            // Allow resetting to QUEUED only if job is not running/finished
-            if (currentJob.status !== "QUEUED") {
+            if (!["QUEUED", "PAUSED"].includes(currentJob.status)) {
                 throw new ServiceError("Cannot set status back to QUEUED", 400);
             }
         }
@@ -142,6 +148,18 @@ const updateJobStatusNow = async ({
         }
         updates.errorMessage = errorMessage;
         logs.push(`errorMessage -> ${errorMessage}`);
+    }
+
+    if (updates.status === "SUCCESS" || updates.status === "FAILED") {
+        const effectiveStartedAt = updates.startedAt || currentJob.startedAt;
+        const effectiveFinishedAt = updates.finishedAt || currentJob.finishedAt;
+        if (effectiveStartedAt && effectiveFinishedAt) {
+            const startMs = new Date(effectiveStartedAt).getTime();
+            const finishMs = new Date(effectiveFinishedAt).getTime();
+            if (Number.isFinite(startMs) && Number.isFinite(finishMs)) {
+                updates.computeTimeMs = Math.max(0, Math.round(finishMs - startMs));
+            }
+        }
     }
 
     if (Object.keys(updates).length === 0) {

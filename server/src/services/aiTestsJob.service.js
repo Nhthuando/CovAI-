@@ -10,6 +10,7 @@ import { buildCypressPrompt } from "./cypressPromptBuilder.service.js";
 import { buildSupertestPrompt, detectBackendSubdir } from "./supertestPromptBuilder.service.js";
 import { generateText } from "./gemini.service.js";
 import { withGeminiFeature } from './geminiRouting.service.js';
+import { createThrottledBusyNotifier, withAiBusyNotifier } from './geminiPool.service.js';
 import { processAiSuggestions } from "./aiSuggestionParser.service.js";
 import { processSkeletonTests } from "./skeletonPostProcessor.service.js";
 import { processFullTests } from "./fullTestsPostProcessor.service.js";
@@ -1349,17 +1350,43 @@ export const processAiTestsJob = async jobId => {
     try {
         const { project } = await resolveProjectAccess({ projectId: job.projectId, userId: job.userId, capability: "ai.use" });
         const admitted = await prisma.projectOperation.findUnique({ where: { primaryJobId: jobId } });
-        const result = await withPreparedProjectWorkspace({
-            projectId: job.projectId, snapshotId: job.snapshotId, userId: job.userId, primaryJobId: jobId,
-            capability: "ai.use", expectedWorkspaceRevision: admitted?.capturedWorkspaceRevision ?? project.workspaceRevision,
-            type: "AI_TESTS", input: JSON.parse(job.payloadJson || "{}"),
-            publish: result => result?.success !== false,
-        }, () => processAiTestsJobInWorkspace(jobId));
+        const result = await withAiBusyNotifier(
+            createThrottledBusyNotifier(async event => {
+                if (isJobCanceled(jobId)) return;
+                const latest = await prisma.job.findUnique({ where: { id: jobId }, select: { progress: true } }).catch(() => null);
+                const progress = typeof latest?.progress === 'number' ? latest.progress : undefined;
+                await addJobLog(jobId, 'WARN', event.message).catch(() => {});
+                broadcastAiJobProgress(jobId, {
+                    ...(progress !== undefined ? { progress } : {}),
+                    stage: event.message,
+                    message: event.message,
+                    userId: job.userId,
+                });
+            }),
+            () => withPreparedProjectWorkspace({
+                projectId: job.projectId, snapshotId: job.snapshotId, userId: job.userId, primaryJobId: jobId,
+                capability: "ai.use", expectedWorkspaceRevision: admitted?.capturedWorkspaceRevision ?? project.workspaceRevision,
+                type: "AI_TESTS", input: JSON.parse(job.payloadJson || "{}"),
+                publish: result => result?.success !== false,
+            }, () => processAiTestsJobInWorkspace(jobId)),
+        );
         if (!result?.skipped) await notificationService.createJobFinishedNotification(jobId);
         return result;
     } catch (error) {
+        const failedAt = new Date();
+        const current = await prisma.job
+            .findUnique({ where: { id: jobId }, select: { startedAt: true } })
+            .catch((readErr) => {
+                console.warn(`[processAiTestsJob] Failed to read job ${jobId} startedAt:`, readErr?.message || readErr);
+                return null;
+            });
+        const computeTimeMs = current?.startedAt
+            ? Math.max(0, Math.round(failedAt.getTime() - new Date(current.startedAt).getTime()))
+            : undefined;
         await prisma.job.updateMany({ where: { id: jobId, status: { in: ["QUEUED", "RUNNING"] } },
-            data: { status: "FAILED", progress: 100, finishedAt: new Date(), errorMessage: error.message } }).catch(() => {});
+            data: { status: "FAILED", progress: 100, finishedAt: failedAt, ...(computeTimeMs !== undefined ? { computeTimeMs } : {}), errorMessage: error.message } }).catch((updateErr) => {
+                console.error(`[processAiTestsJob] Failed to mark job ${jobId} FAILED:`, updateErr?.message || updateErr);
+            });
         throw error;
     }
 };

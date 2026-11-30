@@ -19,6 +19,24 @@ import { suggestUnitTestcases } from './unitTestSuggestion.service.js';
 import { applyUnitTestSuggestion } from './applyTestSuggestion.service.js';
 import { scheduleUnitTestPostApplyAnalysis } from './unitTestPostApplyAnalysis.service.js';
 import { ServiceError } from '../utils/serviceError.js';
+import { createThrottledBusyNotifier, withAiBusyNotifier } from './geminiPool.service.js';
+
+function createUnitJobBusyNotifier(jobId, userId, getProgress) {
+  return createThrottledBusyNotifier(async event => {
+    if (isJobCanceled(jobId)) return;
+    await addJobLog(jobId, 'WARN', event.message).catch(() => {});
+    if (global.io && userId) {
+      global.io.to(`user:${userId}`).emit('job:progress', {
+        jobId,
+        progress: getProgress(),
+        stage: event.message,
+        message: event.message,
+        status: 'RUNNING',
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  });
+}
 
 function safeParseJson(raw, fallback = {}) {
   if (!raw || typeof raw !== 'string') return fallback;
@@ -83,8 +101,10 @@ export async function processUnitTestSuggestJob(jobId) {
 
   try {
     let lastReportedPct = 10;
-    const result = await withJobHeartbeat(jobId, 'UNIT_TEST_SUGGEST', () =>
-      suggestUnitTestcases({
+    const result = await withAiBusyNotifier(
+      createUnitJobBusyNotifier(jobId, userId, () => lastReportedPct),
+      () => withJobHeartbeat(jobId, 'UNIT_TEST_SUGGEST', () =>
+        suggestUnitTestcases({
         projectId,
         snapshotId,
         filePath: payload.filePath || 'all',
@@ -108,6 +128,7 @@ export async function processUnitTestSuggestJob(jobId) {
           }
         },
       })
+      )
     );
 
     if (isJobCanceled(jobId)) {
@@ -165,16 +186,19 @@ export async function processUnitTestApplyJob(jobId) {
   await addJobLog(jobId, 'INFO', `Starting UNIT_TEST_APPLY for ${sugCount} suggestion(s).`);
 
   try {
-    const result = await withJobHeartbeat(jobId, 'UNIT_TEST_APPLY', () =>
-      applyUnitTestSuggestion({
-        snapshotId,
-        projectId,
-        userId,
-        suggestion: payload.suggestion,
-        suggestions: payload.suggestions,
-        requestId: payload.requestId,
-        requireCoverageGoal: payload.requireCoverageGoal === true,
-      })
+    const result = await withAiBusyNotifier(
+      createUnitJobBusyNotifier(jobId, userId, () => 50),
+      () => withJobHeartbeat(jobId, 'UNIT_TEST_APPLY', () =>
+        applyUnitTestSuggestion({
+          snapshotId,
+          projectId,
+          userId,
+          suggestion: payload.suggestion,
+          suggestions: payload.suggestions,
+          requestId: payload.requestId,
+          requireCoverageGoal: payload.requireCoverageGoal === true,
+        })
+      )
     );
 
     if (isJobCanceled(jobId)) {

@@ -1,4 +1,5 @@
 import { validateSelectedAiModel } from '../utils/selectedAiModel.js';
+import { AUTO_TRANSITION_DOING_JOB_TYPES } from '../../../shared/portfolioGovernance.js';
 /**
  * @file job.service.js
  * @description Core job lifecycle service — create, progress, state transitions,
@@ -15,7 +16,7 @@ import { deliverProjectEvent, publishProjectEvent } from "./projectEvent.service
 import { ServiceError } from "../utils/serviceError.js";
 import { notificationService } from "./notification.service.js";
 import { reuseSnapshotHistory } from "./snapshotReuse.service.js";
-import { abortJob, isJobCanceled } from "./jobCancellation.service.js";
+import { abortJob, isJobCanceled, resetJobCancellation } from "./jobCancellation.service.js";
 import {
   emitPortfolioRunStarted,
   emitPortfolioRunProgress,
@@ -34,6 +35,7 @@ const JOB_TYPES = Object.freeze([
   "INSTALL_DEPS",
   "RUN_TESTS",
   "SUPERTEST_COVERAGE",
+  "PLAYWRIGHT_API_COVERAGE",
   "PARSE_COVERAGE",
   "BUILD_CFG",
   "PERFORMANCE_ANALYSIS",
@@ -264,7 +266,7 @@ export const cleanupAllStaleJobs = async (userId = null, client = prisma) => {
 const assertNoActiveJob = async (projectId, type, client = prisma, extraFilters = {}) => {
   await cleanupStaleJobsForProject(projectId, client).catch(() => { });
 
-  const where = { projectId, type, status: { in: ["QUEUED", "RUNNING"] }, ...extraFilters };
+  const where = { projectId, type, status: { in: ["QUEUED", "RUNNING", "PAUSED"] }, ...extraFilters };
   const running = await client.job.findFirst({
     where,
     select: { id: true },
@@ -309,6 +311,8 @@ export const createRunTestsJob = ({
   verifyPublishedUnitTests = false,
   targetFiles = [],
   targetTestNames = [],
+  selectedScenarioIds = [],
+  selectionMode = "full",
   draftTests = [],
 }) => {
   const normalizedFramework =
@@ -330,6 +334,8 @@ export const createRunTestsJob = ({
       ...(verifyPublishedUnitTests ? { verifyPublishedUnitTests: true } : {}),
       ...(Array.isArray(targetFiles) && targetFiles.length > 0 ? { targetFiles } : {}),
       ...(Array.isArray(targetTestNames) && targetTestNames.length > 0 ? { targetTestNames } : {}),
+      ...(Array.isArray(selectedScenarioIds) ? { selectedScenarioIds } : {}),
+      ...(selectionMode === "selected" ? { selectionMode: "selected" } : {}),
       ...(Array.isArray(draftTests) && draftTests.length > 0 ? { draftTests } : {}),
       useHermeticMock: useHermeticMock !== false,
     },
@@ -351,6 +357,7 @@ export const createSystemTestAnalysisJob = ({
   selectedFiles = [],
   selectedTitles = [],
   headed = false,
+  watch,
 }) => {
   const normalizedMode = String(executionMode || "frontend").toLowerCase().trim();
   if (!["full", "frontend"].includes(normalizedMode)) {
@@ -374,6 +381,7 @@ export const createSystemTestAnalysisJob = ({
       ...(Array.isArray(selectedFiles) && selectedFiles.length > 0 ? { selectedFiles } : {}),
       ...(Array.isArray(selectedTitles) && selectedTitles.length > 0 ? { selectedTitles } : {}),
       ...(headed ? { headed: true } : {}),
+      ...(watch !== undefined ? { watch } : {}),
     },
   });
 };
@@ -520,50 +528,73 @@ export const createIngestJobForSnapshot = async ({
   return job;
 };
 
-const TEST_AND_AI_JOB_TYPES = new Set([
-  'RUN_TESTS', 'RUN_VITEST_TESTS', 'VITEST_COVERAGE', 'SUPERTEST_COVERAGE',
-  'SYSTEM_TEST_ANALYSIS', 'SYSTEM_TEST_ASSESSMENT', 'SYSTEM_TEST_IMPROVEMENT', 'SYSTEM_TEST_MUTATION',
-  'AI_TESTS', 'AI_SUGGEST', 'UNIT_TEST_SUGGEST', 'UNIT_TEST_APPLY', 'AI_INTEGRATION_RUN', 'AI_SYSTEM_GENERATE', 'SYSTEM_COLD_START_GENERATE',
-  'CYPRESS_SYSTEM_TEST', 'CYPRESS_SYSTEM_COVERAGE', 'PLAYWRIGHT_SYSTEM_TEST', 'PLAYWRIGHT_SYSTEM_COVERAGE'
-]);
+const TEST_AND_AI_JOB_TYPES = new Set(AUTO_TRANSITION_DOING_JOB_TYPES);
 
-export const autoTransitionProjectToDoingIfNeeded = async (projectId) => {
+export const autoTransitionProjectToDoingIfNeeded = async (projectId, db = prisma) => {
   if (!projectId) return;
   try {
-    const proj = await prisma.project.findUnique({
+    const proj = await db.project.findUnique({
       where: { id: projectId },
       select: { id: true, lifecycleStatus: true, ownerId: true },
     });
     if (proj && proj.lifecycleStatus === 'NOT_STARTED') {
-      const updateResult = await prisma.project.updateMany({
+      const updateResult = await db.project.updateMany({
         where: { id: projectId, lifecycleStatus: 'NOT_STARTED' },
         data: { lifecycleStatus: 'DOING', lifecycleUpdatedAt: new Date() },
       });
       if (updateResult.count > 0) {
+        let memberIds = [];
+        try {
+          if (typeof db.projectMember?.findMany === 'function') {
+            const members = await db.projectMember.findMany({
+              where: { projectId },
+              select: { userId: true },
+            });
+            memberIds = members.map((m) => m.userId).filter(Boolean);
+          }
+        } catch (memberErr) {
+          console.warn('[autoTransitionProjectToDoingIfNeeded] Failed to load project members:', memberErr?.message || memberErr);
+        }
+        const affectedUserIds = [...new Set([proj.ownerId, ...memberIds].filter(Boolean))];
         try {
           const { clearPortfolioCache } = await import('./portfolioDashboard.service.js');
-          clearPortfolioCache(proj.ownerId);
-        } catch (_) {}
+          for (const uid of affectedUserIds) {
+            clearPortfolioCache(uid);
+          }
+        } catch (cacheErr) {
+          console.warn('[autoTransitionProjectToDoingIfNeeded] Portfolio cache clear failed:', cacheErr?.message || cacheErr);
+        }
         try {
           const { clearUnifiedDashboardCache } = await import('./unifiedQualityDashboard.service.js');
           clearUnifiedDashboardCache();
-        } catch (_) {}
+        } catch (unifiedErr) {
+          console.warn('[autoTransitionProjectToDoingIfNeeded] Unified cache clear failed:', unifiedErr?.message || unifiedErr);
+        }
         try {
           const { emitPortfolioProjectUpdated } = await import('../realtime/portfolioSocket.emitter.js');
           emitPortfolioProjectUpdated({
             projectId,
             userId: proj.ownerId,
+            userIds: affectedUserIds,
             lifecycleStatus: 'DOING',
             action: 'AUTO_TRANSITION',
           });
-        } catch (_) {}
+        } catch (emitErr) {
+          console.warn('[autoTransitionProjectToDoingIfNeeded] Portfolio socket emit failed:', emitErr?.message || emitErr);
+        }
         try {
           const { emitDashboardMetricsUpdated } = await import('./dashboardEvents.service.js');
-          emitDashboardMetricsUpdated(projectId, { reason: 'project-status-updated', lifecycleStatus: 'DOING' }).catch(() => {});
-        } catch (_) {}
+          emitDashboardMetricsUpdated(projectId, { reason: 'project-status-updated', lifecycleStatus: 'DOING' }).catch((dashErr) => {
+            console.warn('[autoTransitionProjectToDoingIfNeeded] Dashboard metrics emit failed:', dashErr?.message || dashErr);
+          });
+        } catch (dashImportErr) {
+          console.warn('[autoTransitionProjectToDoingIfNeeded] Dashboard events import failed:', dashImportErr?.message || dashImportErr);
+        }
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    console.warn('[autoTransitionProjectToDoingIfNeeded] Transition check failed:', err?.message || err);
+  }
 };
 
 export const createSnapshotJob = async ({
@@ -944,8 +975,8 @@ export const cancelJob = async (jobId) => {
     throw new ServiceError("Cannot cancel a job that has already completed successfully", 400);
   }
 
-  if (!["QUEUED", "RUNNING"].includes(currentJob.status)) {
-    throw new ServiceError("Only queued or running jobs can be canceled", 400);
+  if (!["QUEUED", "RUNNING", "PAUSED"].includes(currentJob.status)) {
+    throw new ServiceError("Only queued, running, or paused jobs can be canceled", 400);
   }
 
   const job = await prisma.job.update({
@@ -956,6 +987,86 @@ export const cancelJob = async (jobId) => {
   await prisma.projectOperation.updateMany({where:{primaryJobId:jobId,status:{in:['ADMITTED','QUEUED','RUNNING','PUBLISHING']}},data:{status:'CANCELED'}});
   await addJobLog(jobId, "INFO", "Job canceled");
   abortJob(jobId);
+  return job;
+};
+
+export const pauseJob = async (jobId) => {
+  assertStringField(jobId, "jobId");
+  const currentJob = await prisma.job.findUnique({
+    where: { id: jobId },
+    select: { id: true, status: true },
+  });
+  if (!currentJob) throw new ServiceError("Job not found", 404);
+  if (currentJob.status === "PAUSED") return currentJob;
+  if (!["QUEUED", "RUNNING"].includes(currentJob.status)) {
+    throw new ServiceError("Only queued or running jobs can be paused", 400);
+  }
+
+  const job = await prisma.$transaction(async (tx) => {
+    const updated = await tx.job.update({
+      where: { id: jobId },
+      data: { status: "PAUSED", finishedAt: null, errorMessage: null },
+    });
+    await tx.projectOperation.updateMany({
+      where: { primaryJobId: jobId, status: { in: ["ADMITTED", "QUEUED", "RUNNING", "PUBLISHING"] } },
+      data: { status: "PAUSED" },
+    });
+    await addJobLog(jobId, "INFO", "Job paused. Resume will continue from the next safe checkpoint.", tx);
+    return updated;
+  });
+  abortJob(jobId);
+  return job;
+};
+
+export const resumeJob = async (jobId) => {
+  assertStringField(jobId, "jobId");
+  const currentJob = await prisma.job.findUnique({
+    where: { id: jobId },
+    select: { id: true, status: true, type: true, payloadJson: true },
+  });
+  if (!currentJob) throw new ServiceError("Job not found", 404);
+  if (currentJob.status !== "PAUSED") {
+    throw new ServiceError("Only paused jobs can be resumed", 400);
+  }
+
+  let payload = {};
+  if (currentJob.payloadJson) {
+    try {
+      payload = typeof currentJob.payloadJson === "string"
+        ? JSON.parse(currentJob.payloadJson)
+        : currentJob.payloadJson;
+    } catch (error) {
+      console.warn(`[Job ${jobId}] Could not parse paused job payload before resume:`, error?.message || error);
+    }
+  }
+
+  resetJobCancellation(jobId);
+  const job = await prisma.$transaction(async (tx) => {
+    const updated = await tx.job.update({
+      where: { id: jobId },
+      data: { status: "QUEUED", startedAt: null, finishedAt: null, errorMessage: null },
+    });
+    await tx.projectOperation.updateMany({
+      where: { primaryJobId: jobId, status: "PAUSED" },
+      data: { status: "QUEUED" },
+    });
+    await addJobLog(jobId, "INFO", "Job resumed and placed back in the queue.", tx);
+    return updated;
+  });
+
+  try {
+    const { addJobToQueue } = await import("./queue.service.js");
+    await addJobToQueue(currentJob.type, jobId, payload);
+  } catch (error) {
+    console.error(`[Job ${jobId}] Could not requeue paused job:`, error);
+    await prisma.job.update({
+      where: { id: jobId },
+      data: { status: "PAUSED", errorMessage: `Unable to requeue job: ${error.message || "queue unavailable"}` },
+    }).catch((updateError) => {
+      console.error(`[Job ${jobId}] Could not restore PAUSED status after requeue failure:`, updateError);
+    });
+    throw error;
+  }
   return job;
 };
 
@@ -1026,7 +1137,7 @@ export const getProjectJobs = async (projectId) => {
 export const getRunningJobs = async (projectId) => {
   assertStringField(projectId, "projectId");
   return prisma.job.findMany({
-    where: { projectId, status: { in: ["QUEUED", "RUNNING"] } },
+    where: { projectId, status: { in: ["QUEUED", "RUNNING", "PAUSED"] } },
   });
 };
 
@@ -1050,6 +1161,8 @@ export const createPlaywrightJob = async ({ projectId, snapshotId, userId, testD
   if (!projectId || !snapshotId) {
     throw new Error("projectId and snapshotId are required");
   }
+
+  void autoTransitionProjectToDoingIfNeeded(projectId);
 
   const job = await prisma.job.create({
     data: {

@@ -42,6 +42,59 @@ function defineDiffThemes(monaco) {
   });
 }
 
+function MountedDiffCanvas({
+  language,
+  original,
+  modified,
+  theme,
+  renderSideBySide,
+  diffEditorRef,
+}) {
+  useEffect(() => {
+    return () => {
+      const editor = diffEditorRef.current;
+      diffEditorRef.current = null;
+      if (!editor) return;
+      try {
+        const model = editor.getModel?.();
+        editor.setModel?.(null);
+        model?.original?.dispose?.();
+        model?.modified?.dispose?.();
+      } catch (err) {
+        console.warn("[VcsMonacoDiffEditor] Model cleanup notice:", err?.message || err);
+      }
+    };
+  }, [diffEditorRef]);
+
+  return (
+    <DiffEditor
+      height="100%"
+      language={language || "plaintext"}
+      original={original ?? ""}
+      modified={modified ?? ""}
+      theme={theme}
+      keepCurrentOriginalModel
+      keepCurrentModifiedModel
+      beforeMount={defineDiffThemes}
+      onMount={(editor) => {
+        diffEditorRef.current = editor;
+      }}
+      options={{
+        readOnly: true,
+        renderSideBySide,
+        automaticLayout: true,
+        minimap: { enabled: false },
+        scrollBeyondLastLine: false,
+        fontSize: 12.5,
+        lineHeight: 20,
+        fontFamily: "var(--font-mono), monospace",
+        renderOverviewRuler: true,
+        ignoreTrimWhitespace: false,
+      }}
+    />
+  );
+}
+
 export default function VcsMonacoDiffEditor({
   diffData = null,
   loading = false,
@@ -62,22 +115,18 @@ export default function VcsMonacoDiffEditor({
   const [renderSideBySide, setRenderSideBySide] = useState(true);
   const [hunkBusyIndex, setHunkBusyIndex] = useState(null);
   const diffEditorRef = useRef(null);
-
-  useEffect(() => {
-    return () => {
-      const editor = diffEditorRef.current;
-      diffEditorRef.current = null;
-      if (!editor) return;
-      try {
-        const model = editor.getModel?.();
-        editor.setModel?.(null);
-        model?.original?.dispose?.();
-        model?.modified?.dispose?.();
-      } catch (err) {
-        console.warn("[VcsMonacoDiffEditor] Model cleanup notice:", err?.message || err);
-      }
-    };
-  }, []);
+  const canRenderDiff = Boolean(
+    !error && diffData && !diffData.isBinary && !diffData.isTooLarge,
+  );
+  const [hasMountedDiff, setHasMountedDiff] = useState(false);
+  const [lastLanguage, setLastLanguage] = useState("plaintext");
+  if (canRenderDiff && !hasMountedDiff) {
+    setHasMountedDiff(true);
+  }
+  const nextLanguage = canRenderDiff ? diffData.language || "plaintext" : lastLanguage;
+  if (canRenderDiff && nextLanguage !== lastLanguage) {
+    setLastLanguage(nextLanguage);
+  }
 
   const navigateDiff = (direction) => {
     const editor = diffEditorRef.current;
@@ -124,7 +173,7 @@ export default function VcsMonacoDiffEditor({
   const hunks = Array.isArray(diffData?.hunks) ? diffData.hunks : [];
 
   return (
-    <div className="flex flex-col h-full min-h-[380px] rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
+    <div className="flex flex-col h-full min-h-[220px] rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/60 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -146,8 +195,8 @@ export default function VcsMonacoDiffEditor({
           )}
           {diffData && !diffData.isBinary && !diffData.isTooLarge && (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-mono tabular-nums">
-              <span className="text-emerald-400">+{insertions}</span>
-              <span className="text-rose-400">-{deletions}</span>
+              <span className="text-[var(--color-success)]">+{insertions}</span>
+              <span className="text-[var(--color-danger)]">-{deletions}</span>
             </span>
           )}
         </div>
@@ -242,7 +291,7 @@ export default function VcsMonacoDiffEditor({
                   disabled={!canLocalWrite || hunkBusyIndex !== null}
                   title={canLocalWrite ? `Stage Hunk #${hunk.index + 1}` : disabledReason}
                   onClick={() => runHunk(onStageHunk, hunk.index)}
-                  className="p-0.5 rounded hover:bg-emerald-500/15 text-emerald-400 disabled:opacity-40 cursor-pointer"
+                  className="p-0.5 rounded hover:bg-[var(--color-success)]/15 text-[var(--color-success)] disabled:opacity-40 cursor-pointer"
                 >
                   <Plus size={11} />
                 </button>
@@ -254,7 +303,7 @@ export default function VcsMonacoDiffEditor({
                   disabled={!canLocalWrite || hunkBusyIndex !== null}
                   title={canLocalWrite ? `Revert Hunk #${hunk.index + 1}` : disabledReason}
                   onClick={() => runHunk(onRevertHunk, hunk.index)}
-                  className="p-0.5 rounded hover:bg-rose-500/15 text-rose-400 disabled:opacity-40 cursor-pointer"
+                  className="p-0.5 rounded hover:bg-[var(--color-danger)]/15 text-[var(--color-danger)] disabled:opacity-40 cursor-pointer"
                 >
                   <RotateCcw size={11} />
                 </button>
@@ -266,7 +315,7 @@ export default function VcsMonacoDiffEditor({
                   disabled={!canLocalWrite || hunkBusyIndex !== null}
                   title={canLocalWrite ? `Unstage Hunk #${hunk.index + 1}` : disabledReason}
                   onClick={() => runHunk(onUnstageHunk, hunk.index)}
-                  className="p-0.5 rounded hover:bg-amber-500/15 text-amber-400 disabled:opacity-40 cursor-pointer"
+                  className="p-0.5 rounded hover:bg-[var(--color-warning)]/15 text-[var(--color-warning)] disabled:opacity-40 cursor-pointer"
                 >
                   <Minus size={11} />
                 </button>
@@ -276,15 +325,34 @@ export default function VcsMonacoDiffEditor({
         </div>
       )}
 
-      {/* Body */}
-      <div className="flex-1 min-h-[320px] relative bg-[var(--color-bg)]">
+      {/* Body — keep DiffEditor mounted after first diff open to avoid aborting Monaco workers mid-boot */}
+      <div className="flex-1 min-h-[160px] relative bg-[var(--color-bg)]">
+        {hasMountedDiff && (
+          <div className={canRenderDiff ? "h-full w-full" : "hidden"}>
+            <MountedDiffCanvas
+              language={lastLanguage}
+              original={canRenderDiff ? (diffData.originalContent ?? "") : ""}
+              modified={canRenderDiff ? (diffData.modifiedContent ?? "") : ""}
+              theme={resolvedTheme === "light" ? "covai-vcs-light" : "covai-vcs-dark"}
+              renderSideBySide={renderSideBySide}
+              diffEditorRef={diffEditorRef}
+            />
+          </div>
+        )}
+
         {loading ? (
-          <div className="p-4 h-full">
+          <div
+            className={`${
+              !error && diffData && !diffData.isBinary && !diffData.isTooLarge
+                ? "absolute inset-0 z-10 bg-[var(--color-bg)]/85 backdrop-blur-[1px]"
+                : "h-full"
+            } p-4`}
+          >
             <EditorCodeSkeleton lines={14} />
           </div>
         ) : error ? (
           <div className="flex flex-col items-center justify-center h-full p-8 text-center gap-2">
-            <AlertCircle size={24} className="text-rose-400" />
+            <AlertCircle size={24} className="text-[var(--color-danger)]" />
             <p className="text-sm font-medium text-[var(--color-text)]">
               Unable to load diff preview
             </p>
@@ -300,7 +368,7 @@ export default function VcsMonacoDiffEditor({
           </div>
         ) : diffData.isBinary ? (
           <div className="flex flex-col items-center justify-center h-full p-8 text-center">
-            <FileWarning size={26} className="text-amber-400 mb-2.5" />
+            <FileWarning size={26} className="text-[var(--color-warning)] mb-2.5" />
             <p className="text-sm font-medium text-[var(--color-text)]">
               Binary file cannot be displayed in diff viewer
             </p>
@@ -310,7 +378,7 @@ export default function VcsMonacoDiffEditor({
           </div>
         ) : diffData.isTooLarge ? (
           <div className="flex flex-col items-center justify-center h-full p-8 text-center">
-            <FileWarning size={26} className="text-amber-400 mb-2.5" />
+            <FileWarning size={26} className="text-[var(--color-warning)] mb-2.5" />
             <p className="text-sm font-medium text-[var(--color-text)]">
               File exceeds 1 MiB inline diff limit
             </p>
@@ -318,33 +386,7 @@ export default function VcsMonacoDiffEditor({
               You can still stage, commit, or restore this file safely.
             </p>
           </div>
-        ) : (
-          <DiffEditor
-            height="100%"
-            language={diffData.language || "plaintext"}
-            original={diffData.originalContent ?? ""}
-            modified={diffData.modifiedContent ?? ""}
-            theme={resolvedTheme === "light" ? "covai-vcs-light" : "covai-vcs-dark"}
-            keepCurrentOriginalModel
-            keepCurrentModifiedModel
-            beforeMount={defineDiffThemes}
-            onMount={(editor) => {
-              diffEditorRef.current = editor;
-            }}
-            options={{
-              readOnly: true,
-              renderSideBySide,
-              automaticLayout: true,
-              minimap: { enabled: false },
-              scrollBeyondLastLine: false,
-              fontSize: 12.5,
-              lineHeight: 20,
-              fontFamily: "var(--font-mono), monospace",
-              renderOverviewRuler: true,
-              ignoreTrimWhitespace: false,
-            }}
-          />
-        )}
+        ) : null}
       </div>
     </div>
   );

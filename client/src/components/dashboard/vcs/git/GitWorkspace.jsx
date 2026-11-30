@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle,
   AlertTriangle,
   Archive,
   ArrowDown,
   ArrowUp,
   Check,
-  CheckCircle2,
   ChevronDown,
   ExternalLink,
   FolderGit2,
@@ -34,9 +32,14 @@ import VcsChangesTree from "../shared/VcsChangesTree";
 import VcsMonacoDiffEditor from "../shared/VcsMonacoDiffEditor";
 import VcsCommitGraph from "../shared/VcsCommitGraph";
 import VcsConflictResolver from "../shared/VcsConflictResolver";
+import VcsInlineBanner from "../shared/VcsInlineBanner";
+import GitOutputConsole from "./GitOutputConsole";
 import GitPublishModal from "./GitPublishModal";
 import GitPullRequestsPanel from "./GitPullRequestsPanel";
-import { gitService } from "../../../../services/git.service";
+import {
+  checkGitRemoteUpdatesApi,
+  gitService,
+} from "../../../../services/git.service";
 import {
   fetchGithubAuthorizeUrlApi,
   getGithubCapabilitiesApi,
@@ -44,8 +47,14 @@ import {
 import { useProjectAccess } from "../../../../hooks/useProjectAccess";
 import { useVcsSync } from "../../../../hooks/useVcsSync";
 import {
+  applyOptimisticStage,
+  applyOptimisticUnstage,
+  buildRemoteSyncBannerState,
   buildVcsPermissions,
+  extractVcsStatusFromResponse,
+  formatAiCommitSubject,
   formatRelativeTime,
+  formatRemoteCheckedAgo,
 } from "../../../../services/vcsUiHelpers";
 import { VC_MODES } from "../../../../../../shared/versionControlMode.js";
 
@@ -68,10 +77,12 @@ export default function GitWorkspace({
   const [subTab, setSubTab] = useState("diff");
   const [notice, setNotice] = useState(null);
   const [busyAction, setBusyAction] = useState("");
+  const [pendingStageKeys, setPendingStageKeys] = useState(() => new Set());
   const [logs, setLogs] = useState([]);
   const [showConsole, setShowConsole] = useState(false);
-  const [cmdName, setCmdName] = useState("status");
-  const [cmdArgs, setCmdArgs] = useState("");
+  const [runningConsole, setRunningConsole] = useState(false);
+  const [checkingRemote, setCheckingRemote] = useState(false);
+  const autoRemoteCheckedProjectRef = useRef(null);
 
   // Capabilities
   const [capabilities, setCapabilities] = useState(null);
@@ -84,6 +95,7 @@ export default function GitWorkspace({
   const [showSplitMenu, setShowSplitMenu] = useState(false);
   const [aiDrafting, setAiDrafting] = useState(false);
   const [confirmUndoPushed, setConfirmUndoPushed] = useState(false);
+  const [confirmForcePush, setConfirmForcePush] = useState(false);
   const splitMenuRef = useRef(null);
 
   // Selected diff
@@ -91,6 +103,8 @@ export default function GitWorkspace({
   const [diffData, setDiffData] = useState(null);
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [diffError, setDiffError] = useState("");
+  const diffRequestSeqRef = useRef(0);
+  const diffAbortRef = useRef(null);
 
   // Conflicts
   const [conflictsDetail, setConflictsDetail] = useState([]);
@@ -150,23 +164,37 @@ export default function GitWorkspace({
   const [deleteRemoteTag, setDeleteRemoteTag] = useState(false);
 
   const noticeTimerRef = useRef(null);
+  const workspaceRef = useRef(null);
 
-  const appendLog = useCallback((line) => {
+  const appendLog = useCallback((line, { isError = false } = {}) => {
     const stamp = new Date().toLocaleTimeString();
-    setLogs((prev) => [`[${stamp}] ${line}`, ...prev].slice(0, 80));
+    setLogs((prev) =>
+      [
+        ...prev,
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: stamp,
+          text: String(line ?? ""),
+          isError,
+        },
+      ].slice(-80),
+    );
   }, []);
 
-  const showNotice = useCallback((type, text) => {
+  const showNotice = useCallback((type, text, code = null) => {
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-    setNotice({ type, text });
-    noticeTimerRef.current = setTimeout(() => {
-      setNotice(null);
-    }, 5000);
+    setNotice({ type, text, code });
+    if (!["GIT_PUSH_REJECTED", "GIT_AUTH_FAILED"].includes(code)) {
+      noticeTimerRef.current = setTimeout(() => {
+        setNotice(null);
+      }, 5000);
+    }
   }, []);
 
   useEffect(() => {
     return () => {
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      diffAbortRef.current?.abort();
     };
   }, []);
 
@@ -254,6 +282,74 @@ export default function GitWorkspace({
       appendLog(`tag list warning: ${err.message}`);
     }
   }, [projectId, appendLog]);
+
+  const hasGitRepo = Boolean(status?.hasGit);
+  const statusRepoUrl = status?.repoUrl || null;
+  const statusBranch = status?.branch || null;
+
+  const handleCheckRemote = useCallback(
+    async ({ force = false, silent = true } = {}) => {
+      if (
+        !projectId ||
+        !hasGitRepo ||
+        !statusRepoUrl ||
+        !perms.canRemoteWrite
+      ) {
+        return null;
+      }
+      setCheckingRemote(true);
+      const endLocalMutation = vcsSummary.beginLocalMutation?.() || (() => {});
+      try {
+        const res = await checkGitRemoteUpdatesApi(projectId, {
+          force,
+          branch: statusBranch,
+          silent,
+        });
+        const nextStatus = res?.data?.status;
+        if (nextStatus) {
+          vcsSummary.applyStatusData(nextStatus);
+        }
+        if (res?.data?.checked) {
+          void loadBranches();
+        }
+        return res;
+      } catch (err) {
+        if (!silent) {
+          showNotice("error", err?.message || "Failed to check remote updates");
+        }
+        return null;
+      } finally {
+        endLocalMutation();
+        setCheckingRemote(false);
+      }
+    },
+    [
+      projectId,
+      perms.canRemoteWrite,
+      hasGitRepo,
+      statusRepoUrl,
+      statusBranch,
+      vcsSummary,
+      loadBranches,
+      showNotice,
+    ],
+  );
+
+  // Non-blocking background remote comparison once per repository mount
+  useEffect(() => {
+    if (!projectId || !hasGitRepo || !statusRepoUrl || !perms.canRemoteWrite) {
+      return;
+    }
+    if (autoRemoteCheckedProjectRef.current === projectId) return;
+    autoRemoteCheckedProjectRef.current = projectId;
+    void handleCheckRemote({ force: false, silent: true });
+  }, [
+    projectId,
+    hasGitRepo,
+    statusRepoUrl,
+    perms.canRemoteWrite,
+    handleCheckRemote,
+  ]);
 
   const loadConflicts = useCallback(async () => {
     if (!projectId) return;
@@ -345,6 +441,11 @@ export default function GitWorkspace({
   const loadDiffPair = useCallback(
     async (item, section) => {
       if (!projectId || !item?.path) return;
+      diffAbortRef.current?.abort();
+      const controller = new AbortController();
+      diffAbortRef.current = controller;
+      const reqId = ++diffRequestSeqRef.current;
+
       setSelectedFile({ ...item, section });
       setSubTab("diff");
       setLoadingDiff(true);
@@ -354,13 +455,18 @@ export default function GitWorkspace({
           filePath: item.path,
           origPath: item.origPath,
           mode: section === "staged" ? "staged" : "working",
+          signal: controller.signal,
         });
+        if (reqId !== diffRequestSeqRef.current) return;
         setDiffData(res?.data || null);
       } catch (err) {
+        if (err?.name === "AbortError" || reqId !== diffRequestSeqRef.current) return;
         setDiffError(err?.message || "Failed to load diff");
         setDiffData(null);
       } finally {
-        setLoadingDiff(false);
+        if (reqId === diffRequestSeqRef.current) {
+          setLoadingDiff(false);
+        }
       }
     },
     [projectId],
@@ -380,6 +486,11 @@ export default function GitWorkspace({
   };
 
   const handleLoadCommitFileDiff = async (commitHash, file) => {
+    diffAbortRef.current?.abort();
+    const controller = new AbortController();
+    diffAbortRef.current = controller;
+    const reqId = ++diffRequestSeqRef.current;
+
     setSelectedFile({ path: file.path, origPath: file.origPath, section: "commit" });
     setSubTab("diff");
     setLoadingDiff(true);
@@ -390,13 +501,18 @@ export default function GitWorkspace({
         origPath: file.origPath,
         mode: "commit",
         commitHash,
+        signal: controller.signal,
       });
+      if (reqId !== diffRequestSeqRef.current) return;
       setDiffData(res?.data || null);
     } catch (err) {
+      if (err?.name === "AbortError" || reqId !== diffRequestSeqRef.current) return;
       setDiffError(err?.message || "Failed to load commit diff");
       setDiffData(null);
     } finally {
-      setLoadingDiff(false);
+      if (reqId === diffRequestSeqRef.current) {
+        setLoadingDiff(false);
+      }
     }
   };
 
@@ -423,22 +539,77 @@ export default function GitWorkspace({
     { syncWorkspace = false, reason = "git_op", successText = "" } = {},
   ) => {
     setBusyAction(label);
+    const endLocalMutation = vcsSummary.beginLocalMutation?.() || (() => {});
     try {
       const result = await fn();
       appendLog(`${label} -> OK`);
-      vcsSummary.invalidateAll();
-      if (syncWorkspace) {
-        await onSync?.({ reason });
+      const nextStatus = extractVcsStatusFromResponse(VC_MODES.GIT_GITHUB, result);
+      if (nextStatus) {
+        vcsSummary.applyStatusData(nextStatus);
+      } else {
+        vcsSummary.invalidateAll();
+      }
+      if (result?.data?.localBranches) {
+        setBranchesData(result.data);
+      }
+      if (syncWorkspace || result?.workspaceChanged || result?.data?.workspaceChanged) {
+        await onSync?.({
+          reason,
+          skipVcsRefetch: Boolean(nextStatus),
+          updatedFiles: result?.updatedFiles || result?.data?.updatedFiles,
+          workspaceRevision:
+            result?.workspaceRevision ??
+            result?.data?.workspaceRevision ??
+            nextStatus?.workspaceRevision,
+          headOid: nextStatus?.headOid,
+        });
       }
       if (successText) showNotice("success", successText);
       return result;
     } catch (err) {
-      appendLog(`${label} -> ERROR: ${err?.message || err}`);
-      showNotice("error", err?.message || `Failed to execute ${label}`);
+      appendLog(`${label} -> ERROR: ${err?.message || err}`, { isError: true });
+      showNotice("error", err?.message || `Failed to execute ${label}`, err?.code || null);
       throw err;
     } finally {
+      endLocalMutation();
       setBusyAction("");
     }
+  };
+
+  const handlePullRemote = async () => {
+    const res = await runAction(
+      "git pull",
+      () => gitService.pull(projectId),
+      { syncWorkspace: true, reason: "git_pull" },
+    );
+    if (res?.data?.conflicted) {
+      showNotice("error", "Pull resulted in merge conflicts");
+      await loadConflicts();
+    } else {
+      showNotice("success", "Pulled latest commits from origin");
+    }
+    void loadBranches();
+    return res;
+  };
+
+  const handleSyncRemote = async () => {
+    const res = await runAction(
+      "git sync",
+      () => gitService.sync(projectId),
+      { syncWorkspace: true, reason: "git_sync" },
+    );
+    if (res?.data?.conflicted) {
+      showNotice(
+        "error",
+        "Sync resulted in merge conflicts — resolve them in Diff Editor",
+      );
+      await loadConflicts();
+      setSubTab("diff");
+    } else {
+      showNotice("success", "Synchronized with GitHub");
+    }
+    void loadBranches();
+    return res;
   };
 
   const handleInitRepo = () =>
@@ -471,21 +642,73 @@ export default function GitWorkspace({
     await loadBranches();
   };
 
+  const buildStageActionKeys = (prefix, files, folder) => {
+    if (folder) return [`${prefix}Folder:${folder}`];
+    if (files === "all" || !files) return [`${prefix}:all`];
+    return (Array.isArray(files) ? files : [files]).map((f) => `${prefix}:${f}`);
+  };
+
   const handleStage = async (files, folder) => {
-    await runAction(folder ? `git add ${folder}` : "git add", () =>
-      gitService.stageFiles(projectId, files, folder),
+    const keys = buildStageActionKeys("stage", files, folder);
+    setPendingStageKeys((prev) => new Set([...prev, ...keys]));
+    const rollback = await vcsSummary.updateStatusOptimistic((prev) =>
+      applyOptimisticStage(VC_MODES.GIT_GITHUB, prev, { files, folder }),
     );
-    if (selectedFile && (!files || files === "all" || files.includes(selectedFile.path))) {
-      void loadDiffPair(selectedFile, "staged");
+    try {
+      const result = await gitService.stageFiles(projectId, files, folder);
+      const nextStatus = extractVcsStatusFromResponse(VC_MODES.GIT_GITHUB, result);
+      if (nextStatus) {
+        vcsSummary.applyStatusData(nextStatus);
+      } else {
+        vcsSummary.invalidateAll();
+      }
+      appendLog(folder ? `git add ${folder} -> OK` : "git add -> OK");
+      if (selectedFile && (!files || files === "all" || files.includes(selectedFile.path))) {
+        void loadDiffPair(selectedFile, "staged");
+      }
+    } catch (err) {
+      rollback();
+      const msg = err?.message || "Failed to stage files";
+      appendLog(`git add -> ERROR: ${msg}`, { isError: true });
+      showNotice("error", msg, err?.code || null);
+    } finally {
+      setPendingStageKeys((prev) => {
+        const next = new Set(prev);
+        keys.forEach((k) => next.delete(k));
+        return next;
+      });
     }
   };
 
   const handleUnstage = async (files, folder) => {
-    await runAction(folder ? `git restore --staged ${folder}` : "git unstage", () =>
-      gitService.unstageFiles(projectId, files, folder),
+    const keys = buildStageActionKeys("unstage", files, folder);
+    setPendingStageKeys((prev) => new Set([...prev, ...keys]));
+    const rollback = await vcsSummary.updateStatusOptimistic((prev) =>
+      applyOptimisticUnstage(VC_MODES.GIT_GITHUB, prev, { files, folder }),
     );
-    if (selectedFile && (!files || files === "all" || files.includes(selectedFile.path))) {
-      void loadDiffPair(selectedFile, "unstaged");
+    try {
+      const result = await gitService.unstageFiles(projectId, files, folder);
+      const nextStatus = extractVcsStatusFromResponse(VC_MODES.GIT_GITHUB, result);
+      if (nextStatus) {
+        vcsSummary.applyStatusData(nextStatus);
+      } else {
+        vcsSummary.invalidateAll();
+      }
+      appendLog(folder ? `git restore --staged ${folder} -> OK` : "git unstage -> OK");
+      if (selectedFile && (!files || files === "all" || files.includes(selectedFile.path))) {
+        void loadDiffPair(selectedFile, "unstaged");
+      }
+    } catch (err) {
+      rollback();
+      const msg = err?.message || "Failed to unstage files";
+      appendLog(`git unstage -> ERROR: ${msg}`, { isError: true });
+      showNotice("error", msg, err?.code || null);
+    } finally {
+      setPendingStageKeys((prev) => {
+        const next = new Set(prev);
+        keys.forEach((k) => next.delete(k));
+        return next;
+      });
     }
   };
 
@@ -512,7 +735,7 @@ export default function GitWorkspace({
           gitService.discardChanges(
             projectId,
             target.path,
-            Boolean(target.isUntracked),
+            Boolean(target.isUntracked || target.status === "U"),
           ),
         {
           syncWorkspace: true,
@@ -566,7 +789,7 @@ export default function GitWorkspace({
         successText: pushAfter
           ? "Committed and pushed to GitHub"
           : syncAfter
-            ? "Committed and synced with GitHub"
+            ? ""
             : "Changes committed",
       },
     );
@@ -575,7 +798,20 @@ export default function GitWorkspace({
       setCommitDescription("");
       setSelectedFile(null);
       setDiffData(null);
+      if (syncAfter) {
+        if (res?.data?.conflicted) {
+          showNotice(
+            "error",
+            "Committed locally, but Sync hit merge conflicts — resolve them in Diff Editor",
+          );
+          await loadConflicts();
+          setSubTab("diff");
+        } else {
+          showNotice("success", "Committed and synced with GitHub");
+        }
+      }
       if (subTab === "history") void loadHistory({ reset: true });
+      void loadBranches();
     }
   };
 
@@ -592,6 +828,7 @@ export default function GitWorkspace({
         },
       );
       if (subTab === "history") void loadHistory({ reset: true });
+      void loadBranches();
     } catch (err) {
       if (err?.code === "COMMIT_ALREADY_PUSHED") {
         setConfirmUndoPushed(true);
@@ -606,9 +843,7 @@ export default function GitWorkspace({
       const res = await gitService.generateAiCommitMessage(projectId);
       const data = res?.data;
       if (data) {
-        const subjectLine = data.scope
-          ? `${data.type || "feat"}(${data.scope}): ${data.subject}`
-          : `${data.type || "feat"}: ${data.subject}`;
+        const subjectLine = formatAiCommitSubject(data);
         setCommitMessage(subjectLine);
         if (data.body) {
           setCommitDescription(data.body);
@@ -659,16 +894,69 @@ export default function GitWorkspace({
     }
   };
 
-  const handleRunConsoleCommand = async (e) => {
-    e.preventDefault();
-    const args = cmdArgs
-      .split(/\s+/)
-      .map((a) => a.trim())
-      .filter(Boolean);
-    const res = await gitService.runCommand(projectId, cmdName, args);
-    appendLog(`$ git ${cmdName} ${args.join(" ")}\n${res?.result || "(empty)"}`);
-    setCmdArgs("");
+  const handleRunConsoleCommand = async (rawInput) => {
+    const trimmed = String(rawInput || "").trim();
+    if (!trimmed) return;
+    setRunningConsole(true);
+    const endLocalMutation = vcsSummary.beginLocalMutation?.() || (() => {});
+    try {
+      const res = await gitService.runCommand(projectId, trimmed);
+      const data = res?.data || {};
+      const cmdLabel = data.command || trimmed;
+      const outText = data.output ?? res?.result ?? "";
+      appendLog(`$ ${cmdLabel}\n${outText || "(no output)"}`);
+
+      if (data.status) {
+        vcsSummary.applyStatusData(data.status);
+      }
+
+      if (data.mutated) {
+        if (!data.status) {
+          vcsSummary.invalidateAll();
+        }
+        if (data.branches) {
+          setBranchesData(data.branches);
+        } else if (/\b(pull|fetch|push|checkout|switch|branch)\b/i.test(cmdLabel)) {
+          void loadBranches();
+        }
+        if (data.conflicted) {
+          showNotice(
+            "error",
+            `Command hit merge conflicts (${data.conflicts?.length || 1} file(s)) — resolve them in Diff Editor`,
+          );
+          await loadConflicts();
+          setSubTab("diff");
+        }
+        if (data.workspaceChanged || data.syncWorkspace) {
+          await onSync?.({
+            reason: "git_console",
+            skipVcsRefetch: Boolean(data.status),
+            updatedFiles: data.updatedFiles,
+            workspaceRevision:
+              data.workspaceRevision ?? data.status?.workspaceRevision,
+            headOid: data.status?.headOid,
+          });
+        }
+        if (subTab === "history") {
+          void loadHistory({ reset: true });
+        }
+      }
+    } catch (err) {
+      const msg = err?.message || "Git command failed";
+      const codeTag = err?.code ? ` [${err.code}]` : "";
+      appendLog(`$ ${trimmed}\nERROR${codeTag}: ${msg}`, { isError: true });
+      showNotice("error", msg, err?.code || null);
+    } finally {
+      endLocalMutation();
+      setRunningConsole(false);
+    }
   };
+
+  const remoteBanner = useMemo(() => buildRemoteSyncBannerState(status), [status]);
+  const remoteCheckedAgo = useMemo(
+    () => formatRemoteCheckedAgo(status?.remoteCheckedAt),
+    [status?.remoteCheckedAt],
+  );
 
   const hasConflicts =
     (status?.conflicts?.length || 0) > 0 ||
@@ -683,82 +971,121 @@ export default function GitWorkspace({
   // Capabilities check banner: visible when token revoked or missing repo scope
   const showScopeBanner =
     capabilities && (!capabilities.valid || !capabilities.hasRepoScope);
+  const canCommitNow =
+    perms.canLocalWrite &&
+    Boolean(commitMessage.trim()) &&
+    totalChanges > 0 &&
+    !busyAction;
+  const canOpenSplitMenu = perms.canLocalWrite && !busyAction;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div
+      ref={workspaceRef}
+      className="h-full min-h-0 flex flex-col overflow-hidden"
+    >
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden px-4 sm:px-5 pt-3 pb-3 gap-2.5">
       {/* Scope / Token Fallback Banner */}
       {showScopeBanner && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <ShieldAlert size={16} className="text-amber-400 shrink-0" />
-            <div className="min-w-0">
-              <p className="font-semibold text-[var(--color-text)]">
-                {capabilities.valid
-                  ? "GitHub 'repo' write scope required for Push, Publish & PRs"
-                  : "GitHub OAuth session expired or revoked"}
-              </p>
-              <p className="text-[var(--color-text-secondary)]">
-                Authorize GitHub repository permissions to sync branches and Pull Requests seamlessly.
-              </p>
-            </div>
-          </div>
-          <Button
-            size="sm"
-            variant="primary"
-            icon={ExternalLink}
-            loading={reauthorizing}
-            onClick={handleGrantRepoScope}
-          >
-            Authorize Repo Access
-          </Button>
-        </div>
+        <VcsInlineBanner
+          tone="warning"
+          icon={ShieldAlert}
+          title={
+            capabilities.valid
+              ? "GitHub 'repo' write scope required for Push, Publish & PRs"
+              : "GitHub OAuth session expired or revoked"
+          }
+          detail="Authorize repository permissions to sync branches and Pull Requests."
+          actions={
+            <Button
+              size="sm"
+              variant="primary"
+              icon={ExternalLink}
+              loading={reauthorizing}
+              onClick={handleGrantRepoScope}
+            >
+              Authorize Repo Access
+            </Button>
+          }
+        />
       )}
 
       {/* Real-time BullMQ Operation Indicator */}
       {vcsSummary.activeOperation && (
-        <div className="flex items-center justify-between gap-3 px-4 py-2 rounded-lg border border-sky-500/25 bg-sky-500/10 text-xs font-mono text-sky-400">
-          <span className="flex items-center gap-2">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-sky-500" />
+        <VcsInlineBanner
+          tone="info"
+          pulsing
+          mono
+          title={vcsSummary.activeOperation.message}
+          actions={
+            <span className="uppercase font-mono text-[10px] text-[var(--color-text-muted)]">
+              {vcsSummary.activeOperation.phase}
             </span>
-            <span>{vcsSummary.activeOperation.message}</span>
-          </span>
-          <span className="uppercase text-[10px]">
-            {vcsSummary.activeOperation.phase}
-          </span>
-        </div>
+          }
+        />
       )}
 
       {/* Transient Notice */}
       {notice && (
-        <div
-          className={`flex items-center justify-between gap-2 px-4 py-2.5 rounded-lg border text-xs font-medium ${
-            notice.type === "error"
-              ? "bg-rose-500/10 text-rose-400 border-rose-500/25"
-              : "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {notice.type === "error" ? (
-              <AlertCircle size={14} />
-            ) : (
-              <CheckCircle2 size={14} />
-            )}
-            <span>{notice.text}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="opacity-75 hover:opacity-100 cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
+        <VcsInlineBanner
+          tone={notice.type === "error" ? "danger" : "success"}
+          title={notice.text}
+          onDismiss={() => setNotice(null)}
+          actions={
+            <>
+              {notice.code === "GIT_PUSH_REJECTED" && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={busyAction === "git sync"}
+                    disabled={!perms.canRemoteWrite || Boolean(busyAction)}
+                    onClick={handleSyncRemote}
+                  >
+                    Sync (Pull &amp; Push)
+                  </Button>
+                  {(() => {
+                    const curBranch = status?.branch || branchesData.current || "";
+                    const defaultBr = project?.defaultBranch || status?.defaultBranch || "main";
+                    const isProtectedBranch =
+                      curBranch === defaultBr ||
+                      curBranch === "main" ||
+                      curBranch === "master";
+                    return (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={!perms.canRemoteWrite || isProtectedBranch || Boolean(busyAction)}
+                        title={
+                          isProtectedBranch
+                            ? `Force push is disabled on protected/default branch '${curBranch}'`
+                            : "Force push rewritten local history safely (--force-with-lease)"
+                        }
+                        onClick={() => setConfirmForcePush(true)}
+                      >
+                        Force Push (--force-with-lease)
+                      </Button>
+                    );
+                  })()}
+                </>
+              )}
+              {notice.code === "GIT_AUTH_FAILED" && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={reauthorizing}
+                  onClick={handleGrantRepoScope}
+                >
+                  Reconnect GitHub
+                </Button>
+              )}
+            </>
+          }
+        />
       )}
 
       {/* Uninitialized Repository Empty State */}
       {!vcsSummary.isLoading && status && !status.hasGit ? (
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex items-center justify-center">
         <div className="flex flex-col items-center justify-center p-10 text-center border border-dashed border-[var(--color-border-strong)] rounded-lg bg-[var(--color-surface)] max-w-2xl mx-auto my-6">
           <div className="w-12 h-12 rounded-lg bg-[var(--color-primary)]/10 border border-[var(--color-primary)]/25 flex items-center justify-center text-[var(--color-primary)] mb-4">
             <FolderGit2 size={24} />
@@ -800,10 +1127,11 @@ export default function GitWorkspace({
             )}
           </div>
         </div>
+        </div>
       ) : (
         <>
           {/* Top Command Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
             <div className="flex flex-wrap items-center gap-2">
               {/* Branch Dropdown */}
               <div className="relative" ref={branchDropdownRef}>
@@ -816,7 +1144,7 @@ export default function GitWorkspace({
                   <span className="font-semibold">
                     {status?.branch || branchesData.current || "main"}
                   </span>
-                  {status?.tracking && (
+                  {(status?.tracking || status?.remoteRef) && (
                     <span className="text-[10px] tabular-nums text-[var(--color-text-muted)]">
                       ↓{status.behind || 0} ↑{status.ahead || 0}
                     </span>
@@ -940,7 +1268,7 @@ export default function GitWorkspace({
                 onClick={() =>
                   runAction("git fetch", () => gitService.fetch(projectId), {
                     successText: "Fetched remote references",
-                  })
+                  }).then(() => loadBranches())
                 }
               >
                 Fetch
@@ -956,19 +1284,7 @@ export default function GitWorkspace({
                     ? perms.disabledReason("remote")
                     : "Pull remote changes"
                 }
-                onClick={async () => {
-                  const res = await runAction(
-                    "git pull",
-                    () => gitService.pull(projectId),
-                    { syncWorkspace: true, reason: "git_pull" },
-                  );
-                  if (res?.data?.conflicted) {
-                    showNotice("error", "Pull resulted in merge conflicts");
-                    await loadConflicts();
-                  } else {
-                    showNotice("success", "Pulled latest commits from origin");
-                  }
-                }}
+                onClick={handlePullRemote}
               >
                 Pull
               </Button>
@@ -986,7 +1302,7 @@ export default function GitWorkspace({
                 onClick={() =>
                   runAction("git push", () => gitService.push(projectId), {
                     successText: "Pushed commits to GitHub",
-                  })
+                  }).then(() => loadBranches())
                 }
               >
                 Push
@@ -1002,13 +1318,7 @@ export default function GitWorkspace({
                     ? perms.disabledReason("remote")
                     : "Fetch, Pull, and Push in one click"
                 }
-                onClick={() =>
-                  runAction("git sync", () => gitService.sync(projectId), {
-                    syncWorkspace: true,
-                    reason: "git_sync",
-                    successText: "Synchronized with GitHub",
-                  })
-                }
+                onClick={handleSyncRemote}
               >
                 <span className="font-mono tabular-nums">
                   Sync ↓{status?.behind || 0} ↑{status?.ahead || 0}
@@ -1027,44 +1337,86 @@ export default function GitWorkspace({
                 size="sm"
                 variant="outline"
                 icon={RefreshCw}
+                loading={checkingRemote}
                 onClick={() => {
                   vcsSummary.refetch();
                   void loadBranches();
+                  if (status?.hasGit && status?.repoUrl && perms.canRemoteWrite) {
+                    void handleCheckRemote({ force: true, silent: true });
+                  }
                 }}
-                title="Refresh Git status"
+                title="Refresh Git status & check remote updates"
               />
             </div>
           </div>
 
+          {/* Behind Origin / Remote Sync Guidance Banner */}
+          {remoteBanner && (
+            <VcsInlineBanner
+              data-testid="git-behind-origin-banner"
+              tone="warning"
+              icon={ArrowDown}
+              title={remoteBanner.title}
+              meta={remoteCheckedAgo ? `· Checked ${remoteCheckedAgo}` : ""}
+              actions={
+                remoteBanner.primaryAction === "sync" ? (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={RefreshCw}
+                    loading={busyAction === "git sync"}
+                    disabled={!perms.canRemoteWrite || !status?.repoUrl || Boolean(busyAction)}
+                    onClick={handleSyncRemote}
+                  >
+                    <span className="font-mono tabular-nums">
+                      {remoteBanner.primaryLabel}
+                    </span>
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={ArrowDown}
+                    loading={busyAction === "git pull"}
+                    disabled={!perms.canRemoteWrite || !status?.repoUrl || Boolean(busyAction)}
+                    onClick={handlePullRemote}
+                  >
+                    <span className="font-mono tabular-nums">
+                      {remoteBanner.primaryLabel}
+                    </span>
+                  </Button>
+                )
+              }
+            />
+          )}
+
           {/* Conflict State Banner */}
           {hasConflicts && (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs">
-              <div className="flex items-center gap-2">
-                <AlertTriangle size={15} className="text-rose-400 shrink-0" />
-                <span className="font-semibold text-[var(--color-text)]">
-                  Repository state: {status?.operationState} —{" "}
-                  {status?.conflicts?.length || 0} conflicted file(s)
-                </span>
-              </div>
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={() => {
-                  void loadConflicts();
-                  setSubTab("diff");
-                }}
-              >
-                Open Conflict Resolver
-              </Button>
-            </div>
+            <VcsInlineBanner
+              tone="danger"
+              icon={AlertTriangle}
+              title={`Repository state: ${status?.operationState} — ${status?.conflicts?.length || 0} conflicted file(s)`}
+              actions={
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => {
+                    void loadConflicts();
+                    setSubTab("diff");
+                  }}
+                >
+                  Open Conflict Resolver
+                </Button>
+              }
+            />
           )}
 
           {/* Main 2-Zone Workbench */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-12 gap-3.5 overflow-y-auto xl:overflow-hidden">
             {/* LEFT PANE: Commit Box & Changes Tree */}
-            <div className="xl:col-span-4 flex flex-col gap-3">
+            <div className="xl:col-span-4 flex flex-col min-h-0 xl:overflow-y-auto custom-scrollbar gap-2.5 xl:pr-0.5">
               {/* Commit Card */}
-              <div className="p-3.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] space-y-2.5">
+              <div className="p-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] space-y-2 shrink-0">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] flex items-center gap-1.5">
                     <GitCommit size={13} className="text-[var(--color-primary)]" />
@@ -1154,51 +1506,76 @@ export default function GitWorkspace({
                   </span>
                 </div>
 
-                {/* Split Action Button */}
-                <div className="relative flex items-stretch gap-1" ref={splitMenuRef}>
-                  <button
-                    type="button"
-                    disabled={
-                      !perms.canLocalWrite ||
-                      !commitMessage.trim() ||
-                      totalChanges === 0 ||
-                      Boolean(busyAction)
-                    }
-                    title={
-                      !perms.canLocalWrite
-                        ? perms.disabledReason("local")
-                        : "Commit changes (Ctrl+Enter)"
-                    }
-                    onClick={() => handleCommit()}
-                    className="flex-1 h-9 px-3 rounded-l-md bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors duration-150"
+                {/* Cohesive Split Action Button */}
+                <div className="relative" ref={splitMenuRef}>
+                  <div
+                    className={`flex items-stretch rounded-md border overflow-hidden transition-colors duration-150 ${
+                      canCommitNow
+                        ? "border-[var(--color-primary)]"
+                        : "border-[var(--color-border-strong)]"
+                    }`}
                   >
-                    {busyAction.startsWith("git commit") ? (
-                      <Loader2 size={13} className="animate-spin" />
-                    ) : (
-                      <Check size={13} />
-                    )}
-                    <span>
-                      {stagedCount > 0
-                        ? `Commit (${stagedCount} Staged)`
-                        : "Stage All & Commit"}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      disabled={!canCommitNow}
+                      title={
+                        !perms.canLocalWrite
+                          ? perms.disabledReason("local")
+                          : totalChanges === 0
+                            ? "No changes to commit"
+                            : !commitMessage.trim()
+                              ? "Enter a commit message or click AI Draft"
+                              : "Commit changes (Ctrl+Enter)"
+                      }
+                      onClick={() => handleCommit()}
+                      className={`flex-1 h-8 px-3 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 ${
+                        canCommitNow
+                          ? "bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-[var(--color-primary-foreground)] cursor-pointer active:scale-[0.99]"
+                          : "bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)] cursor-not-allowed"
+                      }`}
+                    >
+                      {busyAction.startsWith("git commit") ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Check size={13} />
+                      )}
+                      <span>
+                        {stagedCount > 0
+                          ? `Commit (${stagedCount} Staged)`
+                          : "Stage All & Commit"}
+                      </span>
+                    </button>
 
-                  <button
-                    type="button"
-                    disabled={!perms.canLocalWrite || Boolean(busyAction)}
-                    onClick={() => setShowSplitMenu((s) => !s)}
-                    aria-label="More commit actions"
-                    className="w-9 h-9 rounded-r-md bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white flex items-center justify-center disabled:opacity-45 cursor-pointer transition-colors duration-150"
-                  >
-                    <ChevronDown size={14} />
-                  </button>
+                    <span
+                      aria-hidden="true"
+                      className={`w-px shrink-0 ${
+                        canCommitNow
+                          ? "bg-[var(--color-primary-foreground)]/25"
+                          : "bg-[var(--color-border)]"
+                      }`}
+                    />
+
+                    <button
+                      type="button"
+                      disabled={!canOpenSplitMenu}
+                      onClick={() => setShowSplitMenu((s) => !s)}
+                      aria-label="More commit actions"
+                      title="More commit actions (Commit & Push, Amend, Undo)"
+                      className={`w-8 h-8 flex items-center justify-center transition-colors duration-150 disabled:opacity-45 disabled:cursor-not-allowed ${
+                        canCommitNow
+                          ? "bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-[var(--color-primary-foreground)] cursor-pointer"
+                          : "bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] cursor-pointer"
+                      }`}
+                    >
+                      <ChevronDown size={13} />
+                    </button>
+                  </div>
 
                   {showSplitMenu && (
                     <div className="absolute right-0 top-full mt-1 z-40 w-56 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] shadow-xl p-1 text-xs">
                       <button
                         type="button"
-                        disabled={!perms.canRemoteWrite || !commitMessage.trim()}
+                        disabled={!perms.canRemoteWrite || !commitMessage.trim() || totalChanges === 0}
                         title={
                           !perms.canRemoteWrite
                             ? perms.disabledReason("remote")
@@ -1211,7 +1588,7 @@ export default function GitWorkspace({
                       </button>
                       <button
                         type="button"
-                        disabled={!perms.canRemoteWrite || !commitMessage.trim()}
+                        disabled={!perms.canRemoteWrite || !commitMessage.trim() || totalChanges === 0}
                         title={
                           !perms.canRemoteWrite
                             ? perms.disabledReason("remote")
@@ -1237,13 +1614,48 @@ export default function GitWorkspace({
                           setShowSplitMenu(false);
                           void handleUndoCommit(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 rounded hover:bg-rose-500/10 text-rose-400 cursor-pointer"
+                        className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[var(--color-danger)]/10 text-[var(--color-danger)] cursor-pointer"
                       >
                         Undo Last Commit (Soft)
                       </button>
                     </div>
                   )}
                 </div>
+
+                {status?.repoUrl &&
+                  perms.canRemoteWrite &&
+                  totalChanges > 0 &&
+                  commitMessage.trim().length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={ArrowUp}
+                      loading={busyAction === "git commit & push"}
+                      disabled={Boolean(busyAction)}
+                      onClick={() => handleCommit({ pushAfter: true })}
+                      className="w-full"
+                    >
+                      Commit &amp; Push to {status?.branch || "main"}
+                    </Button>
+                  )}
+
+                {status?.repoUrl && perms.canRemoteWrite && totalChanges === 0 && (status?.ahead || 0) > 0 && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={ArrowUp}
+                    loading={busyAction === "git push"}
+                    disabled={Boolean(busyAction)}
+                    onClick={() =>
+                      runAction("git push", () => gitService.push(projectId), {
+                        successText: "Pushed commits to GitHub",
+                      }).then(() => loadBranches())
+                    }
+                    className="w-full"
+                  >
+                    Push {status.ahead} Commit(s) to origin
+                  </Button>
+                )}
               </div>
 
               {/* Changes Tree */}
@@ -1267,19 +1679,24 @@ export default function GitWorkspace({
                   runAction(
                     `gitignore ${pattern}`,
                     () => gitService.addGitignore(projectId, pattern),
-                    { successText: `Added '${pattern}' to .gitignore` },
+                    {
+                      syncWorkspace: true,
+                      reason: "git_gitignore",
+                      successText: `Added '${pattern}' to .gitignore`,
+                    },
                   )
                 }
                 onOpenInEditor={onOpenFile}
                 canLocalWrite={perms.canLocalWrite}
                 disabledReason={perms.disabledReason("local")}
+                pendingActions={pendingStageKeys}
               />
             </div>
 
             {/* RIGHT PANE: Sub-Tabs Workbench */}
-            <div className="xl:col-span-8 flex flex-col gap-3 min-w-0">
+            <div className="xl:col-span-8 flex flex-col min-h-0 xl:overflow-hidden gap-2.5 min-w-0">
               {/* Sub-tab Strip */}
-              <div className="flex items-center gap-1 p-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] overflow-x-auto custom-scrollbar">
+              <div className="shrink-0 flex items-center gap-1 p-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] overflow-x-auto custom-scrollbar">
                 {[
                   { id: "diff", label: "Diff Editor", icon: FolderGit2 },
                   { id: "history", label: "History & Graph", icon: History },
@@ -1314,9 +1731,10 @@ export default function GitWorkspace({
 
               {/* SUB-TAB 1: DIFF & CONFLICT RESOLVER */}
               {subTab === "diff" && (
-                <div className="flex flex-col gap-3">
+                <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto xl:overflow-hidden">
                   {(conflictsDetail.length > 0 ||
                     (status?.operationState && status.operationState !== "IDLE")) && (
+                    <div className="shrink-0 max-h-[50%] overflow-y-auto custom-scrollbar">
                     <VcsConflictResolver
                       mode="git"
                       operationLabel={`Git ${status?.operationState || "Merge"} Conflicts`}
@@ -1347,10 +1765,7 @@ export default function GitWorkspace({
                         try {
                           await runAction(
                             "git abort",
-                            () =>
-                              status?.operationState === "REBASING"
-                                ? gitService.rebaseAbort(projectId)
-                                : gitService.mergeAbort(projectId),
+                            () => gitService.abortOperation(projectId),
                             {
                               syncWorkspace: true,
                               reason: "git_abort",
@@ -1363,29 +1778,42 @@ export default function GitWorkspace({
                         }
                       }}
                       onContinue={async () => {
+                        const prevOpState = status?.operationState;
                         setResolvingConflict(true);
                         try {
-                          await runAction(
+                          const res = await runAction(
                             "git continue",
-                            () =>
-                              status?.operationState === "REBASING"
-                                ? gitService.rebaseContinue(projectId)
-                                : gitService.mergeContinue(projectId),
+                            () => gitService.continueOperation(projectId),
                             {
                               syncWorkspace: true,
                               reason: "git_continue",
-                              successText: "Merge / Rebase completed successfully",
                             },
                           );
-                          setConflictsDetail([]);
+                          if (res?.data?.conflicted) {
+                            await loadConflicts();
+                            showNotice(
+                              "error",
+                              `Next commit has ${res.data.conflicts?.length || 1} conflict(s). Resolve to continue.`,
+                            );
+                          } else {
+                            setConflictsDetail([]);
+                            const doneText =
+                              prevOpState === "CHERRY_PICKING"
+                                ? "Cherry-pick completed successfully"
+                                : prevOpState === "REVERTING"
+                                  ? "Revert completed successfully"
+                                  : "Merge / Rebase completed successfully";
+                            showNotice("success", doneText);
+                          }
                         } finally {
                           setResolvingConflict(false);
                         }
                       }}
                     />
+                    </div>
                   )}
 
-                  <div className="h-[520px]">
+                  <div className="flex-1 min-h-[240px]">
                     <VcsMonacoDiffEditor
                       diffData={diffData}
                       loading={loadingDiff}
@@ -1427,7 +1855,7 @@ export default function GitWorkspace({
 
               {/* SUB-TAB 2: HISTORY & COMMIT GRAPH */}
               {subTab === "history" && (
-                <div className="space-y-3">
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 space-y-3">
                   <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
                     <div className="flex-1 min-w-[180px] flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)]">
                       <Search size={12} className="text-[var(--color-text-muted)]" />
@@ -1478,7 +1906,7 @@ export default function GitWorkspace({
                             {commit.refs.slice(0, 2).map((refName) => (
                               <span
                                 key={refName}
-                                className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-indigo-500/10 text-indigo-400 border border-indigo-500/20"
+                                className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--color-primary)]/10 text-[var(--color-primary)] border border-[var(--color-primary)]/25"
                               >
                                 {refName}
                               </span>
@@ -1613,10 +2041,10 @@ export default function GitWorkspace({
                                 </span>
                               </div>
                               <span className="font-mono tabular-nums text-[11px] shrink-0">
-                                <span className="text-emerald-400">
+                                <span className="text-[var(--color-success)]">
                                   +{f.insertions}
                                 </span>{" "}
-                                <span className="text-rose-400">
+                                <span className="text-[var(--color-danger)]">
                                   -{f.deletions}
                                 </span>
                               </span>
@@ -1631,7 +2059,7 @@ export default function GitWorkspace({
 
               {/* SUB-TAB 3: BRANCHES */}
               {subTab === "branches" && (
-                <div className="space-y-4">
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 space-y-3.5">
                   {/* Create Branch Card */}
                   <div className="p-3.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] flex flex-wrap items-center gap-2">
                     <input
@@ -1731,7 +2159,7 @@ export default function GitWorkspace({
                               size={13}
                               className={
                                 b.isCurrent
-                                  ? "text-emerald-400"
+                                  ? "text-[var(--color-success)]"
                                   : "text-[var(--color-text-muted)]"
                               }
                             />
@@ -1739,7 +2167,7 @@ export default function GitWorkspace({
                               {b.name}
                             </span>
                             {b.isCurrent && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--color-success)]/12 text-[var(--color-success)] border border-[var(--color-success)]/25">
                                 CURRENT
                               </span>
                             )}
@@ -1868,7 +2296,7 @@ export default function GitWorkspace({
 
               {/* SUB-TAB 4: STASHES */}
               {subTab === "stashes" && (
-                <div className="space-y-3">
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 space-y-3">
                   <div className="p-3.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] flex flex-wrap items-center gap-2">
                     <input
                       type="text"
@@ -2017,7 +2445,7 @@ export default function GitWorkspace({
 
               {/* SUB-TAB 5: TAGS */}
               {subTab === "tags" && (
-                <div className="space-y-3">
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 space-y-3">
                   <div className="p-3.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] flex flex-wrap items-center gap-2">
                     <input
                       type="text"
@@ -2130,78 +2558,36 @@ export default function GitWorkspace({
 
               {/* SUB-TAB 6: PULL REQUESTS & CI CHECKS */}
               {subTab === "pulls" && (
-                <GitPullRequestsPanel
-                  projectId={projectId}
-                  repoUrl={status?.repoUrl}
-                  currentBranch={status?.branch || branchesData.current}
-                  defaultBranch={status?.defaultBranch || branchesData.defaultBranch}
-                  branches={branchesData.local || []}
-                  canRemoteWrite={perms.canRemoteWrite}
-                  disabledReason={perms.disabledReason("remote")}
-                  onLog={appendLog}
-                  onNotice={showNotice}
-                />
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5">
+                  <GitPullRequestsPanel
+                    projectId={projectId}
+                    repoUrl={status?.repoUrl}
+                    currentBranch={status?.branch || branchesData.current}
+                    defaultBranch={status?.defaultBranch || branchesData.defaultBranch}
+                    branches={branchesData.local || []}
+                    canRemoteWrite={perms.canRemoteWrite}
+                    disabledReason={perms.disabledReason("remote")}
+                    onLog={appendLog}
+                    onNotice={showNotice}
+                  />
+                </div>
               )}
             </div>
           </div>
         </>
       )}
+      </div>
 
-      {/* Collapsible Git Output Console */}
+      {/* Docked Bottom Resizable Git Output Console */}
       {showConsole && (
-        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
-          <div className="flex items-center justify-between px-3.5 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/60 text-xs">
-            <span className="font-mono font-semibold text-[var(--color-text)] flex items-center gap-1.5">
-              <Terminal size={13} className="text-[var(--color-primary)]" />
-              Git Output Console (Read-only diagnostic CLI + action log)
-            </span>
-            <button
-              type="button"
-              onClick={() => setLogs([])}
-              className="text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
-            >
-              Clear
-            </button>
-          </div>
-          <form
-            onSubmit={handleRunConsoleCommand}
-            className="flex items-center gap-2 px-3.5 py-2 border-b border-[var(--color-border)] bg-[var(--color-bg)]"
-          >
-            <select
-              value={cmdName}
-              onChange={(e) => setCmdName(e.target.value)}
-              className="h-7 px-2 rounded bg-[var(--color-surface-secondary)] border border-[var(--color-border)] font-mono text-xs text-[var(--color-text)]"
-            >
-              <option value="status">git status</option>
-              <option value="log">git log</option>
-              <option value="diff">git diff</option>
-              <option value="branch">git branch</option>
-            </select>
-            <input
-              type="text"
-              value={cmdArgs}
-              onChange={(e) => setCmdArgs(e.target.value)}
-              placeholder="Optional safe flags e.g. --stat or -n 5"
-              className="flex-1 h-7 px-2.5 rounded bg-[var(--color-surface-secondary)] border border-[var(--color-border)] font-mono text-xs text-[var(--color-text)] outline-none"
-            />
-            <Button type="submit" size="sm" variant="secondary">
-              Run
-            </Button>
-          </form>
-          <div className="p-3 max-h-44 overflow-y-auto bg-[var(--color-bg)] font-mono text-[11px] text-[var(--color-text-secondary)] space-y-1 custom-scrollbar">
-            {logs.length === 0 ? (
-              <div className="text-[var(--color-text-muted)]">
-                No Git console output recorded in this session yet.
-              </div>
-            ) : (
-              logs.map((entry, idx) => (
-                <pre key={idx} className="m-0 whitespace-pre-wrap break-all">
-                  {entry}
-                </pre>
-              ))
-            )}
-          </div>
-        </div>
+        <GitOutputConsole
+          logs={logs}
+          onClearLogs={() => setLogs([])}
+          onRunCommand={handleRunConsoleCommand}
+          onClose={() => setShowConsole(false)}
+          running={runningConsole}
+          containerRef={workspaceRef}
+        />
       )}
 
       {/* Modals & Confirmation Dialogs */}
@@ -2253,7 +2639,7 @@ export default function GitWorkspace({
         message={
           pendingDiscard?.all
             ? "All unstaged edits will be reverted and untracked files removed. This cannot be undone."
-            : pendingDiscard?.isUntracked
+            : pendingDiscard?.isUntracked || pendingDiscard?.status === "U"
               ? "This untracked file will be permanently deleted from the workspace."
               : "Unstaged changes to this file will be overwritten with HEAD."
         }
@@ -2271,6 +2657,25 @@ export default function GitWorkspace({
         confirmText="Undo Commit Anyway"
         variant="warning"
         loading={busyAction.startsWith("git reset")}
+      />
+
+      <ConfirmDialog
+        isOpen={confirmForcePush}
+        onClose={() => setConfirmForcePush(false)}
+        onConfirm={async () => {
+          setConfirmForcePush(false);
+          await runAction(
+            "git push --force-with-lease",
+            () => gitService.push(projectId, { forceWithLease: true }),
+            { successText: "Force-pushed branch with lease safely" },
+          );
+          await loadBranches();
+        }}
+        title={`Force Push Branch "${status?.branch || branchesData.current || ""}"?`}
+        message="This will rewrite remote branch history using --force-with-lease (refusing if others pushed newer commits). Proceed?"
+        confirmText="Confirm Force Push"
+        variant="danger"
+        loading={busyAction.startsWith("git push")}
       />
 
       <ConfirmDialog

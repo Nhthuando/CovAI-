@@ -1,0 +1,25 @@
+@startuml CovAI_Module_View_v2
+title CovAI Module View
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+left to right direction
+package "client/src" {
+  [pages] --> [components]
+  [components] --> [contexts + hooks]
+  [contexts + hooks] --> [services]
+  [services] --> [lib + utils]
+}
+package "server/src" {
+  [routes + validators] --> [middlewares]
+  [middlewares] --> [controllers]
+  [controllers] --> [services]
+  [services] --> [config + utils + errors]
+  [realtime] --> [services]
+}
+[client/src] ..> [server/src] : HTTP / Socket.IO
+[client/src] ..> [shared] : aliases / contracts
+[server/src] ..> [shared] : contracts
+@enduml
