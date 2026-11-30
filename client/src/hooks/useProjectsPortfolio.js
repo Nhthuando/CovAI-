@@ -73,6 +73,7 @@ export function useProjectsPortfolio({ favorites = [] } = {}) {
     if (liveOverviewData && Array.isArray(liveOverviewData.projects)) {
       return adaptPortfolioDashboard({
         liveOverviewData,
+        rawProjects: projectsQuery.data || [],
         favorites,
       });
     }

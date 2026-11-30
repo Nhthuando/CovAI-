@@ -2,59 +2,33 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { CreditCard, Zap, Check, Download } from "lucide-react";
 import { useToast } from "../ToastContext";
+import {
+  PRICING_PLANS,
+  PRICING_TRIAL_NOTE,
+  getPlanDisplayPrice,
+} from "../../../shared/pricingPlans";
 
 export default function Billing() {
   const { showToast } = useToast();
   const [currentPlan, setCurrentPlan] = useState("pro");
+  const [annual, setAnnual] = useState(true);
 
-  const plans = [
-    {
-      id: "free",
-      name: "Starter Free",
-      price: "$0",
-      period: "forever",
-      desc: "For individual developers and hobby projects.",
-      features: [
-        "100 AI requests / month",
-        "3 active projects",
-        "Basic unit test generation",
-        "Community support",
-      ],
-      isCurrent: currentPlan === "free",
-    },
-    {
-      id: "pro",
-      name: "Pro Developer",
-      price: "$19",
-      period: "per month",
-      desc: "For professional developers needing deep coverage & AI.",
-      badge: "POPULAR",
-      features: [
-        "1,000 AI requests / month",
-        "Unlimited projects",
-        "Skeleton + Full test suite generation",
-        "Logic & CFG complexity graph",
-        "Fast job queue priority",
-        "Email support",
-      ],
-      isCurrent: currentPlan === "pro",
-    },
-    {
-      id: "team",
-      name: "Team & Enterprise",
-      price: "$49",
-      period: "per month",
-      desc: "For teams requiring continuous testing and collaboration.",
-      features: [
-        "Unlimited AI test generation",
-        "Dedicated runner instances",
-        "Custom test frameworks",
-        "SSO & 2FA security compliance",
-        "24/7 dedicated support",
-      ],
-      isCurrent: currentPlan === "team",
-    },
-  ];
+  const plans = PRICING_PLANS.map((plan) => ({
+    ...plan,
+    price: getPlanDisplayPrice(plan, annual),
+    isCurrent: currentPlan === plan.id,
+  }));
+
+  const activePlan = plans.find((p) => p.id === currentPlan) || plans[1];
+
+  const activePlanSummary =
+    activePlan.id === "community"
+      ? "$0 forever · Free tier"
+      : activePlan.id === "enterprise"
+        ? "Custom annual contract · Dedicated SLA"
+        : `${activePlan.price} ${activePlan.period} · ${
+            annual ? "Billed annually (20% off)" : "Billed monthly"
+          } · Renews on October 20, 2026`;
 
   const invoices = [
     {
@@ -62,21 +36,21 @@ export default function Billing() {
       date: "Sep 20, 2026",
       amount: "$19.00",
       status: "Paid",
-      plan: "Pro Developer (Monthly)",
+      plan: "Developer Pro (Annual — /mo per seat)",
     },
     {
       id: "INV-2026-08",
       date: "Aug 20, 2026",
       amount: "$19.00",
       status: "Paid",
-      plan: "Pro Developer (Monthly)",
+      plan: "Developer Pro (Annual — /mo per seat)",
     },
     {
       id: "INV-2026-07",
       date: "Jul 20, 2026",
       amount: "$19.00",
       status: "Paid",
-      plan: "Pro Developer (Monthly)",
+      plan: "Developer Pro (Annual — /mo per seat)",
     },
   ];
 
@@ -86,7 +60,7 @@ export default function Billing() {
     showToast({
       type: "success",
       title: "Plan Changed",
-      message: `You have selected the ${plans.find((p) => p.id === planId)?.name}.`,
+      message: `You have selected the ${plans.find((p) => p.id === planId)?.name} plan.`,
     });
   };
 
@@ -115,14 +89,14 @@ export default function Billing() {
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-semibold text-[var(--color-text)]">
-                    Current Plan: Pro Developer
+                    Current Plan: {activePlan.name}
                   </h3>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)] border border-[var(--color-primary)]/25">
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--color-primary)]/10 text-[var(--color-primary)] border border-[var(--color-primary)]/25">
                     Active
                   </span>
                 </div>
-                <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
-                  $19/month · Renews on October 20, 2026
+                <p className="text-xs text-[var(--color-text-secondary)] font-mono tabular-nums mt-0.5">
+                  {activePlanSummary}
                 </p>
               </div>
             </div>
@@ -191,18 +165,49 @@ export default function Billing() {
 
         {/* Plan Selection Cards */}
         <div>
-          <h3 className="text-sm font-semibold text-[var(--color-text)] mb-3">
-            Available Plans
-          </h3>
+          <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--color-text)]">
+                Available Plans
+              </h3>
+              <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
+                {PRICING_TRIAL_NOTE}
+              </p>
+            </div>
+            <div className="inline-flex items-center p-0.5 rounded-[var(--radius-md)] bg-[var(--color-surface)] border border-[var(--color-border)]">
+              <button
+                type="button"
+                onClick={() => setAnnual(false)}
+                className={`px-3 py-1 rounded-[var(--radius-sm)] text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                  !annual
+                    ? "bg-[var(--color-surface-secondary)] text-[var(--color-text)] border border-[var(--color-border)]"
+                    : "text-[var(--color-text-muted)] hover:text-[var(--color-text)] border border-transparent"
+                }`}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnnual(true)}
+                className={`px-3 py-1 rounded-[var(--radius-sm)] text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                  annual
+                    ? "bg-[var(--color-surface-secondary)] text-[var(--color-text)] border border-[var(--color-border)]"
+                    : "text-[var(--color-text-muted)] hover:text-[var(--color-text)] border border-transparent"
+                }`}
+              >
+                Annual (20% off)
+              </button>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {plans.map((p) => (
               <div
                 key={p.id}
-                className={`p-5 rounded-[var(--radius-lg)] flex flex-col justify-between transition-all ${
+                className={`p-5 rounded-[var(--radius-lg)] flex flex-col justify-between transition-colors duration-150 ${
                   p.isCurrent
                     ? "bg-[var(--color-surface)] border-2 border-[var(--color-primary)]"
-                    : "bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[var(--color-border-subtle)]"
+                    : "bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
                 }`}
               >
                 <div>
@@ -217,12 +222,12 @@ export default function Billing() {
                     )}
                   </div>
 
-                  <div className="flex items-baseline gap-1 mb-2">
-                    <span className="text-2xl font-bold text-[var(--color-text)] font-mono">
+                  <div className="flex items-baseline gap-1.5 mb-2">
+                    <span className="text-2xl font-bold text-[var(--color-text)] font-mono tabular-nums">
                       {p.price}
                     </span>
-                    <span className="text-xs text-[var(--color-text-muted)]">
-                      /{p.period}
+                    <span className="text-xs text-[var(--color-text-muted)] font-mono">
+                      {p.period}
                     </span>
                   </div>
 

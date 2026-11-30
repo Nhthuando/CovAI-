@@ -50,6 +50,7 @@ export async function createProjectApi({ name, description, repoUrl }) {
 export async function getProjectsApi() {
   const res = await editorAwareFetch(`${BASE_URL}/projects`, {
     headers: getAuthHeaders(),
+    cache: "no-store",
   });
   return handleResponse(res);
 }

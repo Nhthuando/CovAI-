@@ -22,7 +22,7 @@ export function adaptPortfolioDashboard({
 
   // ── 1. Full-Stack Live Overview API ─────────────────────────────────────
   if (payload && Array.isArray(payload.projects)) {
-    const projects = payload.projects.map((p) => {
+    const mapOverviewProject = (p) => {
       const lifecycleStatus = p.lifecycleStatus || "NOT_STARTED";
       const canManageLifecycle =
         p.canManageLifecycle !== undefined
@@ -31,8 +31,8 @@ export function adaptPortfolioDashboard({
 
       return {
         ...p,
-        branch: p.branch ?? null,
-        branchSource: p.branchSource ?? null,
+        branch: p.branch ?? p.defaultBranch ?? null,
+        branchSource: p.branchSource ?? (p.repoUrl ? "git" : null),
         lifecycleStatus,
         currentUserRole: p.currentUserRole ?? null,
         canManageLifecycle,
@@ -43,7 +43,28 @@ export function adaptPortfolioDashboard({
           ? Boolean(p.isPinned)
           : favorites.includes(p.id) || Boolean(p.isPinned),
       };
-    });
+    };
+
+    const overviewProjects = payload.projects.map(mapOverviewProject);
+    const overviewIds = new Set(overviewProjects.map((p) => p.id));
+    const missingRawProjects = Array.isArray(rawProjects)
+      ? rawProjects.filter((rp) => rp?.id && !overviewIds.has(rp.id))
+      : [];
+
+    const fallbackMissingProjects =
+      missingRawProjects.length > 0
+        ? adaptPortfolioDashboard({
+            rawProjects: missingRawProjects,
+            perProjectSummaries,
+            liveOverviewData: null,
+            favorites,
+          }).projects
+        : [];
+
+    const projects =
+      fallbackMissingProjects.length > 0
+        ? [...fallbackMissingProjects, ...overviewProjects]
+        : overviewProjects;
 
     const doingProjects = projects.filter((p) =>
       isKpiIncludedLifecycleStatus(p.lifecycleStatus),
@@ -62,7 +83,9 @@ export function adaptPortfolioDashboard({
     };
     const timeRoiAnalytics = payload.timeRoiAnalytics || kpis?.timeRoi || null;
     const lifecycleCounts =
-      payload.lifecycleCounts || computePortfolioLifecycleCounts(projects);
+      fallbackMissingProjects.length === 0 && payload.lifecycleCounts
+        ? payload.lifecycleCounts
+        : computePortfolioLifecycleCounts(projects);
     const provenance = payload.provenance || {
       dataSource: "POSTGRESQL_LIVE",
       aggregatedAt: new Date().toISOString(),

@@ -1,76 +1,22 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, Minus, Layers, ShieldCheck, Building2, ArrowUpRight } from "lucide-react";
+import {
+  PRICING_PLANS,
+  PRICING_TRIAL_NOTE,
+  getPlanDisplayPrice,
+} from "../shared/pricingPlans";
 
-const PLANS = [
-  {
-    id: "community",
-    name: "Starter",
-    icon: Layers,
-    monthlyPrice: "$0",
-    annualPrice: "$0",
-    period: "free forever",
-    desc: "AST and CFG coverage diagnostics for solo builders.",
-    cta: "Create free workspace",
-    ctaTo: "/register",
-    featured: false,
-    features: [
-      "Up to 3 active repositories",
-      "GitHub sync and zip upload",
-      "3D & 2D Control Flow Graph viewer",
-      "60 test generations / month",
-      "Branch coverage reports",
-    ],
-    excluded: [
-      "API contract matrix & Playwright E2E",
-      "Mutation fault injection guard",
-      "Self-hosted container runner pool",
-    ],
-  },
-  {
-    id: "pro",
-    name: "Team",
-    icon: ShieldCheck,
-    monthlyPrice: "$29",
-    annualPrice: "$24",
-    period: "per seat / mo",
-    desc: "Full 3-tier synthesis, Docker runner, and multiplayer IDE.",
-    cta: "Start 14-day trial",
-    ctaTo: "/register",
-    featured: true,
-    badge: "Recommended",
-    features: [
-      "Unlimited repositories & monorepos",
-      "Unit CFG, Supertest API, Playwright E2E",
-      "Gemini 2.5 Pro test synthesis",
-      "Docker container runner & auto-repair",
-      "Mutation verification & PR gates",
-      "Real-time Yjs multiplayer editor",
-    ],
-    excluded: ["Self-hosted VPC runner cluster"],
-  },
-  {
-    id: "enterprise",
-    name: "Enterprise",
-    icon: Building2,
-    monthlyPrice: "Custom",
-    annualPrice: "Custom",
-    period: "annual",
-    desc: "Private runners, custom model routing, and RBAC.",
-    cta: "Contact sales",
-    ctaTo: "/login",
-    featured: false,
-    features: [
-      "Everything in Team",
-      "Self-hosted Kubernetes runner fleet",
-      "Custom model routing & internal specs",
-      "RBAC permissions (Owner, Editor, Viewer)",
-      "SAML 2.0 SSO & audit export",
-      "Dedicated solutions architect",
-    ],
-    excluded: [],
-  },
-];
+const PLAN_ICONS = {
+  community: Layers,
+  pro: ShieldCheck,
+  enterprise: Building2,
+};
+
+const PLANS = PRICING_PLANS.map((plan) => ({
+  ...plan,
+  icon: PLAN_ICONS[plan.id] || Layers,
+}));
 
 export default function Pricing() {
   const [teamSize, setTeamSize] = useState(18);
@@ -224,14 +170,14 @@ export default function Pricing() {
           </div>
 
           <span className="text-xs text-[var(--lp-ink-muted)]">
-            All paid tiers include a 14-day trial with full Docker runner access.
+            {PRICING_TRIAL_NOTE}
           </span>
         </div>
 
         {/* 3-Column Pricing Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
           {PLANS.map((plan) => {
-            const displayPrice = annual ? plan.annualPrice : plan.monthlyPrice;
+            const displayPrice = getPlanDisplayPrice(plan, annual);
             const PlanIcon = plan.icon;
             return (
               <div

@@ -25,6 +25,7 @@ export function ProjectsPortfolioDashboard({
   onAddProject,
   onAskAi,
   onProjectsLoaded = null,
+  lastImportedProject = null,
   className = "",
 }) {
   const queryClient = useQueryClient();
@@ -55,6 +56,43 @@ export function ProjectsPortfolioDashboard({
   const [statusFilter, setStatusFilter] = useState("all");
   const [layerDeficit, setLayerDeficit] = useState("all");
   const [sortBy, setSortBy] = useState("health-desc");
+  const [handledImportKey, setHandledImportKey] = useState(null);
+
+  const importKey = lastImportedProject?.id
+    ? `${lastImportedProject.id}:${lastImportedProject.importedAt || 0}`
+    : null;
+
+  if (importKey && importKey !== handledImportKey) {
+    setHandledImportKey(importKey);
+    setSearchQuery("");
+    if (
+      lifecycleTab !== "open" &&
+      lifecycleTab !== "all" &&
+      lifecycleTab !== "NOT_STARTED"
+    ) {
+      setLifecycleTab("open");
+    }
+    if (statusFilter !== "all") {
+      setStatusFilter("all");
+    }
+    if (layerDeficit !== "all") {
+      setLayerDeficit("all");
+    }
+    setHighlightedProjectId(lastImportedProject.id);
+  }
+
+  useEffect(() => {
+    if (!lastImportedProject?.id) return undefined;
+    const timer = setTimeout(() => {
+      const cardEl =
+        document.getElementById(`project-card-${lastImportedProject.id}`) ||
+        document.getElementById("project-directory-workspace-zone");
+      if (cardEl) {
+        cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [lastImportedProject?.id, lastImportedProject?.importedAt]);
 
   const settingsProject = useMemo(
     () => (vm?.projects || []).find((p) => p.id === settingsProjectId) || null,
@@ -164,8 +202,16 @@ export function ProjectsPortfolioDashboard({
 
   const handleAskAiAboutProject = useCallback(
     (project) => {
+      const healthStr =
+        project.healthScore !== null && project.healthScore !== undefined
+          ? `${project.healthScore}/100`
+          : "N/A (Untested)";
+      const gateStr = project.gateLabel || project.gateStatus || "UNTESTED";
+      const unitCov = project.pillars?.unit?.coveragePct ?? "N/A";
+      const intCov = project.pillars?.integration?.coveragePct ?? "N/A";
+      const sysCov = project.pillars?.system?.coveragePct ?? "N/A";
       onAskAi?.(
-        `Analyze the testing status and coverage profile of project "${project.name}" (Health Score: ${project.healthScore}/100, Coverage: ${project.unifiedCoveragePct ?? 0}%). Identify coverage gaps across Unit, Integration, and System testing layers.`,
+        `Analyze the testing status and coverage profile of project "${project.name}" (Health Score: ${healthStr}, Gate Status: ${gateStr}, Unified Coverage: ${project.unifiedCoveragePct ?? 0}%, Unit: ${unitCov}%, Integration: ${intCov}%, System: ${sysCov}%). Identify primary coverage gaps across Unit, Integration, and System testing layers.`,
         {
           projectId: project.id,
           snapshotId: project.snapshotId || project.activeSnapshotId || null,

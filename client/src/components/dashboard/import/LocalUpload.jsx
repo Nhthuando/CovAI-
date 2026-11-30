@@ -168,7 +168,24 @@ export default function LocalUpload({ onClose, onSuccess }) {
         }
       }
 
-      await uploadZipApi(projectId, fileObj);
+      const uploadRes = await uploadZipApi(projectId, fileObj);
+      const nowIso = new Date().toISOString();
+      const snapId = uploadRes?.snapshotId || uploadRes?.data?.snapshotId || null;
+      const importedProject = {
+        id: projectId,
+        name: projectName,
+        repoUrl: null,
+        defaultBranch: "main",
+        branch: "main",
+        snapshotId: snapId,
+        activeSnapshotId: snapId,
+        latestSnapshotId: snapId,
+        lifecycleStatus: "NOT_STARTED",
+        currentUserRole: "OWNER",
+        canManageLifecycle: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
 
       showToast({
         type: "info",
@@ -176,7 +193,7 @@ export default function LocalUpload({ onClose, onSuccess }) {
         message: `"${projectName}" is being indexed. Track progress in Job Queue.`,
       });
 
-      if (onSuccess) onSuccess();
+      if (onSuccess) onSuccess(importedProject);
       else if (onClose) onClose();
     } catch (error) {
       if (createdNewProject && projectId) {

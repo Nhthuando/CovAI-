@@ -114,6 +114,9 @@ export class GitHubCloneService {
       }
 
       const errMsg = redactGitOutput(error?.message || "");
+      if (errMsg.includes("ambiguous argument 'HEAD'")) {
+        throw new ServiceError("Invalid GitHub repository URL.", 400);
+      }
       if (
         errMsg.includes("Authentication failed") ||
         errMsg.includes("could not read Username") ||

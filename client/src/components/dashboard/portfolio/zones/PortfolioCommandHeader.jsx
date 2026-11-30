@@ -86,7 +86,7 @@ export function PortfolioCommandHeader({
             className="ud-no-print h-8 px-3 rounded-lg border border-[var(--ps-line-strong)] bg-[var(--ps-surface)] hover:bg-[var(--ps-surface-2)] text-xs font-medium text-[var(--ps-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <FileDown size={13} className="text-[var(--ps-cobalt)]" />
-            <span>Export PDF</span>
+            <span>Export Portfolio</span>
           </button>
         </div>
       </div>

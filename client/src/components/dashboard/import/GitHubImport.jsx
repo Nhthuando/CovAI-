@@ -71,7 +71,19 @@ export default function GitHubImport({
   const isValidUrl = isValidGithubRepoUrl(trimmedUrl);
 
   const handleImportUrl = async () => {
-    if (!isValidUrl || uploading) return;
+    if (!trimmedUrl || uploading) return;
+
+    if (!isValidUrl) {
+      const invalidMsg = "Invalid GitHub repository URL.";
+      setErrorMsg(invalidMsg);
+      showToast({
+        type: "error",
+        title: "Invalid URL",
+        message: invalidMsg,
+      });
+      return;
+    }
+
     setUploading(true);
     setErrorMsg("");
     let projectId = null;
@@ -80,7 +92,35 @@ export default function GitHubImport({
     try {
       const match = trimmedUrl.match(/github\.com\/([^/]+)\/([^/]+)/i);
       if (!match) throw new Error("Invalid GitHub repository URL.");
+      const owner = match[1];
       const repoName = match[2].replace(/\.git$/i, "");
+
+      // Client-side pre-flight check against GitHub API so non-existent or empty URLs
+      // (e.g. https://github.com/quy7373/test5) are blocked before creating any DB project.
+      let repoVerified = true;
+      try {
+        const probeRes = await fetch(
+          `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`,
+          {
+            headers: { Accept: "application/vnd.github.v3+json" },
+          },
+        );
+        if (probeRes.status === 404) {
+          repoVerified = false;
+        } else if (probeRes.ok) {
+          const repoMeta = await probeRes.json().catch(() => null);
+          if (repoMeta && Number(repoMeta.size) === 0) {
+            repoVerified = false;
+          }
+        }
+      } catch (probeErr) {
+        // Network or CORS glitch reaching api.github.com: fall back to backend validation
+        console.warn("[GitHubImport] Pre-flight probe warning:", probeErr);
+      }
+
+      if (!repoVerified) {
+        throw new Error("Invalid GitHub repository URL.");
+      }
 
       try {
         const projRes = await createProjectApi({
@@ -108,7 +148,23 @@ export default function GitHubImport({
         }
       }
 
-      await importGithubUrlApi(projectId, trimmedUrl);
+      const importRes = await importGithubUrlApi(projectId, trimmedUrl);
+      const nowIso = new Date().toISOString();
+      const importedProject = {
+        id: projectId,
+        name: repoName,
+        repoUrl: trimmedUrl,
+        defaultBranch: importRes?.defaultBranch || "main",
+        branch: importRes?.defaultBranch || "main",
+        snapshotId: importRes?.snapshotId || null,
+        activeSnapshotId: importRes?.snapshotId || null,
+        latestSnapshotId: importRes?.snapshotId || null,
+        lifecycleStatus: "NOT_STARTED",
+        currentUserRole: "OWNER",
+        canManageLifecycle: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
 
       showToast({
         type: "info",
@@ -116,7 +172,7 @@ export default function GitHubImport({
         message: `"${repoName}" is being imported. Track progress in Job Queue.`,
       });
 
-      if (onSuccess) onSuccess();
+      if (onSuccess) onSuccess(importedProject);
       else if (onClose) onClose();
     } catch (err) {
       if (createdNewProject && projectId) {
@@ -163,7 +219,16 @@ export default function GitHubImport({
               id="github-url-input"
               placeholder="https://github.com/organization/repository"
               value={urlValue}
-              onChange={(e) => setUrlValue(e.target.value)}
+              onChange={(e) => {
+                setUrlValue(e.target.value);
+                if (errorMsg) setErrorMsg("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleImportUrl();
+                }
+              }}
               className="w-full bg-transparent outline-none text-xs text-[var(--ps-ink)] placeholder:text-[var(--ps-ink-muted)] ps-mono"
             />
             {urlValue && (
@@ -186,7 +251,7 @@ export default function GitHubImport({
           <button
             type="button"
             onClick={handleImportUrl}
-            disabled={uploading || !isValidUrl}
+            disabled={uploading || !trimmedUrl}
             id="url-import-btn"
             className="h-9 px-3.5 rounded-lg inline-flex items-center justify-center gap-1.5 text-xs font-semibold ps-btn-contrast cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
           >

@@ -196,7 +196,7 @@ function ProjectQualityCardComponent({
                     className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[var(--ps-surface-2)] cursor-pointer text-[var(--ps-cobalt)]"
                   >
                     <Sparkles size={13} />
-                    <span>Analyze with AI</span>
+                    <span>Ask COV AI Diagnostics</span>
                   </button>
 
                   <div className="my-1 border-t border-[var(--ps-line)]" />

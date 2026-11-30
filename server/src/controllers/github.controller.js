@@ -10,6 +10,7 @@ import { resolveProjectRoot } from "../utils/projectRootResolver.js";
 import { clearProjectTreeCache } from "../services/project.service.js";
 import * as projectAccessModule from "../services/projectAccess.service.js";
 import { clearPortfolioCache } from "../services/portfolioDashboard.service.js";
+import { emitPortfolioProjectUpdated } from "../realtime/portfolioSocket.emitter.js";
 
 async function finalizeGitHubImportSnapshot({ projectId, ownerId, cloneResult, repoUrl }) {
   const existing = await prisma.projectSnapshot.findFirst({
@@ -108,13 +109,13 @@ export const cloneGitHubRepositoryByUrl = async (req, res) => {
       });
     }
 
-    const match = url.match(/github\.com\/([^/]+)\/([^/]+)/);
+    const match = url.match(/^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i);
     if (!match) {
-      return res.status(400).json({ message: "Invalid GitHub URL format." });
+      return res.status(400).json({ message: "Invalid GitHub repository URL." });
     }
 
     const owner = match[1];
-    const repo = match[2].replace(".git", "");
+    const repo = match[2].replace(/\.git$/i, "");
 
     // For GitHub sessions only, probe private repo status using acting user's token
     if (req.user?.id && req.user?.authProvider === "github") {
@@ -210,11 +211,25 @@ export const cloneGitHubRepositoryByUrl = async (req, res) => {
       }
     }
 
+    if (req.user?.id) {
+      clearPortfolioCache(req.user.id);
+      emitPortfolioProjectUpdated({
+        projectId,
+        userId: req.user.id,
+        lifecycleStatus: "NOT_STARTED",
+        action: "IMPORTED",
+      });
+    }
+
     if (!reused) {
       // Build CFG in background
-      buildCfgForSnapshot(snapshot.id).catch((err) => {
-        console.error("Error building CFG for GitHub URL import:", err);
-      });
+      buildCfgForSnapshot(snapshot.id)
+        .then(() => {
+          if (req.user?.id) clearPortfolioCache(req.user.id);
+        })
+        .catch((err) => {
+          console.error("Error building CFG for GitHub URL import:", err);
+        });
     }
 
     res.status(200).json({
@@ -226,12 +241,18 @@ export const cloneGitHubRepositoryByUrl = async (req, res) => {
     console.error("Error cloning GitHub repository by URL:", error);
     const errMsg = error.message || "";
     if (
+      errMsg.includes("Repository not found") ||
+      errMsg.includes("Invalid GitHub repository URL") ||
+      errMsg.includes("ambiguous argument 'HEAD'")
+    ) {
+      return res.status(400).json({ message: "Invalid GitHub repository URL." });
+    }
+    if (
       errMsg.includes("This Repository is private") ||
       errMsg.includes("Authentication failed") ||
       errMsg.includes("could not read Username") ||
       errMsg.includes("terminal prompts disabled") ||
       errMsg.includes("Access denied") ||
-      errMsg.includes("Repository not found") ||
       error.statusCode === 400 ||
       error.statusCode === 403 ||
       error.statusCode === 404
@@ -239,7 +260,7 @@ export const cloneGitHubRepositoryByUrl = async (req, res) => {
       return res.status(400).json({ message: "This Repository is private" });
     }
     const statusCode = error.statusCode || 500;
-    const message = error.message || "Error during repository cloning.";
+    const message = error.message || "Invalid GitHub repository URL.";
     res.status(statusCode).json({ message });
   }
 };
@@ -298,11 +319,21 @@ export const importGitHubRepository = async (req, res) => {
       repoUrl,
     });
 
+    clearPortfolioCache(userId);
+    emitPortfolioProjectUpdated({
+      projectId,
+      userId,
+      lifecycleStatus: "NOT_STARTED",
+      action: "IMPORTED",
+    });
+
     if (!reused) {
       // Build CFG in background
-      buildCfgForSnapshot(snapshot.id).catch((err) => {
-        console.error("Error building CFG for GitHub Repo import:", err);
-      });
+      buildCfgForSnapshot(snapshot.id)
+        .then(() => clearPortfolioCache(userId))
+        .catch((err) => {
+          console.error("Error building CFG for GitHub Repo import:", err);
+        });
     }
 
     res.status(200).json({

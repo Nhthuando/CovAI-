@@ -2437,10 +2437,20 @@ function LayoutInner() {
         {showImport && (
           <ImportLayout
             onClose={() => setShowImport(false)}
-            onSuccess={() => {
+            onSuccess={(importedProject) => {
               setShowImport(false);
               setShowCFG(false);
               openFloatingJobQueue({ domain: "import" });
+              queryClient.invalidateQueries({ queryKey: ["projects"] });
+              queryClient.invalidateQueries({ queryKey: ["projectsPortfolio"] });
+              if (importedProject?.id && importedProject.id !== projectId) {
+                const snapQuery = importedProject.snapshotId
+                  ? `&snapshotId=${importedProject.snapshotId}`
+                  : "";
+                navigate(
+                  `/main-editor?projectId=${importedProject.id}${snapQuery}&tab=overview`,
+                );
+              }
               setTimeout(
                 () => loadData(null, 3, 2500, { forceRefresh: true }),
                 1500,

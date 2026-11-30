@@ -1,6 +1,19 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Activity, Server, CheckCircle2, AlertTriangle } from "lucide-react";
 import { PillarBadge } from "../../unified/primitives/PillarBadge.jsx";
+
+function deduplicateFeedByProject(events = []) {
+  const seen = new Set();
+  const unique = [];
+  for (const evt of events) {
+    if (!evt) continue;
+    const key = evt.projectId || evt.projectName || evt.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(evt);
+  }
+  return unique;
+}
 
 export function PortfolioActivityAndInfraZone({
   activityFeed = [],
@@ -16,15 +29,22 @@ export function PortfolioActivityAndInfraZone({
   const isRedisConnected = Boolean(runnerInfrastructure?.isRedisConnected);
   const isQueueHealthy = isRedisConnected && activeWorkers > 0;
 
-  const filteredEvents = activityFeed.filter((evt) => {
-    if (filterType === "test") return evt.type === "TEST_EXECUTION";
-    if (filterType === "ai") return evt.type === "AI_GENERATION";
-    if (filterType === "failed") return evt.outcome === "FAILED";
-    return true;
-  });
+  const filteredEvents = useMemo(() => {
+    const matching = activityFeed.filter((evt) => {
+      if (filterType === "test") return evt.type === "TEST_EXECUTION";
+      if (filterType === "ai") return evt.type === "AI_GENERATION";
+      if (filterType === "failed") return evt.outcome === "FAILED";
+      return true;
+    });
+    return deduplicateFeedByProject(matching);
+  }, [activityFeed, filterType]);
 
-  const successCount = activityFeed.filter((e) => e.outcome === "SUCCESS").length;
-  const failCount = activityFeed.length - successCount;
+  const uniqueAllEvents = useMemo(
+    () => deduplicateFeedByProject(activityFeed),
+    [activityFeed],
+  );
+  const successCount = uniqueAllEvents.filter((e) => e.outcome === "SUCCESS").length;
+  const failCount = uniqueAllEvents.length - successCount;
 
   return (
     <section
@@ -202,14 +222,14 @@ export function PortfolioActivityAndInfraZone({
               </span>
             </div>
             <div className="h-1.5 w-full rounded-full bg-[var(--ps-surface-2)] overflow-hidden flex">
-              {activityFeed.length > 0 && (
+              {uniqueAllEvents.length > 0 && (
                 <>
                   <div
-                    style={{ width: `${(successCount / activityFeed.length) * 100}%` }}
+                    style={{ width: `${(successCount / uniqueAllEvents.length) * 100}%` }}
                     className="bg-[var(--ps-emerald)]"
                   />
                   <div
-                    style={{ width: `${(failCount / activityFeed.length) * 100}%` }}
+                    style={{ width: `${(failCount / uniqueAllEvents.length) * 100}%` }}
                     className="bg-[var(--ps-rose)]"
                   />
                 </>

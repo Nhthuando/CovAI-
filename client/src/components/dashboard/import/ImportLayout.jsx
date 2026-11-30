@@ -3,7 +3,6 @@ import { useState, useEffect, useCallback } from "react";
 import { X, CheckCircle2, ShieldCheck, Layers } from "lucide-react";
 import LocalUpload from "./LocalUpload";
 import GitHubImport from "./GitHubImport";
-import { ToastProvider } from "../ToastContext";
 import { getUserProfileApi } from "../../../services/project.service";
 import { useAuth } from "../../../hooks/useAuth";
 import CovaiLogo from "../../common/CovaiLogo";
@@ -59,15 +58,14 @@ export default function ImportLayout({ onClose, onSuccess }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  const handleImportSuccess = () => {
+  const handleImportSuccess = (importedProject) => {
     setShowSuccessOverlay(true);
     setTimeout(() => {
-      onSuccess?.();
-    }, 1200);
+      onSuccess?.(importedProject);
+    }, 600);
   };
 
   return createPortal(
-    <ToastProvider>
       <div
         role="dialog"
         aria-modal="true"
@@ -200,18 +198,16 @@ export default function ImportLayout({ onClose, onSuccess }) {
                   <CheckCircle2 size={22} strokeWidth={2.2} />
                 </div>
                 <h3 className="ps-display text-sm font-semibold text-[var(--ps-ink)]">
-                  Import queued
+                  Import complete
                 </h3>
                 <p className="text-xs text-[var(--ps-ink-secondary)] mt-1 leading-relaxed">
-                  Indexing codebase structure and redirecting to your
-                  workspace...
+                  Updating your project directory...
                 </p>
               </div>
             </div>
           )}
         </div>
-      </div>
-    </ToastProvider>,
+      </div>,
     document.body,
   );
 }

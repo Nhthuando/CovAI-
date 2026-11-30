@@ -506,7 +506,12 @@ export function filterAndSortPortfolioProjects(
 
     if (sortBy === "health-desc") {
       if (bFav !== aFav) return bFav - aFav;
-      return (b.healthScore ?? -1) - (a.healthScore ?? -1);
+      const healthDiff = (b.healthScore ?? -1) - (a.healthScore ?? -1);
+      if (healthDiff !== 0) return healthDiff;
+      return (
+        new Date(b.createdAt || b.updatedAt || 0) -
+        new Date(a.createdAt || a.updatedAt || 0)
+      );
     }
     if (sortBy === "health-asc") {
       return (a.healthScore ?? 0) - (b.healthScore ?? 0);

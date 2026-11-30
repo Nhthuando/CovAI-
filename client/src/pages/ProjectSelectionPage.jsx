@@ -12,12 +12,17 @@ import {
 import CovaiLogo from "../components/common/CovaiLogo";
 import SpotlightTourOverlay from "../components/dashboard/guidance/SpotlightTourOverlay";
 import { deleteProjectApi, invalidateFileContentCache } from "../services/project.service";
-import { updateProjectLifecycleStatusApi } from "../services/portfolio.service";
+import {
+  getPortfolioOverviewApi,
+  updateProjectLifecycleStatusApi,
+} from "../services/portfolio.service";
 import {
   applyProjectPatchToPortfolioCache,
   applyProjectPatchToProjectsList,
   removeProjectFromPortfolioCache,
   removeProjectFromProjectsList,
+  upsertProjectIntoPortfolioCache,
+  upsertProjectIntoProjectsList,
 } from "../services/portfolioDashboard/portfolioLifecycleCache";
 import ImportLayout from "../components/dashboard/import/ImportLayout";
 import { useAuth } from "../hooks/useAuth";
@@ -71,6 +76,7 @@ export default function ProjectSelectionPage() {
   const [pendingAiSuggestion, setPendingAiSuggestion] = useState(null);
   const [portfolioProjects, setPortfolioProjects] = useState([]);
   const [aiTargetProjectId, setAiTargetProjectId] = useState(null);
+  const [lastImportedProject, setLastImportedProject] = useState(null);
 
   const activeAiProject = useMemo(() => {
     if (!portfolioProjects.length) return null;
@@ -365,6 +371,7 @@ export default function ProjectSelectionPage() {
             }
             onAskAi={handleAskAiPrompt}
             onProjectsLoaded={setPortfolioProjects}
+            lastImportedProject={lastImportedProject}
           />
         </main>
 
@@ -500,11 +507,35 @@ export default function ProjectSelectionPage() {
       {showImport && (
         <ImportLayout
           onClose={() => setShowImport(false)}
-          onSuccess={() => {
+          onSuccess={(importedProject) => {
             setShowImport(false);
+            if (importedProject?.id) {
+              queryClient.setQueryData(["projectsPortfolio", "live"], (old) =>
+                upsertProjectIntoPortfolioCache(old, importedProject),
+              );
+              queryClient.setQueriesData({ queryKey: ["projects"] }, (old) =>
+                upsertProjectIntoProjectsList(old, importedProject),
+              );
+              setLastImportedProject({
+                ...importedProject,
+                importedAt: Date.now(),
+              });
+            }
             queryClient.invalidateQueries({ queryKey: ["projects", userId] });
             queryClient.invalidateQueries({ queryKey: ["projects"] });
             queryClient.invalidateQueries({ queryKey: ["projectsPortfolio"] });
+            getPortfolioOverviewApi({ refresh: true })
+              .then((freshData) => {
+                if (freshData) {
+                  queryClient.setQueryData(
+                    ["projectsPortfolio", "live"],
+                    freshData,
+                  );
+                }
+              })
+              .catch((err) => {
+                console.warn("[ProjectSelectionPage] Portfolio refresh failed:", err);
+              });
           }}
         />
       )}

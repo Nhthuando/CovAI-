@@ -254,14 +254,15 @@ export async function buildPortfolioOverview({
   }
 
   const flightKey = db === prisma ? userId : `${userId}:custom`;
-  let buildPromise = db === prisma ? inFlightPortfolioBuilds.get(flightKey) : null;
+  let buildPromise =
+    db === prisma && !bypassCache ? inFlightPortfolioBuilds.get(flightKey) : null;
   if (!buildPromise) {
     buildPromise = executeBuildPortfolioOverview({
       userId,
       db,
       knownFingerprint: verifiedFp,
     }).finally(() => {
-      if (db === prisma) {
+      if (db === prisma && inFlightPortfolioBuilds.get(flightKey) === buildPromise) {
         inFlightPortfolioBuilds.delete(flightKey);
       }
     });
@@ -1198,7 +1199,7 @@ async function executeBuildPortfolioOverview({
   const projectNameMap = new Map(rawProjects.map((p) => [snapshotMap.get(p.id), p.name]));
   const projectIdMap = new Map(rawProjects.map((p) => [snapshotMap.get(p.id), p.id]));
 
-  const activityFeed = (recentRunsFeed || []).slice(0, 25).map((r) => {
+  const activityFeed = (recentRunsFeed || []).slice(0, 50).map((r) => {
     const projName = projectNameMap.get(r.snapshotId) || "Workspace";
     const projId = projectIdMap.get(r.snapshotId) || null;
     const pillar = getPillarForRunType(r.type);

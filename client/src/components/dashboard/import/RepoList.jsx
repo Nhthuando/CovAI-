@@ -92,7 +92,23 @@ function RepoItem({ repo, onClose, onSuccess, showToast }) {
         }
       }
 
-      await importGithubRepoApi(projectId, repo.owner, repo.name);
+      const importRes = await importGithubRepoApi(projectId, repo.owner, repo.name);
+      const nowIso = new Date().toISOString();
+      const importedProject = {
+        id: projectId,
+        name: repo.name,
+        repoUrl: `https://github.com/${repo.owner}/${repo.name}`,
+        defaultBranch: importRes?.defaultBranch || "main",
+        branch: importRes?.defaultBranch || "main",
+        snapshotId: importRes?.snapshotId || null,
+        activeSnapshotId: importRes?.snapshotId || null,
+        latestSnapshotId: importRes?.snapshotId || null,
+        lifecycleStatus: "NOT_STARTED",
+        currentUserRole: "OWNER",
+        canManageLifecycle: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
 
       showToast({
         type: "info",
@@ -100,7 +116,7 @@ function RepoItem({ repo, onClose, onSuccess, showToast }) {
         message: `"${repo.name}" is being imported. Track progress in Job Queue.`,
       });
 
-      if (onSuccess) onSuccess();
+      if (onSuccess) onSuccess(importedProject);
       else if (onClose) onClose();
     } catch (err) {
       if (createdNewProject && projectId) {

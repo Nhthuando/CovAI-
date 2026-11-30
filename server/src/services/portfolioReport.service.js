@@ -669,7 +669,7 @@ export function formatPortfolioReportCsv(dto) {
     p.lifecycleStatus,
     p.kpiScope,
     p.healthScore !== null && p.healthScore !== undefined ? p.healthScore : "N/A",
-    p.grade || "—",
+    p.grade && p.grade !== "—" ? p.grade : "N/A",
     p.gateStatus,
     p.unifiedCoveragePct !== null && p.unifiedCoveragePct !== undefined
       ? p.unifiedCoveragePct
@@ -684,7 +684,7 @@ export function formatPortfolioReportCsv(dto) {
     Number((Number(p.autoDurationMs || 0) / 1000).toFixed(1)),
     p.estimatedManualHours,
     p.estimatedHoursSaved,
-    p.speedupStr || "—",
+    p.speedupStr && p.speedupStr !== "—" ? p.speedupStr : "N/A",
     p.aiGeneratedTests,
     p.aiRepairedTests,
     p.uncoveredGaps,

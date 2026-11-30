@@ -2886,7 +2886,7 @@ export default function AIPanel({
   // Watch for external suggest trigger (e.g. from Coverage table, Integration AI Fix, or Editor)
   useEffect(() => {
     if (!pendingAiSuggestion) return;
-    if (isRestoring || isLoadingSession || isTyping) return;
+    if (isRestoring || isLoadingSession || isTyping || sendRef.current || revisionRef.current) return;
     const {
       filePath,
       isBulk,

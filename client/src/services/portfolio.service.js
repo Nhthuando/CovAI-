@@ -45,6 +45,7 @@ export async function getPortfolioOverviewApi(params = {}) {
   const qs = query.toString() ? `?${query.toString()}` : '';
   const res = await editorAwareFetch(`${BASE_URL}/portfolio/overview${qs}`, {
     headers: getAuthHeaders(),
+    cache: "no-store",
   });
   return handleResponse(res);
 }
