@@ -3,6 +3,7 @@ import os from "os";
 import path from "path";
 import { afterEach, describe, expect, it } from "@jest/globals";
 import { parseJavaScriptCode, parseJavaScriptFile } from "./babelParser.service.js";
+import { extractFunctions } from "./functionExtraction.service.js";
 
 const files = [];
 afterEach(() => files.splice(0).forEach((filePath) => fs.rmSync(filePath, { force: true })));
@@ -28,5 +29,27 @@ describe("Babel parser service", () => {
     expect(parseJavaScriptFile(filePath)).toMatchObject({ success: true });
     expect(parseJavaScriptFile(`${filePath}.missing`)).toMatchObject({ success: false, ast: null });
     expect(parseJavaScriptFile(null)).toMatchObject({ success: false, ast: null });
+  });
+
+  it("TC_AST_06: recovers partial AST when allowRecoveredAst is enabled on broken lines", () => {
+    const code = `function validFn() { return 1; }\nconst broken = ;`;
+    const strictResult = parseJavaScriptCode(code);
+    expect(strictResult.success).toBe(false);
+    expect(strictResult.ast).toBeNull();
+
+    const recoveredResult = parseJavaScriptCode(code, { allowRecoveredAst: true });
+    expect(recoveredResult.success).toBe(true);
+    expect(recoveredResult.ast).toBeTruthy();
+    expect(Array.isArray(recoveredResult.ast.errors)).toBe(true);
+    expect(recoveredResult.ast.errors.length).toBeGreaterThan(0);
+
+    const funcs = extractFunctions(recoveredResult.ast, "partial.js");
+    expect(funcs).toHaveLength(1);
+    expect(funcs[0]).toMatchObject({
+      name: "validFn",
+      filePath: "partial.js",
+      startLine: 1,
+      endLine: 1,
+    });
   });
 });

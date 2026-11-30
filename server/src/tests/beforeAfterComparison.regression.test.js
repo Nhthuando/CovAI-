@@ -18,7 +18,8 @@ jest.unstable_mockModule("../config/prisma.js", () => ({ default: prismaMock }))
 jest.unstable_mockModule("../services/queue.service.js", () => ({
     jobQueue: { add: jest.fn(), close: jest.fn(), on: jest.fn() },
     addJobToQueue: jest.fn(),
-    addSupertestCoveragePipeline: jest.fn()
+    addSupertestCoveragePipeline: jest.fn(),
+    getQueueRuntimeTelemetry: jest.fn(() => ({}))
 }));
 
 const {
@@ -380,8 +381,8 @@ describe("COVAI Phase 4 — Before/After Comparison & Quality Analysis Regressio
 
         prismaMock.project.findUnique.mockResolvedValue({ id: "proj-1", ownerId: "user-1" });
         prismaMock.projectSnapshot.findUnique
-            .mockResolvedValueOnce({ id: "snap-a", storagePath: tempDirA, rootDir: tempDirA })
-            .mockResolvedValueOnce({ id: "snap-b", storagePath: tempDirB, rootDir: tempDirB });
+            .mockResolvedValueOnce({ id: "snap-a", projectId: "proj-1", storagePath: tempDirA, rootDir: tempDirA })
+            .mockResolvedValueOnce({ id: "snap-b", projectId: "proj-1", storagePath: tempDirB, rootDir: tempDirB });
 
         const diffResult = await getSourceFileDiffService({
             projectId: "proj-1",

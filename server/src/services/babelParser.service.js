@@ -20,6 +20,43 @@ export const getParserPlugins = (isJsx = true) => [
 
 const safeError = (error, fallback) => String(error?.message || fallback).replace(/[A-Za-z]:\\[^\n]+/g, "source file").slice(0, 300);
 
+const MAX_RECOVERY_PASSES = 10;
+
+const parseWithLineRecovery = (codeString, parseOpts, primaryPlugins, fallbackPlugins) => {
+  const lines = String(codeString || "").split(/\r?\n/);
+  const blankedLines = new Set();
+  const recoveredErrors = [];
+
+  for (let pass = 0; pass < MAX_RECOVERY_PASSES; pass += 1) {
+    const candidate = lines.join("\n");
+    let passError = null;
+
+    for (const plugins of [primaryPlugins, fallbackPlugins]) {
+      try {
+        const ast = parse(candidate, parseOpts(plugins));
+        if (ast?.program?.body?.length > 0 || lines.some((l) => l.trim().length > 0)) {
+          ast.errors = [...(ast.errors || []), ...recoveredErrors];
+          return { success: true, ast };
+        }
+      } catch (err) {
+        if (!passError) passError = err;
+      }
+    }
+
+    const errLine = Number(passError?.loc?.line);
+    const lineIdx = Number.isInteger(errLine) ? errLine - 1 : -1;
+    if (lineIdx < 0 || lineIdx >= lines.length || blankedLines.has(lineIdx)) {
+      break;
+    }
+
+    recoveredErrors.push(passError);
+    blankedLines.add(lineIdx);
+    lines[lineIdx] = "";
+  }
+
+  return null;
+};
+
 export const parseJavaScriptCode = (codeString, options = {}) => {
   const filePath = typeof options === "string" ? options : (options?.filePath || "");
   const isExplicitJsx = /\.[jt]sx$/i.test(filePath);
@@ -52,6 +89,17 @@ export const parseJavaScriptCode = (codeString, options = {}) => {
       }
       return { success: true, ast };
     } catch (_) {
+      if (options?.allowRecoveredAst) {
+        const recovered = parseWithLineRecovery(
+          codeString,
+          parseOpts,
+          primaryPlugins,
+          fallbackPlugins,
+        );
+        if (recovered) {
+          return recovered;
+        }
+      }
       return { success: false, ast: null, error: safeError(primaryError, "Unable to parse source") };
     }
   }

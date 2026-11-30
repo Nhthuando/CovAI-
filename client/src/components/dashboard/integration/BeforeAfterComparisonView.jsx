@@ -158,7 +158,10 @@ export default function BeforeAfterComparisonView({
         .then((res) => {
           if (res.success && res.data?.timeline) {
             const trs = res.data.timeline.filter(
-              (t) => t.opType === "RUN_TESTS" && t.status !== "RUNNING"
+              (t) =>
+                t.entityType === "TEST_RUN" &&
+                t.opType === "RUN_TESTS" &&
+                t.status !== "RUNNING"
             );
             setBaselineRuns(trs);
           }
@@ -174,7 +177,10 @@ export default function BeforeAfterComparisonView({
         .then((res) => {
           if (res.success && res.data?.timeline) {
             const trs = res.data.timeline.filter(
-              (t) => t.opType === "RUN_TESTS" && t.status !== "RUNNING"
+              (t) =>
+                t.entityType === "TEST_RUN" &&
+                t.opType === "RUN_TESTS" &&
+                t.status !== "RUNNING"
             );
             setCurrentRuns(trs);
           }

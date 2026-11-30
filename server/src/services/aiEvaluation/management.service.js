@@ -948,6 +948,27 @@ export async function requestBenchmarkProposal(db, projectId, userId, versionId,
     if (version.status !== 'DRAFT' || !version.definition.judge.generationConsent) {
         fail('PROPOSAL_CONSENT_REQUIRED', 'Save a draft with benchmark-generation consent before requesting a proposal');
     }
+    const sourceIds = Array.isArray(version.definition?.sourceIds) ? version.definition.sourceIds : [];
+    if (!sourceIds.length) {
+        fail('SOURCE_REQUIRED', 'At least one READY business document is required to generate scenarios');
+    }
+    if (typeof db?.aiEvaluationSource?.findMany === 'function') {
+        const readySources = await db.aiEvaluationSource.findMany({
+            where: { id: { in: sourceIds }, projectId, status: 'READY' },
+            select: { id: true, name: true, content: true },
+        });
+        if (!readySources.length) {
+            fail('SOURCE_REQUIRED', 'At least one READY business document is required to generate scenarios');
+        }
+        const compactSources = readySources.map(({ id, name, content }) => ({
+            id,
+            name: name || id,
+            content: String(content || '').slice(0, 40000),
+        }));
+        if (JSON.stringify(compactSources).length > 180000) {
+            fail('JUDGE_INPUT_TOO_LARGE', 'Select fewer sources or shorten the evaluation documents');
+        }
+    }
     if (userId && !readEvaluatorFallbackConfig()) {
         const estimate = estimateProposalAiQuota();
         const quota = await getRemainingAiQuota(db, userId);

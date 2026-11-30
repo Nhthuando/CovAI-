@@ -15,7 +15,8 @@ jest.unstable_mockModule("../config/prisma.js", () => ({ default: prismaMock }))
 jest.unstable_mockModule("../services/queue.service.js", () => ({
     jobQueue: { add: jest.fn(), close: jest.fn(), on: jest.fn() },
     addJobToQueue: jest.fn(),
-    addSupertestCoveragePipeline: jest.fn()
+    addSupertestCoveragePipeline: jest.fn(),
+    getQueueRuntimeTelemetry: jest.fn(() => ({}))
 }));
 
 const {

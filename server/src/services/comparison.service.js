@@ -444,6 +444,9 @@ export async function getSourceFileDiffService({
     ]);
 
     if (!snapA || !snapB) throw new ServiceError("Snapshots not found", 404);
+    if (snapA.projectId !== projectId || snapB.projectId !== projectId) {
+        throw new ServiceError("Snapshot does not belong to the requested project", 403);
+    }
 
     let oldContent = "";
     let newContent = "";
@@ -456,7 +459,10 @@ export async function getSourceFileDiffService({
             oldContent = fs.readFileSync(resolvedA, "utf8");
             existsA = true;
         }
-    } catch (_) {}
+    } catch (err) {
+        if (err instanceof ServiceError && err.statusCode === 400) throw err;
+        console.warn("[getSourceFileDiffService] Failed to read baseline snapshot file:", err?.message || err);
+    }
 
     try {
         const resolvedB = resolveSnapshotFile(snapB, filePath);
@@ -464,7 +470,10 @@ export async function getSourceFileDiffService({
             newContent = fs.readFileSync(resolvedB, "utf8");
             existsB = true;
         }
-    } catch (_) {}
+    } catch (err) {
+        if (err instanceof ServiceError && err.statusCode === 400) throw err;
+        console.warn("[getSourceFileDiffService] Failed to read current snapshot file:", err?.message || err);
+    }
 
     if (!existsA && !existsB) {
         throw new ServiceError(`File '${filePath}' not found in either snapshot`, 404);
@@ -1192,23 +1201,31 @@ export async function getBeforeAfterComparisonService({
     }
 
     // Fallback to database ProjectStructureAnalysis if endpoints not found
+    const extractEndpointsFromPsa = (rawJson) => {
+        if (!rawJson) return [];
+        try {
+            const parsed = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
+            if (Array.isArray(parsed?.endpoints) && parsed.endpoints.length > 0) return parsed.endpoints;
+            if (Array.isArray(parsed?.routes) && parsed.routes.length > 0) return parsed.routes;
+            if (Array.isArray(parsed?.integrationScan?.discoveredEndpoints) && parsed.integrationScan.discoveredEndpoints.length > 0) {
+                return parsed.integrationScan.discoveredEndpoints;
+            }
+            if (Array.isArray(parsed?.discoveredEndpoints) && parsed.discoveredEndpoints.length > 0) {
+                return parsed.discoveredEndpoints;
+            }
+        } catch (err) {
+            console.warn("[getBeforeAfterComparisonService] Failed to parse ProjectStructureAnalysis.resultJson:", err?.message || err);
+        }
+        return [];
+    };
+
     if (endpointsA.length === 0 && snapA) {
         const psaA = await prisma.projectStructureAnalysis.findUnique({ where: { snapshotId: snapA.id } });
-        if (psaA?.resultJson) {
-            try {
-                const parsed = JSON.parse(psaA.resultJson);
-                endpointsA = parsed.endpoints || parsed.routes || [];
-            } catch (_) {}
-        }
+        endpointsA = extractEndpointsFromPsa(psaA?.resultJson);
     }
     if (endpointsB.length === 0 && snapB) {
         const psaB = await prisma.projectStructureAnalysis.findUnique({ where: { snapshotId: snapB.id } });
-        if (psaB?.resultJson) {
-            try {
-                const parsed = JSON.parse(psaB.resultJson);
-                endpointsB = parsed.endpoints || parsed.routes || [];
-            } catch (_) {}
-        }
+        endpointsB = extractEndpointsFromPsa(psaB?.resultJson);
     }
 
     const testDiff = compareTestSuites(testsA, testsB);
@@ -1244,8 +1261,22 @@ export async function getBeforeAfterComparisonService({
     let runtimeDiff = null;
 
     if (baselineRunId && currentRunId) {
+        const expectedSnapIds = new Set([snapAId, snapBId].filter(Boolean));
+        const isRunOwnedByProject = (run) => {
+            if (!run) return false;
+            if (run.snapshot?.projectId && run.snapshot.projectId !== projectId) return false;
+            if (run.snapshotId && !expectedSnapIds.has(run.snapshotId) && run.snapshot?.projectId !== projectId) {
+                return false;
+            }
+            return true;
+        };
+
         if (baselineRunId === currentRunId) {
-            const run = await prisma.testRun.findUnique({ where: { id: baselineRunId }, include: { scenarios: true } });
+            const rawRun = await prisma.testRun.findUnique({
+                where: { id: baselineRunId },
+                include: { scenarios: true, snapshot: { select: { projectId: true } } }
+            });
+            const run = isRunOwnedByProject(rawRun) ? rawRun : null;
             runtimeDiff = {
                 comparisonAvailable: false,
                 isSameRun: true,
@@ -1258,10 +1289,18 @@ export async function getBeforeAfterComparisonService({
                 currentRunId: currentRunId
             };
         } else {
-            const [runA, runB] = await Promise.all([
-                prisma.testRun.findUnique({ where: { id: baselineRunId }, include: { scenarios: true } }),
-                prisma.testRun.findUnique({ where: { id: currentRunId }, include: { scenarios: true } })
+            const [rawRunA, rawRunB] = await Promise.all([
+                prisma.testRun.findUnique({
+                    where: { id: baselineRunId },
+                    include: { scenarios: true, snapshot: { select: { projectId: true } } }
+                }),
+                prisma.testRun.findUnique({
+                    where: { id: currentRunId },
+                    include: { scenarios: true, snapshot: { select: { projectId: true } } }
+                })
             ]);
+            const runA = isRunOwnedByProject(rawRunA) ? rawRunA : null;
+            const runB = isRunOwnedByProject(rawRunB) ? rawRunB : null;
             if (runA && runB) {
                 runtimeDiff = compareTestRuns(runA, runB);
             } else {

@@ -524,9 +524,11 @@ export function compareTestRuns(previousRun, currentRun, options = {}) {
     const transitionsList = [];
     const isCurrentRunAborted = ["CANCELED", "CANCELLED", "ABORTED"].includes((currentRun.status || "").toUpperCase());
     const isCurrentRunFailed = (currentRun.status || "").toUpperCase() === "FAILED";
-    const isPartialExecution = currentRun.executionMode === "partial" ||
-                               currentRun.executionMode === "remaining" ||
-                               (currentRun.scenarios?.length || 0) < (previousRun.scenarios?.length || 0);
+    const isExplicitPartial = currentRun.executionMode === "partial" ||
+                              currentRun.executionMode === "remaining";
+    const hasFewerScenarios = (currentRun.scenarios?.length || 0) < (previousRun.scenarios?.length || 0);
+
+    const UNEXECUTED_STATUSES = ["PENDING", "SKIPPED", "UNEXECUTED", "CANCELLED", "CANCELED", "RUNNING", "NOT_RUN"];
 
     for (const [key, currSc] of currScenarios.entries()) {
         const prevSc = prevScenarios.get(key);
@@ -548,7 +550,7 @@ export function compareTestRuns(previousRun, currentRun, options = {}) {
             failureCategory: currSc.failureCategory || null
         };
 
-        const isUnexecuted = ["PENDING", "SKIPPED", "UNEXECUTED", "CANCELLED", "CANCELED", "RUNNING", "NOT_RUN"].includes(currStatus);
+        const isUnexecuted = UNEXECUTED_STATUSES.includes(currStatus);
 
         if (isUnexecuted) {
             const unexecutedItem = {
@@ -593,6 +595,15 @@ export function compareTestRuns(previousRun, currentRun, options = {}) {
             } else if (prevStatus === "FAILED" && currStatus === "FAILED") {
                 matrix.failToFail.push({ ...currSc, testName: key });
                 transitionType = "STABLE_FAIL";
+            } else if (UNEXECUTED_STATUSES.includes(prevStatus)) {
+                matrix.newTests.push({ ...currSc, testName: key });
+                transitionType = "NEW_EXECUTION";
+            } else if (currStatus === "FAILED") {
+                matrix.failToFail.push({ ...currSc, testName: key });
+                transitionType = "STABLE_FAIL";
+            } else if (currStatus === "PASSED") {
+                matrix.passToPass.push({ ...currSc, testName: key });
+                transitionType = "STABLE_PASS";
             }
 
             transitionsList.push({
@@ -606,8 +617,13 @@ export function compareTestRuns(previousRun, currentRun, options = {}) {
         if (!currScenarios.has(key)) {
             const prevStatus = (prevSc.status || "").toUpperCase();
             // Never classify an unexecuted scenario as removed unless genuine deletion is verified
-            const isGenuineRemoval = options.isGenuineRemoval === true ||
-                (options.activeScenarios && !options.activeScenarios.has(key) && !isCurrentRunAborted && !isPartialExecution && !isCurrentRunFailed);
+            const removedFromSuite = Boolean(options.activeScenarios && !options.activeScenarios.has(key));
+            const isGenuineRemoval =
+                !isCurrentRunAborted &&
+                !isCurrentRunFailed &&
+                !isExplicitPartial &&
+                (options.isGenuineRemoval === true || removedFromSuite);
+            const isPartialExecution = isExplicitPartial || (!isGenuineRemoval && hasFewerScenarios);
 
             if (!isGenuineRemoval || isCurrentRunAborted || isPartialExecution || isCurrentRunFailed) {
                 let unexecutedReason = "Scenario omitted from current execution run";
@@ -662,7 +678,7 @@ export function compareTestRuns(previousRun, currentRun, options = {}) {
     const coverageDelta = coverageComparable ? parseFloat((currCov - prevCov).toFixed(2)) : null;
 
     const durationDiffMs = (currentRun.durationMs || 0) - (previousRun.durationMs || 0);
-    const totalExecuted = matrix.passToPass.length + matrix.failToFail.length + matrix.passToFail.length + matrix.failToPass.length;
+    const totalExecuted = matrix.passToPass.length + matrix.failToFail.length + matrix.passToFail.length + matrix.failToPass.length + matrix.newTests.length;
 
     return {
         comparisonAvailable: true,
@@ -717,13 +733,29 @@ export function archiveVersionArtifact(rootDir, jobId, type, data) {
     }
     return writeVersionArtifact(rootDir,jobId,type,data);
 }
+function isSafeVersionArtifactId(jobId) {
+    return typeof jobId === "string"
+        && jobId.trim().length > 0
+        && !jobId.includes("/")
+        && !jobId.includes("\\")
+        && !jobId.includes("..")
+        && !jobId.includes("\0");
+}
+
+function resolveVersionArtifactPath(rootDir, jobId) {
+    if (!rootDir || !isSafeVersionArtifactId(jobId)) return null;
+    const versionsDir = path.resolve(rootDir, ".covai-temp", "versions");
+    const filePath = path.resolve(versionsDir, `${jobId}.json`);
+    if (!filePath.startsWith(versionsDir + path.sep)) return null;
+    return { versionsDir, filePath };
+}
+
 function writeVersionArtifact(rootDir, jobId, type, data) {
-    if (!rootDir || !jobId) return false;
+    const resolved = resolveVersionArtifactPath(rootDir, jobId);
+    if (!resolved) return false;
     try {
-        const versionsDir = path.join(rootDir, ".covai-temp", "versions");
-        fs.mkdirSync(versionsDir, { recursive: true });
-        const filePath = path.join(versionsDir, `${jobId}.json`);
-        fs.writeFileSync(filePath, JSON.stringify({ jobId, type, timestamp: new Date().toISOString(), data }), "utf8");
+        fs.mkdirSync(resolved.versionsDir, { recursive: true });
+        fs.writeFileSync(resolved.filePath, JSON.stringify({ jobId, type, timestamp: new Date().toISOString(), data }), "utf8");
         return true;
     } catch (e) {
         console.warn(`[archiveVersionArtifact] Failed to archive version for job ${jobId}:`, e.message);
@@ -735,13 +767,15 @@ function writeVersionArtifact(rootDir, jobId, type, data) {
  * Retrieves an archived version artifact from local disk.
  */
 export function getArchivedVersionArtifact(rootDir, jobId) {
-    if (!rootDir || !jobId) return null;
+    const resolved = resolveVersionArtifactPath(rootDir, jobId);
+    if (!resolved) return null;
     try {
-        const filePath = path.join(rootDir, ".covai-temp", "versions", `${jobId}.json`);
-        if (fs.existsSync(filePath)) {
-            return JSON.parse(fs.readFileSync(filePath, "utf8"));
+        if (fs.existsSync(resolved.filePath)) {
+            return JSON.parse(fs.readFileSync(resolved.filePath, "utf8"));
         }
-    } catch (_) {}
+    } catch (e) {
+        console.warn(`[getArchivedVersionArtifact] Failed to read artifact for job ${jobId}:`, e.message);
+    }
     return null;
 }
 
@@ -1039,6 +1073,9 @@ export const getHistoricalWorkspaceVersionService = async (snapshotId, targetId,
     if (!snapshotId || !targetId) {
         throw new ServiceError("snapshotId and targetId are required", 400);
     }
+    if (!isSafeVersionArtifactId(targetId)) {
+        throw new ServiceError("Invalid versionId", 400);
+    }
 
     const snapshot = await prisma.projectSnapshot.findUnique({
         where: { id: snapshotId },
@@ -1055,6 +1092,9 @@ export const getHistoricalWorkspaceVersionService = async (snapshotId, targetId,
             include: { scenarios: true, testFiles: true }
         });
         if (testRun) {
+            if (testRun.snapshotId && testRun.snapshotId !== snapshotId) {
+                throw new ServiceError("Version record does not belong to the requested snapshot", 403);
+            }
             return {
                 type: "RUN_TESTS",
                 targetId,
@@ -1087,6 +1127,9 @@ export const getHistoricalWorkspaceVersionService = async (snapshotId, targetId,
     });
 
     if (job) {
+        if (job.snapshotId && job.snapshotId !== snapshotId) {
+            throw new ServiceError("Version record does not belong to the requested snapshot", 403);
+        }
         let parsedData = null;
         if (job.resultJson) {
             try {
@@ -1160,6 +1203,9 @@ export const getHistoricalWorkspaceVersionService = async (snapshotId, targetId,
         include: { scenarios: true, testFiles: true }
     });
     if (testRun) {
+        if (testRun.snapshotId && testRun.snapshotId !== snapshotId) {
+            throw new ServiceError("Version record does not belong to the requested snapshot", 403);
+        }
         return {
             type: "RUN_TESTS",
             targetId,
