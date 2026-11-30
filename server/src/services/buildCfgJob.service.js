@@ -5,7 +5,9 @@ import {
   markJobSuccess,
   markJobFailed,
   createPerformanceAnalysisJob,
+  updateJobProgress,
 } from "./job.service.js";
+import { registerJobAbortController, unregisterJobAbortController, isJobCanceled } from "./jobCancellation.service.js";
 
 export async function processBuildCfgJob(job) {
   // If job is just an ID (string), we treat it as an object for compatibility
@@ -55,6 +57,9 @@ export async function processBuildCfgJob(job) {
     throw new Error(`Missing snapshotId for job ${jobId}`);
   }
 
+  const abortController = new AbortController();
+  registerJobAbortController(jobId, abortController);
+
   try {
     try {
       await markJobRunning(jobId);
@@ -62,7 +67,8 @@ export async function processBuildCfgJob(job) {
       if (
           error.message === "Job not found" ||
           error.message === "Only queued jobs can start" ||
-          error.message === "Cannot start a canceled job"
+          error.message === "Cannot start a canceled job" ||
+          error.message === "Cannot start a paused job"
       ) {
           console.log(`[BuildCfgJob ${jobId}] Skipped because Job does not exist or cannot start.`);
           return;
@@ -70,7 +76,21 @@ export async function processBuildCfgJob(job) {
       throw error;
     }
 
-    const result = await buildCfgForSnapshot(snapshotId);
+    await updateJobProgress(jobId, 5);
+    let progressWrites = Promise.resolve();
+    const result = await buildCfgForSnapshot(snapshotId, {
+      shouldStop: () => isJobCanceled(jobId, abortController.signal),
+      onProgress: (progress) => {
+        progressWrites = progressWrites
+          .then(() => updateJobProgress(jobId, 5 + (progress * 0.93)))
+          .catch((error) => {
+            console.warn(`[BuildCfgJob ${jobId}] Could not persist progress:`, error?.message || error);
+          });
+      },
+    });
+    if (isJobCanceled(jobId, abortController.signal)) return;
+    await progressWrites;
+    await updateJobProgress(jobId, 98);
     await markJobSuccess(jobId, result);
 
     const startPerformance = async () => {
@@ -88,8 +108,11 @@ export async function processBuildCfgJob(job) {
   } catch (error) {
     console.error(`Error processing job ${jobId}:`, error);
     // Only mark failed if we know it's a valid job
+    if (isJobCanceled(jobId, abortController.signal)) return;
     await markJobFailed(jobId, error).catch((e) =>
       console.error("Failed to mark job as failed:", e),
     );
+  } finally {
+    unregisterJobAbortController(jobId);
   }
 }

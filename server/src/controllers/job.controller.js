@@ -7,12 +7,14 @@ import { resolveProjectAccess, resolveJobAccess, withProjectGuard } from "../ser
 import { registerProjectStream } from "../services/projectStreamRegistry.service.js";
 import { scanArchiveBomb } from "../middlewares/upload.middleware.js";
 import { addJobToQueue } from "../services/queue.service.js";
-import { createSnapshotIngestJob, cleanupAllStaleJobs, cancelJob } from "../services/job.service.js";
+import { createSnapshotIngestJob, cleanupAllStaleJobs, cancelJob, pauseJob, resumeJob } from "../services/job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 
 const DEFAULT_JOB_ESTIMATES_MS = Object.freeze({
   INGEST: 45_000,
   ANALYSIS: 90_000,
+  BUILD_CFG: 120_000,
+  PERFORMANCE_ANALYSIS: 60_000,
   RUN_TESTS: 180_000,
   RUN_VITEST_TESTS: 180_000,
   SUPERTEST_COVERAGE: 150_000,
@@ -439,7 +441,7 @@ export const cancelJobController = async (req, res) => {
     });
     return res.status(200).json({
       success: true,
-      message: "Job was cancelled/paused successfully.",
+      message: "Job was canceled successfully.",
       job: canceled,
     });
   } catch (error) {
@@ -447,6 +449,44 @@ export const cancelJobController = async (req, res) => {
       return res.status(error.statusCode).json({ success: false, message: error.message });
     }
     return res.status(500).json({ success: false, message: error.message || "Error cancelling job." });
+  }
+};
+
+const mutateJobWithAccess = async ({ req, jobId, mutate, action }) => {
+  const userId = req.user?.id;
+  if (!userId) throw new ServiceError("Unauthorized.", 401);
+  const job = await prisma.job.findUnique({
+    where: { id: jobId },
+    select: { id: true, projectId: true, userId: true, status: true },
+  });
+  if (!job) throw new ServiceError("Job does not exist.", 404);
+  return withProjectGuard({ projectId: job.projectId, userId, capability: "tests.run" }, async (_tx, access) => {
+    if (access.role !== "OWNER" && job.userId !== userId) {
+      throw new ServiceError(`Only Owner can ${action} another member's job`, 403, "CAPABILITY_DENIED");
+    }
+    return mutate(jobId);
+  });
+};
+
+export const pauseJobController = async (req, res) => {
+  try {
+    const job = await mutateJobWithAccess({ req, jobId: req.params.jobId, mutate: pauseJob, action: "pause" });
+    return res.status(200).json({ success: true, message: "Job paused successfully.", job });
+  } catch (error) {
+    if (error instanceof ServiceError) return res.status(error.statusCode).json({ success: false, message: error.message });
+    console.error("[JobController] Pause job failed:", error);
+    return res.status(500).json({ success: false, message: error.message || "Error pausing job." });
+  }
+};
+
+export const resumeJobController = async (req, res) => {
+  try {
+    const job = await mutateJobWithAccess({ req, jobId: req.params.jobId, mutate: resumeJob, action: "resume" });
+    return res.status(200).json({ success: true, message: "Job resumed successfully.", job });
+  } catch (error) {
+    if (error instanceof ServiceError) return res.status(error.statusCode).json({ success: false, message: error.message });
+    console.error("[JobController] Resume job failed:", error);
+    return res.status(503).json({ success: false, message: error.message || "Unable to resume job." });
   }
 };
 
@@ -490,7 +530,7 @@ export const streamJobStatus = async (req, res) => {
         });
         if (!job) return close({error:'Job not found'});
         if (!ended) res.write(`data: ${JSON.stringify({status:job.status,progress:job.progress ?? 0,logs:job.logs || [],errorMessage:job.errorMessage})}\n\n`);
-        if (['SUCCESS','FAILED','CANCELED'].includes(job.status)) close();
+        if (['SUCCESS','FAILED','CANCELED','PAUSED'].includes(job.status)) close();
       });
     } catch (error) { close({type:'ACCESS_REVOKED',code:error.code || 'STREAM_FAILED'}); }
     finally { polling = false; }

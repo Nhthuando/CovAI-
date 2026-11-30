@@ -222,6 +222,13 @@ const JOB_STATUS_CONFIG = {
     border: "rgba(100, 116, 139, 0.25)",
     icon: Ban,
   },
+  PAUSED: {
+    label: "PAUSED",
+    color: "var(--color-warning)",
+    bg: "rgba(217, 119, 6, 0.12)",
+    border: "rgba(217, 119, 6, 0.25)",
+    icon: Clock,
+  },
 };
 
 const EVENT_TYPE_MAP = {
@@ -385,7 +392,7 @@ export default function JobQueue({ projectId }) {
 
   // Adjust polling speed according to active jobs
   useEffect(() => {
-    const hasActive = jobs.some((j) => ["QUEUED", "RUNNING"].includes(j.status));
+    const hasActive = jobs.some((j) => ["QUEUED", "RUNNING", "PAUSED"].includes(j.status));
     const interval = hasActive ? POLL_FAST : POLL_SLOW;
 
     clearInterval(intervalRef.current);
@@ -399,7 +406,7 @@ export default function JobQueue({ projectId }) {
 
   /* ── Derived Job & Activity Metrics ──────────────────────── */
   const activeJobs = useMemo(
-    () => jobs.filter((j) => ["QUEUED", "RUNNING"].includes(j.status)),
+    () => jobs.filter((j) => ["QUEUED", "RUNNING", "PAUSED"].includes(j.status)),
     [jobs],
   );
   const completedJobs = useMemo(

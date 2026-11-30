@@ -25,5 +25,5 @@ export const DIAGNOSTIC_CATEGORIES = Object.freeze({
 });
 
 export const SAFE_JOB_STATUSES = Object.freeze([
-    "QUEUED", "RUNNING", "SUCCESS", "FAILED", "CANCELED",
+    "QUEUED", "RUNNING", "PAUSED", "SUCCESS", "FAILED", "CANCELED",
 ]);

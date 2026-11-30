@@ -20,6 +20,7 @@ import {
     cleanupOrphanedChatbotRuntime,
 } from './chatbotRuntime.service.js';
 import { clearUnifiedDashboardCacheForProject } from '../unifiedQualityDashboard.service.js';
+import { createThrottledBusyNotifier, withAiBusyNotifier } from '../geminiPool.service.js';
 
 const controllers = new Map();
 const cleanups = new Map();
@@ -794,7 +795,26 @@ export async function processEvaluation(jobId, {
                     executionStatus: 'RUNNING',
                 }, ownerJob.userId);
             }
-            const results = await evaluateCase(testCase, definition, observations, refs.filter(Boolean), { signal: controller.signal, provider, quota: { db, userId: ownerJob.userId, key: `evaluation:${run.id}:${caseResult.id}` } });
+            const results = await withAiBusyNotifier(
+                createThrottledBusyNotifier(async event => {
+                    if (!ownerJob?.userId) return;
+                    emitEvaluationEvent('evaluation:progress', {
+                        projectId: run.projectId,
+                        runId: run.id,
+                        jobId,
+                        phase: 'JUDGING_SCENARIO',
+                        caseKey: testCase.caseKey,
+                        taskType: testCase.taskType,
+                        completed,
+                        total: run.cases.length,
+                        executionStatus: 'RUNNING',
+                        judgeNotice: event.message,
+                        judgeWaitingUntil: event.retryAt || null,
+                        judgeBusyType: event.type,
+                    }, ownerJob.userId);
+                }),
+                () => evaluateCase(testCase, definition, observations, refs.filter(Boolean), { signal: controller.signal, provider, quota: { db, userId: ownerJob.userId, key: `evaluation:${run.id}:${caseResult.id}` } }),
+            );
             await withRunWriteLock(() => serial(db, async tx => {
                 await tx.$queryRaw`SELECT id FROM "AiEvaluationRun" WHERE id = ${run.id} FOR UPDATE`;
                 const live = await tx.aiEvaluationRun.findUnique({ where: { id: run.id } });
@@ -819,6 +839,9 @@ export async function processEvaluation(jobId, {
                     total: run.cases.length,
                     progress: Math.round(completed / run.cases.length * 100),
                     executionStatus: 'RUNNING',
+                    judgeNotice: null,
+                    judgeWaitingUntil: null,
+                    judgeBusyType: null,
                 }, job.userId);
             }
         }
@@ -942,10 +965,23 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
             });
             if (!sources.length) throw new Error('Knowledge required');
             if (Array.isArray(version.definition.tools) && version.definition.tools.length > 0) {
-                const proposed = await providerJson(
-                    version.definition.judge,
-                    { sources: sources.map(({ id, content }) => ({ id, content })), rules: version.definition.rules, tools: version.definition.tools },
-                    { purpose: 'proposal', signal: AbortSignal.timeout(120000), provider, quota: { db, userId: job.userId, key: `evaluation-proposal:${jobId}` } },
+                const proposed = await withAiBusyNotifier(
+                    createThrottledBusyNotifier(async event => {
+                        if (!job.userId) return;
+                        emitEvaluationEvent('evaluation:prepare:progress', {
+                            projectId: job.projectId,
+                            jobId,
+                            profileVersionId: version.id,
+                            phase: 'AI_BUSY',
+                            message: event.message,
+                            status: 'RUNNING',
+                        }, job.userId);
+                    }),
+                    () => providerJson(
+                        version.definition.judge,
+                        { sources: sources.map(({ id, content }) => ({ id, content })), rules: version.definition.rules, tools: version.definition.tools },
+                        { purpose: 'proposal', signal: AbortSignal.timeout(120000), provider, quota: { db, userId: job.userId, key: `evaluation-proposal:${jobId}` } },
+                    ),
                 );
                 result = {
                     profileVersionId: version.id,
@@ -955,32 +991,45 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
                     status: 'PROPOSAL_ONLY',
                 };
             } else {
-                const generated = await generateChatbotScenarios(
-                    version.definition.judge,
-                    {
-                        sources,
-                        rules: version.definition.rules,
-                        scenarioCount: version.definition.scenarioCount,
-                        repetitions: version.definition.repetitions,
-                    },
-                    {
-                        signal: AbortSignal.timeout(180000),
-                        provider,
-                        quota: { db, userId: job.userId, key: `evaluation-proposal:${jobId}` },
-                        onProgress: async ({ phase, progress }) => {
-                            await db.job.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: { progress } });
-                            if (job.userId) {
-                                emitEvaluationEvent('evaluation:prepare:progress', {
-                                    projectId: job.projectId,
-                                    jobId,
-                                    profileVersionId: version.id,
-                                    phase,
-                                    progress,
-                                    status: 'RUNNING',
-                                }, job.userId);
-                            }
+                const generated = await withAiBusyNotifier(
+                    createThrottledBusyNotifier(async event => {
+                        if (!job.userId) return;
+                        emitEvaluationEvent('evaluation:prepare:progress', {
+                            projectId: job.projectId,
+                            jobId,
+                            profileVersionId: version.id,
+                            phase: 'AI_BUSY',
+                            message: event.message,
+                            status: 'RUNNING',
+                        }, job.userId);
+                    }),
+                    () => generateChatbotScenarios(
+                        version.definition.judge,
+                        {
+                            sources,
+                            rules: version.definition.rules,
+                            scenarioCount: version.definition.scenarioCount,
+                            repetitions: version.definition.repetitions,
                         },
-                    },
+                        {
+                            signal: AbortSignal.timeout(180000),
+                            provider,
+                            quota: { db, userId: job.userId, key: `evaluation-proposal:${jobId}` },
+                            onProgress: async ({ phase, progress }) => {
+                                await db.job.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: { progress } });
+                                if (job.userId) {
+                                    emitEvaluationEvent('evaluation:prepare:progress', {
+                                        projectId: job.projectId,
+                                        jobId,
+                                        profileVersionId: version.id,
+                                        phase,
+                                        progress,
+                                        status: 'RUNNING',
+                                    }, job.userId);
+                                }
+                            },
+                        },
+                    ),
                 );
                 result = {
                     profileVersionId: version.id,

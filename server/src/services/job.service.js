@@ -16,7 +16,7 @@ import { deliverProjectEvent, publishProjectEvent } from "./projectEvent.service
 import { ServiceError } from "../utils/serviceError.js";
 import { notificationService } from "./notification.service.js";
 import { reuseSnapshotHistory } from "./snapshotReuse.service.js";
-import { abortJob, isJobCanceled } from "./jobCancellation.service.js";
+import { abortJob, isJobCanceled, resetJobCancellation } from "./jobCancellation.service.js";
 import {
   emitPortfolioRunStarted,
   emitPortfolioRunProgress,
@@ -266,7 +266,7 @@ export const cleanupAllStaleJobs = async (userId = null, client = prisma) => {
 const assertNoActiveJob = async (projectId, type, client = prisma, extraFilters = {}) => {
   await cleanupStaleJobsForProject(projectId, client).catch(() => { });
 
-  const where = { projectId, type, status: { in: ["QUEUED", "RUNNING"] }, ...extraFilters };
+  const where = { projectId, type, status: { in: ["QUEUED", "RUNNING", "PAUSED"] }, ...extraFilters };
   const running = await client.job.findFirst({
     where,
     select: { id: true },
@@ -975,8 +975,8 @@ export const cancelJob = async (jobId) => {
     throw new ServiceError("Cannot cancel a job that has already completed successfully", 400);
   }
 
-  if (!["QUEUED", "RUNNING"].includes(currentJob.status)) {
-    throw new ServiceError("Only queued or running jobs can be canceled", 400);
+  if (!["QUEUED", "RUNNING", "PAUSED"].includes(currentJob.status)) {
+    throw new ServiceError("Only queued, running, or paused jobs can be canceled", 400);
   }
 
   const job = await prisma.job.update({
@@ -987,6 +987,86 @@ export const cancelJob = async (jobId) => {
   await prisma.projectOperation.updateMany({where:{primaryJobId:jobId,status:{in:['ADMITTED','QUEUED','RUNNING','PUBLISHING']}},data:{status:'CANCELED'}});
   await addJobLog(jobId, "INFO", "Job canceled");
   abortJob(jobId);
+  return job;
+};
+
+export const pauseJob = async (jobId) => {
+  assertStringField(jobId, "jobId");
+  const currentJob = await prisma.job.findUnique({
+    where: { id: jobId },
+    select: { id: true, status: true },
+  });
+  if (!currentJob) throw new ServiceError("Job not found", 404);
+  if (currentJob.status === "PAUSED") return currentJob;
+  if (!["QUEUED", "RUNNING"].includes(currentJob.status)) {
+    throw new ServiceError("Only queued or running jobs can be paused", 400);
+  }
+
+  const job = await prisma.$transaction(async (tx) => {
+    const updated = await tx.job.update({
+      where: { id: jobId },
+      data: { status: "PAUSED", finishedAt: null, errorMessage: null },
+    });
+    await tx.projectOperation.updateMany({
+      where: { primaryJobId: jobId, status: { in: ["ADMITTED", "QUEUED", "RUNNING", "PUBLISHING"] } },
+      data: { status: "PAUSED" },
+    });
+    await addJobLog(jobId, "INFO", "Job paused. Resume will continue from the next safe checkpoint.", tx);
+    return updated;
+  });
+  abortJob(jobId);
+  return job;
+};
+
+export const resumeJob = async (jobId) => {
+  assertStringField(jobId, "jobId");
+  const currentJob = await prisma.job.findUnique({
+    where: { id: jobId },
+    select: { id: true, status: true, type: true, payloadJson: true },
+  });
+  if (!currentJob) throw new ServiceError("Job not found", 404);
+  if (currentJob.status !== "PAUSED") {
+    throw new ServiceError("Only paused jobs can be resumed", 400);
+  }
+
+  let payload = {};
+  if (currentJob.payloadJson) {
+    try {
+      payload = typeof currentJob.payloadJson === "string"
+        ? JSON.parse(currentJob.payloadJson)
+        : currentJob.payloadJson;
+    } catch (error) {
+      console.warn(`[Job ${jobId}] Could not parse paused job payload before resume:`, error?.message || error);
+    }
+  }
+
+  resetJobCancellation(jobId);
+  const job = await prisma.$transaction(async (tx) => {
+    const updated = await tx.job.update({
+      where: { id: jobId },
+      data: { status: "QUEUED", startedAt: null, finishedAt: null, errorMessage: null },
+    });
+    await tx.projectOperation.updateMany({
+      where: { primaryJobId: jobId, status: "PAUSED" },
+      data: { status: "QUEUED" },
+    });
+    await addJobLog(jobId, "INFO", "Job resumed and placed back in the queue.", tx);
+    return updated;
+  });
+
+  try {
+    const { addJobToQueue } = await import("./queue.service.js");
+    await addJobToQueue(currentJob.type, jobId, payload);
+  } catch (error) {
+    console.error(`[Job ${jobId}] Could not requeue paused job:`, error);
+    await prisma.job.update({
+      where: { id: jobId },
+      data: { status: "PAUSED", errorMessage: `Unable to requeue job: ${error.message || "queue unavailable"}` },
+    }).catch((updateError) => {
+      console.error(`[Job ${jobId}] Could not restore PAUSED status after requeue failure:`, updateError);
+    });
+    throw error;
+  }
   return job;
 };
 
@@ -1057,7 +1137,7 @@ export const getProjectJobs = async (projectId) => {
 export const getRunningJobs = async (projectId) => {
   assertStringField(projectId, "projectId");
   return prisma.job.findMany({
-    where: { projectId, status: { in: ["QUEUED", "RUNNING"] } },
+    where: { projectId, status: { in: ["QUEUED", "RUNNING", "PAUSED"] } },
   });
 };
 

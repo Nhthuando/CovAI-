@@ -43,10 +43,10 @@ const CODE_GUTTER_LINES = [
 
 export function EditorExplorerSidebar({ activeScreen }) {
   return (
-    <div className="hidden md:flex flex-col w-52 shrink-0 border-r border-white/[0.07] bg-[#090a0d] text-[11px] select-none">
-      <div className="px-3 py-2 border-b border-white/[0.06] flex items-center justify-between text-zinc-400 lp-mono text-[10px]">
+    <div className="hidden md:flex flex-col w-52 shrink-0 border-r border-[var(--lp-line)] bg-[var(--lp-surface)] text-[11px] select-none">
+      <div className="px-3 py-2 border-b border-[var(--lp-line)] flex items-center justify-between text-[var(--lp-ink-secondary)] lp-mono text-[10px]">
         <span>Explorer</span>
-        <span className="text-sky-400/90">main</span>
+        <span className="text-[var(--lp-signal)]">main</span>
       </div>
       <div className="p-2 space-y-0.5 flex-1 overflow-hidden">
         {EXPLORER_TREE.map((item) => {
@@ -59,32 +59,32 @@ export function EditorExplorerSidebar({ activeScreen }) {
               style={{ paddingLeft: `${item.depth * 10 + 6}px` }}
               className={`flex items-center justify-between gap-1.5 pr-2 py-1 rounded text-[11px] lp-mono ${
                 isCurrent
-                  ? "bg-white/[0.08] text-zinc-100"
-                  : "text-zinc-400"
+                  ? "bg-[var(--lp-hover)] text-[var(--lp-ink)] font-medium"
+                  : "text-[var(--lp-ink-secondary)]"
               }`}
             >
               <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
                 {item.folder ? (
-                  <FolderOpen className="w-3 h-3 text-zinc-500 shrink-0" />
+                  <FolderOpen className="w-3 h-3 text-[var(--lp-ink-muted)] shrink-0" />
                 ) : (
                   <FileCode2
                     className={`w-3 h-3 shrink-0 ${
-                      item.test ? "text-sky-400" : "text-zinc-400"
+                      item.test ? "text-[var(--lp-signal)]" : "text-[var(--lp-ink-secondary)]"
                     }`}
                   />
                 )}
                 <span className="truncate">{item.name}</span>
               </span>
               {item.badge && (
-                <span className="text-[9px] text-sky-400/90 shrink-0">{item.badge}</span>
+                <span className="text-[9px] text-[var(--lp-signal)] shrink-0">{item.badge}</span>
               )}
             </div>
           );
         })}
       </div>
-      <div className="px-3 py-2 border-t border-white/[0.06] flex items-center justify-between text-[10px] lp-mono text-zinc-500">
+      <div className="px-3 py-2 border-t border-[var(--lp-line)] flex items-center justify-between text-[10px] lp-mono text-[var(--lp-ink-muted)]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
           Yjs Synced
         </span>
         <span>AST v4</span>
@@ -97,14 +97,14 @@ export function ScreenEditorView({ healed }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 h-full min-h-[340px]">
       {/* Code Editor with Coverage Gutters */}
-      <div className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-white/[0.07] bg-[#07080b] p-3.5 flex flex-col justify-between">
+      <div className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-[var(--lp-line)] bg-[var(--lp-inset)] p-3.5 flex flex-col justify-between">
         <div>
-          <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-white/[0.06] text-[11px] lp-mono">
-            <span className="text-zinc-200 inline-flex items-center gap-2">
-              <FileCode2 className="w-3.5 h-3.5 text-sky-400" />
+          <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-[var(--lp-line)] text-[11px] lp-mono">
+            <span className="text-[var(--lp-ink)] inline-flex items-center gap-2">
+              <FileCode2 className="w-3.5 h-3.5 text-[var(--lp-signal)]" />
               settlement.service.ts
             </span>
-            <span className={healed ? "text-sky-400" : "text-rose-400"}>
+            <span className={healed ? "text-[var(--lp-signal)]" : "text-[var(--lp-fault)]"}>
               {healed ? "10/10 lines covered" : "3 uncovered predicates"}
             </span>
           </div>
@@ -118,22 +118,22 @@ export function ScreenEditorView({ healed }) {
                   className={`flex items-center px-2 rounded-sm transition-colors duration-300 ${
                     resolved
                       ? line.cov === "fault"
-                        ? "bg-sky-500/10 border-l-2 border-sky-400"
-                        : "border-l-2 border-emerald-500/50"
-                      : "bg-rose-500/10 border-l-2 border-rose-500"
+                        ? "bg-[var(--lp-signal-bg)] border-l-2 border-[var(--lp-signal)]"
+                        : "border-l-2 border-emerald-500/60"
+                      : "bg-[var(--lp-fault-bg)] border-l-2 border-[var(--lp-fault)]"
                   }`}
                 >
-                  <span className="w-5 text-right pr-2.5 text-zinc-600 select-none text-[10px]">
+                  <span className="w-5 text-right pr-2.5 text-[var(--lp-ink-muted)] select-none text-[10px]">
                     {line.n}
                   </span>
                   <span className="w-3 text-[10px] select-none shrink-0">
                     {resolved ? (
-                      <span className="text-emerald-400/80">✓</span>
+                      <span className="text-emerald-500">✓</span>
                     ) : (
-                      <span className="text-rose-400">×</span>
+                      <span className="text-[var(--lp-fault)]">×</span>
                     )}
                   </span>
-                  <pre className="m-0 text-zinc-200 whitespace-pre overflow-x-auto">
+                  <pre className="m-0 text-[var(--lp-ink)] whitespace-pre overflow-x-auto">
                     {line.code}
                   </pre>
                 </div>
@@ -142,9 +142,9 @@ export function ScreenEditorView({ healed }) {
           </div>
         </div>
 
-        <div className="mt-3 pt-2.5 border-t border-white/[0.06] flex items-center justify-between text-[10px] lp-mono text-zinc-400">
+        <div className="mt-3 pt-2.5 border-t border-[var(--lp-line)] flex items-center justify-between text-[10px] lp-mono text-[var(--lp-ink-secondary)]">
           <span className="inline-flex items-center gap-1.5">
-            <GitBranch className="w-3 h-3 text-sky-400" />
+            <GitBranch className="w-3 h-3 text-[var(--lp-signal)]" />
             Cyclomatic M = 6
           </span>
           <span>Vitest + Babel AST</span>
@@ -152,22 +152,22 @@ export function ScreenEditorView({ healed }) {
       </div>
 
       {/* Right AST CFG Mini Inspector */}
-      <div className="lg:col-span-5 bg-[#0b0c10] p-3.5 flex flex-col justify-between">
+      <div className="lg:col-span-5 bg-[var(--lp-surface)] p-3.5 flex flex-col justify-between">
         <div>
-          <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-white/[0.06] text-[11px] lp-mono">
-            <span className="text-zinc-300">AST Control Flow Tree</span>
-            <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-300 text-[10px]">
+          <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--lp-line)] text-[11px] lp-mono">
+            <span className="text-[var(--lp-ink)]">AST Control Flow Tree</span>
+            <span className="px-1.5 py-0.5 rounded bg-[var(--lp-hover)] text-[var(--lp-ink-secondary)] text-[10px]">
               Live CFG
             </span>
           </div>
 
           <svg viewBox="0 0 260 175" className="w-full h-40">
-            <path d="M130 22 C130 52, 68 52, 68 82" fill="none" stroke="#38bdf8" strokeWidth="1.5" className="lp-flow-edge" />
-            <path d="M130 22 C130 52, 192 52, 192 82" fill="none" stroke={healed ? "#38bdf8" : "#f43f5e"} strokeWidth="1.5" className="lp-flow-edge" />
-            <path d="M68 82 C68 115, 44 120, 44 146" fill="none" stroke="#38bdf8" strokeWidth="1.5" />
-            <path d="M68 82 C68 115, 102 120, 102 146" fill="none" stroke={healed ? "#38bdf8" : "#f43f5e"} strokeWidth="1.5" />
-            <path d="M192 82 C192 115, 160 120, 160 146" fill="none" stroke={healed ? "#38bdf8" : "#f43f5e"} strokeWidth="1.5" />
-            <path d="M192 82 C192 115, 218 120, 218 146" fill="none" stroke="#38bdf8" strokeWidth="1.5" />
+            <path d="M130 22 C130 52, 68 52, 68 82" fill="none" stroke="var(--lp-signal)" strokeWidth="1.5" className="lp-flow-edge" />
+            <path d="M130 22 C130 52, 192 52, 192 82" fill="none" stroke={healed ? "var(--lp-signal)" : "var(--lp-fault)"} strokeWidth="1.5" className="lp-flow-edge" />
+            <path d="M68 82 C68 115, 44 120, 44 146" fill="none" stroke="var(--lp-signal)" strokeWidth="1.5" />
+            <path d="M68 82 C68 115, 102 120, 102 146" fill="none" stroke={healed ? "var(--lp-signal)" : "var(--lp-fault)"} strokeWidth="1.5" />
+            <path d="M192 82 C192 115, 160 120, 160 146" fill="none" stroke={healed ? "var(--lp-signal)" : "var(--lp-fault)"} strokeWidth="1.5" />
+            <path d="M192 82 C192 115, 218 120, 218 146" fill="none" stroke="var(--lp-signal)" strokeWidth="1.5" />
 
             {[
               { x: 130, y: 20, label: "settleInvoice", ok: true },
@@ -185,15 +185,15 @@ export function ScreenEditorView({ healed }) {
                   width="56"
                   height="20"
                   rx="4"
-                  fill="#111218"
-                  stroke={node.ok ? "#38bdf8" : "#f43f5e"}
+                  fill="var(--lp-surface-elevated)"
+                  stroke={node.ok ? "var(--lp-signal)" : "var(--lp-fault)"}
                   strokeWidth="1.2"
                 />
                 <text
                   x="0"
                   y="3.5"
                   textAnchor="middle"
-                  fill={node.ok ? "#e4e4e7" : "#fda4af"}
+                  fill={node.ok ? "var(--lp-ink)" : "var(--lp-fault-ink)"}
                   fontSize="8.5"
                   fontFamily="JetBrains Mono, monospace"
                 >
@@ -204,12 +204,12 @@ export function ScreenEditorView({ healed }) {
           </svg>
         </div>
 
-        <div className="p-2.5 rounded-md bg-white/[0.03] border border-white/[0.06] lp-mono text-[10px] space-y-1">
-          <div className="flex items-center justify-between text-zinc-400">
+        <div className="p-2.5 rounded-md bg-[var(--lp-inset)] border border-[var(--lp-line)] lp-mono text-[10px] space-y-1">
+          <div className="flex items-center justify-between text-[var(--lp-ink-secondary)]">
             <span>Generated assertion</span>
-            <span className="text-sky-400">settlement.spec.ts:14</span>
+            <span className="text-[var(--lp-signal)]">settlement.spec.ts:14</span>
           </div>
-          <div className="text-zinc-200 truncate">
+          <div className="text-[var(--lp-ink)] truncate">
             expect(settleInvoice(badTx)).rejects.toThrow(&apos;ERR_STALE_FX_ORACLE&apos;);
           </div>
         </div>
@@ -227,7 +227,7 @@ export function ScreenUnitMatrixView() {
   ];
 
   return (
-    <div className="p-4 bg-[#08090c] flex flex-col justify-between min-h-[340px] space-y-3">
+    <div className="p-4 bg-[var(--lp-inset)] flex flex-col justify-between min-h-[340px] space-y-3">
       {/* 4 KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         {[
@@ -238,20 +238,20 @@ export function ScreenUnitMatrixView() {
         ].map((kpi) => (
           <div
             key={kpi.label}
-            className="p-2.5 rounded-md bg-[#111216] border border-white/[0.08]"
+            className="p-2.5 rounded-md bg-[var(--lp-surface)] border border-[var(--lp-line)]"
           >
-            <div className="text-[10px] text-zinc-400">{kpi.label}</div>
-            <div className="text-base font-bold lp-mono text-zinc-100 mt-0.5 tabular-nums">
+            <div className="text-[10px] text-[var(--lp-ink-secondary)]">{kpi.label}</div>
+            <div className="text-base font-bold lp-mono text-[var(--lp-ink)] mt-0.5 tabular-nums">
               {kpi.val}
             </div>
-            <div className="text-[9.5px] lp-mono text-zinc-500 mt-0.5">{kpi.sub}</div>
+            <div className="text-[9.5px] lp-mono text-[var(--lp-ink-muted)] mt-0.5">{kpi.sub}</div>
           </div>
         ))}
       </div>
 
       {/* Matrix Table */}
-      <div className="rounded-md border border-white/[0.08] bg-[#0e0f13] overflow-hidden flex-1">
-        <div className="px-3 py-2 border-b border-white/[0.07] flex items-center justify-between text-[10px] lp-mono text-zinc-400">
+      <div className="rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] overflow-hidden flex-1">
+        <div className="px-3 py-2 border-b border-[var(--lp-line)] flex items-center justify-between text-[10px] lp-mono text-[var(--lp-ink-secondary)]">
           <span>Source File</span>
           <div className="flex items-center gap-4">
             <span className="hidden sm:inline">Stmts · Branch · Funcs · Lines</span>
@@ -259,22 +259,22 @@ export function ScreenUnitMatrixView() {
             <span>Tests</span>
           </div>
         </div>
-        <div className="divide-y divide-white/[0.05]">
+        <div className="divide-y divide-[var(--lp-line)]">
           {rows.map((r) => (
             <div
               key={r.file}
-              className="px-3 py-2.5 flex items-center justify-between gap-2 text-[11px] hover:bg-white/[0.02]"
+              className="px-3 py-2.5 flex items-center justify-between gap-2 text-[11px] hover:bg-[var(--lp-hover)]"
             >
-              <span className="lp-mono text-zinc-200 truncate">{r.file}</span>
+              <span className="lp-mono text-[var(--lp-ink)] truncate">{r.file}</span>
               <div className="flex items-center gap-4 shrink-0 lp-mono text-[10px] tabular-nums">
-                <span className="hidden sm:inline text-zinc-400">
-                  {r.stmts} · {r.branch} · {r.funcs} · <strong className="text-zinc-100">{r.lines}</strong>
+                <span className="hidden sm:inline text-[var(--lp-ink-secondary)]">
+                  {r.stmts} · {r.branch} · {r.funcs} · <strong className="text-[var(--lp-ink)]">{r.lines}</strong>
                 </span>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className={`w-1.5 h-1.5 rounded-full ${r.status === "Pass" ? "bg-emerald-400" : "bg-amber-400"}`} />
+                <span className="inline-flex items-center gap-1 text-[var(--lp-ink)]">
+                  <span className={`w-1.5 h-1.5 rounded-full ${r.status === "Pass" ? "bg-emerald-500" : "bg-amber-500"}`} />
                   {r.status}
                 </span>
-                <span className="text-zinc-400 w-10 text-right">{r.tests}</span>
+                <span className="text-[var(--lp-ink-secondary)] w-10 text-right">{r.tests}</span>
               </div>
             </div>
           ))}
@@ -294,35 +294,35 @@ export function ScreenIntegrationFlowView() {
   ];
 
   return (
-    <div className="p-4 bg-[#08090c] flex flex-col justify-between min-h-[340px] space-y-3">
-      <div className="flex items-center justify-between text-[11px] lp-mono pb-2 border-b border-white/[0.07]">
-        <span className="inline-flex items-center gap-2 text-zinc-200">
-          <Network className="w-3.5 h-3.5 text-sky-400" />
+    <div className="p-4 bg-[var(--lp-inset)] flex flex-col justify-between min-h-[340px] space-y-3">
+      <div className="flex items-center justify-between text-[11px] lp-mono pb-2 border-b border-[var(--lp-line)]">
+        <span className="inline-flex items-center gap-2 text-[var(--lp-ink)]">
+          <Network className="w-3.5 h-3.5 text-[var(--lp-signal)]" />
           POST /api/payments/checkout-session
         </span>
-        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/[0.06] text-zinc-300 text-[10px]">
-          <Play className="w-2.5 h-2.5 fill-current text-sky-400" />
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--lp-surface)] border border-[var(--lp-line)] text-[var(--lp-ink-secondary)] text-[10px]">
+          <Play className="w-2.5 h-2.5 fill-current text-[var(--lp-signal)]" />
           Step 5 / 5 · 18ms
         </span>
       </div>
 
       {/* Interactive Request Lifecycle Pipeline */}
-      <div className="rounded-lg border border-white/[0.08] bg-[#06070a] p-4 flex-1 flex flex-col justify-center">
+      <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-4 flex-1 flex flex-col justify-center">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {nodes.map((n, i) => {
             const Icon = n.icon;
             return (
               <div key={n.label} className="flex items-center gap-2 flex-1 min-w-[100px]">
-                <div className="flex-1 p-2.5 rounded-md border border-white/[0.12] bg-[#111216] space-y-1">
+                <div className="flex-1 p-2.5 rounded-md border border-[var(--lp-line-strong)] bg-[var(--lp-surface-elevated)] space-y-1">
                   <div className="flex items-center justify-between">
-                    <Icon className="w-3.5 h-3.5 text-sky-400" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    <Icon className="w-3.5 h-3.5 text-[var(--lp-signal)]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   </div>
-                  <div className="text-[11px] font-medium text-zinc-100 truncate">{n.label}</div>
-                  <div className="text-[9.5px] lp-mono text-zinc-500 truncate">{n.sub}</div>
+                  <div className="text-[11px] font-medium text-[var(--lp-ink)] truncate">{n.label}</div>
+                  <div className="text-[9.5px] lp-mono text-[var(--lp-ink-muted)] truncate">{n.sub}</div>
                 </div>
                 {i < nodes.length - 1 && (
-                  <ArrowRight className="w-3.5 h-3.5 text-sky-400/70 shrink-0 hidden sm:block animate-pulse" />
+                  <ArrowRight className="w-3.5 h-3.5 text-[var(--lp-signal)] opacity-75 shrink-0 hidden sm:block animate-pulse" />
                 )}
               </div>
             );
@@ -330,24 +330,24 @@ export function ScreenIntegrationFlowView() {
         </div>
 
         {/* Scrubber Bar */}
-        <div className="mt-5 pt-3 border-t border-white/[0.06] flex items-center gap-3">
-          <span className="text-[10px] lp-mono text-zinc-400">Trace</span>
-          <div className="flex-1 h-1.5 rounded-full bg-white/[0.08] overflow-hidden relative">
-            <div className="h-full w-4/5 rounded-full bg-sky-400" />
+        <div className="mt-5 pt-3 border-t border-[var(--lp-line)] flex items-center gap-3">
+          <span className="text-[10px] lp-mono text-[var(--lp-ink-secondary)]">Trace</span>
+          <div className="flex-1 h-1.5 rounded-full bg-[var(--lp-line)] overflow-hidden relative">
+            <div className="h-full w-4/5 rounded-full bg-[var(--lp-signal)]" />
           </div>
-          <span className="text-[10px] lp-mono text-sky-400">HTTP 200 Verified</span>
+          <span className="text-[10px] lp-mono text-[var(--lp-signal)]">HTTP 200 Verified</span>
         </div>
       </div>
 
       <div className="grid grid-cols-3 gap-2 text-[10px] lp-mono">
-        <div className="p-2 rounded bg-[#111216] border border-white/[0.07] text-zinc-300">
-          2xx Happy Path: <strong className="text-zinc-100">13/13</strong>
+        <div className="p-2 rounded bg-[var(--lp-surface)] border border-[var(--lp-line)] text-[var(--lp-ink-secondary)]">
+          2xx Happy Path: <strong className="text-[var(--lp-ink)]">13/13</strong>
         </div>
-        <div className="p-2 rounded bg-[#111216] border border-white/[0.07] text-zinc-300">
-          4xx Auth &amp; Schema: <strong className="text-zinc-100">26/26</strong>
+        <div className="p-2 rounded bg-[var(--lp-surface)] border border-[var(--lp-line)] text-[var(--lp-ink-secondary)]">
+          4xx Auth &amp; Schema: <strong className="text-[var(--lp-ink)]">26/26</strong>
         </div>
-        <div className="p-2 rounded bg-[#111216] border border-white/[0.07] text-zinc-300">
-          5xx Resiliency: <strong className="text-zinc-100">13/13</strong>
+        <div className="p-2 rounded bg-[var(--lp-surface)] border border-[var(--lp-line)] text-[var(--lp-ink-secondary)]">
+          5xx Resiliency: <strong className="text-[var(--lp-ink)]">13/13</strong>
         </div>
       </div>
     </div>
@@ -362,59 +362,59 @@ export function ScreenReportQueueView() {
   ];
 
   return (
-    <div className="p-4 bg-[#08090c] flex flex-col justify-between min-h-[340px] space-y-3">
+    <div className="p-4 bg-[var(--lp-inset)] flex flex-col justify-between min-h-[340px] space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
         {/* Quality Score Panel */}
-        <div className="sm:col-span-5 p-3.5 rounded-md bg-[#111216] border border-white/[0.08] flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[11px] text-zinc-400">
+        <div className="sm:col-span-5 p-3.5 rounded-md bg-[var(--lp-surface)] border border-[var(--lp-line)] flex flex-col justify-between">
+          <div className="flex items-center justify-between text-[11px] text-[var(--lp-ink-secondary)]">
             <span className="inline-flex items-center gap-1.5">
-              <BarChart3 className="w-3.5 h-3.5 text-sky-400" />
+              <BarChart3 className="w-3.5 h-3.5 text-[var(--lp-signal)]" />
               Quality Score
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-zinc-100 lp-mono text-[10px]">
+            <span className="px-1.5 py-0.5 rounded bg-[var(--lp-hover)] text-[var(--lp-ink)] lp-mono text-[10px]">
               Grade A
             </span>
           </div>
           <div className="my-3 flex items-baseline gap-1.5 lp-mono">
-            <span className="text-3xl font-bold text-zinc-100">94</span>
-            <span className="text-xs text-zinc-500">/ 100</span>
+            <span className="text-3xl font-bold text-[var(--lp-ink)]">94</span>
+            <span className="text-xs text-[var(--lp-ink-muted)]">/ 100</span>
           </div>
           <div className="space-y-1.5 text-[10px] lp-mono">
-            <div className="flex justify-between text-zinc-400">
+            <div className="flex justify-between text-[var(--lp-ink-secondary)]">
               <span>Unit Branches</span>
-              <span className="text-zinc-200">96.4%</span>
+              <span className="text-[var(--lp-ink)]">96.4%</span>
             </div>
-            <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden">
-              <div className="h-full w-[96%] bg-zinc-100" />
+            <div className="h-1 rounded-full bg-[var(--lp-line)] overflow-hidden">
+              <div className="h-full w-[96%] bg-[var(--lp-ink)]" />
             </div>
           </div>
         </div>
 
         {/* Job Queue Panel */}
-        <div className="sm:col-span-7 rounded-md bg-[#111216] border border-white/[0.08] overflow-hidden flex flex-col">
-          <div className="px-3 py-2 border-b border-white/[0.07] flex items-center justify-between text-[11px]">
-            <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
-              <ListOrdered className="w-3.5 h-3.5 text-zinc-400" />
+        <div className="sm:col-span-7 rounded-md bg-[var(--lp-surface)] border border-[var(--lp-line)] overflow-hidden flex flex-col">
+          <div className="px-3 py-2 border-b border-[var(--lp-line)] flex items-center justify-between text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--lp-ink)]">
+              <ListOrdered className="w-3.5 h-3.5 text-[var(--lp-ink-secondary)]" />
               Project Job Queue
             </span>
-            <span className="text-[10px] lp-mono text-zinc-500">3 completed</span>
+            <span className="text-[10px] lp-mono text-[var(--lp-ink-muted)]">3 completed</span>
           </div>
-          <div className="divide-y divide-white/[0.05] flex-1">
+          <div className="divide-y divide-[var(--lp-line)] flex-1">
             {jobs.map((job) => (
               <div key={job.id} className="px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="font-medium text-zinc-200 truncate">{job.name}</span>
-                    <span className="px-1.5 py-0.2 rounded border border-white/[0.1] bg-white/[0.04] text-[9px] text-zinc-400">
+                    <span className="font-medium text-[var(--lp-ink)] truncate">{job.name}</span>
+                    <span className="px-1.5 py-0.2 rounded border border-[var(--lp-line)] bg-[var(--lp-inset)] text-[9px] text-[var(--lp-ink-secondary)]">
                       {job.domain}
                     </span>
                   </div>
-                  <div className="text-[10px] lp-mono text-zinc-500">{job.id}</div>
+                  <div className="text-[10px] lp-mono text-[var(--lp-ink-muted)]">{job.id}</div>
                 </div>
                 <div className="flex items-center gap-2.5 shrink-0 lp-mono text-[10px]">
-                  <span className="text-zinc-500">{job.dur}</span>
-                  <span className="inline-flex items-center gap-1 text-zinc-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  <span className="text-[var(--lp-ink-muted)]">{job.dur}</span>
+                  <span className="inline-flex items-center gap-1 text-[var(--lp-ink)]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                     {job.status}
                   </span>
                 </div>
@@ -425,12 +425,12 @@ export function ScreenReportQueueView() {
       </div>
 
       {/* Verification Gate Footer */}
-      <div className="p-2.5 rounded-md bg-[#111216] border border-white/[0.08] flex items-center justify-between text-[11px] lp-mono">
-        <span className="inline-flex items-center gap-2 text-zinc-300">
-          <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+      <div className="p-2.5 rounded-md bg-[var(--lp-surface)] border border-[var(--lp-line)] flex items-center justify-between text-[11px] lp-mono">
+        <span className="inline-flex items-center gap-2 text-[var(--lp-ink)]">
+          <ShieldCheck className="w-3.5 h-3.5 text-[var(--lp-signal)]" />
           Exportable PDF &amp; JSON Executive Report ready
         </span>
-        <span className="inline-flex items-center gap-1 text-zinc-400">
+        <span className="inline-flex items-center gap-1 text-[var(--lp-ink-secondary)]">
           <Terminal className="w-3 h-3" />
           0 blockers
         </span>

@@ -242,7 +242,7 @@ export const withOperationWorkspace = async (operationId,run,{includeGitMetadata
                     const before = await tx.job.findUnique({where:{id:context.jobId}});
                     await flushPreparedPublications(tx,{failureOnly:before?.status === 'FAILED'});
                     const completed = await tx.job.findUnique({where:{id:context.jobId}});
-                    if (!['SUCCESS','FAILED','CANCELED','PARTIAL'].includes(completed?.status)) throw projectFileError('OPERATION_INCOMPLETE','Worker returned without completing its job',500);
+                    if (!['SUCCESS','FAILED','CANCELED','PAUSED','PARTIAL'].includes(completed?.status)) throw projectFileError('OPERATION_INCOMPLETE','Worker returned without completing its job',500);
                     const result = completed.resultJson ? JSON.parse(completed.resultJson) : {};
                     await tx.projectOperation.update({where:{id:operationId},data:{status:completed.status,resultJson:result}});
                     const event = await publishProjectEvent({tx,projectId:context.projectId,type:'operation.finished',actorId:context.userId,
@@ -259,7 +259,7 @@ export const withOperationWorkspace = async (operationId,run,{includeGitMetadata
         const job = await prisma.job.findUnique({where:{id:operation.primaryJobId}});
         if (job.status === 'SUCCESS') {
             await publishOperationResults({operationId,result:job.resultJson ? JSON.parse(job.resultJson) : {},expectedWorkspaceRevision:context.workspaceRevision});
-        } else if (['FAILED','CANCELED','PARTIAL'].includes(job.status)) {
+        } else if (['FAILED','CANCELED','PAUSED','PARTIAL'].includes(job.status)) {
             await prisma.projectOperation.updateMany({where:{id:operationId,status:{in:ACTIVE_PROJECT_OPERATIONS}},data:{status:job.status}});
         } else throw projectFileError('OPERATION_INCOMPLETE','Worker returned without completing its job',500);
         return result;

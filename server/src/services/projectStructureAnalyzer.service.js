@@ -31,11 +31,23 @@ const projectFormat = (files) => {
 
 export const analyzeProjectStructure = (
   rootDir,
-  { snapshotId = null } = {},
+  { snapshotId = null, onProgress = null } = {},
 ) => {
+  const reportProgress = (value) => {
+    if (typeof onProgress !== "function") return;
+    try {
+      onProgress(Math.max(0, Math.min(100, Math.round(value))));
+    } catch (error) {
+      console.warn("[ProjectStructure] Progress callback failed:", error?.message || error);
+    }
+  };
   const discovery = discoverSnapshotSourceFiles(rootDir);
+  reportProgress(10);
   const diagnostics = [...discovery.diagnostics];
-  const files = discovery.files.map(({ absolutePath, relativePath }) => {
+  const files = [];
+  const totalFiles = discovery.files.length || 1;
+  for (let index = 0; index < discovery.files.length; index += 1) {
+    const { absolutePath, relativePath } = discovery.files[index];
     const role = classifyProjectStructureRole(relativePath);
     const domain = classifyProjectStructureDomain(relativePath, role.role);
     const parsed = parseJavaScriptFile(absolutePath);
@@ -65,8 +77,9 @@ export const analyzeProjectStructure = (
       file.diagnostics.push(diagnostic);
       diagnostics.push(diagnostic);
     } else file.functions = extractFunctions(parsed.ast, relativePath);
-    return file;
-  });
+    files.push(file);
+    reportProgress(10 + ((index + 1) / totalFiles) * 60);
+  }
   if (files.length === 0)
     diagnostics.push({
       category: DIAGNOSTIC_CATEGORIES.DISCOVERY,
@@ -74,6 +87,7 @@ export const analyzeProjectStructure = (
       message: "No supported source files were found",
     });
   const dependencies = resolveProjectDependencies({ rootDir, files });
+  reportProgress(78);
   const functions = files.flatMap((file) =>
     file.functions.map((item) => ({ ...item, dependencies: file.imports })),
   );
@@ -85,6 +99,7 @@ export const analyzeProjectStructure = (
     edges: dependencies.edges,
     functions,
   });
+  reportProgress(88);
   const domains = [...new Set(files.map((file) => file.domain))].sort();
   return {
     schemaVersion: PROJECT_STRUCTURE_SCHEMA_VERSION,

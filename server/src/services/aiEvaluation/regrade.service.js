@@ -17,6 +17,7 @@ import { clearUnifiedDashboardCacheForProject } from '../unifiedQualityDashboard
 import { readEvaluatorFallbackConfig } from './judge.service.js';
 import { aggregateTrustProfile } from './scoring.service.js';
 import { readEvidencePayload } from './artifactStore.service.js';
+import { createThrottledBusyNotifier, withAiBusyNotifier } from '../geminiPool.service.js';
 
 export const REGRADE_MODE = 'REGRADE';
 const STALE_REGRADE_MS = 15 * 60 * 1000;
@@ -170,16 +171,35 @@ export async function processRegrade(jobId, { db = prisma, provider } = {}) {
                 break;
             }
             const refs = run.evidence.filter(e => e.caseResultId === caseResult.id && ['CONVERSATION', 'GATEWAY_TRACE'].includes(e.kind));
-            const results = await evaluateCase(
-                caseResult.testCase.definition,
-                definition,
-                observationsFor(run, conversations),
-                refs,
-                {
-                    signal: controller.signal,
-                    provider,
-                    quota: { db, userId: job.userId, key: `regrade:${run.id}:${caseResult.id}:${regradeCount}` },
-                },
+            const results = await withAiBusyNotifier(
+                createThrottledBusyNotifier(async event => {
+                    if (!job.userId) return;
+                    const { emitEvaluationEvent } = await import('./runner.service.js');
+                    emitEvaluationEvent('evaluation:progress', {
+                        projectId: run.projectId,
+                        runId: run.id,
+                        jobId,
+                        phase: 'REGRADING',
+                        caseKey: caseResult.testCase.caseKey,
+                        completed,
+                        total: candidates.length,
+                        executionStatus: 'COMPLETED',
+                        judgeNotice: event.message,
+                        judgeWaitingUntil: event.retryAt || null,
+                        judgeBusyType: event.type,
+                    }, job.userId);
+                }),
+                () => evaluateCase(
+                    caseResult.testCase.definition,
+                    definition,
+                    observationsFor(run, conversations),
+                    refs,
+                    {
+                        signal: controller.signal,
+                        provider,
+                        quota: { db, userId: job.userId, key: `regrade:${run.id}:${caseResult.id}:${regradeCount}` },
+                    },
+                ),
             );
             const replacements = results.filter(r => erroredKeys.includes(r.criterionKey));
             const merged = caseResult.criteria.map(row => replacements.find(r => r.criterionKey === row.criterionKey) || row);
