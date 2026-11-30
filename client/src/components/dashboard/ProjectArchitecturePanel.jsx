@@ -146,6 +146,7 @@ export const ROLE_THEMES = {
 const STATUS_COPY = {
   QUEUED: "Queued",
   RUNNING: "Analyzing",
+  PAUSED: "Paused",
   SUCCESS: "Completed",
   FAILED: "Failed",
   CANCELED: "Canceled",
@@ -315,6 +316,22 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
       if (requestId === analysisRequestRef.current) {
         setAnalysisLoading(false);
         setSettledAnalysisKey(requestKey);
+        // Re-attach to an analysis job that is still queued, running or paused for this snapshot
+        void getProjectJobsApi(projectId)
+          .then((jobsResponse) => {
+            if (requestId !== analysisRequestRef.current) return;
+            const activeAnalysisJob = (jobsResponse.jobs || [])
+              .filter((candidate) =>
+                candidate.type === "ANALYSIS" &&
+                candidate.snapshotId === snapshotId &&
+                ["QUEUED", "RUNNING", "PAUSED"].includes(candidate.status),
+              )
+              .sort((left, right) => new Date(right.createdAt || 0) - new Date(left.createdAt || 0))[0];
+            if (activeAnalysisJob) setJob(activeAnalysisJob);
+          })
+          .catch((jobDiscoveryError) => {
+            console.warn("[ProjectArchitecturePanel] Could not discover active analysis job:", jobDiscoveryError?.message || jobDiscoveryError);
+          });
       }
     }
   }, [projectId, snapshotId, initialFile]);
@@ -347,7 +364,7 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
   useEffect(() => {
     if (
       !activeJob ||
-      !["QUEUED", "RUNNING"].includes(activeJob.status) ||
+      !["QUEUED", "RUNNING", "PAUSED"].includes(activeJob.status) ||
       !projectId
     )
       return;

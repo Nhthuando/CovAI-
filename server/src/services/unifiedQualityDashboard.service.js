@@ -7,12 +7,26 @@ import { detectCoverageFrameworks } from "./coverageFramework.service.js";
 import { coverageSummaryFor } from "./systemAssessmentContract.service.js";
 import { cleanStoragePath, cleanStorageText } from "../utils/pathSanitizer.js";
 import { isApiFilePath } from "../utils/apiFileDetector.js";
-import { isBusinessLogicSourceFile } from "../utils/businessLogicFileDetector.js";
-import { resolveProjectRoot } from "../utils/projectRootResolver.js";
 import {
-  computeProjectHealthAndCoverage,
+  isBusinessLogicSourceFile,
+  extractProjectCoverageExclusions,
+} from "../utils/businessLogicFileDetector.js";
+import {
+  resolveCanonicalUnitCoverage,
+  extractThresholdExceptions,
+  resolveProjectRelativePath,
+  getNormalizedMatchKey,
+  resolveSnapshotRootDir,
+} from "./unitCoverageSummary.service.js";
+import {
+  computeFixedWeightProjectHealth,
   safeParseMetaJson,
 } from "../../../shared/portfolioGovernance.js";
+import {
+  aggregateFeatureExecutionDurations,
+  aggregateLayerResourceUsage,
+  buildAiEvaluationSummary,
+} from "./unifiedDashboardMetrics.service.js";
 
 function toFixedNum(val, fallback = 0) {
   if (val === null || val === undefined || val === "") return fallback;
@@ -27,6 +41,32 @@ function getPassRate(passed = 0, failed = 0) {
   return Number((((Number(passed) || 0) / executed) * 100).toFixed(1));
 }
 
+function buildProjectSizeMetrics(structureAnalysis, integrationWorkspace) {
+  let parsed = structureAnalysis?.resultJson ?? structureAnalysis ?? null;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch (error) {
+      console.warn("[UnifiedQualityDashboard] Failed to parse structure analysis:", error?.message || error);
+      parsed = null;
+    }
+  }
+  const summary = parsed?.summary || {};
+  const nodes = Array.isArray(parsed?.graph?.nodes) ? parsed.graph.nodes : [];
+  const sourceLines = nodes.reduce((sum, node) => sum + Math.max(0, Number(node?.lineCount || 0)), 0);
+  const endpointCoverage = integrationWorkspace?.summary?.endpointCoverageMetrics;
+  const apiEndpoints = Number(endpointCoverage?.totalEndpoints ?? integrationWorkspace?.summary?.totalEndpoints ?? (Array.isArray(integrationWorkspace?.endpoints) ? integrationWorkspace.endpoints.length : 0));
+  return {
+    sourceFiles: Math.max(0, Number(summary.totalFiles || nodes.length || 0)),
+    sourceLines,
+    functions: Math.max(0, Number(summary.totalFunctions || 0)),
+    exportedFunctions: Math.max(0, Number(summary.exportedFunctionCount || 0)),
+    apiEndpoints: Number.isFinite(apiEndpoints) ? Math.max(0, apiEndpoints) : 0,
+    analyzedAt: parsed?.analyzedAt || null,
+    available: Boolean(parsed || structureAnalysis),
+  };
+}
+
 // In-memory caches for sub-300ms warm performance
 const frameworkCache = new Map();
 const dashboardPayloadCache = new Map();
@@ -39,6 +79,9 @@ export function computeDashboardFingerprintFromData({
   snapshotMeta,
   latestAiTest,
   coverageSum,
+  latestProjectJob = null,
+  latestAiEvalRun = null,
+  latestDesignAudit = null,
 }) {
   if (!snapshotMeta) return null;
 
@@ -64,12 +107,29 @@ export function computeDashboardFingerprintFromData({
 
   const p = snapshotMeta.project;
   const toMs = (d) => (d instanceof Date ? d.getTime() : d ? new Date(d).getTime() : 0);
-  return `${latestRun?.id || "none"}_${latestRun?.status || ""}_${toMs(latestRun?.createdAt)}_${toMs(snapshotMeta.createdAt)}_${toMs(p?.updatedAt)}_${p?.lifecycleStatus || ""}_${toMs(p?.lifecycleUpdatedAt)}_${p?.activeSnapshotId || ""}_${latestAiTest?.id || ""}_${latestAiTest?.status || ""}_${toMs(latestAiTest?.createdAt)}_${coverageSum?.stmtsPct ?? coverageSum?.linesPct ?? -1}_${Math.round(filesMtime)}`;
+  const jobSig = latestProjectJob
+    ? `${latestProjectJob.id || ""}_${latestProjectJob.status || ""}_${toMs(latestProjectJob.finishedAt || latestProjectJob.createdAt)}_${latestProjectJob.computeTimeMs ?? ""}`
+    : "nojob";
+  const evalSig = latestAiEvalRun
+    ? `${latestAiEvalRun.id || ""}_${latestAiEvalRun.executionStatus || ""}_${latestAiEvalRun.verdict || ""}_${toMs(latestAiEvalRun.finishedAt || latestAiEvalRun.createdAt)}`
+    : "noeval";
+  const auditSig = latestDesignAudit
+    ? `${latestDesignAudit.id || ""}_${latestDesignAudit.detected ? 1 : 0}_${latestDesignAudit.designScore ?? ""}_${toMs(latestDesignAudit.updatedAt)}`
+    : "noaudit";
+  return `${latestRun?.id || "none"}_${latestRun?.status || ""}_${toMs(latestRun?.createdAt)}_${toMs(snapshotMeta.createdAt)}_${toMs(p?.updatedAt)}_${p?.lifecycleStatus || ""}_${toMs(p?.lifecycleUpdatedAt)}_${p?.activeSnapshotId || ""}_${latestAiTest?.id || ""}_${latestAiTest?.status || ""}_${toMs(latestAiTest?.createdAt)}_${coverageSum?.stmtsPct ?? coverageSum?.linesPct ?? -1}_${Math.round(filesMtime)}_${jobSig}_${evalSig}_${auditSig}`;
 }
 
 export async function getDashboardFingerprint(snapshotId) {
   try {
-    const [latestRun, snapshotMeta, latestAiTest, coverageSum] = await Promise.all([
+    const [
+      latestRun,
+      snapshotMeta,
+      latestAiTest,
+      coverageSum,
+      latestProjectJob,
+      latestAiEvalRun,
+      latestDesignAudit,
+    ] = await Promise.all([
       prisma.testRun.findFirst({
         where: { snapshotId },
         orderBy: { createdAt: "desc" },
@@ -109,6 +169,23 @@ export async function getDashboardFingerprint(snapshotId) {
           createdAt: true,
         },
       }),
+      prisma.job.findFirst({
+        where: {
+          project: { snapshots: { some: { id: snapshotId } } },
+          status: { in: ["SUCCESS", "FAILED"] },
+        },
+        orderBy: [{ finishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+        select: { id: true, status: true, finishedAt: true, computeTimeMs: true, createdAt: true },
+      }),
+      prisma.aiEvaluationRun.findFirst({
+        where: { project: { snapshots: { some: { id: snapshotId } } } },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, executionStatus: true, verdict: true, finishedAt: true, createdAt: true },
+      }),
+      prisma.aiEvaluationDesignAudit.findFirst({
+        where: { snapshotId },
+        select: { id: true, detected: true, designScore: true, updatedAt: true },
+      }),
     ]);
     if (!snapshotMeta) return null;
     return computeDashboardFingerprintFromData({
@@ -116,6 +193,9 @@ export async function getDashboardFingerprint(snapshotId) {
       snapshotMeta,
       latestAiTest,
       coverageSum,
+      latestProjectJob,
+      latestAiEvalRun,
+      latestDesignAudit,
     });
   } catch (err) {
     console.warn("[getDashboardFingerprint] Error calculating fingerprint:", err?.message);
@@ -140,28 +220,18 @@ export function clearUnifiedDashboardCache(snapshotId = null) {
   }
 }
 
-function resolveSnapshotRootDir(rootDir) {
-  if (!rootDir) return null;
-  let candidate = rootDir;
-  if (!fs.existsSync(rootDir)) {
-    if (rootDir.startsWith("/app/")) {
-      const hostCandidate = path.resolve(process.cwd(), rootDir.replace(/^\/app\//, ""));
-      if (fs.existsSync(hostCandidate)) candidate = hostCandidate;
-    } else {
-      const storageIdx = rootDir.indexOf("storage");
-      if (storageIdx !== -1) {
-        const subPath = rootDir.slice(storageIdx).replace(/\\/g, "/");
-        const containerCandidate = path.join("/app", subPath);
-        if (fs.existsSync(containerCandidate)) candidate = containerCandidate;
-        else {
-          const hostCandidate = path.resolve(process.cwd(), subPath);
-          if (fs.existsSync(hostCandidate)) candidate = hostCandidate;
-        }
-      }
+/**
+ * Invalidate in-memory unified dashboard cache entries belonging to a projectId
+ * (used when project-scoped jobs like AI_EVALUATION complete with snapshotId: null).
+ */
+export function clearUnifiedDashboardCacheForProject(projectId) {
+  if (!projectId) return;
+  for (const [key, entry] of dashboardPayloadCache.entries()) {
+    if (entry?.data?.context?.projectId === projectId) {
+      dashboardPayloadCache.delete(key);
+      frameworkCache.delete(key);
     }
   }
-  const resolved = resolveProjectRoot(candidate);
-  return resolved || candidate;
 }
 
 /**
@@ -180,6 +250,9 @@ function normalizeDomainWord(word = "") {
     "repository", "repositories", "dao",
     "util", "utils", "helper", "helpers",
     "test", "tests", "spec", "specs", "e2e", "cy",
+    "vitest", "jest", "playwright", "cypress", "mocha", "chai", "supertest",
+    "setup", "config", "workspace", "teardown",
+    "mock", "mocks", "fixture", "fixtures",
     "api", "v1", "v2", "item", "items",
     "index", "app", "server", "main", "core"
   ]);
@@ -258,7 +331,7 @@ function formatDomainTitle(domainKey) {
 /**
  * Deterministic Cross-Layer Root Cause Decision Tree
  */
-function diagnoseModuleRootCause(unitStatus, intStatus, sysStatus, details = {}) {
+export function diagnoseModuleRootCause(unitStatus, intStatus, sysStatus, details = {}) {
   const uFail = unitStatus === "fail";
   const iFail = intStatus === "fail";
   const sFail = sysStatus === "fail";
@@ -266,6 +339,7 @@ function diagnoseModuleRootCause(unitStatus, intStatus, sysStatus, details = {})
   const uPass = unitStatus === "pass";
   const iPass = intStatus === "pass";
   const sPass = sysStatus === "pass";
+  const hasModuleApis = (details.totalEpCount ?? 0) > 0 || (details.uncoveredEpCount ?? 0) > 0;
 
   if (uFail && (iFail || sFail)) {
     return {
@@ -303,7 +377,7 @@ function diagnoseModuleRootCause(unitStatus, intStatus, sysStatus, details = {})
       diagnosis: `Backend logic passes; E2E journey "${details.flowName || "User Flow"}" failed at step "${details.failedStep || "assertion"}".`,
     };
   }
-  if (intStatus === "untested" || intStatus === "warn") {
+  if (hasModuleApis && (intStatus === "untested" || intStatus === "warn")) {
     return {
       suspectLayer: "integration",
       summary: "API coverage gap",
@@ -320,11 +394,31 @@ function diagnoseModuleRootCause(unitStatus, intStatus, sysStatus, details = {})
       diagnosis: `Source file ${details.unitFile || "module"} has no executed unit tests.`,
     };
   }
+  if (unitStatus === "warn") {
+    return {
+      suspectLayer: "unit",
+      summary: "Low unit branch coverage",
+      diagnosis: `Branch coverage in ${details.unitFile || "module"} is below 50%.`,
+    };
+  }
   if (uPass && iPass && sPass) {
     return {
       suspectLayer: "none",
       summary: "Verified across all 3 layers",
       diagnosis: "Unit, Integration API, and System E2E suites pass for this module.",
+    };
+  }
+  if (uPass && !hasModuleApis) {
+    return {
+      suspectLayer: "none",
+      summary:
+        (details.totalProjectApis ?? 0) === 0
+          ? "Unit verified (no APIs)"
+          : "Partial verification",
+      diagnosis:
+        (details.totalProjectApis ?? 0) === 0
+          ? "Unit suite passes; no API endpoints discovered in this snapshot."
+          : "Unit suite passes; no API endpoints mapped to this module.",
     };
   }
   return {
@@ -337,7 +431,7 @@ function diagnoseModuleRootCause(unitStatus, intStatus, sysStatus, details = {})
 /**
  * Build Cross-Layer Traceability Matrix rows by clustering real Unit files, Integration endpoints, and System E2E scenarios.
  */
-function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints = [], systemScenarios = [], unitPillar, systemPillar }) {
+export function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints = [], systemScenarios = [], unitPillar = {}, systemPillar = {} }) {
   const domainMap = new Map();
 
   const ensureDomain = (key) => {
@@ -363,16 +457,12 @@ function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints =
 
   for (const f of unitFiles) {
     const key = extractDomainKey(f.filePath || "");
-    if (domainMap.has(key) || domainMap.size < 8) {
-      ensureDomain(key).unitFiles.push(f);
-    }
+    ensureDomain(key).unitFiles.push(f);
   }
 
   for (const sc of unitScenarios) {
     const key = extractDomainKey(sc.testFile || sc.suiteName || sc.title || "");
-    if (domainMap.has(key) || domainMap.size < 8) {
-      ensureDomain(key).unitScenarios.push(sc);
-    }
+    ensureDomain(key).unitScenarios.push(sc);
   }
 
   for (const sc of systemScenarios) {
@@ -384,14 +474,32 @@ function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints =
   for (const grp of domainMap.values()) {
     const totalEp = grp.endpoints.length;
     const coveredEp = grp.endpoints.filter((e) => e.status === "Covered").length;
+    const partialEp = grp.endpoints.filter((e) => e.status === "Partial").length;
     const failedEp = grp.endpoints.filter((e) => e.status === "Failed" || e.status === "Script Error").length;
-    const uncoveredEp = Math.max(0, totalEp - coveredEp - failedEp);
+    const issueEp = failedEp + partialEp;
+    const uncoveredEp = Math.max(0, totalEp - coveredEp - issueEp);
     const firstEp = grp.endpoints[0] || null;
 
     const uScenariosTotal = grp.unitScenarios.length;
     const uScenariosFailed = grp.unitScenarios.filter((s) => s.status === "failed").length;
     const uScenariosPassed = grp.unitScenarios.filter((s) => s.status === "passed").length;
     const firstUnitFile = grp.unitFiles[0] || null;
+
+    const sTotal = grp.systemScenarios.length;
+
+    const hasBranchTotals = grp.unitFiles.some((f) => f.branchesTotal != null);
+    const totalGroupBranches = grp.unitFiles.reduce((s, f) => s + Number(f.branchesTotal ?? 0), 0);
+    const totalGroupLines = grp.unitFiles.reduce((s, f) => s + Number(f.linesTotal ?? 0), 0);
+
+    if (
+      uScenariosTotal === 0 &&
+      totalEp === 0 &&
+      sTotal === 0 &&
+      grp.unitFiles.length > 0 &&
+      grp.unitFiles.every((f) => f.linesTotal === 0 && f.branchesTotal === 0)
+    ) {
+      continue;
+    }
 
     const avgUnitBranch =
       grp.unitFiles.length > 0
@@ -406,28 +514,43 @@ function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints =
           )
         : null;
 
+    const uPassRate = getPassRate(uScenariosPassed, uScenariosFailed);
+    const isCoverageOnlyUnit =
+      uScenariosTotal === 0 && grp.unitFiles.length > 0 && avgUnitLines !== null;
+
     let unitStatus = "untested";
     let unitLabel = "0/0 (Not run)";
     if (uScenariosTotal > 0) {
       unitStatus = uScenariosFailed > 0 ? "fail" : "pass";
-      const covInfo = avgUnitLines !== null ? ` (${avgUnitLines}%)` : uScenariosFailed > 0 ? ` (${uScenariosFailed} failed)` : "";
-      unitLabel = `${uScenariosPassed}/${uScenariosTotal} passed${covInfo}`;
-    } else if (grp.unitFiles.length > 0 && avgUnitLines !== null) {
-      unitStatus = (avgUnitBranch ?? 100) < 50 ? "warn" : "pass";
+      const rateInfo = uPassRate !== null ? ` (${uPassRate}%)` : "";
+      const covInfo =
+        avgUnitLines !== null
+          ? ` · ${avgUnitLines}% lines`
+          : uScenariosFailed > 0
+          ? ` · ${uScenariosFailed} failed`
+          : "";
+      unitLabel = `${uScenariosPassed}/${uScenariosTotal} passed${rateInfo}${covInfo}`;
+    } else if (isCoverageOnlyUnit) {
+      if (avgUnitLines === 0 && (avgUnitBranch ?? 0) === 0 && (!hasBranchTotals || totalGroupLines > 0)) {
+        unitStatus = "untested";
+      } else if (avgUnitLines > 0 && hasBranchTotals && totalGroupBranches === 0) {
+        unitStatus = "pass";
+      } else {
+        unitStatus = (avgUnitBranch ?? 100) < 50 ? "warn" : "pass";
+      }
       unitLabel = `${avgUnitLines}% lines${avgUnitBranch !== null ? ` · ${avgUnitBranch}% branch` : ""}`;
     }
 
-    let intStatus = "untested";
+    let intStatus = totalEp === 0 ? "none" : "untested";
     let intLabel = "0/0 APIs";
     if (totalEp > 0) {
       if (failedEp > 0) intStatus = "fail";
       else if (coveredEp === totalEp) intStatus = "pass";
-      else if (coveredEp > 0) intStatus = "warn";
+      else if (coveredEp > 0 || partialEp > 0) intStatus = "warn";
       else intStatus = "untested";
       intLabel = `${coveredEp}/${totalEp} covered`;
     }
 
-    const sTotal = grp.systemScenarios.length;
     const sFailed = grp.systemScenarios.filter((s) => s.status === "failed").length;
     const sFlaky = grp.systemScenarios.filter((s) => s.status === "flaky").length;
     const sPassed = grp.systemScenarios.filter((s) => s.status === "passed").length;
@@ -443,7 +566,8 @@ function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints =
       sysLabel = `${systemPillar.passedTests}/${systemPillar.totalTests} journeys`;
     }
 
-    const failedEpObj = grp.endpoints.find((e) => e.status === "Failed" || e.status === "Script Error") || firstEp;
+    const failedEpObj =
+      grp.endpoints.find((e) => ["Failed", "Script Error", "Partial"].includes(e.status)) || firstEp;
     const failedEpScenario = failedEpObj?.scenarios?.find((sc) => sc.status && sc.status.toLowerCase() !== "passed") || null;
 
     const rootCause = diagnoseModuleRootCause(unitStatus, intStatus, sysStatus, {
@@ -454,6 +578,8 @@ function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints =
       flowName: firstSys?.title,
       failureKind: firstSys?.failureCategory,
       uncoveredEpCount: uncoveredEp,
+      totalEpCount: totalEp,
+      totalProjectApis: endpoints.length,
     });
 
     const items = [
@@ -467,7 +593,14 @@ function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints =
         type: "integration",
         name: `${e.method || "GET"} ${e.path} (${e.status || "Uncovered"})`,
         endpoint: `${e.method || "GET"} ${e.path}`,
-        status: e.status === "Covered" ? "pass" : e.status === "Failed" || e.status === "Script Error" ? "fail" : "untested",
+        status:
+          e.status === "Covered"
+            ? "pass"
+            : e.status === "Failed" || e.status === "Script Error"
+            ? "fail"
+            : e.status === "Partial"
+            ? "warn"
+            : "untested",
       })),
       ...grp.systemScenarios.slice(0, 3).map((s) => ({
         type: "system",
@@ -494,7 +627,12 @@ function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints =
         label: unitLabel,
         passed: uScenariosPassed,
         failed: uScenariosFailed,
-        total: uScenariosTotal || grp.unitFiles.length,
+        total: uScenariosTotal,
+        coverageOnly: isCoverageOnlyUnit,
+        fileCount: grp.unitFiles.length,
+        avgLinesPct: avgUnitLines,
+        avgBranchesPct: avgUnitBranch,
+        passRate: uPassRate,
         path: firstUnitFile?.filePath || null,
       },
       integration: {
@@ -502,6 +640,7 @@ function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints =
         label: intLabel,
         passed: coveredEp,
         failed: failedEp,
+        partial: partialEp,
         total: totalEp,
         uncovered: uncoveredEp,
         endpoint: failedEpObj ? `${failedEpObj.method || "GET"} ${failedEpObj.path}` : null,
@@ -539,7 +678,7 @@ function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints =
             (failedEp > 0 ? "controller" : uncoveredEp > 0 ? "uncovered" : "none"),
           summaryText:
             totalEp > 0
-              ? `${coveredEp}/${totalEp} endpoint(s) covered${failedEp > 0 ? `, ${failedEp} failed` : ""}`
+              ? `${coveredEp}/${totalEp} endpoint(s) covered${failedEp > 0 ? `, ${failedEp} failed` : ""}${partialEp > 0 ? `, ${partialEp} partial` : ""}`
               : "No API endpoints in this module",
         },
         system: {
@@ -553,7 +692,34 @@ function buildCrossLayerMatrix({ unitFiles = [], unitScenarios = [], endpoints =
     });
   }
 
-  return rows;
+  const rowPriority = (r) => {
+    const statuses = [r.unit?.status, r.integration?.status, r.system?.status];
+    const hasFail = statuses.includes("fail");
+    const hasWarn = statuses.includes("warn");
+    const layersPresent =
+      (r.unit.total > 0 || (r.unit.fileCount || 0) > 0 ? 1 : 0) +
+      (r.integration.total > 0 ? 1 : 0) +
+      (r.system.total > 0 ? 1 : 0);
+    const activity = (r.unit.total || 0) + (r.integration.total || 0) + (r.system.total || 0);
+    return {
+      riskTier: hasFail ? 2 : hasWarn ? 1 : 0,
+      layersPresent,
+      activity,
+      fileCount: r.unit.fileCount || 0,
+    };
+  };
+
+  rows.sort((a, b) => {
+    const pa = rowPriority(a);
+    const pb = rowPriority(b);
+    if (pb.riskTier !== pa.riskTier) return pb.riskTier - pa.riskTier;
+    if (pb.layersPresent !== pa.layersPresent) return pb.layersPresent - pa.layersPresent;
+    if (pb.activity !== pa.activity) return pb.activity - pa.activity;
+    if (pb.fileCount !== pa.fileCount) return pb.fileCount - pa.fileCount;
+    return String(a.moduleName || "").localeCompare(String(b.moduleName || ""));
+  });
+
+  return rows.slice(0, 12);
 }
 
 /**
@@ -601,405 +767,214 @@ function isExcludedCoverageFilePath(filePath = "") {
   );
 }
 
-async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassCache = false }) {
-  const start = Date.now();
+/**
+ * Return true when a TestRun should be excluded from causal metrics/trend
+ * (explicitly canceled runs or zero-execution/empty runs).
+ */
+export function isExcludedCausalRun(run) {
+  if (!run) return true;
+  const status = String(run.status || "").toUpperCase();
+  if (status === "CANCELED" || status === "CANCELLED") return true;
+  const rPassed = Number(run.passedTests ?? 0);
+  const rFailed = Number(run.failedTests ?? 0);
+  const rTotal = Number(run.totalTests ?? 0);
+  if (rPassed === 0 && rFailed === 0 && rTotal === 0) return true;
+  return false;
+}
 
-  // Ultra-fast warm cache hit (< 2ms, 0 DB queries) within DASHBOARD_FAST_TTL_MS when not explicitly invalidated
-  if (!bypassCache) {
-    const fastCached = dashboardPayloadCache.get(snapshotId);
-    if (
-      fastCached &&
-      fastCached.allowedUsers?.has(userId) &&
-      Date.now() - fastCached.lastVerifiedAt < DASHBOARD_FAST_TTL_MS
-    ) {
-      const totalTime = Date.now() - start;
-      console.log(
-        `[PERF: Unified Dashboard] snapshotId=${snapshotId} Total=${totalTime}ms | cacheHit=fast`
-      );
-      return fastCached.data;
-    }
-  }
-
-  let currentFingerprint = null;
-  // Fingerprint-verified cache hit (< 300ms) with 10-minute TTL (1 single DB query)
-  if (!bypassCache) {
-    const cachedEntry = dashboardPayloadCache.get(snapshotId);
-    if (cachedEntry && Date.now() - cachedEntry.cachedAt < DASHBOARD_CACHE_TTL_MS) {
-      currentFingerprint = await getDashboardFingerprint(snapshotId);
-      if (currentFingerprint && cachedEntry.fingerprint === currentFingerprint) {
-        if (!userId || !cachedEntry.allowedUsers?.has(userId)) {
-          await resolveProjectAccess({
-            projectId: cachedEntry.data?.context?.projectId,
-            userId,
-            capability: "project.read",
-          });
-          cachedEntry.allowedUsers?.add(userId);
+/**
+ * Build a strictly causal chronological trend series (oldest -> newest) without
+ * look-ahead leakage from future runs or current snapshot totals.
+ */
+export function buildCausalTrendSeries({
+  combinedHistoricalRuns = [],
+  snapshotId = "",
+  snapshotCreatedAt = null,
+  latestUnitRunId = null,
+  latestIntRunId = null,
+  latestSysRunId = null,
+  unitLinesPct = 0,
+  epCovPct = 0,
+  sysFlowCoveragePct = 0,
+  unitPassRate = 0,
+  intPassRate = 0,
+  sysPassRate = 0,
+  unitPassed = 0,
+  unitFailed = 0,
+  intPassed = 0,
+  intFailed = 0,
+  sysPassed = 0,
+  sysFailed = 0,
+} = {}) {
+  const activeSnapTs = snapshotCreatedAt ? new Date(snapshotCreatedAt).getTime() : Number.NaN;
+  const chronologicalRuns = [...combinedHistoricalRuns]
+    .reverse()
+    .filter((run) => {
+      if (isExcludedCausalRun(run)) return false;
+      if (
+        snapshotId &&
+        run.snapshotId !== snapshotId &&
+        Number.isFinite(activeSnapTs) &&
+        run.snapshot?.createdAt
+      ) {
+        const runSnapTs = new Date(run.snapshot.createdAt).getTime();
+        if (Number.isFinite(runSnapTs) && runSnapTs > activeSnapTs) {
+          return false;
         }
-        cachedEntry.lastVerifiedAt = Date.now();
-        const totalTime = Date.now() - start;
-        console.log(
-          `[PERF: Unified Dashboard] snapshotId=${snapshotId} Total=${totalTime}ms | cacheHit=true`
-        );
-        return cachedEntry.data;
       }
-    }
-  } else {
-    clearUnifiedDashboardCache(snapshotId);
-  }
-
-  // Single-Wave Parallel Fetch at t=0ms (flat top-level queries avoid Prisma's sequential 1-to-many relation waterfall)
-  const startParallelFetch = Date.now();
-  const [
-    snapshot,
-    rawCoverageFiles,
-    snapshotJobs,
-    projectSnapshots,
-    aiTestsList,
-    historicalTestRuns,
-    snapshotSpecificRuns,
-  ] = await Promise.all([
-    prisma.projectSnapshot.findUnique({
-      where: { id: snapshotId },
-      select: {
-        id: true,
-        projectId: true,
-        storagePath: true,
-        rootDir: true,
-        source: true,
-        commitSha: true,
-        createdAt: true,
-        coverageSummaries: true,
-        _count: {
-          select: {
-            systemScenarios: { where: { source: "AI" } },
-            systemProposals: { where: { state: "APPLIED" } },
-          },
-        },
-        project: {
-          select: {
-            id: true,
-            ownerId: true,
-            name: true,
-            defaultBranch: true,
-            lifecycleStatus: true,
-            lifecycleUpdatedAt: true,
-            updatedAt: true,
-            activeSnapshotId: true,
-            _count: {
-              select: {
-                aiSuggestions: true,
-              },
-            },
-          },
-        },
-      },
-    }),
-    prisma.coverageFile.findMany({
-      where: { snapshotId },
-      orderBy: [{ branchesPct: "asc" }, { linesPct: "asc" }],
-    }),
-    prisma.job.findMany({
-      where: { snapshotId },
-      orderBy: { createdAt: "desc" },
-      take: 15,
-      select: {
-        id: true,
-        type: true,
-        status: true,
-        progress: true,
-        resultJson: true,
-        createdAt: true,
-        startedAt: true,
-        finishedAt: true,
-        errorMessage: true,
-      },
-    }),
-    prisma.projectSnapshot.findMany({
-      where: { project: { snapshots: { some: { id: snapshotId } } } },
-      orderBy: { createdAt: "desc" },
-      take: 25,
-      select: {
-        id: true,
-        versionNumber: true,
-        label: true,
-        contentHash: true,
-        commitSha: true,
-        source: true,
-        createdAt: true,
-      },
-    }),
-    prisma.aiTest.findMany({
-      where: { project: { snapshots: { some: { id: snapshotId } } } },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.testRun.findMany({
-      where: {
-        snapshot: { project: { snapshots: { some: { id: snapshotId } } } },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 25,
-      include: {
-        snapshot: {
-          select: { id: true, commitSha: true, createdAt: true },
-        },
-        scenarios: {
-          omit: { executionDetails: true },
-        },
-      },
-    }),
-    prisma.testRun.findMany({
-      where: { snapshotId },
-      orderBy: { createdAt: "desc" },
-      take: 15,
-      include: {
-        snapshot: {
-          select: { id: true, commitSha: true, createdAt: true },
-        },
-        scenarios: {
-          omit: { executionDetails: true },
-        },
-      },
-    }),
-  ]);
-
-  if (!snapshot) {
-    const err = new Error("Snapshot not found.");
-    err.statusCode = 404;
-    throw err;
-  }
-
-  const startAccess = Date.now();
-  // Owner already has full project.read capability; only query projectMember when non-owner
-  if (!userId || snapshot.project?.ownerId !== userId) {
-    await resolveProjectAccess({
-      projectId: snapshot.projectId,
-      userId,
-      capability: "project.read",
+      return true;
     });
-  }
-  const accessTime = Date.now() - startAccess;
+  const trendSeries = [];
+  let rollingUnitCov = 0;
+  let rollingIntCov = 0;
+  let rollingSysCov = 0;
+  let rollingUnitPass = 0;
+  let rollingIntPass = 0;
+  let rollingSysPass = 0;
+  let rollingUnitPassed = 0;
+  let rollingUnitFailed = 0;
+  let rollingIntPassed = 0;
+  let rollingIntFailed = 0;
+  let rollingSysPassed = 0;
+  let rollingSysFailed = 0;
 
-  const resolvedRootDir = resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir;
+  const applyRunToRolling = (run) => {
+    const tType = String(run.type || "").toUpperCase();
+    const rPassed = Number(run.passedTests ?? 0);
+    const rFailed = Number(run.failedTests ?? 0);
+    const rTotal = Number(run.totalTests ?? 0);
+    const rPassRate = getPassRate(rPassed, rFailed) ?? 0;
 
-  // Detect Frameworks (Cached by snapshot.id)
-  let detectedFrameworks = { supported: { unit: ["jest"], integration: ["supertest"], system: ["playwright"] } };
-  if (frameworkCache.has(snapshot.id)) {
-    detectedFrameworks = frameworkCache.get(snapshot.id);
-  } else if (resolvedRootDir && fs.existsSync(resolvedRootDir)) {
-    try {
-      detectedFrameworks = detectCoverageFrameworks(resolvedRootDir);
-      frameworkCache.set(snapshot.id, detectedFrameworks);
-    } catch (_) {}
-  }
-
-  const unitSummaryRecord = snapshot.coverageSummaries || null;
-  const mergedRunsMap = new Map();
-  for (const r of snapshotSpecificRuns || []) {
-    mergedRunsMap.set(r.id, r);
-  }
-  for (const r of historicalTestRuns || []) {
-    if (!mergedRunsMap.has(r.id)) mergedRunsMap.set(r.id, r);
-  }
-  const combinedHistoricalRuns = Array.from(mergedRunsMap.values()).sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  );
-  const snapshotRuns =
-    snapshotSpecificRuns?.length > 0
-      ? snapshotSpecificRuns
-      : combinedHistoricalRuns.filter((r) => r.snapshotId === snapshot.id);
-  const latestUnitRun =
-    (snapshotRuns || []).find((r) => ["JEST", "VITEST"].includes(r.type)) || null;
-  const latestSystemRun =
-    (snapshotRuns || []).find((r) => ["PLAYWRIGHT", "CYPRESS"].includes(r.type)) || null;
-  const snapshotIntegrationRuns = (snapshotRuns || []).filter((r) =>
-    ["SUPERTEST", "PLAYWRIGHT_API"].includes(r.type)
-  );
-  const snapshotAiTests = (aiTestsList || []).filter((t) => t.snapshotId === snapshot.id);
-  const aiSuggestionsCount = snapshot.project?._count?.aiSuggestions ?? 0;
-  const aiSystemScenariosCount = snapshot._count?.systemScenarios ?? 0;
-  const aiSystemProposalsApplied = snapshot._count?.systemProposals ?? 0;
-  const activeJob =
-    (snapshotJobs || []).find(
-      (j) =>
-        ["RUN_TESTS", "INSTALL_DEPS", "SUPERTEST_COVERAGE", "SYSTEM_TEST_ANALYSIS"].includes(
-          j.type
-        ) && ["QUEUED", "RUNNING"].includes(j.status)
-    ) || null;
-
-  const integrationWs = await buildIntegrationWorkspace(snapshot.id, {
-    skipAutoScan: true,
-    preloadedData: {
-      snapshot,
-      coverageSummary: unitSummaryRecord,
-      coverageFiles: rawCoverageFiles,
-      aiTests: snapshotAiTests,
-      testRuns: snapshotIntegrationRuns.slice(0, 1),
-      jobs: snapshotJobs,
-    },
-  }).catch((intErr) => {
-    console.warn("[UnifiedQualityDashboard] buildIntegrationWorkspace warning:", intErr?.message);
-    return null;
-  });
-  const parallelFetchTime = Date.now() - startParallelFetch;
-
-  // 1. Format snapshots for header
-  const formattedSnapshots = projectSnapshots.map((s, idx) => {
-    const vNum = s.versionNumber != null ? `#${s.versionNumber}` : `#${projectSnapshots.length - idx}`;
-    let displayCommit = s.commitSha;
-    if (displayCommit && displayCommit.startsWith("appliedTx:")) {
-      displayCommit = null;
+    if (tType === "JEST" || tType === "VITEST") {
+      if (run.coverageLinesPct != null) {
+        rollingUnitCov = toFixedNum(run.coverageLinesPct);
+      } else if (run.id === latestUnitRunId) {
+        rollingUnitCov = toFixedNum(unitLinesPct);
+      }
+      rollingUnitPassed = rPassed;
+      rollingUnitFailed = rFailed;
+      rollingUnitPass = rPassRate;
+    } else if (tType === "SUPERTEST" || tType === "PLAYWRIGHT_API") {
+      // Integration trend tracks API endpoint coverage strictly: use epCovPct only on
+      // latestIntRunId, or explicit run.endpointCoveragePct if persisted; never leak
+      // epCovPct backward and never mix Istanbul code coverageLinesPct into endpoint %.
+      if (run.id === latestIntRunId) {
+        rollingIntCov = toFixedNum(epCovPct);
+      } else if (run.endpointCoveragePct != null) {
+        rollingIntCov = toFixedNum(run.endpointCoveragePct);
+      }
+      rollingIntPassed = rPassed;
+      rollingIntFailed = rFailed;
+      rollingIntPass = rPassRate;
+    } else if (tType === "PLAYWRIGHT" || tType === "CYPRESS") {
+      if (run.id === latestSysRunId) {
+        rollingSysCov =
+          sysFlowCoveragePct !== null && sysFlowCoveragePct !== undefined
+            ? toFixedNum(sysFlowCoveragePct)
+            : null;
+      } else {
+        let histSysCov = null;
+        if (rTotal > 0 && run.systemMeasurement) {
+          try {
+            const sysCovSummary = coverageSummaryFor(run.systemMeasurement);
+            const feLinesPct =
+              sysCovSummary?.frontend?.counters?.lines?.pct ??
+              sysCovSummary?.tiers?.frontend?.counters?.lines?.pct ??
+              sysCovSummary?.linesPct;
+            if (feLinesPct !== undefined && feLinesPct !== null) {
+              histSysCov = toFixedNum(feLinesPct);
+            }
+          } catch (err) {
+            console.warn(
+              "[UnifiedQualityDashboard] Failed to parse historical systemMeasurement:",
+              err?.message
+            );
+          }
+        }
+        if (histSysCov !== null) {
+          rollingSysCov = histSysCov;
+        }
+      }
+      rollingSysPassed = rPassed;
+      rollingSysFailed = rFailed;
+      rollingSysPass = rPassRate;
     }
-    const shortRef = displayCommit ? displayCommit.slice(0, 7) : (s.contentHash ? s.contentHash.slice(0, 7) : s.id.slice(0, 7));
-    const baseLabel = s.label || `${vNum} (${shortRef})`;
-    const isActive = s.id === snapshot.id;
-    return {
-      id: s.id,
-      versionNumber: s.versionNumber,
-      contentHash: s.contentHash ? s.contentHash.slice(0, 12) : null,
-      commitSha: displayCommit,
-      branch: displayCommit ? `git:${displayCommit.slice(0, 7)}` : "local",
-      createdAt: s.createdAt,
-      label: isActive ? `${baseLabel} — Active` : baseLabel,
-      rawLabel: baseLabel,
-      isActive,
-    };
-  });
-  const activeSnapshotEntry = formattedSnapshots.find((s) => s.id === snapshot.id) || null;
-  const activeSnapshotLabel =
-    activeSnapshotEntry?.rawLabel ||
-    (snapshot.id ? snapshot.id.slice(0, 7) : "");
 
-  // 3. Aggregate Unit Layer
-  const startUnit = Date.now();
-  const allCoverageFiles = (rawCoverageFiles || []).filter(
-    (f) => !isExcludedCoverageFilePath(f.filePath)
-  );
-  const unitFiles = allCoverageFiles.filter(
-    (f) => !isApiFilePath(f.filePath) && isBusinessLogicSourceFile(f.filePath)
-  );
-  const unitFwRaw =
-    detectedFrameworks?.supported?.unit?.[0] ||
-    (latestUnitRun?.type === "VITEST" ? "Vitest" : "Jest");
-  const unitFramework = String(unitFwRaw).charAt(0).toUpperCase() + String(unitFwRaw).slice(1);
-
-  const unitPassed = Number(latestUnitRun?.passedTests ?? 0);
-  const unitFailed = Number(latestUnitRun?.failedTests ?? 0);
-  const unitSkipped = Number(latestUnitRun?.skippedTests ?? 0);
-  const unitTotal = Number(latestUnitRun?.totalTests ?? unitPassed + unitFailed + unitSkipped);
-  const unitDurationMs = Number(latestUnitRun?.durationMs ?? 0);
-  const unitPassRate = getPassRate(unitPassed, unitFailed) ?? 0;
-
-  const avgUnitFuncs =
-    unitFiles.length > 0
-      ? toFixedNum(
-          unitFiles.reduce((acc, f) => acc + Number(f.funcsPct ?? f.functionsPct ?? 0), 0) /
-            unitFiles.length
-        )
-      : 0;
-  const avgUnitStmts =
-    unitFiles.length > 0
-      ? toFixedNum(
-          unitFiles.reduce((acc, f) => acc + Number(f.stmtsPct ?? f.statementsPct ?? 0), 0) /
-            unitFiles.length
-        )
-      : 0;
-
-  const unitLinesPct =
-    unitTotal > 0
-      ? toFixedNum(unitSummaryRecord?.linesPct ?? latestUnitRun?.coverageLinesPct ?? 0)
-      : 0;
-  const unitBranchesPct =
-    unitTotal > 0
-      ? toFixedNum(unitSummaryRecord?.branchesPct ?? latestUnitRun?.coverageBranchesPct ?? 0)
-      : 0;
-  const unitFuncsPct =
-    unitTotal > 0
-      ? toFixedNum(
-          unitSummaryRecord?.funcsPct ??
-            unitSummaryRecord?.functionsPct ??
-            latestUnitRun?.coverageFunctionsPct ??
-            avgUnitFuncs
-        )
-      : 0;
-  const unitStmtsPct =
-    unitTotal > 0
-      ? toFixedNum(
-          unitSummaryRecord?.stmtsPct ??
-            unitSummaryRecord?.statementsPct ??
-            latestUnitRun?.coverageStatementsPct ??
-            avgUnitStmts
-        )
-      : 0;
-
-  const lowBranchFiles = unitFiles.filter((f) => Number(f.branchesPct ?? 100) < 80);
-  const filesToDisplay = lowBranchFiles.length > 0 ? lowBranchFiles : unitFiles;
-  const unitLowCoverageItems = filesToDisplay.slice(0, 4).map((f) => ({
-    filePath: cleanStoragePath(f.filePath) || f.filePath,
-    name: (f.filePath || "").split(/[/\\]/).pop(),
-    branchesPct: toFixedNum(f.branchesPct),
-    linesPct: toFixedNum(f.linesPct),
-    isBottleneck: Number(f.branchesPct ?? 100) < 80,
-    line: 1,
-  }));
-
-  const unitScenarios = (latestUnitRun?.scenarios || []).map((s) => ({
-    id: s.id,
-    title: s.title,
-    suiteName: s.suiteName,
-    testFile: cleanStoragePath(s.testFile) || s.testFile || "",
-    status: String(s.status || "").toLowerCase(),
-    durationMs: s.durationMs || 0,
-    failureMessages: (s.failureMessages || []).map((m) => cleanStorageText(m)),
-    isFaultyExistingTest: Boolean(s.isFaultyExistingTest),
-  }));
-
-  const unitFailedScenarios = unitScenarios
-    .filter((s) => s.status === "failed")
-    .slice(0, 5)
-    .map((s) => ({
-      id: s.id,
-      name: s.title,
-      filePath: s.testFile,
-      durationMs: s.durationMs,
-      errorMessage: s.failureMessages[0] || "Unit assertion failed",
-      isFaultyExistingTest: s.isFaultyExistingTest,
-    }));
-
-  const unitPillar = {
-    id: "unit",
-    label: "Unit Test",
-    framework: unitFramework,
-    totalTests: unitTotal,
-    passedTests: unitPassed,
-    failedTests: unitFailed,
-    skippedTests: unitSkipped,
-    flakyTests: 0,
-    passRate: unitPassRate,
-    durationMs: unitDurationMs,
-    avgDurationMs: unitTotal > 0 ? Math.round(unitDurationMs / unitTotal) : 0,
-    coverageMetrics: {
-      lines: unitLinesPct,
-      branches: unitBranchesPct,
-      functions: unitFuncsPct,
-      statements: unitStmtsPct,
-    },
-    lowCoverageItems: unitLowCoverageItems,
-    failedScenarios: unitFailedScenarios,
-    failureDistribution: {},
-    errorMessage: null,
+    const combinedPassed = rollingUnitPassed + rollingIntPassed + rollingSysPassed;
+    const combinedFailed = rollingUnitFailed + rollingIntFailed + rollingSysFailed;
+    const combinedPassRate = getPassRate(combinedPassed, combinedFailed) ?? rPassRate;
+    const overallCov = toFixedNum(
+      rollingUnitCov * 0.5 + rollingIntCov * 0.3 + (rollingSysCov ?? 0) * 0.2
+    );
+    return { overallCov, combinedPassRate };
   };
 
-  const unitTime = Date.now() - startUnit;
+  if (chronologicalRuns.length > 0) {
+    const windowStart = Math.max(0, chronologicalRuns.length - 8);
+    for (let i = 0; i < windowStart; i += 1) {
+      applyRunToRolling(chronologicalRuns[i]);
+    }
 
-  // 4. Aggregate Integration Layer via buildIntegrationWorkspace
-  const startIntegration = Date.now();
+    const sampledRuns = chronologicalRuns.slice(windowStart);
+    sampledRuns.forEach((run, idx) => {
+      const { overallCov, combinedPassRate } = applyRunToRolling(run);
+      const isLast = idx === sampledRuns.length - 1;
+      const rawCommit = run.snapshot?.commitSha;
+      const sanitizedCommit =
+        rawCommit && !String(rawCommit).startsWith("appliedTx:") ? rawCommit : null;
+      const shaShort = (sanitizedCommit || run.snapshotId || "").slice(0, 6);
+
+      trendSeries.push({
+        runLabel: isLast ? `#${idx + 1} (Current)` : `#${idx + 1} (${shaShort})`,
+        timestamp: new Date(run.createdAt).getTime(),
+        unitCoverage: rollingUnitCov,
+        integrationCoverage: rollingIntCov,
+        systemCoverage: rollingSysCov,
+        overallCoverage: overallCov,
+        passRate: combinedPassRate,
+        unitPassRate: rollingUnitPass,
+        integrationPassRate: rollingIntPass,
+        systemPassRate: rollingSysPass,
+      });
+    });
+  } else if (unitLinesPct > 0 || epCovPct > 0 || (sysFlowCoveragePct ?? 0) > 0) {
+    const overallCov = toFixedNum(
+      unitLinesPct * 0.5 + epCovPct * 0.3 + (sysFlowCoveragePct ?? 0) * 0.2
+    );
+    trendSeries.push({
+      runLabel: "#1 (Current)",
+      timestamp: Date.now(),
+      unitCoverage: unitLinesPct,
+      integrationCoverage: epCovPct,
+      systemCoverage: sysFlowCoveragePct,
+      overallCoverage: overallCov,
+      passRate: getPassRate(unitPassed + intPassed + sysPassed, unitFailed + intFailed + sysFailed) ?? 0,
+      unitPassRate: unitPassRate,
+      integrationPassRate: intPassRate,
+      systemPassRate: sysPassRate,
+    });
+  }
+
+  return trendSeries;
+}
+
+/**
+ * Aggregate Integration Pillar metrics from integrationWorkspace payload.
+ * Never falls back coveredApis to passed test scenario count and includes
+ * "Partial" and "Script Error" alongside "Failed" for endpoint issue tracking.
+ */
+export function aggregateIntegrationLayer({ integrationWs }) {
   const wsSummary = integrationWs?.summary || {};
   const endpoints = Array.isArray(integrationWs?.endpoints) ? integrationWs.endpoints : [];
   const coveredEpCount = endpoints.filter((e) => e.status === "Covered").length;
-  const failedEpCount = endpoints.filter((e) => e.status === "Failed" || e.status === "Script Error").length;
+  const partialEpCount = endpoints.filter((e) => e.status === "Partial").length;
+  const errorEpCount = endpoints.filter(
+    (e) => e.status === "Failed" || e.status === "Script Error"
+  ).length;
+  const issueEpCount = errorEpCount + partialEpCount;
 
   const intPassed = Number(wsSummary.passedTests ?? wsSummary.testedApis ?? coveredEpCount ?? 0);
-  const intFailed = Number(wsSummary.failedTests ?? failedEpCount ?? 0);
+  const intFailed = Number(wsSummary.failedTests ?? errorEpCount ?? 0);
   const intSkipped = Number(wsSummary.skippedTests ?? 0);
   const intTotalExecuted = Number(
     wsSummary.totalTests ?? wsSummary.executedApis ?? intPassed + intFailed + intSkipped
@@ -1011,12 +986,14 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     intTotalExecuted > 0 && totalApis > 0
       ? Math.min(
           totalApis,
-          Number(
-            wsSummary.endpointCoverageMetrics?.coveredEndpoints ??
-              (coveredEpCount > 0 ? coveredEpCount : intPassed)
-          )
+          Number(wsSummary.endpointCoverageMetrics?.coveredEndpoints ?? coveredEpCount)
         )
       : 0;
+  const partialApis = Math.min(
+    Math.max(0, totalApis - coveredApis),
+    Number(wsSummary.endpointCoverageMetrics?.partialEndpoints ?? partialEpCount)
+  );
+  const failedApis = Math.min(Math.max(0, totalApis - coveredApis), issueEpCount);
   const uncoveredApis = Math.max(0, totalApis - coveredApis);
   const intDurationMs = Number(wsSummary.durationMs ?? 0);
   const intAvgLatencyMs = Number(
@@ -1028,24 +1005,32 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
   const epCovPct =
     !intHasRuns || totalApis <= 0
       ? 0
-      : wsSummary.endpointCoverageMetrics?.endpointCoveragePct !== undefined
+      : wsSummary.endpointCoverageMetrics?.endpointCoveragePct != null
       ? toFixedNum(wsSummary.endpointCoverageMetrics.endpointCoveragePct)
       : toFixedNum((coveredApis / totalApis) * 100);
 
   const intCodeCov = wsSummary.codeCoverage || {};
+  const rawIntLineCov = intCodeCov.line?.pct ?? intCodeCov.line ?? intCodeCov.lines;
+  const intCodeCoverageMeasured =
+    intHasRuns &&
+    rawIntLineCov !== null &&
+    rawIntLineCov !== undefined &&
+    rawIntLineCov !== "" &&
+    Number.isFinite(Number(rawIntLineCov));
   const intCoverageMetrics = {
     lines: intHasRuns ? toFixedNum(intCodeCov.line?.pct ?? intCodeCov.line ?? 0) : 0,
     branches: intHasRuns ? toFixedNum(intCodeCov.branch?.pct ?? intCodeCov.branch ?? 0) : 0,
     functions: intHasRuns ? toFixedNum(intCodeCov.function?.pct ?? intCodeCov.function ?? 0) : 0,
     statements: intHasRuns ? toFixedNum(intCodeCov.statement?.pct ?? intCodeCov.statement ?? 0) : 0,
     apiEndpoint: epCovPct,
+    coveragePct: epCovPct,
     coveredApis,
-    failedApis: failedEpCount,
+    partialApis,
+    failedApis,
     uncoveredApis,
     totalApis,
   };
 
-  // Real Integration Failure Layer Breakdown
   let routeFails = 0;
   let middlewareFails = 0;
   let controllerFails = 0;
@@ -1121,6 +1106,8 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     passRate: intPassRate,
     durationMs: intDurationMs,
     avgDurationMs: intAvgLatencyMs,
+    avgEndpointLatencyMs: intAvgLatencyMs,
+    codeCoverageMeasured: intCodeCoverageMeasured,
     coverageMetrics: intCoverageMetrics,
     lowCoverageItems: intLowCoverageItems,
     failedScenarios: intFailedScenarios,
@@ -1133,10 +1120,25 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     errorMessage: null,
   };
 
-  const integrationTime = Date.now() - startIntegration;
+  return {
+    integrationPillar,
+    endpoints,
+    epCovPct,
+    totalApis,
+    uncoveredApis,
+    intTotalExecuted,
+    intHasRuns,
+    intPassed,
+    intFailed,
+    intPassRate,
+  };
+}
 
-  // 5. Aggregate System (E2E) Layer
-  const startSystem = Date.now();
+/**
+ * Aggregate System (E2E) Pillar metrics.
+ * Returns flowCoveragePct: null and coverageAvailable: false when no real systemMeasurement exists.
+ */
+export function aggregateSystemLayer({ latestSystemRun, detectedFrameworks }) {
   const sysPassed = Number(latestSystemRun?.passedTests ?? 0);
   const sysFailed = Number(latestSystemRun?.failedTests ?? 0);
   const sysFlaky = Number(latestSystemRun?.flakyTests ?? 0);
@@ -1147,18 +1149,24 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
   const sysDurationMs = Number(latestSystemRun?.durationMs ?? 0);
   const sysPassRate = getPassRate(sysPassed, sysFailed) ?? 0;
 
-  let sysFlowCoveragePct = 0;
-  let sysMeasuredCovPct = null;
+  let sysFlowCoveragePct = null;
+  let sysCoverageAvailable = false;
   if (sysTotal > 0 && latestSystemRun?.systemMeasurement) {
     try {
       const sysCovSummary = coverageSummaryFor(latestSystemRun.systemMeasurement);
-      const feLinesPct = sysCovSummary?.frontend?.counters?.lines?.pct;
-      if (feLinesPct !== undefined && feLinesPct !== null) {
-        sysMeasuredCovPct = toFixedNum(feLinesPct);
-        sysFlowCoveragePct = sysMeasuredCovPct;
+      const feLinesPct =
+        sysCovSummary?.frontend?.counters?.lines?.pct ??
+        sysCovSummary?.tiers?.frontend?.counters?.lines?.pct ??
+        sysCovSummary?.linesPct;
+      if (feLinesPct !== undefined && feLinesPct !== null && Number.isFinite(Number(feLinesPct))) {
+        sysFlowCoveragePct = toFixedNum(feLinesPct);
+        sysCoverageAvailable = true;
       }
     } catch (err) {
-      console.warn("[UnifiedQualityDashboard] Failed to parse systemMeasurement:", err?.message || err);
+      console.warn(
+        "[UnifiedQualityDashboard] Failed to parse latest systemMeasurement:",
+        err?.message
+      );
     }
   }
 
@@ -1230,6 +1238,8 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
       ? "Cypress"
       : "Playwright";
 
+  const avgTestDur = sysTotal > 0 ? Math.round(sysDurationMs / sysTotal) : 0;
+
   const systemPillar = {
     id: "system",
     label: "System Test (E2E)",
@@ -1241,7 +1251,10 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     flakyTests: sysFlaky,
     passRate: sysPassRate,
     durationMs: sysDurationMs,
-    avgDurationMs: sysTotal > 0 ? Math.round(sysDurationMs / sysTotal) : 0,
+    avgTestDurationMs: avgTestDur,
+    avgDurationMs: avgTestDur,
+    flowCoveragePct: sysFlowCoveragePct,
+    coverageAvailable: sysCoverageAvailable,
     coverageMetrics: {
       lines: sysFlowCoveragePct,
       flow: sysFlowCoveragePct,
@@ -1261,6 +1274,599 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     },
     errorMessage: null,
   };
+
+  return {
+    systemPillar,
+    sysFlowCoveragePct,
+    sysCoverageAvailable,
+    sysPassed,
+    sysFailed,
+    sysTotal,
+    sysPassRate,
+    sysScenarios,
+  };
+}
+
+async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassCache = false }) {
+  const start = Date.now();
+
+  // Ultra-fast warm cache hit (< 2ms, 0 DB queries) within DASHBOARD_FAST_TTL_MS when not explicitly invalidated
+  if (!bypassCache) {
+    const fastCached = dashboardPayloadCache.get(snapshotId);
+    if (
+      fastCached &&
+      fastCached.allowedUsers?.has(userId) &&
+      Date.now() - fastCached.lastVerifiedAt < DASHBOARD_FAST_TTL_MS
+    ) {
+      const totalTime = Date.now() - start;
+      console.log(
+        `[PERF: Unified Dashboard] snapshotId=${snapshotId} Total=${totalTime}ms | cacheHit=fast`
+      );
+      return fastCached.data;
+    }
+  }
+
+  let currentFingerprint = null;
+  // Fingerprint-verified cache hit (< 300ms) with 10-minute TTL (1 single DB query)
+  if (!bypassCache) {
+    const cachedEntry = dashboardPayloadCache.get(snapshotId);
+    if (cachedEntry && Date.now() - cachedEntry.cachedAt < DASHBOARD_CACHE_TTL_MS) {
+      currentFingerprint = await getDashboardFingerprint(snapshotId);
+      if (currentFingerprint && cachedEntry.fingerprint === currentFingerprint) {
+        if (!userId || !cachedEntry.allowedUsers?.has(userId)) {
+          await resolveProjectAccess({
+            projectId: cachedEntry.data?.context?.projectId,
+            userId,
+            capability: "project.read",
+          });
+          cachedEntry.allowedUsers?.add(userId);
+        }
+        cachedEntry.lastVerifiedAt = Date.now();
+        const totalTime = Date.now() - start;
+        console.log(
+          `[PERF: Unified Dashboard] snapshotId=${snapshotId} Total=${totalTime}ms | cacheHit=true`
+        );
+        return cachedEntry.data;
+      }
+    }
+  } else {
+    clearUnifiedDashboardCache(snapshotId);
+  }
+
+  // Single-Wave Parallel Fetch at t=0ms (flat top-level queries avoid Prisma's sequential 1-to-many relation waterfall)
+  const startParallelFetch = Date.now();
+  const [
+    snapshot,
+    rawCoverageFiles,
+    snapshotJobs,
+    projectSnapshots,
+    aiTestsList,
+    structureAnalysis,
+    historicalTestRuns,
+    snapshotSpecificRuns,
+    projectTerminalJobs,
+    aiEvaluationRuns,
+    aiDesignAudit,
+  ] = await Promise.all([
+    prisma.projectSnapshot.findUnique({
+      where: { id: snapshotId },
+      select: {
+        id: true,
+        projectId: true,
+        storagePath: true,
+        rootDir: true,
+        source: true,
+        commitSha: true,
+        createdAt: true,
+        coverageSummaries: true,
+        _count: {
+          select: {
+            systemScenarios: { where: { source: "AI" } },
+            systemProposals: { where: { state: "APPLIED" } },
+          },
+        },
+        project: {
+          select: {
+            id: true,
+            ownerId: true,
+            name: true,
+            defaultBranch: true,
+            lifecycleStatus: true,
+            lifecycleUpdatedAt: true,
+            updatedAt: true,
+            activeSnapshotId: true,
+            _count: {
+              select: {
+                aiSuggestions: true,
+              },
+            },
+          },
+        },
+      },
+    }),
+    prisma.coverageFile.findMany({
+      where: { snapshotId },
+      orderBy: [{ branchesPct: "asc" }, { linesPct: "asc" }],
+    }),
+    prisma.job.findMany({
+      where: { snapshotId },
+      orderBy: { createdAt: "desc" },
+      take: 15,
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        progress: true,
+        resultJson: true,
+        createdAt: true,
+        startedAt: true,
+        finishedAt: true,
+        errorMessage: true,
+      },
+    }),
+    prisma.projectSnapshot.findMany({
+      where: { project: { snapshots: { some: { id: snapshotId } } } },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+      select: {
+        id: true,
+        versionNumber: true,
+        label: true,
+        contentHash: true,
+        commitSha: true,
+        source: true,
+        createdAt: true,
+      },
+    }),
+    prisma.aiTest.findMany({
+      where: { project: { snapshots: { some: { id: snapshotId } } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    typeof prisma.projectStructureAnalysis?.findUnique === "function"
+      ? prisma.projectStructureAnalysis.findUnique({
+          where: { snapshotId },
+          select: { schemaVersion: true, resultJson: true, updatedAt: true },
+        }).catch((error) => {
+          console.warn("[UnifiedQualityDashboard] Structure metrics unavailable:", error?.message || error);
+          return null;
+        })
+      : Promise.resolve(null),
+    prisma.testRun.findMany({
+      where: {
+        snapshot: { project: { snapshots: { some: { id: snapshotId } } } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+      include: {
+        snapshot: {
+          select: { id: true, commitSha: true, createdAt: true },
+        },
+        scenarios: {
+          omit: { executionDetails: true },
+        },
+      },
+    }),
+    prisma.testRun.findMany({
+      where: { snapshotId },
+      orderBy: { createdAt: "desc" },
+      take: 15,
+      include: {
+        snapshot: {
+          select: { id: true, commitSha: true, createdAt: true },
+        },
+        scenarios: {
+          omit: { executionDetails: true },
+        },
+      },
+    }),
+    prisma.job.findMany({
+      where: {
+        project: { snapshots: { some: { id: snapshotId } } },
+        status: { in: ["SUCCESS", "FAILED"] },
+      },
+      orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }],
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        payloadJson: true,
+        resultJson: true,
+        startedAt: true,
+        finishedAt: true,
+        computeTimeMs: true,
+        createdAt: true,
+      },
+    }),
+    prisma.aiEvaluationRun.findMany({
+      where: { project: { snapshots: { some: { id: snapshotId } } } },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+      select: {
+        id: true,
+        projectId: true,
+        snapshotId: true,
+        jobId: true,
+        executionStatus: true,
+        verdict: true,
+        summary: true,
+        errorCode: true,
+        createdAt: true,
+        startedAt: true,
+        finishedAt: true,
+        targetVersion: {
+          select: {
+            version: true,
+            target: { select: { name: true } },
+          },
+        },
+        profileVersion: {
+          select: {
+            version: true,
+            definition: true,
+            profile: { select: { name: true } },
+          },
+        },
+      },
+    }),
+    prisma.aiEvaluationDesignAudit.findFirst({
+      where: { snapshotId },
+      select: {
+        id: true,
+        detected: true,
+        designScore: true,
+        summaryJson: true,
+        findingsJson: true,
+        updatedAt: true,
+      },
+    }),
+  ]);
+
+  if (!snapshot) {
+    const err = new Error("Snapshot not found.");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const startAccess = Date.now();
+  // Owner already has full project.read capability; only query projectMember when non-owner
+  if (!userId || snapshot.project?.ownerId !== userId) {
+    await resolveProjectAccess({
+      projectId: snapshot.projectId,
+      userId,
+      capability: "project.read",
+    });
+  }
+  const accessTime = Date.now() - startAccess;
+
+  const resolvedRootDir = resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir;
+
+  // Detect Frameworks (Cached by snapshot.id)
+  let detectedFrameworks = { supported: { unit: ["jest"], integration: ["supertest"], system: ["playwright"] } };
+  if (frameworkCache.has(snapshot.id)) {
+    detectedFrameworks = frameworkCache.get(snapshot.id);
+  } else if (resolvedRootDir && fs.existsSync(resolvedRootDir)) {
+    try {
+      detectedFrameworks = detectCoverageFrameworks(resolvedRootDir);
+      frameworkCache.set(snapshot.id, detectedFrameworks);
+    } catch (_) {}
+  }
+
+  const unitSummaryRecord = snapshot.coverageSummaries || null;
+  const activeSnapshotCreatedAtMs = snapshot.createdAt
+    ? new Date(snapshot.createdAt).getTime()
+    : Number.POSITIVE_INFINITY;
+  const mergedRunsMap = new Map();
+  for (const r of snapshotSpecificRuns || []) {
+    mergedRunsMap.set(r.id, r);
+  }
+  for (const r of historicalTestRuns || []) {
+    const runSnapCreatedAtMs = r.snapshot?.createdAt
+      ? new Date(r.snapshot.createdAt).getTime()
+      : Number.NaN;
+    if (
+      r.snapshotId !== snapshot.id &&
+      Number.isFinite(activeSnapshotCreatedAtMs) &&
+      Number.isFinite(runSnapCreatedAtMs) &&
+      runSnapCreatedAtMs > activeSnapshotCreatedAtMs
+    ) {
+      continue;
+    }
+    if (!mergedRunsMap.has(r.id)) mergedRunsMap.set(r.id, r);
+  }
+  const combinedHistoricalRuns = Array.from(mergedRunsMap.values()).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  const snapshotRuns =
+    snapshotSpecificRuns?.length > 0
+      ? snapshotSpecificRuns
+      : combinedHistoricalRuns.filter((r) => r.snapshotId === snapshot.id);
+  const latestUnitRun =
+    (snapshotRuns || []).find(
+      (r) => ["JEST", "VITEST"].includes(r.type) && !isExcludedCausalRun(r)
+    ) || null;
+  const latestSystemRun =
+    (snapshotRuns || []).find(
+      (r) => ["PLAYWRIGHT", "CYPRESS"].includes(r.type) && !isExcludedCausalRun(r)
+    ) || null;
+  const snapshotIntegrationRuns = (snapshotRuns || []).filter(
+    (r) => ["SUPERTEST", "PLAYWRIGHT_API"].includes(r.type) && !isExcludedCausalRun(r)
+  );
+  const snapshotAiTests = (aiTestsList || []).filter((t) => t.snapshotId === snapshot.id);
+  const aiSuggestionsCount = snapshot.project?._count?.aiSuggestions ?? 0;
+  const aiSystemScenariosCount = snapshot._count?.systemScenarios ?? 0;
+  const aiSystemProposalsApplied = snapshot._count?.systemProposals ?? 0;
+  const activeJob =
+    (snapshotJobs || []).find(
+      (j) =>
+        ["RUN_TESTS", "INSTALL_DEPS", "SUPERTEST_COVERAGE", "SYSTEM_TEST_ANALYSIS"].includes(
+          j.type
+        ) && ["QUEUED", "RUNNING"].includes(j.status)
+    ) || null;
+
+  const integrationWs = await buildIntegrationWorkspace(snapshot.id, {
+    skipAutoScan: true,
+    preloadedData: {
+      snapshot,
+      coverageSummary: unitSummaryRecord,
+      coverageFiles: rawCoverageFiles,
+      aiTests: snapshotAiTests,
+      testRuns: snapshotIntegrationRuns.slice(0, 1),
+      jobs: snapshotJobs,
+    },
+  }).catch((intErr) => {
+    console.warn("[UnifiedQualityDashboard] buildIntegrationWorkspace warning:", intErr?.message);
+    return null;
+  });
+  const parallelFetchTime = Date.now() - startParallelFetch;
+
+  // 1. Format snapshots for header
+  const formattedSnapshots = projectSnapshots.map((s, idx) => {
+    const vNum = s.versionNumber != null ? `#${s.versionNumber}` : `#${projectSnapshots.length - idx}`;
+    let displayCommit = s.commitSha;
+    if (displayCommit && displayCommit.startsWith("appliedTx:")) {
+      displayCommit = null;
+    }
+    const shortRef = displayCommit ? displayCommit.slice(0, 7) : (s.contentHash ? s.contentHash.slice(0, 7) : s.id.slice(0, 7));
+    const baseLabel = s.label || `${vNum} (${shortRef})`;
+    const isActive = s.id === snapshot.id;
+    return {
+      id: s.id,
+      versionNumber: s.versionNumber,
+      contentHash: s.contentHash ? s.contentHash.slice(0, 12) : null,
+      commitSha: displayCommit,
+      branch: displayCommit ? `git:${displayCommit.slice(0, 7)}` : "local",
+      createdAt: s.createdAt,
+      label: isActive ? `${baseLabel} — Active` : baseLabel,
+      rawLabel: baseLabel,
+      isActive,
+    };
+  });
+  const activeSnapshotEntry = formattedSnapshots.find((s) => s.id === snapshot.id) || null;
+  const activeSnapshotLabel =
+    activeSnapshotEntry?.rawLabel ||
+    (snapshot.id ? snapshot.id.slice(0, 7) : "");
+
+  // 3. Aggregate Unit Layer
+  const startUnit = Date.now();
+  const configExclusions = resolvedRootDir
+    ? extractProjectCoverageExclusions(resolvedRootDir)
+    : [];
+  const thresholdExceptions = resolvedRootDir
+    ? await extractThresholdExceptions(resolvedRootDir, snapshot.jestConfigPath || null)
+    : new Set();
+
+  const isAllowedUnitFile = (filePath) => {
+    if (!filePath || isApiFilePath(filePath)) return false;
+    const can = resolvedRootDir
+      ? resolveProjectRelativePath(filePath, resolvedRootDir) || filePath
+      : filePath;
+    const norm = String(can).replace(/\\/g, "/").toLowerCase();
+    if (
+      thresholdExceptions.size > 0 &&
+      Array.from(thresholdExceptions).some((exc) => norm === exc || norm.endsWith(exc))
+    ) {
+      return false;
+    }
+    return isBusinessLogicSourceFile(can, configExclusions);
+  };
+
+  const allCoverageFiles = (rawCoverageFiles || []).filter(
+    (f) => !isExcludedCoverageFilePath(f.filePath)
+  );
+  let unitFiles = allCoverageFiles.filter((f) => isAllowedUnitFile(f.filePath));
+  const unitFwRaw =
+    detectedFrameworks?.supported?.unit?.[0] ||
+    (latestUnitRun?.type === "VITEST" ? "Vitest" : "Jest");
+  const unitFramework = String(unitFwRaw).charAt(0).toUpperCase() + String(unitFwRaw).slice(1);
+
+  const unitPassed = Number(latestUnitRun?.passedTests ?? 0);
+  const unitFailed = Number(latestUnitRun?.failedTests ?? 0);
+  const unitSkipped = Number(latestUnitRun?.skippedTests ?? 0);
+  const unitTotal = Number(latestUnitRun?.totalTests ?? unitPassed + unitFailed + unitSkipped);
+  const unitDurationMs = Number(latestUnitRun?.durationMs ?? 0);
+  const unitPassRate = getPassRate(unitPassed, unitFailed) ?? 0;
+
+  const canonicalUnit = await resolveCanonicalUnitCoverage({
+    snapshotId: snapshot.id,
+    rootDir: resolvedRootDir,
+    jestConfigPath: snapshot.jestConfigPath || null,
+    unitSummaryRecord,
+    latestUnitRun,
+    unitFiles,
+  });
+
+  if (
+    Array.isArray(canonicalUnit.files) &&
+    canonicalUnit.files.length > 0 &&
+    (canonicalUnit.coverageSource === "filtered-summary" ||
+      canonicalUnit.coverageSource === "peak-report")
+  ) {
+    const dbByKey = new Map();
+    for (const df of unitFiles) {
+      dbByKey.set(getNormalizedMatchKey(df.filePath), df);
+    }
+    const mergedFiles = canonicalUnit.files
+      .filter((f) => isAllowedUnitFile(f.filePath))
+      .map((f) => {
+        const dbMatch = dbByKey.get(getNormalizedMatchKey(f.filePath));
+        return {
+          ...f,
+          linesTotal: f.linesTotal ?? dbMatch?.linesTotal ?? undefined,
+          branchesTotal: f.branchesTotal ?? dbMatch?.branchesTotal ?? undefined,
+        };
+      });
+    if (mergedFiles.length > 0) {
+      unitFiles = mergedFiles;
+    }
+  }
+
+  const unitCoverageMeasured =
+    canonicalUnit.coverageSource !== "none" &&
+    canonicalUnit.coverage?.lines !== null &&
+    canonicalUnit.coverage?.lines !== undefined &&
+    Number.isFinite(Number(canonicalUnit.coverage.lines));
+  const hasUnitCoverage = unitTotal > 0 || canonicalUnit.coverageSource !== "none";
+  const unitLinesPct = hasUnitCoverage && unitCoverageMeasured ? toFixedNum(canonicalUnit.coverage.lines) : 0;
+  const unitBranchesPct =
+    hasUnitCoverage && canonicalUnit.coverageSource !== "none"
+      ? toFixedNum(canonicalUnit.coverage.branches)
+      : 0;
+  const unitFuncsPct =
+    hasUnitCoverage && canonicalUnit.coverageSource !== "none"
+      ? toFixedNum(canonicalUnit.coverage.functions)
+      : 0;
+  const unitStmtsPct =
+    hasUnitCoverage && canonicalUnit.coverageSource !== "none"
+      ? toFixedNum(canonicalUnit.coverage.statements)
+      : 0;
+
+  const lowBranchFiles = unitFiles.filter((f) => Number(f.branchesPct ?? 100) < 80);
+  const filesToDisplay = lowBranchFiles.length > 0 ? lowBranchFiles : unitFiles;
+  const unitLowCoverageItems = filesToDisplay.slice(0, 4).map((f) => ({
+    filePath: cleanStoragePath(f.filePath) || f.filePath,
+    name: (f.filePath || "").split(/[/\\]/).pop(),
+    branchesPct: toFixedNum(f.branchesPct),
+    linesPct: toFixedNum(f.linesPct),
+    functionsPct: toFixedNum(f.funcsPct ?? f.functionsPct),
+    isBottleneck: Number(f.branchesPct ?? 100) < 80,
+    line: 1,
+  }));
+
+  const sortedUnitFilesForReport = [...unitFiles].sort(
+    (a, b) =>
+      Number(a.branchesPct ?? 0) - Number(b.branchesPct ?? 0) ||
+      Number(a.linesPct ?? 0) - Number(b.linesPct ?? 0) ||
+      Number(a.funcsPct ?? a.functionsPct ?? 0) - Number(b.funcsPct ?? b.functionsPct ?? 0)
+  );
+  const unitCoverageFiles = sortedUnitFilesForReport.map((f) => {
+    const branchesPct = toFixedNum(f.branchesPct);
+    const linesPct = toFixedNum(f.linesPct);
+    const functionsPct = toFixedNum(f.funcsPct ?? f.functionsPct);
+    const statementsPct = toFixedNum(f.stmtsPct ?? f.statementsPct);
+    return {
+      filePath: cleanStoragePath(f.filePath) || f.filePath,
+      name: (f.filePath || "").split(/[/\\]/).pop(),
+      branchesPct,
+      linesPct,
+      functionsPct,
+      statementsPct,
+      isBottleneck: branchesPct < 100 || linesPct < 100 || functionsPct < 100,
+      line: 1,
+    };
+  });
+
+  const unitScenarios = (latestUnitRun?.scenarios || []).map((s) => ({
+    id: s.id,
+    title: s.title,
+    suiteName: s.suiteName,
+    testFile: cleanStoragePath(s.testFile) || s.testFile || "",
+    status: String(s.status || "").toLowerCase(),
+    durationMs: s.durationMs || 0,
+    failureMessages: (s.failureMessages || []).map((m) => cleanStorageText(m)),
+    isFaultyExistingTest: Boolean(s.isFaultyExistingTest),
+  }));
+
+  const unitFailedScenarios = unitScenarios
+    .filter((s) => s.status === "failed")
+    .slice(0, 5)
+    .map((s) => ({
+      id: s.id,
+      name: s.title,
+      filePath: s.testFile,
+      durationMs: s.durationMs,
+      errorMessage: s.failureMessages[0] || "Unit assertion failed",
+      isFaultyExistingTest: s.isFaultyExistingTest,
+    }));
+
+  const avgUnitTestDurationMs = unitTotal > 0 ? Math.round(unitDurationMs / unitTotal) : 0;
+
+  const unitPillar = {
+    id: "unit",
+    label: "Unit Test",
+    framework: unitFramework,
+    totalTests: unitTotal,
+    passedTests: unitPassed,
+    failedTests: unitFailed,
+    skippedTests: unitSkipped,
+    flakyTests: 0,
+    passRate: unitPassRate,
+    durationMs: unitDurationMs,
+    avgTestDurationMs: avgUnitTestDurationMs,
+    avgDurationMs: avgUnitTestDurationMs,
+    coverageSource: canonicalUnit.coverageSource,
+    coverageMeasured: unitCoverageMeasured,
+    coverageMetrics: {
+      lines: unitLinesPct,
+      branches: unitBranchesPct,
+      functions: unitFuncsPct,
+      statements: unitStmtsPct,
+      linesCovered: canonicalUnit.rawTotals?.lines?.covered ?? null,
+      linesTotal: canonicalUnit.rawTotals?.lines?.total ?? null,
+      branchesCovered: canonicalUnit.rawTotals?.branches?.covered ?? null,
+      branchesTotal: canonicalUnit.rawTotals?.branches?.total ?? null,
+      functionsCovered: canonicalUnit.rawTotals?.functions?.covered ?? null,
+      functionsTotal: canonicalUnit.rawTotals?.functions?.total ?? null,
+      statementsCovered: canonicalUnit.rawTotals?.statements?.covered ?? null,
+      statementsTotal: canonicalUnit.rawTotals?.statements?.total ?? null,
+    },
+    lowCoverageItems: unitLowCoverageItems,
+    coverageFiles: unitCoverageFiles,
+    failedScenarios: unitFailedScenarios,
+    failureDistribution: {},
+    errorMessage: null,
+  };
+
+  const unitTime = Date.now() - startUnit;
+
+  // 4. Aggregate Integration Layer via buildIntegrationWorkspace
+  const startIntegration = Date.now();
+  const {
+    integrationPillar,
+    endpoints,
+    epCovPct,
+    totalApis,
+    uncoveredApis,
+    intTotalExecuted,
+    intHasRuns,
+    intPassed,
+    intFailed,
+    intPassRate,
+  } = aggregateIntegrationLayer({ integrationWs });
+
+  const integrationTime = Date.now() - startIntegration;
+
+  // 5. Aggregate System (E2E) Layer
+  const startSystem = Date.now();
+  const {
+    systemPillar,
+    sysFlowCoveragePct,
+    sysCoverageAvailable,
+    sysPassed,
+    sysFailed,
+    sysTotal,
+    sysPassRate,
+    sysScenarios,
+  } = aggregateSystemLayer({ latestSystemRun, detectedFrameworks });
 
   const systemTime = Date.now() - startSystem;
 
@@ -1318,22 +1924,57 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     const rPassed = Number(run.passedTests ?? 0);
     const rFailed = Number(run.failedTests ?? 0);
     const rFlaky = Number(run.flakyTests ?? 0);
+    const rawStatus = String(run.status || "").toUpperCase();
     const rStatus =
-      rFailed > 0 || String(run.status).toUpperCase() === "FAILED"
+      rawStatus === "CANCELED" || rawStatus === "CANCELLED"
+        ? "canceled"
+        : rFailed > 0 || rawStatus === "FAILED"
         ? "fail"
         : rFlaky > 0
         ? "flaky"
         : "pass";
 
     let covPct = toFixedNum(run.coverageLinesPct ?? 0);
-    if (pillarType === "unit" && covPct === 0) {
-      if (run.id === latestUnitRun?.id || run.snapshotId === snapshot.id) {
+    if (pillarType === "unit") {
+      if (covPct === 0 && run.id === latestUnitRun?.id) {
         covPct = toFixedNum(unitSummaryRecord?.linesPct ?? unitLinesPct ?? 0);
       }
-    } else if (pillarType === "integration" && covPct === 0) {
-      covPct = epCovPct;
-    } else if (pillarType === "system" && covPct === 0) {
-      covPct = rTotal > 0 ? toFixedNum((rPassed / rTotal) * 100) : 0;
+    } else if (pillarType === "integration") {
+      if (run.id === snapshotIntegrationRuns[0]?.id) {
+        covPct =
+          epCovPct > 0 || totalApis > 0
+            ? epCovPct
+            : toFixedNum(run.endpointCoveragePct ?? covPct);
+      } else if (run.endpointCoveragePct != null) {
+        covPct = toFixedNum(run.endpointCoveragePct);
+      }
+    } else if (pillarType === "system") {
+      if (run.id === latestSystemRun?.id) {
+        covPct =
+          sysFlowCoveragePct !== null && sysFlowCoveragePct !== undefined
+            ? toFixedNum(sysFlowCoveragePct)
+            : null;
+      } else if (covPct === 0) {
+        let histSysCov = null;
+        if (rTotal > 0 && run.systemMeasurement) {
+          try {
+            const sysCovSummary = coverageSummaryFor(run.systemMeasurement);
+            const feLinesPct =
+              sysCovSummary?.frontend?.counters?.lines?.pct ??
+              sysCovSummary?.tiers?.frontend?.counters?.lines?.pct ??
+              sysCovSummary?.linesPct;
+            if (feLinesPct !== undefined && feLinesPct !== null) {
+              histSysCov = toFixedNum(feLinesPct);
+            }
+          } catch (err) {
+            console.warn(
+              "[UnifiedQualityDashboard] Failed to parse history systemMeasurement:",
+              err?.message
+            );
+          }
+        }
+        covPct = histSysCov !== null ? histSysCov : null;
+      }
     }
 
     const firstFailedSc = (run.scenarios || []).find(
@@ -1342,6 +1983,8 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     const failureLayerLabel =
       rStatus === "pass"
         ? "None — All Passed"
+        : rStatus === "canceled"
+        ? "Canceled"
         : firstFailedSc?.failureLayer ||
           firstFailedSc?.failureCategory ||
           (pillarType === "unit"
@@ -1353,6 +1996,10 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     const stackMsg = firstFailedSc?.failureMessages?.[0]
       ? cleanStorageText(firstFailedSc.failureMessages[0])
       : `${tType} Run (${rPassed}/${rTotal} passed, Duration: ${run.durationMs || 0}ms)`;
+
+    const rawRunCommit = run.snapshot?.commitSha;
+    const cleanRunCommit =
+      rawRunCommit && !String(rawRunCommit).startsWith("appliedTx:") ? rawRunCommit : null;
 
     return {
       id: run.id,
@@ -1368,7 +2015,7 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
       coveragePct: covPct,
       durationMs: Number(run.durationMs ?? 0),
       startedAt: run.startedAt || run.createdAt,
-      commitSha: run.snapshot?.commitSha || run.snapshotId.slice(0, 7),
+      commitSha: cleanRunCommit || run.snapshotId.slice(0, 7),
       snapshotId: run.snapshotId,
       failureLayer: failureLayerLabel,
       stackTrace: stackMsg,
@@ -1388,94 +2035,26 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
   });
 
   // Build chronological trend series from historical runs (oldest -> newest)
-  const chronologicalRuns = [...combinedHistoricalRuns].reverse();
-  const trendSeries = [];
-  let rollingUnitCov = unitLinesPct;
-  let rollingIntCov = epCovPct;
-  let rollingSysCov = sysFlowCoveragePct;
-  let rollingUnitPass = unitPassRate;
-  let rollingIntPass = intPassRate;
-  let rollingSysPass = sysPassRate;
-
-  if (chronologicalRuns.length > 0) {
-    // Initialize rolling values from earliest known runs per type
-    const earliestUnit = chronologicalRuns.find((r) => ["JEST", "VITEST"].includes(r.type));
-    const earliestInt = chronologicalRuns.find((r) => ["SUPERTEST", "PLAYWRIGHT_API"].includes(r.type));
-    const earliestSys = chronologicalRuns.find((r) => ["PLAYWRIGHT", "CYPRESS"].includes(r.type));
-
-    rollingUnitCov = toFixedNum(earliestUnit?.coverageLinesPct ?? unitLinesPct);
-    rollingIntCov = epCovPct;
-    rollingSysCov =
-      earliestSys && earliestSys.totalTests > 0
-        ? toFixedNum(((earliestSys.passedTests || 0) / earliestSys.totalTests) * 100)
-        : sysFlowCoveragePct;
-
-    rollingUnitPass =
-      earliestUnit ? getPassRate(earliestUnit.passedTests, earliestUnit.failedTests) ?? 0 : unitPassRate;
-    rollingIntPass =
-      earliestInt ? getPassRate(earliestInt.passedTests, earliestInt.failedTests) ?? 0 : intPassRate;
-    rollingSysPass =
-      earliestSys ? getPassRate(earliestSys.passedTests, earliestSys.failedTests) ?? 0 : sysPassRate;
-
-    const sampledRuns = chronologicalRuns.slice(-8);
-    sampledRuns.forEach((run, idx) => {
-      const tType = String(run.type || "").toUpperCase();
-      const rPassRate = getPassRate(run.passedTests, run.failedTests) ?? 0;
-
-      if (tType === "JEST" || tType === "VITEST") {
-        if (run.coverageLinesPct != null) rollingUnitCov = toFixedNum(run.coverageLinesPct);
-        rollingUnitPass = rPassRate;
-      } else if (tType === "SUPERTEST" || tType === "PLAYWRIGHT_API") {
-        if (run.coverageLinesPct != null && run.coverageLinesPct > 0) {
-          rollingIntCov = toFixedNum(run.coverageLinesPct);
-        } else {
-          rollingIntCov = epCovPct;
-        }
-        rollingIntPass = rPassRate;
-      } else if (tType === "PLAYWRIGHT" || tType === "CYPRESS") {
-        rollingSysCov =
-          run.totalTests > 0
-            ? toFixedNum(((run.passedTests || 0) / run.totalTests) * 100)
-            : sysFlowCoveragePct;
-        rollingSysPass = rPassRate;
-      }
-
-      const overallCov = toFixedNum(
-        rollingUnitCov * 0.5 + rollingIntCov * 0.3 + rollingSysCov * 0.2
-      );
-      const isLast = idx === sampledRuns.length - 1;
-      const shaShort = (run.snapshot?.commitSha || run.snapshotId || "").slice(0, 6);
-
-      trendSeries.push({
-        runLabel: isLast ? `#${idx + 1} (Current)` : `#${idx + 1} (${shaShort})`,
-        timestamp: new Date(run.createdAt).getTime(),
-        unitCoverage: rollingUnitCov,
-        integrationCoverage: rollingIntCov,
-        systemCoverage: rollingSysCov,
-        overallCoverage: overallCov,
-        passRate: rPassRate,
-        unitPassRate: rollingUnitPass,
-        integrationPassRate: rollingIntPass,
-        systemPassRate: rollingSysPass,
-      });
-    });
-  } else if (unitLinesPct > 0 || epCovPct > 0 || sysFlowCoveragePct > 0) {
-    const overallCov = toFixedNum(
-      unitLinesPct * 0.5 + epCovPct * 0.3 + sysFlowCoveragePct * 0.2
-    );
-    trendSeries.push({
-      runLabel: "#1 (Current)",
-      timestamp: Date.now(),
-      unitCoverage: unitLinesPct,
-      integrationCoverage: epCovPct,
-      systemCoverage: sysFlowCoveragePct,
-      overallCoverage: overallCov,
-      passRate: getPassRate(unitPassed + intPassed + sysPassed, unitFailed + intFailed + sysFailed) ?? 0,
-      unitPassRate: unitPassRate,
-      integrationPassRate: intPassRate,
-      systemPassRate: sysPassRate,
-    });
-  }
+  const trendSeries = buildCausalTrendSeries({
+    combinedHistoricalRuns,
+    snapshotId: snapshot.id,
+    snapshotCreatedAt: snapshot.createdAt,
+    latestUnitRunId: latestUnitRun?.id || null,
+    latestIntRunId: snapshotIntegrationRuns[0]?.id || null,
+    latestSysRunId: latestSystemRun?.id || null,
+    unitLinesPct,
+    epCovPct,
+    sysFlowCoveragePct,
+    unitPassRate,
+    intPassRate,
+    sysPassRate,
+    unitPassed,
+    unitFailed,
+    intPassed,
+    intFailed,
+    sysPassed,
+    sysFailed,
+  });
 
   const firstPoint = trendSeries[0] || {
     unitCoverage: 0,
@@ -1528,12 +2107,12 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     healthDelta = toFixedNum(currHealth - prevHealth);
   }
 
-  const canonicalHealth = computeProjectHealthAndCoverage({
+  const canonicalHealth = computeFixedWeightProjectHealth({
     unit: {
       totalTests: unitTotal,
       passedTests: unitPassed,
       failedTests: unitFailed,
-      coveragePct: unitTotal > 0 ? unitLinesPct : null,
+      coveragePct: unitTotal > 0 && unitCoverageMeasured ? unitLinesPct : null,
     },
     integration: {
       totalTests: intTotalExecuted,
@@ -1545,13 +2124,30 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
       totalTests: sysTotal,
       passedTests: sysPassed,
       failedTests: sysFailed,
-      coveragePct: sysMeasuredCovPct,
+      coveragePct: sysCoverageAvailable ? sysFlowCoveragePct : null,
     },
   });
 
-  const healthScore = canonicalHealth.healthScore ?? 0;
+  const healthScore = canonicalHealth.healthScore;
   const healthGrade = canonicalHealth.grade;
   const effectiveLifecycleStatus = snapshot.project?.lifecycleStatus || "NOT_STARTED";
+  const featureDurations = aggregateFeatureExecutionDurations(projectTerminalJobs);
+  const aiEvaluation = buildAiEvaluationSummary({
+    runs: aiEvaluationRuns,
+    designAudit: aiDesignAudit,
+  });
+  const projectSize = buildProjectSizeMetrics(structureAnalysis, integrationWs);
+  const resourceUsage = aggregateLayerResourceUsage(projectTerminalJobs, {
+    unit: unitDurationMs,
+    integration: intDurationMs,
+    system: sysDurationMs,
+  });
+  const evaluationTokenUsage = aiEvaluationRuns?.[0]?.summary?.aiTokenUsage;
+  if (evaluationTokenUsage) {
+    resourceUsage.aiEvaluation.promptTokens = Number(evaluationTokenUsage.promptTokens || 0);
+    resourceUsage.aiEvaluation.completionTokens = Number(evaluationTokenUsage.completionTokens || 0);
+    resourceUsage.aiEvaluation.totalTokens = Number(evaluationTokenUsage.totalTokens || 0);
+  }
 
   const activeSuiteRun = activeJob
     ? {
@@ -1609,6 +2205,10 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     history: {
       runs: historyRuns,
     },
+    featureDurations,
+    projectSize,
+    resourceUsage,
+    aiEvaluation,
   };
 
   const historyTime = Date.now() - startHistory;
@@ -1625,6 +2225,9 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
       snapshotMeta: snapshot,
       latestAiTest: latestSnapshotAiTest,
       coverageSum: unitSummaryRecord,
+      latestProjectJob: projectTerminalJobs?.[0] || null,
+      latestAiEvalRun: aiEvaluationRuns?.[0] || null,
+      latestDesignAudit: aiDesignAudit || null,
     });
   }
 

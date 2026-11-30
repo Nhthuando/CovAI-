@@ -19,6 +19,8 @@ import {
     probeChatbotKnowledgeReadiness,
     cleanupOrphanedChatbotRuntime,
 } from './chatbotRuntime.service.js';
+import { clearUnifiedDashboardCacheForProject } from '../unifiedQualityDashboard.service.js';
+import { createThrottledBusyNotifier, withAiBusyNotifier } from '../geminiPool.service.js';
 
 const controllers = new Map();
 const cleanups = new Map();
@@ -135,6 +137,21 @@ export function buildRunSummary(run, status, extraSummary = null) {
         .filter(c => c.testCase?.definition?.referenceUnverified === true)
         .map(c => c.testCase.caseKey);
 
+    const aiTokenUsage = run.cases
+        .flatMap(c => c.criteria || [])
+        .map(c => c.evaluator?.usage || c.evaluator?.usageMetadata || null)
+        .filter(Boolean)
+        .reduce((sum, usage) => {
+            const promptTokens = Number(usage.promptTokenCount ?? usage.promptTokens ?? usage.prompt ?? 0);
+            const completionTokens = Number(usage.candidatesTokenCount ?? usage.outputTokens ?? usage.completion ?? 0);
+            const totalTokens = Number(usage.totalTokenCount ?? usage.totalTokens ?? usage.total ?? promptTokens + completionTokens);
+            return {
+                promptTokens: sum.promptTokens + (Number.isFinite(promptTokens) ? promptTokens : 0),
+                completionTokens: sum.completionTokens + (Number.isFinite(completionTokens) ? completionTokens : 0),
+                totalTokens: sum.totalTokens + (Number.isFinite(totalTokens) ? totalTokens : 0),
+            };
+        }, { promptTokens: 0, completionTokens: 0, totalTokens: 0 });
+
     const baseSummary = aggregateTrustProfile(
         [...aggregationInputs(run.cases.flatMap(c => c.criteria)), ...(run.manifest.additionalCriteria || [])],
         run.manifest.scoring,
@@ -158,6 +175,7 @@ export function buildRunSummary(run, status, extraSummary = null) {
         unverifiedReferenceCount: unverifiedReferenceCaseKeys.length,
         ...(unverifiedReferenceCaseKeys.length > 0 ? { unverifiedReferenceCaseKeys } : {}),
         ...(persistedProbe || {}),
+        aiTokenUsage,
         ...(cleanExtra || {}),
     };
 }
@@ -211,7 +229,7 @@ export async function finalizeRun(db, runId, status, errorCode = null, leaseToke
             }
         }
 
-        const job = await tx.job.findUnique({ where: { id: run.jobId }, select: { payloadJson: true } });
+        const job = await tx.job.findUnique({ where: { id: run.jobId }, select: { payloadJson: true, startedAt: true } });
         refsToDestroy = parseSecretRefs(job?.payloadJson);
 
         await tx.aiEvaluationAttempt.updateMany({
@@ -224,10 +242,15 @@ export async function finalizeRun(db, runId, status, errorCode = null, leaseToke
         });
 
         const summary = buildRunSummary(run, status, extraSummary);
+        const finishedAt = new Date();
+        const effectiveStart = job?.startedAt || run.startedAt || null;
+        const computeTimeMs = effectiveStart
+            ? Math.max(0, Math.round(finishedAt.getTime() - new Date(effectiveStart).getTime()))
+            : null;
 
         const updated = await tx.aiEvaluationRun.update({
             where: { id: runId },
-            data: { executionStatus: status, verdict: summary.verdict, summary, errorCode, leaseToken: null, leaseUntil: null, finishedAt: new Date() },
+            data: { executionStatus: status, verdict: summary.verdict, summary, errorCode, leaseToken: null, leaseUntil: null, finishedAt },
         });
         await tx.job.updateMany({
             where: { id: run.jobId },
@@ -236,12 +259,16 @@ export async function finalizeRun(db, runId, status, errorCode = null, leaseToke
                 progress: status === 'COMPLETED' ? 100 : undefined,
                 errorMessage: errorMessage || errorCode,
                 payloadJson: '{}',
-                finishedAt: new Date(),
+                finishedAt,
+                ...(computeTimeMs !== null ? { computeTimeMs } : {}),
             },
         });
         return updated;
     });
     wipeSecretRefs(refsToDestroy);
+    if (finalized?.projectId) {
+        clearUnifiedDashboardCacheForProject(finalized.projectId);
+    }
     return finalized;
 }
 
@@ -768,7 +795,26 @@ export async function processEvaluation(jobId, {
                     executionStatus: 'RUNNING',
                 }, ownerJob.userId);
             }
-            const results = await evaluateCase(testCase, definition, observations, refs.filter(Boolean), { signal: controller.signal, provider, quota: { db, userId: ownerJob.userId, key: `evaluation:${run.id}:${caseResult.id}` } });
+            const results = await withAiBusyNotifier(
+                createThrottledBusyNotifier(async event => {
+                    if (!ownerJob?.userId) return;
+                    emitEvaluationEvent('evaluation:progress', {
+                        projectId: run.projectId,
+                        runId: run.id,
+                        jobId,
+                        phase: 'JUDGING_SCENARIO',
+                        caseKey: testCase.caseKey,
+                        taskType: testCase.taskType,
+                        completed,
+                        total: run.cases.length,
+                        executionStatus: 'RUNNING',
+                        judgeNotice: event.message,
+                        judgeWaitingUntil: event.retryAt || null,
+                        judgeBusyType: event.type,
+                    }, ownerJob.userId);
+                }),
+                () => evaluateCase(testCase, definition, observations, refs.filter(Boolean), { signal: controller.signal, provider, quota: { db, userId: ownerJob.userId, key: `evaluation:${run.id}:${caseResult.id}` } }),
+            );
             await withRunWriteLock(() => serial(db, async tx => {
                 await tx.$queryRaw`SELECT id FROM "AiEvaluationRun" WHERE id = ${run.id} FOR UPDATE`;
                 const live = await tx.aiEvaluationRun.findUnique({ where: { id: run.id } });
@@ -793,6 +839,9 @@ export async function processEvaluation(jobId, {
                     total: run.cases.length,
                     progress: Math.round(completed / run.cases.length * 100),
                     executionStatus: 'RUNNING',
+                    judgeNotice: null,
+                    judgeWaitingUntil: null,
+                    judgeBusyType: null,
                 }, job.userId);
             }
         }
@@ -891,7 +940,8 @@ export async function processEvaluation(jobId, {
 
 export async function processEvaluationPrepare(jobId, { db = prisma, provider } = {}) {
     requireEnabled();
-    const claim = await db.job.updateMany({ where: { id: jobId, type: 'AI_EVALUATION_PREPARE', status: 'QUEUED' }, data: { status: 'RUNNING', startedAt: new Date() } });
+    const prepareStartedAt = new Date();
+    const claim = await db.job.updateMany({ where: { id: jobId, type: 'AI_EVALUATION_PREPARE', status: 'QUEUED' }, data: { status: 'RUNNING', startedAt: prepareStartedAt } });
     if (!claim.count) return;
     const job = await db.job.findUnique({
         where: { id: jobId },
@@ -915,10 +965,23 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
             });
             if (!sources.length) throw new Error('Knowledge required');
             if (Array.isArray(version.definition.tools) && version.definition.tools.length > 0) {
-                const proposed = await providerJson(
-                    version.definition.judge,
-                    { sources: sources.map(({ id, content }) => ({ id, content })), rules: version.definition.rules, tools: version.definition.tools },
-                    { purpose: 'proposal', signal: AbortSignal.timeout(120000), provider, quota: { db, userId: job.userId, key: `evaluation-proposal:${jobId}` } },
+                const proposed = await withAiBusyNotifier(
+                    createThrottledBusyNotifier(async event => {
+                        if (!job.userId) return;
+                        emitEvaluationEvent('evaluation:prepare:progress', {
+                            projectId: job.projectId,
+                            jobId,
+                            profileVersionId: version.id,
+                            phase: 'AI_BUSY',
+                            message: event.message,
+                            status: 'RUNNING',
+                        }, job.userId);
+                    }),
+                    () => providerJson(
+                        version.definition.judge,
+                        { sources: sources.map(({ id, content }) => ({ id, content })), rules: version.definition.rules, tools: version.definition.tools },
+                        { purpose: 'proposal', signal: AbortSignal.timeout(120000), provider, quota: { db, userId: job.userId, key: `evaluation-proposal:${jobId}` } },
+                    ),
                 );
                 result = {
                     profileVersionId: version.id,
@@ -928,32 +991,45 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
                     status: 'PROPOSAL_ONLY',
                 };
             } else {
-                const generated = await generateChatbotScenarios(
-                    version.definition.judge,
-                    {
-                        sources,
-                        rules: version.definition.rules,
-                        scenarioCount: version.definition.scenarioCount,
-                        repetitions: version.definition.repetitions,
-                    },
-                    {
-                        signal: AbortSignal.timeout(180000),
-                        provider,
-                        quota: { db, userId: job.userId, key: `evaluation-proposal:${jobId}` },
-                        onProgress: async ({ phase, progress }) => {
-                            await db.job.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: { progress } });
-                            if (job.userId) {
-                                emitEvaluationEvent('evaluation:prepare:progress', {
-                                    projectId: job.projectId,
-                                    jobId,
-                                    profileVersionId: version.id,
-                                    phase,
-                                    progress,
-                                    status: 'RUNNING',
-                                }, job.userId);
-                            }
+                const generated = await withAiBusyNotifier(
+                    createThrottledBusyNotifier(async event => {
+                        if (!job.userId) return;
+                        emitEvaluationEvent('evaluation:prepare:progress', {
+                            projectId: job.projectId,
+                            jobId,
+                            profileVersionId: version.id,
+                            phase: 'AI_BUSY',
+                            message: event.message,
+                            status: 'RUNNING',
+                        }, job.userId);
+                    }),
+                    () => generateChatbotScenarios(
+                        version.definition.judge,
+                        {
+                            sources,
+                            rules: version.definition.rules,
+                            scenarioCount: version.definition.scenarioCount,
+                            repetitions: version.definition.repetitions,
                         },
-                    },
+                        {
+                            signal: AbortSignal.timeout(180000),
+                            provider,
+                            quota: { db, userId: job.userId, key: `evaluation-proposal:${jobId}` },
+                            onProgress: async ({ phase, progress }) => {
+                                await db.job.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: { progress } });
+                                if (job.userId) {
+                                    emitEvaluationEvent('evaluation:prepare:progress', {
+                                        projectId: job.projectId,
+                                        jobId,
+                                        profileVersionId: version.id,
+                                        phase,
+                                        progress,
+                                        status: 'RUNNING',
+                                    }, job.userId);
+                                }
+                            },
+                        },
+                    ),
                 );
                 result = {
                     profileVersionId: version.id,
@@ -967,7 +1043,12 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
                 };
             }
         }
-        await db.job.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: { status: 'SUCCESS', progress: 100, finishedAt: new Date(), resultJson: JSON.stringify(result) } });
+        const finishedAt = new Date();
+        const computeTimeMs = Math.max(0, Math.round(finishedAt.getTime() - prepareStartedAt.getTime()));
+        await db.job.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: { status: 'SUCCESS', progress: 100, finishedAt, computeTimeMs, resultJson: JSON.stringify(result) } });
+        if (job?.projectId) {
+            clearUnifiedDashboardCacheForProject(job.projectId);
+        }
         if (job.userId) {
             emitEvaluationEvent('evaluation:prepare:progress', {
                 projectId: job.projectId,
@@ -981,7 +1062,12 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
         }
     } catch (error) {
         if (payload.sourceId) await db.aiEvaluationKnowledgeSource.updateMany({ where: { id: payload.sourceId, projectId: job.projectId }, data: { status: 'ERROR', content: '', provenance: { errorCode: safeError(error).code, message: safeError(error).message } } });
-        await db.job.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: { status: 'FAILED', errorMessage: safeError(error).message, finishedAt: new Date() } });
+        const failedAt = new Date();
+        const computeTimeMs = Math.max(0, Math.round(failedAt.getTime() - prepareStartedAt.getTime()));
+        await db.job.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: { status: 'FAILED', errorMessage: safeError(error).message, finishedAt: failedAt, computeTimeMs } });
+        if (job?.projectId) {
+            clearUnifiedDashboardCacheForProject(job.projectId);
+        }
         if (job?.userId) {
             emitEvaluationEvent('evaluation:prepare:progress', {
                 projectId: job.projectId,

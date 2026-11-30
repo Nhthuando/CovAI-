@@ -1,0 +1,252 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
+import { AI_MODELS, GEMINI_MODEL_IDS, normalizeModelId } from '../../../shared/aiModels.js';
+import { geminiQuotaError, isDailyGeminiQuota } from '../utils/geminiQuota.js';
+
+function parseRetrySeconds(error) {
+    const details = Array.isArray(error?.errorDetails) ? error.errorDetails : [];
+    for (const detail of details) {
+        if (String(detail?.['@type'] || '').endsWith('RetryInfo')) {
+            const match = String(detail.retryDelay ?? '').match(/^\s*([\d.]+)\s*s?\s*$/i);
+            if (match && Number.isFinite(Number(match[1]))) return Number(match[1]);
+        }
+    }
+    const fromMessage = String(error?.message || '').match(/retry in ([\d.]+)s/i)?.[1];
+    return fromMessage && Number.isFinite(Number(fromMessage)) ? Number(fromMessage) : null;
+}
+
+const DEFAULT_COOLDOWN_MS = 60_000;
+const MIN_COOLDOWN_MS = 15_000;
+const MAX_COOLDOWN_MS = 120_000;
+const MAX_POOL_KEY_INDEX = 20;
+
+const busyNotifierStorage = new AsyncLocalStorage();
+const slotCooldownUntil = new Map();
+const slotDailyExhausted = new Map();
+let roundRobinCursor = 0;
+
+export function withAiBusyNotifier(notifier, operation) {
+    if (typeof notifier !== 'function') return operation();
+    return busyNotifierStorage.run(notifier, operation);
+}
+
+export function createThrottledBusyNotifier(handler, minIntervalMs = 3000) {
+    let lastSwitchAt = 0;
+    return async event => {
+        if (!event || typeof handler !== 'function') return;
+        const now = Date.now();
+        if (event.type !== 'rate_limit_wait' && now - lastSwitchAt < minIntervalMs) {
+            return;
+        }
+        if (event.type !== 'rate_limit_wait') {
+            lastSwitchAt = now;
+        }
+        await handler(event);
+    };
+}
+
+export async function notifyAiBusy(event) {
+    const notifier = busyNotifierStorage.getStore();
+    if (typeof notifier !== 'function') return;
+    try {
+        await notifier(event);
+    } catch (err) {
+        console.warn('[GeminiPool] Busy notifier error:', err?.message || err);
+    }
+}
+
+function fingerprintKey(apiKey) {
+    return createHash('sha256').update(String(apiKey || '')).digest('hex').slice(0, 16);
+}
+
+function slotKey(apiKey, modelId) {
+    return `${fingerprintKey(apiKey)}:${modelId}`;
+}
+
+export function getGeminiPoolKeys(env = process.env) {
+    if (env.GEMINI_REQUIRE_DEDICATED_KEYS === 'true') return [];
+    const seen = new Set();
+    const keys = [];
+    const pushKey = raw => {
+        if (typeof raw !== 'string') return;
+        const trimmed = raw.trim();
+        if (!trimmed || seen.has(trimmed)) return;
+        seen.add(trimmed);
+        keys.push(trimmed);
+    };
+
+    if (typeof env.GEMINI_API_KEY_POOL === 'string' && env.GEMINI_API_KEY_POOL.trim()) {
+        for (const item of env.GEMINI_API_KEY_POOL.split(/[\s,;]+/)) {
+            pushKey(item);
+        }
+    }
+
+    for (let index = 1; index <= MAX_POOL_KEY_INDEX; index++) {
+        pushKey(env[`GEMINI_POOL_KEY_${index}`]);
+    }
+
+    return keys;
+}
+
+export function hasGeminiPoolKeys(env = process.env) {
+    return getGeminiPoolKeys(env).length > 0;
+}
+
+export function getGeminiPoolModels(preferredModel = null, { strictModel = false, env = process.env } = {}) {
+    const normalizedPreferred = preferredModel ? normalizeModelId(preferredModel) : null;
+    if (strictModel && normalizedPreferred && GEMINI_MODEL_IDS.includes(normalizedPreferred)) {
+        return [normalizedPreferred];
+    }
+
+    const configuredPoolModels = typeof env.GEMINI_POOL_MODELS === 'string' && env.GEMINI_POOL_MODELS.trim()
+        ? env.GEMINI_POOL_MODELS.split(/[\s,;]+/)
+            .map(m => normalizeModelId(m))
+            .filter(m => m && GEMINI_MODEL_IDS.includes(m))
+        : [];
+
+    const baseModels = configuredPoolModels.length > 0
+        ? configuredPoolModels
+        : AI_MODELS.slice(0, 2).map(model => model.id);
+
+    const models = [];
+    const pushModel = modelId => {
+        if (!modelId || models.includes(modelId)) return;
+        models.push(modelId);
+    };
+
+    if (normalizedPreferred && GEMINI_MODEL_IDS.includes(normalizedPreferred)) {
+        pushModel(normalizedPreferred);
+    }
+    for (const modelId of baseModels) {
+        pushModel(modelId);
+    }
+
+    return models.length > 0 ? models : [AI_MODELS[0].id];
+}
+
+export function isSlotExhausted(apiKey, modelId, now = Date.now()) {
+    const id = slotKey(apiKey, modelId);
+    const blocked = slotDailyExhausted.get(id);
+    if (!blocked) return null;
+    if (blocked.resetAt && Date.parse(blocked.resetAt) > now) {
+        return blocked;
+    }
+    slotDailyExhausted.delete(id);
+    return null;
+}
+
+export function getSlotCooldownUntil(apiKey, modelId, now = Date.now()) {
+    const id = slotKey(apiKey, modelId);
+    const until = slotCooldownUntil.get(id);
+    if (!until) return 0;
+    if (until > now) return until;
+    slotCooldownUntil.delete(id);
+    return 0;
+}
+
+export function markPoolSlotRateLimited(apiKey, modelId, error, env = process.env) {
+    if (!apiKey || !modelId) return { daily: false, cooldownMs: 0 };
+    const id = slotKey(apiKey, modelId);
+    if (isDailyGeminiQuota(error)) {
+        const quotaErr = geminiQuotaError(error, modelId);
+        slotDailyExhausted.set(id, quotaErr);
+        return { daily: true, quotaError: quotaErr, cooldownMs: 0 };
+    }
+    const configuredCooldown = Number.parseInt(env.GEMINI_POOL_COOLDOWN_MS || '', 10);
+    const baseCooldown = Number.isFinite(configuredCooldown) && configuredCooldown > 0
+        ? configuredCooldown
+        : DEFAULT_COOLDOWN_MS;
+    const suggestedSeconds = parseRetrySeconds(error);
+    const cooldownMs = Number.isFinite(suggestedSeconds)
+        ? Math.min(MAX_COOLDOWN_MS, Math.max(MIN_COOLDOWN_MS, (suggestedSeconds + 1) * 1000))
+        : baseCooldown;
+    slotCooldownUntil.set(id, Date.now() + cooldownMs);
+    return { daily: false, cooldownMs };
+}
+
+export function markPoolSlotOverloaded(apiKey, modelId, cooldownMs = DEFAULT_COOLDOWN_MS) {
+    if (!apiKey || !modelId) return;
+    slotCooldownUntil.set(slotKey(apiKey, modelId), Date.now() + cooldownMs);
+}
+
+/**
+ * Builds candidate (key, model) slots in round-robin order so consecutive requests
+ * spread evenly across all keys first before switching models.
+ */
+export function selectHealthyPoolSlots({
+    keys,
+    models,
+    avoidModels = [],
+    excludeSlotKeys = new Set(),
+    now = Date.now(),
+} = {}) {
+    if (!Array.isArray(keys) || keys.length === 0 || !Array.isArray(models) || models.length === 0) {
+        return { healthy: [], minWaitMs: 0, allDailyExhausted: false, totalSlots: 0 };
+    }
+
+    const avoidSet = new Set((avoidModels || []).filter(Boolean));
+    const orderedModels = [
+        ...models.filter(m => !avoidSet.has(m)),
+        ...models.filter(m => avoidSet.has(m)),
+    ];
+
+    const allSlots = [];
+    const keyOffset = roundRobinCursor % keys.length;
+    roundRobinCursor = (roundRobinCursor + 1) % 1_000_000;
+
+    for (let mIdx = 0; mIdx < orderedModels.length; mIdx++) {
+        const model = orderedModels[mIdx];
+        for (let i = 0; i < keys.length; i++) {
+            const keyIndex = (keyOffset + i) % keys.length;
+            const apiKey = keys[keyIndex];
+            allSlots.push({
+                apiKey,
+                keyIndex,
+                keyLabel: `pool-key-${keyIndex + 1}`,
+                model,
+                id: `${fingerprintKey(apiKey)}:${model}`,
+            });
+        }
+    }
+
+    const healthy = [];
+    let earliestCooldownUntil = Infinity;
+    let nonDailySlots = 0;
+
+    for (const slot of allSlots) {
+        if (excludeSlotKeys.has(slot.id)) continue;
+        if (isSlotExhausted(slot.apiKey, slot.model, now)) continue;
+        nonDailySlots++;
+        const coolUntil = getSlotCooldownUntil(slot.apiKey, slot.model, now);
+        if (coolUntil > now) {
+            if (coolUntil < earliestCooldownUntil) earliestCooldownUntil = coolUntil;
+            continue;
+        }
+        healthy.push(slot);
+    }
+
+    const minWaitMs = healthy.length === 0 && Number.isFinite(earliestCooldownUntil)
+        ? Math.max(1000, earliestCooldownUntil - now)
+        : 0;
+
+    return {
+        healthy,
+        minWaitMs,
+        allDailyExhausted: nonDailySlots === 0 && allSlots.length > 0,
+        totalSlots: allSlots.length,
+    };
+}
+
+export function resetGeminiPoolState() {
+    slotCooldownUntil.clear();
+    slotDailyExhausted.clear();
+    roundRobinCursor = 0;
+}
+
+export function isRateLimitOrBusyError(error) {
+    if (!error) return false;
+    const status = Number(error.status ?? error.statusCode);
+    if (status === 429 || status === 503) return true;
+    const message = String(error.message || '');
+    return /\b(429|503)\b|RESOURCE_EXHAUSTED|quota exceeded|rate limit|Service Unavailable|high demand|overloaded|UNAVAILABLE/i.test(message);
+}

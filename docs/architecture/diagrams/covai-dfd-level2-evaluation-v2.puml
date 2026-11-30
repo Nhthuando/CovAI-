@@ -1,0 +1,33 @@
+@startuml CovAI_DFD_Level2_Evaluation_v2
+title CovAI DFD Level 2 — Chatbot Evaluation
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+left to right direction
+rectangle "P5.1 Build profile" as P51
+rectangle "P5.2 Ingest knowledge" as P52
+rectangle "P5.3 Generate benchmark cases" as P53
+rectangle "P5.4 Run target chatbot" as P54
+rectangle "P5.5 Collect evidence" as P55
+rectangle "P5.6 Judge criteria" as P56
+rectangle "P5.7 Aggregate trust profile" as P57
+rectangle "P5.8 Report & review" as P58
+database "D1 Evaluation setup" as D1
+database "D2 Knowledge / cases" as D2
+database "D3 Run evidence" as D3
+database "D4 Reports" as D4
+P51 --> D1
+P52 --> D2
+P51 --> P52
+P52 --> P53
+P53 --> D2
+P53 --> P54
+P54 --> P55
+P55 --> D3
+P55 --> P56
+P56 --> P57
+P57 --> D4
+P58 --> D4
+@enduml

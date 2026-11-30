@@ -1,0 +1,25 @@
+@startuml CovAI_System_Context_v2
+title CovAI System Context
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+left to right direction
+actor "Developer / QA / AI engineer" as User
+rectangle "CovAI System" as CovAI
+rectangle "GitHub" as GitHub <<external>>
+rectangle "Docker runtime" as Docker <<external>>
+rectangle "Project artifact storage\nFirebase or local driver" as Storage <<external>>
+rectangle "Gemini API" as Gemini <<external>>
+rectangle "Email / SMTP" as SMTP <<external>>
+rectangle "Target internal chatbot" as Chatbot <<external>>
+User --> CovAI : HTTPS / browser
+CovAI --> User : dashboards / Socket.IO
+CovAI <--> GitHub : REST / OAuth / webhook
+CovAI <--> Docker : runner commands / logs
+CovAI <--> Storage : archives / artifacts
+CovAI <--> Gemini : generation / judging
+CovAI --> SMTP : notifications
+CovAI <--> Chatbot : evaluation requests / traces
+@enduml

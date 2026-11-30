@@ -4,6 +4,10 @@ import prisma from '../config/prisma.js';
 import { withProjectGuard } from './projectAccess.service.js';
 import { projectFileError } from './projectFileVersion.service.js';
 import { canonicalizeOperationInput, hashOperationInput } from '../utils/projectOperationIdentity.js';
+import {
+    areSameTypeOperationsIncompatible,
+    canAdvanceAcrossBenignTestRevisions,
+} from '../utils/projectOperationConcurrency.js';
 import { publishProjectEvent, deliverProjectEvent } from './projectEvent.service.js';
 
 export { canonicalizeOperationInput };
@@ -44,20 +48,32 @@ export const admitProjectOperation = async ({projectId,snapshotId,userId,type,in
             await tx.projectOperation.update({where:{id:active.id},data:{status:job?.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED'}});
         }
         // Other configurations targeting the same summary serialize rather than
-        // racing to replace one snapshot's current result.
-        let incompatible = await tx.projectOperation.findFirst({where:{projectId,snapshotId,type,status:{in:ACTIVE_PROJECT_OPERATIONS}}});
-        if (incompatible && incompatible.primaryJobId && typeof tx.job?.findUnique === 'function') {
-            const incJob = await tx.job.findUnique({where:{id:incompatible.primaryJobId}});
-            if (incJob && !['QUEUED','RUNNING'].includes(incJob.status)) {
-                await tx.projectOperation.update({
-                    where:{id:incompatible.id},
-                    data:{status:incJob.status === 'SUCCESS' ? 'SUCCESS' : incJob.status === 'CANCELED' ? 'CANCELED' : 'FAILED'}
-                });
-                incompatible = await tx.projectOperation.findFirst({where:{projectId,snapshotId,type,status:{in:ACTIVE_PROJECT_OPERATIONS}}});
+        // racing to replace one snapshot's current result. AI_TESTS is scoped per
+        // testing domain (UNIT / INTEGRATION / SYSTEM) so distinct pillars run in parallel.
+        const activeSameType = typeof tx.projectOperation?.findMany === 'function'
+            ? await tx.projectOperation.findMany({where:{projectId,snapshotId,type,status:{in:ACTIVE_PROJECT_OPERATIONS}}})
+            : [await tx.projectOperation.findFirst({where:{projectId,snapshotId,type,status:{in:ACTIVE_PROJECT_OPERATIONS}}})].filter(Boolean);
+        let incompatible = null;
+        for (const candidate of activeSameType) {
+            if (!areSameTypeOperationsIncompatible(type, candidate.inputJson, input)) continue;
+            if (candidate.primaryJobId && typeof tx.job?.findUnique === 'function') {
+                const incJob = await tx.job.findUnique({where:{id:candidate.primaryJobId}});
+                if (incJob && !['QUEUED','RUNNING'].includes(incJob.status)) {
+                    await tx.projectOperation.update({
+                        where:{id:candidate.id},
+                        data:{status:incJob.status === 'SUCCESS' ? 'SUCCESS' : incJob.status === 'CANCELED' ? 'CANCELED' : 'FAILED'}
+                    });
+                    continue;
+                }
             }
+            incompatible = candidate;
+            break;
         }
         if (incompatible) throw projectFileError('OPERATION_BUSY','Another configuration is already running for this snapshot');
-        const legacy = await tx.job.findFirst({where:{projectId,snapshotId,type,status:{in:['QUEUED','RUNNING']}},select:{id:true}});
+        const legacyCandidates = typeof tx.job?.findMany === 'function' && type === 'AI_TESTS'
+            ? await tx.job.findMany({where:{projectId,snapshotId,type,status:{in:['QUEUED','RUNNING']}},select:{id:true,payloadJson:true}})
+            : [await tx.job.findFirst({where:{projectId,snapshotId,type,status:{in:['QUEUED','RUNNING']}},select:{id:true,payloadJson:true}})].filter(Boolean);
+        const legacy = legacyCandidates.find(item => areSameTypeOperationsIncompatible(type, item.payloadJson, input));
         if (legacy) throw projectFileError('OPERATION_BUSY','A previous job is still running for this snapshot');
         const job = await tx.job.create({data:{projectId,snapshotId,userId,type,status:'QUEUED',progress:0,payloadJson:JSON.stringify(input)}});
         const operation = await tx.projectOperation.create({data:{projectId,snapshotId,actorId:userId,capability,type,
@@ -76,15 +92,26 @@ export const publishOperationResults = async ({operationId,result,expectedWorksp
         const job = current.primaryJobId ? await tx.job.findUnique({where:{id:current.primaryJobId}}) : null;
         if (!ACTIVE_PROJECT_OPERATIONS.includes(current.status) || job?.status === 'CANCELED') throw projectFileError('OPERATION_CANCELED','Operation is no longer active');
         const requiredRevision = expectedWorkspaceRevision ?? current.capturedWorkspaceRevision;
-        if (requiredRevision !== current.capturedWorkspaceRevision || access.project.workspaceRevision !== requiredRevision) {
+        const benignAdvance = requiredRevision === current.capturedWorkspaceRevision &&
+            access.project.workspaceRevision > requiredRevision &&
+            await canAdvanceAcrossBenignTestRevisions({
+                db: tx,
+                projectId: current.projectId,
+                fromRevision: requiredRevision,
+                toRevision: access.project.workspaceRevision,
+                consumerType: current.type,
+                consumerInput: current.inputJson,
+            });
+        if (requiredRevision !== current.capturedWorkspaceRevision || (access.project.workspaceRevision !== requiredRevision && !benignAdvance)) {
             await tx.projectOperation.update({where:{id:operationId},data:{status:'STALE',resultJson:result}});
             if (current.primaryJobId) await tx.job.updateMany({where:{id:current.primaryJobId,status:{in:['QUEUED','RUNNING']}},
                 data:{status:'FAILED',finishedAt:new Date(),errorMessage:'OPERATION_STALE: source changed before result publication'}});
             return {stale:true,operationId};
         }
+        const publishedRevision = benignAdvance ? access.project.workspaceRevision : requiredRevision;
         const updated = await tx.projectOperation.update({where:{id:operationId},data:{status:'SUCCESS',resultJson:result}});
         const event = await publishProjectEvent({tx,projectId:current.projectId,type:'operation.finished',actorId:current.actorId,
-            resourceId:current.primaryJobId,revision:requiredRevision,payload:{operationId,status:updated.status}});
+            resourceId:current.primaryJobId,revision:publishedRevision,payload:{operationId,status:updated.status}});
         return {operation:updated,event};
     });
     if (output.event) await deliverProjectEvent(output.event).catch(()=>{});

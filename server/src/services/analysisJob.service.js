@@ -79,7 +79,18 @@ export const processAnalysisJob = async (jobId) => {
             return;
         }
 
-        const result = analyzeProjectStructure(job.snapshot.rootDir, { snapshotId: job.snapshotId });
+        let lastProgress = 15;
+        const result = analyzeProjectStructure(job.snapshot.rootDir, {
+            snapshotId: job.snapshotId,
+            onProgress: (progress) => {
+                const nextProgress = Math.max(lastProgress, Math.min(70, Math.round(progress)));
+                if (nextProgress === lastProgress) return;
+                lastProgress = nextProgress;
+                void updateJobProgress(jobId, nextProgress).catch((error) => {
+                    console.warn(`[Job ${jobId}] Could not persist architecture progress:`, error?.message || error);
+                });
+            },
+        });
 
         if (isJobCanceled(jobId, abortController.signal)) {
             await addJobLog(jobId, "INFO", "Analysis job canceled. Preserving prior analysis without overwriting.");

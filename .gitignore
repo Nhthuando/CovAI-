@@ -9,10 +9,11 @@
 !AGENTS.md
 !api.http
 !docker-compose.yml
-!docker-compose.production.yml
+!docker-compose.prod.yml
 !package.json
 !package-lock.json
 !README.md
+!deploy.sh
 
 # Whitelist các THƯ MỤC duy nhất được phép ở root
 !.agents/
@@ -66,6 +67,8 @@ test-results/
 /client/.evidence-review/
 /client/evidence-preview.html
 /.agents/teamwork/
+/.agents/skills/build-report/
+/.agents/skills/visualize-data/
 
 # Office, Binary & Document Exports
 *.docx

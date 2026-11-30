@@ -10,11 +10,13 @@ import {
   markJobSuccess,
   markJobFailed,
   getJobById,
+  createAnalysisJob,
+  createBuildCfgJob,
 } from "./job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
-import { buildCfgForSnapshot } from "./buildCfg.service.js";
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
 import { detectLanguageFromDirectory } from "../utils/languageDetector.js";
+import { registerJobAbortController, unregisterJobAbortController, isJobCanceled } from "./jobCancellation.service.js";
 
 const assertStringField = (value, fieldName) => {
   if (!value || typeof value !== "string" || value.trim().length === 0) {
@@ -22,10 +24,34 @@ const assertStringField = (value, fieldName) => {
   }
 };
 
+const enqueuePostIngestJobs = async ({ projectId, snapshotId, userId }) => {
+  const { addJobToQueue } = await import("./queue.service.js");
+  try {
+    const cfgJob = await createBuildCfgJob({ projectId, snapshotId, userId });
+    await addJobToQueue("BUILD_CFG", cfgJob.id);
+  } catch (error) {
+    console.error("[Ingest] Could not enqueue automatic CFG analysis:", error);
+  }
+  try {
+    const analysisJob = await createAnalysisJob({ projectId, snapshotId, userId });
+    if (!analysisJob?.reused) {
+      await addJobToQueue("ANALYSIS", analysisJob.id);
+    }
+  } catch (error) {
+    console.error("[Ingest] Could not enqueue automatic project analysis:", error);
+  }
+};
+
 export const processIngestJob = async (jobId) => {
   assertStringField(jobId, "jobId");
+  const abortController = new AbortController();
+  registerJobAbortController(jobId, abortController);
 
   try {
+    if (isJobCanceled(jobId, abortController.signal)) {
+      unregisterJobAbortController(jobId);
+      return;
+    }
     await markJobRunning(jobId);
   } catch (error) {
     if (
@@ -36,12 +62,14 @@ export const processIngestJob = async (jobId) => {
       console.log(
         `[Job ${jobId}] Skipped because Job does not exist or cannot start.`,
       );
+      unregisterJobAbortController(jobId);
       return;
     }
     console.error(
       `[Job ${jobId}] Error transitioning job to RUNNING:`,
       error,
     );
+    unregisterJobAbortController(jobId);
     return;
   }
 
@@ -50,6 +78,12 @@ export const processIngestJob = async (jobId) => {
     job = await getJobById(jobId);
   } catch (error) {
     console.error(`[Job ${jobId}] Error retrieving Job:`, error);
+    unregisterJobAbortController(jobId);
+    return;
+  }
+
+  if (isJobCanceled(jobId, abortController.signal)) {
+    unregisterJobAbortController(jobId);
     return;
   }
 
@@ -58,6 +92,7 @@ export const processIngestJob = async (jobId) => {
       `[Job ${jobId}] Data error: Associated Snapshot not found.`,
     );
     await markJobFailed(jobId, new ServiceError("Snapshot not found", 400));
+    unregisterJobAbortController(jobId);
     return;
   }
 
@@ -67,16 +102,23 @@ export const processIngestJob = async (jobId) => {
       jobId,
       new ServiceError("Snapshot storagePath is missing", 400),
     );
+    unregisterJobAbortController(jobId);
     return;
   }
 
   try {
+    if (isJobCanceled(jobId, abortController.signal)) {
+      unregisterJobAbortController(jobId);
+      return;
+    }
     await updateJobProgress(jobId, 10);
 
     const sourcePath = await extractZipSnapshot(
       job.snapshotId,
       job.snapshot.storagePath,
     );
+
+    if (isJobCanceled(jobId, abortController.signal)) return;
 
     if (!sourcePath || typeof sourcePath !== "string") {
       throw new Error("Extracted source path is invalid");
@@ -126,34 +168,25 @@ export const processIngestJob = async (jobId) => {
       console.warn(`[Job ${jobId}] CAS baseline warning:`, casErr?.message || casErr);
     }
 
-    // Build CFG
-    console.log(
-      `[Job ${jobId}] Starting CFG build for snapshot ${job.snapshotId}, rootDir: ${sourcePath}`,
-    );
-    await buildCfgForSnapshot(job.snapshotId)
-      .then((count) => {
-        console.log(
-          `[Job ${jobId}] CFG build completed: ${count} functions processed`,
-        );
-      })
-      .catch((err) => {
-        console.error(`[Job ${jobId}] Error building CFG:`, err.message);
-      });
-
     await updateJobProgress(jobId, 90);
 
+    if (isJobCanceled(jobId, abortController.signal)) return;
     await markJobSuccess(jobId, { rootDir: resolvedRootDir });
+    await enqueuePostIngestJobs({ projectId: job.projectId, snapshotId: job.snapshotId, userId: job.userId });
 
     console.log(
       `[Job ${jobId}] Ingest pipeline completed: ${resolvedRootDir}`,
     );
   } catch (error) {
+    if (isJobCanceled(jobId, abortController.signal)) return;
     console.error(`[Job ${jobId}] Ingest pipeline error:`, error);
     try {
       await markJobFailed(jobId, error);
     } catch (markError) {
       console.error(`[Job ${jobId}] Unable to mark FAILED:`, markError);
     }
+  } finally {
+    unregisterJobAbortController(jobId);
   }
 };
 
@@ -164,14 +197,21 @@ export const processUploadAndIngestJob = async (
   storagePath,
 ) => {
   assertStringField(jobId, "jobId");
+  const abortController = new AbortController();
+  registerJobAbortController(jobId, abortController);
 
   try {
+    if (isJobCanceled(jobId, abortController.signal)) {
+      unregisterJobAbortController(jobId);
+      return;
+    }
     await markJobRunning(jobId);
   } catch (error) {
     console.error(
       `[Job ${jobId}] Error transitioning job to RUNNING:`,
       error,
     );
+    unregisterJobAbortController(jobId);
     return;
   }
 
@@ -180,10 +220,12 @@ export const processUploadAndIngestJob = async (
     job = await getJobById(jobId);
   } catch (error) {
     console.error(`[Job ${jobId}] Error retrieving Job:`, error);
+    unregisterJobAbortController(jobId);
     return;
   }
 
   try {
+    if (isJobCanceled(jobId, abortController.signal)) return;
     // Upload to Firebase with progress tracking (0% -> 50%)
     const bucket = getBucket();
     const file = bucket.file(storagePath);
@@ -227,6 +269,8 @@ export const processUploadAndIngestJob = async (
 
     const [_, sourcePath] = await Promise.all([uploadPromise, extractPromise]);
 
+    if (isJobCanceled(jobId, abortController.signal)) return;
+
     if (!sourcePath || typeof sourcePath !== "string") {
       throw new Error("Extracted source path is invalid");
     }
@@ -267,32 +311,23 @@ export const processUploadAndIngestJob = async (
       console.warn(`[Job ${jobId}] CAS baseline warning:`, casErr?.message || casErr);
     }
 
-    // Build CFG
-    console.log(
-      `[Job ${jobId}] Starting CFG build for snapshot ${job.snapshotId}, rootDir: ${sourcePath}`,
-    );
-    await buildCfgForSnapshot(job.snapshotId)
-      .then((count) => {
-        console.log(
-          `[Job ${jobId}] CFG build completed: ${count} functions processed`,
-        );
-      })
-      .catch((err) => {
-        console.error(`[Job ${jobId}] Error building CFG:`, err.message);
-      });
-
-    await updateJobProgress(jobId, 100);
+    if (isJobCanceled(jobId, abortController.signal)) return;
+    await updateJobProgress(jobId, 95);
     await markJobSuccess(jobId, { rootDir: resolvedRootDir });
+    await enqueuePostIngestJobs({ projectId: job.projectId, snapshotId: job.snapshotId, userId: job.userId });
 
     console.log(
       `[Job ${jobId}] Upload & ingest pipeline completed: ${resolvedRootDir}`,
     );
   } catch (error) {
+    if (isJobCanceled(jobId, abortController.signal)) return;
     console.error(`[Job ${jobId}] Upload & ingest pipeline error:`, error);
     try {
       await markJobFailed(jobId, error);
     } catch (markError) {
       console.error(`[Job ${jobId}] Unable to mark FAILED:`, markError);
     }
+  } finally {
+    unregisterJobAbortController(jobId);
   }
 };

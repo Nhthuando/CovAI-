@@ -12,16 +12,24 @@ import {
   ListOrdered,
   ChevronDown,
   ChevronUp,
+  Pause,
+  Play,
 } from "lucide-react";
 import {
   JOB_DOMAIN_BADGES,
   JOB_DOMAIN_TABS,
   getJobTypeMeta,
 } from "../../lib/floatingJobQueuePrefs.js";
-import { cancelJobApi, getJobDetailApi } from "../../services/job.service.js";
+import {
+  cancelJobApi,
+  pauseJobApi,
+  resumeJobApi,
+  getJobDetailApi,
+} from "../../services/job.service.js";
 import { useToast } from "../dashboard/ToastContext.jsx";
 
 const ACTIVE_STATUSES = new Set(["QUEUED", "RUNNING"]);
+const VISIBLE_ACTIVE_STATUSES = new Set(["QUEUED", "RUNNING", "PAUSED"]);
 
 const STATUS_BADGE = {
   QUEUED: {
@@ -59,6 +67,13 @@ const STATUS_BADGE = {
     iconClass: "text-[var(--color-text-muted)]",
     icon: Ban,
   },
+  PAUSED: {
+    label: "Paused",
+    textClass: "text-amber-300/90",
+    dotClass: "bg-amber-400/80",
+    iconClass: "text-amber-300/90",
+    icon: Pause,
+  },
 };
 
 function formatTimeAgo(dateStr) {
@@ -87,6 +102,13 @@ function formatDuration(job) {
   return secs < 60 ? `${secs.toFixed(1)}s` : `${Math.floor(secs / 60)}m ${Math.round(secs % 60)}s`;
 }
 
+function formatEta(job) {
+  if (!ACTIVE_STATUSES.has(job?.status) || !job?.estimatedFinishAt) return null;
+  const eta = new Date(job.estimatedFinishAt);
+  if (Number.isNaN(eta.getTime())) return null;
+  return `ETA ${eta.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+}
+
 /**
  * Shared task list used by the floating Job Queue modal and the Activity Log "Task Queue" tab:
  * stat strip, domain tabs, All/Active/Completed/Failed filter, search, cancel and execution logs.
@@ -104,6 +126,7 @@ export default function JobTaskList({
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [cancelingId, setCancelingId] = useState(null);
+  const [mutatingJobId, setMutatingJobId] = useState(null);
   const [expandedJobId, setExpandedJobId] = useState(null);
   const [jobDetailsMap, setJobDetailsMap] = useState({});
   const [loadingDetailId, setLoadingDetailId] = useState(null);
@@ -126,13 +149,39 @@ export default function JobTaskList({
     }
   };
 
+  const handlePauseJob = async (jobId) => {
+    try {
+      setMutatingJobId(jobId);
+      await pauseJobApi(jobId);
+      await onRefresh(true);
+    } catch (err) {
+      console.error("[JobTaskList] Pause job failed:", err);
+      showToast({ type: "error", title: "Pause Failed", message: err?.message || "Could not pause job" });
+    } finally {
+      setMutatingJobId(null);
+    }
+  };
+
+  const handleResumeJob = async (jobId) => {
+    try {
+      setMutatingJobId(jobId);
+      await resumeJobApi(jobId);
+      await onRefresh(true);
+    } catch (err) {
+      console.error("[JobTaskList] Resume job failed:", err);
+      showToast({ type: "error", title: "Resume Failed", message: err?.message || "Could not resume job" });
+    } finally {
+      setMutatingJobId(null);
+    }
+  };
+
   const handleToggleDetails = async (job) => {
     if (expandedJobId === job.id) {
       setExpandedJobId(null);
       return;
     }
     setExpandedJobId(job.id);
-    if (!jobDetailsMap[job.id] || ACTIVE_STATUSES.has(job.status)) {
+    if (!jobDetailsMap[job.id] || VISIBLE_ACTIVE_STATUSES.has(job.status)) {
       setLoadingDetailId(job.id);
       try {
         const res = await getJobDetailApi(job.id, { summary: true, includeLogs: true });
@@ -153,19 +202,21 @@ export default function JobTaskList({
     let completed = 0;
     let failed = 0;
     let canceled = 0;
+    let paused = 0;
 
     for (const job of jobs) {
       const meta = getJobTypeMeta(job.type);
       if (domainCounts[meta.domain] !== undefined) {
         domainCounts[meta.domain] += 1;
       }
-      if (ACTIVE_STATUSES.has(job.status)) active += 1;
+      if (job.status === "PAUSED") paused += 1;
+      else if (ACTIVE_STATUSES.has(job.status)) active += 1;
       else if (job.status === "SUCCESS") completed += 1;
       else if (job.status === "FAILED") failed += 1;
       else if (job.status === "CANCELED") canceled += 1;
     }
 
-    return { domainCounts, active, completed, failed, canceled };
+    return { domainCounts, active, paused, completed, failed, canceled };
   }, [jobs]);
 
   const filteredJobs = useMemo(() => {
@@ -173,7 +224,7 @@ export default function JobTaskList({
     return jobs.filter((job) => {
       const meta = getJobTypeMeta(job.type);
       if (domainFilter !== "all" && meta.domain !== domainFilter) return false;
-      if (statusFilter === "ACTIVE" && !ACTIVE_STATUSES.has(job.status)) return false;
+      if (statusFilter === "ACTIVE" && !VISIBLE_ACTIVE_STATUSES.has(job.status)) return false;
       if (statusFilter === "COMPLETED" && job.status !== "SUCCESS") return false;
       if (statusFilter === "FAILED" && job.status !== "FAILED") return false;
       if (!needle) return true;
@@ -191,8 +242,8 @@ export default function JobTaskList({
   {/* Compact Flush Stat Strip */}
   <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--color-border)] border-b border-[var(--color-border)] bg-[var(--color-bg)]">
     <div className="flex items-center justify-between px-5 py-2">
-      <span className="text-[11px] text-[var(--color-text-muted)]">Running / Queued</span>
-      <span className="text-xs font-semibold font-mono tabular-nums text-[var(--color-text)]">{stats.active}</span>
+      <span className="text-[11px] text-[var(--color-text-muted)]">Active / Paused</span>
+      <span className="text-xs font-semibold font-mono tabular-nums text-[var(--color-text)]">{stats.active + stats.paused}</span>
     </div>
     <div className="flex items-center justify-between px-5 py-2">
       <span className="text-[11px] text-[var(--color-text-muted)]">Completed</span>
@@ -311,7 +362,8 @@ export default function JobTaskList({
         const domainBadge = JOB_DOMAIN_BADGES[meta.domain] || JOB_DOMAIN_BADGES.import;
         const statusCfg = STATUS_BADGE[job.status] || STATUS_BADGE.QUEUED;
         const StatusIcon = statusCfg.icon;
-        const isActive = ACTIVE_STATUSES.has(job.status);
+        const isActive = VISIBLE_ACTIVE_STATUSES.has(job.status);
+        const eta = formatEta(job);
         const progressPct = Math.min(
           100,
           Math.max(0, Number(job.progress ?? (job.status === "SUCCESS" ? 100 : 0))),
@@ -366,6 +418,8 @@ export default function JobTaskList({
                   <span>{formatTimeAgo(job.createdAt)}</span>
                   <span className="opacity-40">·</span>
                   <span>{formatDuration(job)}</span>
+                  {eta && <><span className="opacity-40">·</span><span className="text-[var(--color-text-secondary)]">{eta}</span></>}
+                  {job.status === "QUEUED" && job.queuePosition && <span className="text-[var(--color-text-muted)]">#{job.queuePosition}</span>}
                 </div>
 
                 <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${statusCfg.textClass}`}>
@@ -373,11 +427,35 @@ export default function JobTaskList({
                   <span>{statusCfg.label}</span>
                 </span>
 
+                {job.status === "PAUSED" && (
+                  <button
+                    type="button"
+                    onClick={() => handleResumeJob(job.id)}
+                    disabled={mutatingJobId === job.id}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-500/15 disabled:opacity-50 cursor-pointer transition-colors duration-150"
+                  >
+                    <Play size={11} />
+                    {mutatingJobId === job.id ? "Resuming..." : "Resume"}
+                  </button>
+                )}
+
+                {ACTIVE_STATUSES.has(job.status) && (
+                  <button
+                    type="button"
+                    onClick={() => handlePauseJob(job.id)}
+                    disabled={mutatingJobId === job.id}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-500/15 disabled:opacity-50 cursor-pointer transition-colors duration-150"
+                  >
+                    <Pause size={11} />
+                    {mutatingJobId === job.id ? "Pausing..." : "Pause"}
+                  </button>
+                )}
+
                 {isActive && (
                   <button
                     type="button"
                     onClick={() => handleCancelJob(job.id)}
-                    disabled={cancelingId === job.id}
+                    disabled={cancelingId === job.id || mutatingJobId === job.id}
                     className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[11px] font-medium text-rose-400/85 hover:bg-rose-500/10 hover:border-rose-500/25 disabled:opacity-50 cursor-pointer transition-colors duration-150"
                   >
                     {cancelingId === job.id ? "Canceling..." : "Cancel"}
@@ -405,6 +483,7 @@ export default function JobTaskList({
               <span>{formatTimeAgo(job.createdAt)}</span>
               <span className="opacity-40">·</span>
               <span>{formatDuration(job)}</span>
+              {eta && <><span className="opacity-40">·</span><span>{eta}</span></>}
             </div>
 
             {isActive && (

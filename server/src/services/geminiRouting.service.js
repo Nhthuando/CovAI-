@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { ServiceError } from '../utils/serviceError.js';
+import { getGeminiPoolKeys } from './geminiPool.service.js';
 
 export const GEMINI_FEATURES = Object.freeze({
     'chatbox': { key: 'GEMINI_CHATBOX_API_KEY', legacyKey: 'GEMINI_KEY_CHATBOX', model: 'GEMINI_CHATBOX_MODEL' },
@@ -25,8 +26,19 @@ export function geminiConfiguration(feature = currentGeminiFeature(), { required
     const dedicated = primaryDedicated || legacyDedicated || null;
     const dedicatedEnvName = primaryDedicated ? definition.key : legacyDedicated ? definition.legacyKey : definition?.key;
     const allowLegacy = feature !== 'chatbox' && (feature === 'general' || process.env.GEMINI_REQUIRE_DEDICATED_KEYS !== 'true');
-    const apiKey = dedicated || (allowLegacy ? process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim() : '') || '';
-    const keyEnv = dedicated ? dedicatedEnvName : definition && !allowLegacy ? definition.key : process.env.GEMINI_API_KEY?.trim() ? 'GEMINI_API_KEY' : 'GOOGLE_API_KEY';
+    const poolFallbackKey = process.env.GEMINI_REQUIRE_DEDICATED_KEYS !== 'true' ? getGeminiPoolKeys()[0] || '' : '';
+    const apiKey = dedicated || (allowLegacy ? process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim() : '') || poolFallbackKey || '';
+    const keyEnv = dedicated
+        ? dedicatedEnvName
+        : definition && !allowLegacy
+            ? definition.key
+            : process.env.GEMINI_API_KEY?.trim()
+                ? 'GEMINI_API_KEY'
+                : process.env.GOOGLE_API_KEY?.trim()
+                    ? 'GOOGLE_API_KEY'
+                    : poolFallbackKey
+                        ? 'GEMINI_POOL_KEY_1'
+                        : 'GOOGLE_API_KEY';
     if (required && !apiKey) throw new ServiceError(`${definition?.key || 'GEMINI_API_KEY'} is not configured for ${feature}`, 503, 'AI_KEY_NOT_CONFIGURED');
     return { feature, apiKey, keyEnv, dedicated: Boolean(dedicated), configured: Boolean(apiKey), model: definition && process.env[definition.model]?.trim() || process.env.GEMINI_MODEL?.trim() || '', credentialId: apiKey ? createHash('sha256').update(apiKey).digest('hex') : 'unconfigured' };
 }

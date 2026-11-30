@@ -10,6 +10,7 @@ import { projectFileError,projectEditableWorkspaceRoot } from './projectFileVers
 import { runtimeIgnoredDirectories } from './projectRuntimePlan.service.js';
 import { isVcsSecretFileName } from '../../../shared/versionControlMode.js';
 import { ACTIVE_PROJECT_OPERATIONS, publishOperationResults } from './projectOperation.service.js';
+import { canAdvanceAcrossBenignTestRevisions } from '../utils/projectOperationConcurrency.js';
 import { recoverProjectMutationMarkers } from './projectMutationRecovery.service.js';
 import { publishProjectEvent,deliverProjectEvent } from './projectEvent.service.js';
 import { normalizeDiskPath } from '../utils/snapshotWorkspace.js';
@@ -117,7 +118,17 @@ export const assertProjectOperationActive = async (context = contexts.getStore()
     const job = context.jobId ? await db.job.findUnique({where:{id:context.jobId}}) : null;
     if (!operation || !ACTIVE_PROJECT_OPERATIONS.includes(operation.status) || job?.status === 'CANCELED') throw projectFileError('OPERATION_CANCELED','Operation was canceled');
     if (project.workspaceRevision !== context.workspaceRevision) {
-        throw projectFileError('OPERATION_STALE','Source changed while this operation was running');
+        const benign = await canAdvanceAcrossBenignTestRevisions({
+            db,
+            projectId: context.projectId,
+            fromRevision: context.workspaceRevision,
+            toRevision: project.workspaceRevision,
+            consumerType: context.type || operation.type,
+            consumerInput: context.inputJson ?? operation.inputJson,
+        });
+        if (!benign) {
+            throw projectFileError('OPERATION_STALE','Source changed while this operation was running');
+        }
     }
 };
 
@@ -142,8 +153,20 @@ export const withOperationWorkspace = async (operationId,run,{includeGitMetadata
     await withProjectGuard({projectId:operation.projectId,userId:operation.actorId,capability:operation.capability,maxWait:60000,timeout:120000},async (tx,access) => {
         const current = await tx.projectOperation.findUnique({where:{id:operationId}});
         if (!['QUEUED','ADMITTED'].includes(current?.status)) return;
+        let effectiveWorkspaceRevision = current.capturedWorkspaceRevision;
         if (access.project.workspaceRevision !== current.capturedWorkspaceRevision) {
-            throw projectFileError('OPERATION_STALE','Source changed before the operation could start');
+            const benign = await canAdvanceAcrossBenignTestRevisions({
+                db: tx,
+                projectId: operation.projectId,
+                fromRevision: current.capturedWorkspaceRevision,
+                toRevision: access.project.workspaceRevision,
+                consumerType: current.type,
+                consumerInput: current.inputJson,
+            });
+            if (!benign) {
+                throw projectFileError('OPERATION_STALE','Source changed before the operation could start');
+            }
+            effectiveWorkspaceRevision = access.project.workspaceRevision;
         }
         const snapshot = await tx.projectSnapshot.findFirst({where:{id:operation.snapshotId,projectId:operation.projectId}});
         if (!snapshot?.rootDir) throw projectFileError('SNAPSHOT_CHANGED','Snapshot is unavailable');
@@ -194,9 +217,18 @@ export const withOperationWorkspace = async (operationId,run,{includeGitMetadata
             }
         }
         context = {operationId,projectId:operation.projectId,snapshotId:snapshot.id,userId:operation.actorId,
-            capability:operation.capability,jobId:operation.primaryJobId,workspaceRevision:operation.capturedWorkspaceRevision,
+            capability:operation.capability,type:operation.type,inputJson:operation.inputJson,
+            jobId:operation.primaryJobId,workspaceRevision:effectiveWorkspaceRevision,
             rootDir,originalRootDir,analysisRelative};
-        await tx.projectOperation.update({where:{id:operationId},data:{status:'RUNNING'}});
+        await tx.projectOperation.update({
+            where:{id:operationId},
+            data:{
+                status:'RUNNING',
+                ...(effectiveWorkspaceRevision !== operation.capturedWorkspaceRevision
+                    ? {capturedWorkspaceRevision:effectiveWorkspaceRevision}
+                    : {}),
+            },
+        });
     });
     if (!context) return {skipped:true,operationId};
     let failed = false;
@@ -210,7 +242,7 @@ export const withOperationWorkspace = async (operationId,run,{includeGitMetadata
                     const before = await tx.job.findUnique({where:{id:context.jobId}});
                     await flushPreparedPublications(tx,{failureOnly:before?.status === 'FAILED'});
                     const completed = await tx.job.findUnique({where:{id:context.jobId}});
-                    if (!['SUCCESS','FAILED','CANCELED','PARTIAL'].includes(completed?.status)) throw projectFileError('OPERATION_INCOMPLETE','Worker returned without completing its job',500);
+                    if (!['SUCCESS','FAILED','CANCELED','PAUSED','PARTIAL'].includes(completed?.status)) throw projectFileError('OPERATION_INCOMPLETE','Worker returned without completing its job',500);
                     const result = completed.resultJson ? JSON.parse(completed.resultJson) : {};
                     await tx.projectOperation.update({where:{id:operationId},data:{status:completed.status,resultJson:result}});
                     const event = await publishProjectEvent({tx,projectId:context.projectId,type:'operation.finished',actorId:context.userId,
@@ -227,7 +259,7 @@ export const withOperationWorkspace = async (operationId,run,{includeGitMetadata
         const job = await prisma.job.findUnique({where:{id:operation.primaryJobId}});
         if (job.status === 'SUCCESS') {
             await publishOperationResults({operationId,result:job.resultJson ? JSON.parse(job.resultJson) : {},expectedWorkspaceRevision:context.workspaceRevision});
-        } else if (['FAILED','CANCELED','PARTIAL'].includes(job.status)) {
+        } else if (['FAILED','CANCELED','PAUSED','PARTIAL'].includes(job.status)) {
             await prisma.projectOperation.updateMany({where:{id:operationId,status:{in:ACTIVE_PROJECT_OPERATIONS}},data:{status:job.status}});
         } else throw projectFileError('OPERATION_INCOMPLETE','Worker returned without completing its job',500);
         return result;

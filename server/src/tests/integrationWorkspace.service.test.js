@@ -172,4 +172,33 @@ describe('IntegrationWorkspace Service - Semantic States', () => {
         expect(result.summary.provenance.codeCoverage.jobId).toBe('job-1');
         expect(result.summary.provenance.codeCoverage.testRunId).toBe('run-1');
     });
+
+    it('13. Isolates Integration state from active Unit (RUN_TESTS) and System (SYSTEM_TEST_ANALYSIS) jobs', async () => {
+        prisma.job.findMany.mockResolvedValue([
+            { id: 'unit-run-1', type: 'RUN_TESTS', status: 'RUNNING', createdAt: new Date('2026-01-01T12:00:00Z') },
+            { id: 'sys-run-1', type: 'SYSTEM_TEST_ANALYSIS', status: 'RUNNING', createdAt: new Date('2026-01-01T12:01:00Z') },
+            { id: 'sys-gen-1', type: 'AI_TESTS', status: 'RUNNING', payloadJson: JSON.stringify({ mode: 'PLAYWRIGHT_E2E' }), createdAt: new Date('2026-01-01T12:02:00Z') },
+            { id: 'unit-gen-1', type: 'AI_TESTS', status: 'RUNNING', payloadJson: JSON.stringify({ mode: 'SKELETON' }), createdAt: new Date('2026-01-01T12:03:00Z') },
+        ]);
+        prisma.testRun.findMany.mockResolvedValue([]);
+
+        const result = await buildIntegrationWorkspace('snap-1');
+        expect(result.jobs.execute).toBeNull();
+        expect(result.jobs.generate).toBeNull();
+        expect(result.summary.semanticState).toBe('NOT_EXECUTED');
+    });
+
+    it('14. Tracks SUPERTEST_COVERAGE and INTEGRATION_GENERATION jobs while Unit/System run in parallel', async () => {
+        prisma.job.findMany.mockResolvedValue([
+            { id: 'unit-run-1', type: 'RUN_TESTS', status: 'RUNNING', createdAt: new Date('2026-01-01T12:05:00Z') },
+            { id: 'int-run-1', type: 'SUPERTEST_COVERAGE', status: 'RUNNING', createdAt: new Date('2026-01-01T12:04:00Z') },
+            { id: 'int-gen-1', type: 'AI_TESTS', status: 'SUCCESS', payloadJson: JSON.stringify({ mode: 'INTEGRATION_GENERATION' }), createdAt: new Date('2026-01-01T12:00:00Z') },
+        ]);
+        prisma.testRun.findMany.mockResolvedValue([]);
+
+        const result = await buildIntegrationWorkspace('snap-1');
+        expect(result.jobs.execute).toMatchObject({ id: 'int-run-1', type: 'SUPERTEST_COVERAGE', status: 'RUNNING' });
+        expect(result.jobs.generate).toMatchObject({ id: 'int-gen-1', status: 'SUCCESS' });
+        expect(result.summary.semanticState).toBe('RUNNING');
+    });
 });

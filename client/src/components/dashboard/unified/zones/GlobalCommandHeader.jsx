@@ -1,21 +1,29 @@
-import { useState } from "react";
 import {
   Sparkles,
-  Download,
   FileText,
   Code2,
   GitBranch,
   Clock,
   RefreshCw,
   X,
+  ChevronDown,
+  FileCode2,
+  Printer,
 } from "lucide-react";
 import { useToast } from "../../ToastContext.jsx";
 import { PillarBadge } from "../primitives/PillarBadge.jsx";
 import { StatusPill } from "../primitives/StatusPill.jsx";
-import { ExportReportModal } from "../modals/ExportReportModal.jsx";
 import { Button } from "../../../common/Button.jsx";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+} from "../../../ui/dropdown-menu.jsx";
 import { fmtRelativeTime } from "../../../../services/unifiedDashboard/format.js";
 import {
+  DEFAULT_EXPORT_SECTIONS,
   buildDashboardAiAnalysisPrompt,
   exportUnifiedDashboardPdf,
   exportUnifiedDashboardReport,
@@ -36,7 +44,6 @@ export function GlobalCommandHeader({
   className = "",
 }) {
   const { addToast } = useToast?.() || {};
-  const [showExportModal, setShowExportModal] = useState(false);
 
   const {
     isRunning,
@@ -95,7 +102,7 @@ export function GlobalCommandHeader({
   const handleQuickExportPdf = () => {
     if (!vm) return;
     try {
-      exportUnifiedDashboardPdf(vm);
+      exportUnifiedDashboardPdf(vm, DEFAULT_EXPORT_SECTIONS);
       addToast?.({
         title: "PDF Print Ready",
         message:
@@ -111,19 +118,29 @@ export function GlobalCommandHeader({
     }
   };
 
-  const handleQuickExportJson = () => {
+  const handleQuickExportFormat = (format) => {
     if (!vm) return;
+    const formatNames = {
+      html: "HTML",
+      markdown: "Markdown",
+      json: "JSON",
+    };
+    const label = formatNames[format] || format.toUpperCase();
     try {
-      const filename = exportUnifiedDashboardReport(vm, "json");
+      const filename = exportUnifiedDashboardReport(
+        vm,
+        format,
+        DEFAULT_EXPORT_SECTIONS,
+      );
       addToast?.({
-        title: "JSON Exported",
+        title: `${label} Exported`,
         message: `Downloaded ${filename}`,
         type: "success",
       });
     } catch (err) {
       addToast?.({
-        title: "JSON Export Failed",
-        message: err.message || "Could not export JSON report.",
+        title: `${label} Export Failed`,
+        message: err.message || `Could not export ${label} report.`,
         type: "error",
       });
     }
@@ -263,33 +280,59 @@ export function GlobalCommandHeader({
             Export PDF
           </Button>
 
-          {/* Action 3: Direct Export JSON */}
-          <Button
-            id="ud-header-export-json"
-            variant="outline"
-            size="sm"
-            icon={Code2}
-            disabled={!vm}
-            onClick={handleQuickExportJson}
-            className="ud-no-print"
-            title="Download structured JSON quality report"
-          >
-            Export JSON
-          </Button>
-
-          {/* Action 4: Customize Export Modal */}
-          <Button
-            id="ud-header-export"
-            variant="ghost"
-            size="sm"
-            icon={Download}
-            disabled={!vm}
-            onClick={() => setShowExportModal(true)}
-            className="ud-no-print"
-            title="Customize sections or export Markdown"
-          >
-            Options
-          </Button>
+          {/* Action 3: Quick Export Format Menu */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                id="ud-header-quick-export"
+                variant="outline"
+                size="sm"
+                icon={ChevronDown}
+                iconPosition="right"
+                disabled={!vm}
+                className="ud-no-print"
+                title="Download Overview report in HTML, Markdown, JSON, or PDF"
+              >
+                Quick Export
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="w-56 bg-[var(--ud-surface)] border-[var(--ud-border)] text-[var(--ud-text)]"
+            >
+              <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-[var(--ud-text-muted)]">
+                Export Format
+              </DropdownMenuLabel>
+              <DropdownMenuItem
+                id="ud-header-export-html"
+                onSelect={() => handleQuickExportFormat("html")}
+              >
+                <FileCode2 className="text-[var(--ud-unit)]" />
+                <span>Download HTML (.html)</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                id="ud-header-export-md"
+                onSelect={() => handleQuickExportFormat("markdown")}
+              >
+                <FileText className="text-[var(--ud-integration)]" />
+                <span>Download Markdown (.md)</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                id="ud-header-export-json"
+                onSelect={() => handleQuickExportFormat("json")}
+              >
+                <Code2 className="text-[var(--ud-system)]" />
+                <span>Download JSON (.json)</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                id="ud-header-export-pdf-menu"
+                onSelect={handleQuickExportPdf}
+              >
+                <Printer className="text-[var(--ud-text-muted)]" />
+                <span>Print / Save PDF (.pdf)</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -492,15 +535,6 @@ export function GlobalCommandHeader({
             </div>
           </div>
         </div>
-      )}
-
-      {/* Export Report Modal */}
-      {showExportModal && (
-        <ExportReportModal
-          isOpen={showExportModal}
-          onClose={() => setShowExportModal(false)}
-          vm={vm}
-        />
       )}
     </header>
   );

@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1120" viewBox="0 0 1800 1120" role="img" aria-labelledby="title desc">
+  <title id="title">CovAI Use Case Overview</title>
+  <desc id="desc">System-level use cases for identity, project workspace, software quality engineering, chatbot trustworthiness evaluation, and communication outputs.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8090a0"/>
+    </marker>
+  </defs>
+  <style>
+    .title{font:600 27px 'Segoe UI',Arial,sans-serif;fill:#17212b}
+    .subtitle{font:400 14px 'Segoe UI',Arial,sans-serif;fill:#526272}
+    .boundary{font:600 16px 'Segoe UI',Arial,sans-serif;fill:#526272}
+    .group{font:600 15px 'Segoe UI',Arial,sans-serif;fill:#17212b}
+    .actor-title{font:600 14px 'Segoe UI',Arial,sans-serif;fill:#17212b}
+    .actor-body{font:400 12px 'Segoe UI',Arial,sans-serif;fill:#526272}
+    .uc-title{font:600 14px 'Segoe UI',Arial,sans-serif;fill:#17212b}
+    .uc-body{font:400 11px 'Segoe UI',Arial,sans-serif;fill:#526272}
+    .edge-label{font:400 11px 'Segoe UI',Arial,sans-serif;fill:#526272}
+  </style>
+  <rect width="100%" height="100%" fill="#f7f9fb"/>
+  <text x="48" y="50" class="title">CovAI Use Case Overview</text>
+  <text x="48" y="78" class="subtitle">System-level capabilities and external actors — aligned with the current repository implementation</text>
+  <line x1="48" y1="100" x2="1752" y2="100" stroke="#bdc9d4"/>
+
+  <rect x="390" y="135" width="1080" height="910" rx="16" fill="#ffffff" stroke="#4d86bd" stroke-width="1.7" stroke-dasharray="8 6"/>
+  <text x="414" y="165" class="boundary">CovAI System</text>
+
+  <rect x="430" y="190" width="1000" height="185" rx="12" fill="#f3f7fb" stroke="#bdc9d4"/>
+  <text x="455" y="218" class="group">Identity &amp; project workspace</text>
+  <rect x="455" y="245" width="210" height="92" rx="46" fill="#e9eef3" stroke="#8090a0"/>
+  <text x="560" y="276" text-anchor="middle" class="uc-title"><tspan x="560">Authenticate and</tspan><tspan x="560" dy="18">manage account</tspan></text>
+  <text x="560" y="315" text-anchor="middle" class="uc-body">session, RBAC, profile</text>
+  <rect x="700" y="245" width="210" height="92" rx="46" fill="#dceeff" stroke="#4d86bd"/>
+  <text x="805" y="276" text-anchor="middle" class="uc-title"><tspan x="805">Manage projects,</tspan><tspan x="805" dy="18">members and snapshots</tspan></text>
+  <text x="805" y="315" text-anchor="middle" class="uc-body">access and lifecycle</text>
+  <rect x="945" y="245" width="210" height="92" rx="46" fill="#dceeff" stroke="#4d86bd"/>
+  <text x="1050" y="276" text-anchor="middle" class="uc-title"><tspan x="1050">Import ZIP / GitHub</tspan><tspan x="1050" dy="18">source and history</tspan></text>
+  <text x="1050" y="315" text-anchor="middle" class="uc-body">snapshot and VCS flow</text>
+  <rect x="1190" y="245" width="210" height="92" rx="46" fill="#dff4f0" stroke="#3b978b"/>
+  <text x="1295" y="276" text-anchor="middle" class="uc-title"><tspan x="1295">Explore, edit and</tspan><tspan x="1295" dy="18">collaborate on code</tspan></text>
+  <text x="1295" y="315" text-anchor="middle" class="uc-body">workspace and editor</text>
+
+  <rect x="430" y="400" width="1000" height="230" rx="12" fill="#f4faf9" stroke="#bdc9d4"/>
+  <text x="455" y="428" class="group">Software quality engineering</text>
+  <rect x="455" y="455" width="210" height="112" rx="56" fill="#dff4f0" stroke="#3b978b"/>
+  <text x="560" y="493" text-anchor="middle" class="uc-title"><tspan x="560">Run quality</tspan><tspan x="560" dy="18">analysis</tspan></text>
+  <text x="560" y="532" text-anchor="middle" class="uc-body">frameworks, tests, coverage</text>
+  <rect x="700" y="455" width="210" height="112" rx="56" fill="#dff4f0" stroke="#3b978b"/>
+  <text x="805" y="493" text-anchor="middle" class="uc-title"><tspan x="805">Inspect coverage,</tspan><tspan x="805" dy="18">CFG and complexity</tspan></text>
+  <text x="805" y="532" text-anchor="middle" class="uc-body">evidence and diagnostics</text>
+  <rect x="945" y="455" width="210" height="112" rx="56" fill="#eee7fb" stroke="#8666b3"/>
+  <text x="1050" y="493" text-anchor="middle" class="uc-title"><tspan x="1050">Generate, repair,</tspan><tspan x="1050" dy="18">review and apply AI tests</tspan></text>
+  <text x="1050" y="532" text-anchor="middle" class="uc-body">governed Gemini workflow</text>
+  <rect x="1190" y="455" width="210" height="112" rx="56" fill="#fff0cf" stroke="#c89027"/>
+  <text x="1295" y="493" text-anchor="middle" class="uc-title"><tspan x="1295">Run system tests</tspan><tspan x="1295" dy="18">and measure evidence</tspan></text>
+  <text x="1295" y="532" text-anchor="middle" class="uc-body">AUT, scenarios, artifacts</text>
+
+  <rect x="430" y="655" width="1000" height="230" rx="12" fill="#fcf7fb" stroke="#bdc9d4"/>
+  <text x="455" y="683" class="group">Chatbot trustworthiness</text>
+  <rect x="455" y="710" width="210" height="112" rx="56" fill="#fde8ec" stroke="#c45b6c"/>
+  <text x="560" y="748" text-anchor="middle" class="uc-title"><tspan x="560">Configure evaluation</tspan><tspan x="560" dy="18">profile and target</tspan></text>
+  <text x="560" y="787" text-anchor="middle" class="uc-body">rules, dimensions, versions</text>
+  <rect x="700" y="710" width="210" height="112" rx="56" fill="#eee7fb" stroke="#8666b3"/>
+  <text x="805" y="748" text-anchor="middle" class="uc-title"><tspan x="805">Generate benchmark</tspan><tspan x="805" dy="18">scenarios</tspan></text>
+  <text x="805" y="787" text-anchor="middle" class="uc-body">Q&amp;A, guidance, actions</text>
+  <rect x="945" y="710" width="210" height="112" rx="56" fill="#fde8ec" stroke="#c45b6c"/>
+  <text x="1050" y="748" text-anchor="middle" class="uc-title"><tspan x="1050">Run chatbot evaluation</tspan><tspan x="1050" dy="18">and collect traces</tspan></text>
+  <text x="1050" y="787" text-anchor="middle" class="uc-body">responses and tool calls</text>
+  <rect x="1190" y="710" width="210" height="112" rx="56" fill="#eee7fb" stroke="#8666b3"/>
+  <text x="1295" y="748" text-anchor="middle" class="uc-title"><tspan x="1295">Review scores, evidence,</tspan><tspan x="1295" dy="18">risk and improvement</tspan></text>
+  <text x="1295" y="787" text-anchor="middle" class="uc-body">human review and regrade</text>
+
+  <rect x="430" y="910" width="1000" height="95" rx="12" fill="#fffaf0" stroke="#bdc9d4"/>
+  <text x="455" y="938" class="group">Communication &amp; outputs</text>
+  <rect x="690" y="925" width="250" height="58" rx="29" fill="#fff0cf" stroke="#c89027"/>
+  <text x="815" y="960" text-anchor="middle" class="uc-title">Live progress and notifications</text>
+  <rect x="970" y="925" width="250" height="58" rx="29" fill="#dceeff" stroke="#4d86bd"/>
+  <text x="1095" y="960" text-anchor="middle" class="uc-title">View, compare and export reports</text>
+
+  <g stroke="#8090a0" stroke-width="1.5" fill="none" marker-end="url(#arrow)">
+    <path d="M280 300 L455 291"/><path d="M280 300 L700 291"/><path d="M280 300 L945 291"/><path d="M280 300 L455 511"/><path d="M280 300 L700 511"/><path d="M280 300 L945 511"/><path d="M280 300 L1190 511"/>
+    <path d="M280 760 L455 766"/><path d="M280 760 L700 766"/><path d="M280 760 L945 766"/><path d="M280 760 L1190 766"/>
+    <path d="M1515 245 L1400 291"/><path d="M1515 405 L1155 511"/><path d="M1515 565 L1400 511"/><path d="M1515 725 L1155 766"/><path d="M1515 885 L940 954"/>
+    <path d="M910 337 L805 455" stroke-dasharray="6 5"/><path d="M1050 337 L560 455" stroke-dasharray="6 5"/><path d="M1155 567 L1295 710" stroke-dasharray="6 5"/><path d="M1155 766 L1095 925" stroke-dasharray="6 5"/><path d="M1400 766 L1095 925" stroke-dasharray="6 5"/><path d="M805 567 L1095 925" stroke-dasharray="6 5"/>
+  </g>
+
+  <g>
+    <circle cx="165" cy="250" r="16" fill="#dceeff" stroke="#4d86bd" stroke-width="1.5"/><path d="M135 310 Q165 270 195 310" fill="none" stroke="#4d86bd" stroke-width="2"/><line x1="165" y1="266" x2="165" y2="295" stroke="#4d86bd" stroke-width="2"/>
+    <text x="165" y="345" text-anchor="middle" class="actor-title"><tspan x="165">Developer / QA</tspan><tspan x="165" dy="18">Engineer</tspan></text><text x="165" y="387" text-anchor="middle" class="actor-body"><tspan x="165">projects, testing,</tspan><tspan x="165" dy="16">reports and workspace</tspan></text>
+    <circle cx="165" cy="710" r="16" fill="#fde8ec" stroke="#c45b6c" stroke-width="1.5"/><path d="M135 770 Q165 730 195 770" fill="none" stroke="#c45b6c" stroke-width="2"/><line x1="165" y1="726" x2="165" y2="755" stroke="#c45b6c" stroke-width="2"/>
+    <text x="165" y="805" text-anchor="middle" class="actor-title"><tspan x="165">AI Engineer /</tspan><tspan x="165" dy="18">Domain Expert</tspan></text><text x="165" y="847" text-anchor="middle" class="actor-body"><tspan x="165">profiles, facts, rules,</tspan><tspan x="165" dy="16">review and evaluation</tspan></text>
+  </g>
+
+  <g>
+    <rect x="1515" y="200" width="230" height="90" rx="10" fill="#e9eef3" stroke="#8090a0"/><text x="1532" y="232" class="actor-title">GitHub</text><text x="1532" y="257" class="actor-body"><tspan x="1532">OAuth, repository import</tspan><tspan x="1532" dy="16">and signed webhooks</tspan></text>
+    <rect x="1515" y="360" width="230" height="90" rx="10" fill="#eee7fb" stroke="#8666b3"/><text x="1532" y="392" class="actor-title">Gemini API</text><text x="1532" y="417" class="actor-body"><tspan x="1532">test generation and</tspan><tspan x="1532" dy="16">model-assisted judging</tspan></text>
+    <rect x="1515" y="520" width="230" height="90" rx="10" fill="#fff0cf" stroke="#c89027"/><text x="1532" y="552" class="actor-title">Docker runtime</text><text x="1532" y="577" class="actor-body"><tspan x="1532">isolated tests and</tspan><tspan x="1532" dy="16">system-test runtime</tspan></text>
+    <rect x="1515" y="680" width="230" height="90" rx="10" fill="#fde8ec" stroke="#c45b6c"/><text x="1532" y="712" class="actor-title">Target chatbot</text><text x="1532" y="737" class="actor-body"><tspan x="1532">responses, citations</tspan><tspan x="1532" dy="16">and tool traces</tspan></text>
+    <rect x="1515" y="840" width="230" height="90" rx="10" fill="#e9eef3" stroke="#8090a0"/><text x="1532" y="872" class="actor-title">Email / SMTP</text><text x="1532" y="897" class="actor-body"><tspan x="1532">password reset, invite</tspan><tspan x="1532" dy="16">and notifications</tspan></text>
+  </g>
+  <text x="48" y="1085" class="subtitle">Solid connectors show primary actor/system interactions; dashed connectors show included or extended use-case relationships.</text>
+</svg>

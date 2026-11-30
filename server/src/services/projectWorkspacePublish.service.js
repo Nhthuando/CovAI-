@@ -11,6 +11,7 @@ import { findEditableSnapshot,hashFileContent,projectEditableWorkspaceRoot,proje
 import { durableWrite,mutationJournalDirectory,mutationKey,recoverProjectMutationMarkers } from './projectMutationRecovery.service.js';
 import { runtimeIgnoredDirectories } from './projectRuntimePlan.service.js';
 import { hashOperationInput } from '../utils/projectOperationIdentity.js';
+import { canAdvanceAcrossBenignTestRevisions, isTestArtifactOnlyPath } from '../utils/projectOperationConcurrency.js';
 import { withCheckpointGuard, commitCheckpointFiles } from './projectEditorCheckpointStore.service.js';
 import { isVcsSecretFileName } from '../../../shared/versionControlMode.js';
 
@@ -49,7 +50,7 @@ export const captureWorkspaceFiles = async (root,{includeGitMetadata = false} = 
 // Commits a prepared multi-file change as one workspace revision. Long builds,
 // providers and test execution happen before this bounded critical section.
 export const publishPreparedWorkspace = async ({projectId,snapshotId,userId,capability = 'files.write',
-    expectedWorkspaceRevision,beforeFiles,preparedRoot,requestId = randomUUID(),db = prisma,afterMutation,includeGitMetadata = false,emitCommittedEvent = deliverProjectEvent, beforeMutation, editorCheckpoint = false, checkpointRows, checkpointDocumentIds, provenanceSource = 'HUMAN_EDIT'}) => {
+    expectedWorkspaceRevision,beforeFiles,preparedRoot,requestId = randomUUID(),db = prisma,afterMutation,includeGitMetadata = false,emitCommittedEvent = deliverProjectEvent, beforeMutation, editorCheckpoint = false, checkpointRows, checkpointDocumentIds, provenanceSource = 'HUMAN_EDIT', operationType = null, operationInput = null}) => {
     if (includeGitMetadata && !['integrations.write', 'vcs.local'].includes(capability)) throw projectFileError('CAPABILITY_DENIED','Git metadata publication requires VCS permission',403);
     const afterFiles = await captureWorkspaceFiles(preparedRoot,{includeGitMetadata});
     const paths = [...new Set([...beforeFiles.keys(),...afterFiles.keys()])].filter(name=>beforeFiles.get(name)?.sha256 !== afterFiles.get(name)?.sha256).sort();
@@ -88,13 +89,36 @@ export const publishPreparedWorkspace = async ({projectId,snapshotId,userId,capa
         const snapshot = fastCheckpoint ? access.checkpointSnapshot : await findEditableSnapshot(tx,projectId,snapshotId);
         if (!snapshot?.rootDir) throw projectFileError('SNAPSHOT_CHANGED','Project snapshot is unavailable; select it again');
         const latest = fastCheckpoint ? { id: access.latestSnapshotId } : await resolveActiveProjectSnapshot(tx, projectId);
-        if (latest?.id !== snapshotId || access.project.workspaceRevision !== expectedWorkspaceRevision) {
+        let effectiveExpectedRevision = expectedWorkspaceRevision;
+        if (latest?.id !== snapshotId) {
             throw projectFileError('SNAPSHOT_CHANGED','Workspace changed during preparation; regenerate or review the changes again');
+        }
+        if (access.project.workspaceRevision !== expectedWorkspaceRevision) {
+            const candidatePaths = changes.map(change => change.path);
+            const canRebaseAiTestPublish =
+                !fastCheckpoint &&
+                !includeGitMetadata &&
+                provenanceSource === 'AI_APPLY' &&
+                operationType &&
+                candidatePaths.every(isTestArtifactOnlyPath) &&
+                await canAdvanceAcrossBenignTestRevisions({
+                    db: tx,
+                    projectId,
+                    fromRevision: expectedWorkspaceRevision,
+                    toRevision: access.project.workspaceRevision,
+                    consumerType: operationType,
+                    consumerInput: operationInput,
+                    candidateChangedPaths: candidatePaths,
+                });
+            if (!canRebaseAiTestPublish) {
+                throw projectFileError('SNAPSHOT_CHANGED','Workspace changed during preparation; regenerate or review the changes again');
+            }
+            effectiveExpectedRevision = access.project.workspaceRevision;
         }
         if (beforeMutation) await beforeMutation(tx,access);
         if (!editorCheckpoint) await assertEditorReplacementAllowed({tx,projectId,snapshotId,paths:changes.map(change=>change.path)});
         if (!changes.length) {
-            const result = {snapshotId,workspaceRevision:expectedWorkspaceRevision,changedPaths:[]};
+            const result = {snapshotId,baseWorkspaceRevision:effectiveExpectedRevision,workspaceRevision:effectiveExpectedRevision,changedPaths:[]};
             if (fastCheckpoint) { await commitCheckpointFiles(tx,{snapshotId,userId,rows:checkpointRows,changes}); return result; }
             if (afterMutation) await afterMutation(tx,result);
             const current = await tx.project.findUnique({where:{id:projectId},select:{workspaceRevision:true}});
@@ -131,9 +155,9 @@ export const publishPreparedWorkspace = async ({projectId,snapshotId,userId,capa
             if (change.content) { await durableWrite(path.join(journalDir,change.candidateName),change.content); stagingNames.push(change.candidateName); }
         }
         const manifest = changes.map(({path:relativePath,beforeHash,afterHash,backupName,candidateName})=>({path:relativePath,beforeHash,afterHash,backupName,candidateName}));
-        await durableWrite(markerPath,JSON.stringify({projectId,snapshotId,requestId,kind:'BULK_APPLY',includeGitMetadata,expectedWorkspaceRevision,entries:manifest,stagingNames}));
+        await durableWrite(markerPath,JSON.stringify({projectId,snapshotId,requestId,kind:'BULK_APPLY',includeGitMetadata,expectedWorkspaceRevision:effectiveExpectedRevision,entries:manifest,stagingNames}));
         const mutation = await tx.projectMutation.create({data:{projectId,snapshotId,requestId,actorId:userId,kind:'BULK_APPLY',
-            inputHash:hashOperationInput(manifest),expectedWorkspaceRevision,nextWorkspaceRevision:expectedWorkspaceRevision + 1,journalPath:markerPath,state:'PREPARED'}});
+            inputHash:hashOperationInput(manifest),expectedWorkspaceRevision:effectiveExpectedRevision,nextWorkspaceRevision:effectiveExpectedRevision + 1,journalPath:markerPath,state:'PREPARED'}});
         for (const change of changes) {
             if (change.content) {
                 await fs.mkdir(path.dirname(change.target),{recursive:true});
@@ -146,15 +170,15 @@ export const publishPreparedWorkspace = async ({projectId,snapshotId,userId,capa
         if (fastCheckpoint) {
             const changedPaths = changes.map(change=>change.path);
             const event = await commitCheckpointFiles(tx,{snapshotId,userId,rows:checkpointRows,changes,publication:{projectId,mutationId:mutation.id,changedPaths}});
-            return {snapshotId,workspaceRevision:event.revision,changedPaths,event,cleanup:[markerPath,...stagingNames.map(name=>path.join(journalDir,name))]};
+            return {snapshotId,baseWorkspaceRevision:effectiveExpectedRevision,workspaceRevision:event.revision,changedPaths,event,cleanup:[markerPath,...stagingNames.map(name=>path.join(journalDir,name))]};
         }
         if (!editorCheckpoint) await reconcileEditorReplacement({tx,projectId,snapshotId,actorId:userId,source:includeGitMetadata ? 'GIT_UPDATE' : provenanceSource,changes:changes.map(change=>({...change,before:change.before?.toString('utf8') ?? ''}))});
-        if (afterMutation) await afterMutation(tx,{snapshotId,workspaceRevision:expectedWorkspaceRevision + 1,changedPaths:changes.map(change=>change.path)});
+        if (afterMutation) await afterMutation(tx,{snapshotId,baseWorkspaceRevision:effectiveExpectedRevision,workspaceRevision:effectiveExpectedRevision + 1,changedPaths:changes.map(change=>change.path)});
         const project = await tx.project.update({where:{id:projectId},data:{workspaceRevision:{increment:1}}});
         await tx.projectMutation.update({where:{id:mutation.id},data:{state:'APPLIED'}});
         const event = await publishProjectEvent({tx,projectId,type:'workspace.changed',actorId:userId,resourceId:snapshotId,revision:project.workspaceRevision,
             payload:{kind:'BULK_APPLY',paths:changes.map(change=>change.path)}});
-        return {snapshotId,workspaceRevision:project.workspaceRevision,changedPaths:changes.map(change=>change.path),event,cleanup:[markerPath,...stagingNames.map(name=>path.join(journalDir,name))]};
+        return {snapshotId,baseWorkspaceRevision:effectiveExpectedRevision,workspaceRevision:project.workspaceRevision,changedPaths:changes.map(change=>change.path),event,cleanup:[markerPath,...stagingNames.map(name=>path.join(journalDir,name))]};
     });
     } catch (error) {
         // Database rollback cannot undo renamed files. Replay the durable journal

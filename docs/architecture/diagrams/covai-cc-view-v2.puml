@@ -1,0 +1,27 @@
+@startuml CovAI_CC_View_v2
+title CovAI Component and Connector View
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+left to right direction
+component Browser
+component "Express API" as Api
+component "Socket.IO gateway" as Socket
+component "Queue facade" as Queue
+component "In-process workers" as Workers
+database PostgreSQL as DB
+database "Redis / BullMQ" as Redis
+component "Docker runner" as Docker
+component "External adapters" as External
+Browser --> Api : HTTPS
+Browser --> Socket : WSS
+Api --> Queue : enqueue
+Workers --> Queue : consume
+Workers --> DB : persist
+Queue --> Redis : queue state
+Workers --> Docker : run tests / AUT
+Workers --> External : Gemini / GitHub / storage / SMTP / chatbot
+Socket --> Browser : progress / collaboration / notifications
+@enduml

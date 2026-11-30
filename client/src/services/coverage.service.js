@@ -154,8 +154,12 @@ export async function runCoverageByType(
       ? { targetTestNames: options.targetTestNames }
       : {}),
     ...(Array.isArray(options?.selectedScenarioIds) &&
-    options.selectedScenarioIds.length > 0
+    (options.selectedScenarioIds.length > 0 ||
+      Object.prototype.hasOwnProperty.call(options, "selectedScenarioIds"))
       ? { selectedScenarioIds: options.selectedScenarioIds }
+      : {}),
+    ...(options?.selectionMode === "selected"
+      ? { selectionMode: "selected" }
       : {}),
     ...(Array.isArray(options?.draftTests) && options.draftTests.length > 0
       ? { draftTests: options.draftTests }

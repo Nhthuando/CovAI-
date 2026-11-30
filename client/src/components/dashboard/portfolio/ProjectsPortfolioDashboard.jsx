@@ -13,6 +13,7 @@ import { SlideOverInspectorDrawer } from "../unified/inspector/SlideOverInspecto
 import { ZoneErrorBoundary } from "../unified/primitives/ZoneErrorBoundary.jsx";
 import { deriveFilteredPortfolioVm } from "../../../services/portfolioDashboard/portfolioDashboard.selectors.js";
 import { resolvePortfolioLifecycleSummary } from "../../../services/portfolioDashboard/portfolioLifecycleSummary.js";
+import { Skeleton } from "../../common/Skeleton.jsx";
 
 export function ProjectsPortfolioDashboard({
   favorites = [],
@@ -27,7 +28,14 @@ export function ProjectsPortfolioDashboard({
   className = "",
 }) {
   const queryClient = useQueryClient();
-  const { vm, isFetching, isInitialLoading, refetch, forceRefresh } =
+  const {
+    vm,
+    isFetching,
+    isInitialLoading,
+    isMetricsLoading,
+    refetch,
+    forceRefresh,
+  } =
     useProjectsPortfolio({
       favorites,
     });
@@ -199,6 +207,23 @@ export function ProjectsPortfolioDashboard({
     );
   }
 
+  const metricsSkeleton = (
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-px ps-panel overflow-hidden">
+      {Array.from({ length: 4 }).map((_, index) => (
+        <div key={index} className="p-5 min-h-[170px] bg-[var(--ps-surface)] space-y-4">
+          <Skeleton className="h-3 w-28" />
+          <Skeleton className="h-8 w-20" />
+          <Skeleton className="h-2 w-full" />
+          <div className="flex justify-between">
+            <Skeleton className="h-3 w-12" />
+            <Skeleton className="h-3 w-12" />
+            <Skeleton className="h-3 w-12" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <div
       className={`portfolio-studio bg-[var(--ps-bg)] text-[var(--ps-ink)] w-full min-h-full font-sans transition-colors duration-150 ${className}`}
@@ -220,13 +245,15 @@ export function ProjectsPortfolioDashboard({
 
         {/* ── 2. Visual Executive Metrics Strip ────────────────────────── */}
         <ZoneErrorBoundary zoneTitle="Portfolio Metrics" onRetry={refetch}>
-          <PortfolioExecutiveKpiRow
-            kpis={filteredVm?.kpis}
-            lifecycleCounts={lifecycleSummary.displayCounts}
-            scopeBadge={lifecycleSummary.scopeBadge}
-            excludedCount={lifecycleSummary.excludedFromActiveCount}
-            isFiltered={isFiltered}
-          />
+          {isMetricsLoading ? metricsSkeleton : (
+            <PortfolioExecutiveKpiRow
+              kpis={filteredVm?.kpis}
+              lifecycleCounts={lifecycleSummary.displayCounts}
+              scopeBadge={lifecycleSummary.scopeBadge}
+              excludedCount={lifecycleSummary.excludedFromActiveCount}
+              isFiltered={isFiltered}
+            />
+          )}
         </ZoneErrorBoundary>
 
         {/* ── 3. Imported Projects Workspace (High Priority Above Fold) ─── */}
@@ -264,7 +291,12 @@ export function ProjectsPortfolioDashboard({
 
         {/* ── 4. Multi-Diagram Analytics Suite ─────────────────────────── */}
         <ZoneErrorBoundary zoneTitle="Quality Analytics" onRetry={refetch}>
-          <PortfolioBenchmarkAndRiskZone
+          {isMetricsLoading ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <Skeleton className="h-[360px] w-full" />
+              <Skeleton className="h-[360px] w-full" />
+            </div>
+          ) : <PortfolioBenchmarkAndRiskZone
             kpis={filteredVm?.kpis}
             lifecycleCounts={lifecycleSummary.displayCounts}
             lifecycleScopeLabel={lifecycleSummary.donutScopeLabel}
@@ -278,16 +310,16 @@ export function ProjectsPortfolioDashboard({
               onNavigateWorkspace?.(projId, pillar, focus)
             }
             onAskAiDiagnose={handleAskAiDiagnose}
-          />
+          />}
         </ZoneErrorBoundary>
 
         {/* ── 5. Recent Runs & Runner Status ───────────────────────────── */}
         <ZoneErrorBoundary zoneTitle="Recent Runs" onRetry={refetch}>
-          <PortfolioActivityAndInfraZone
+          {isMetricsLoading ? <Skeleton className="h-[260px] w-full" /> : <PortfolioActivityAndInfraZone
             activityFeed={filteredVm?.activityFeed}
             runnerInfrastructure={filteredVm?.runnerInfrastructure}
             onInspectRun={handleInspectRun}
-          />
+          />}
         </ZoneErrorBoundary>
       </div>
 

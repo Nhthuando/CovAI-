@@ -7,8 +7,74 @@ import { resolveProjectAccess, resolveJobAccess, withProjectGuard } from "../ser
 import { registerProjectStream } from "../services/projectStreamRegistry.service.js";
 import { scanArchiveBomb } from "../middlewares/upload.middleware.js";
 import { addJobToQueue } from "../services/queue.service.js";
-import { createSnapshotIngestJob, cleanupAllStaleJobs, cancelJob } from "../services/job.service.js";
+import { createSnapshotIngestJob, cleanupAllStaleJobs, cancelJob, pauseJob, resumeJob } from "../services/job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
+
+const DEFAULT_JOB_ESTIMATES_MS = Object.freeze({
+  INGEST: 45_000,
+  ANALYSIS: 90_000,
+  BUILD_CFG: 120_000,
+  PERFORMANCE_ANALYSIS: 60_000,
+  RUN_TESTS: 180_000,
+  RUN_VITEST_TESTS: 180_000,
+  SUPERTEST_COVERAGE: 150_000,
+  PLAYWRIGHT_API_COVERAGE: 180_000,
+  AI_TESTS: 120_000,
+  UNIT_TEST_SUGGEST: 90_000,
+  UNIT_TEST_APPLY: 120_000,
+  SYSTEM_TEST_ANALYSIS: 180_000,
+  SYSTEM_TEST_ASSESSMENT: 240_000,
+  SYSTEM_TEST_IMPROVEMENT: 300_000,
+  AI_EVALUATION: 240_000,
+});
+
+const toMs = (value) => {
+  const result = value ? new Date(value).getTime() : 0;
+  return Number.isFinite(result) ? result : 0;
+};
+
+const decorateJobsWithEta = (jobs = []) => {
+  const rows = Array.isArray(jobs) ? jobs.map((job) => ({ ...job })) : [];
+  const terminal = rows.filter((job) => ["SUCCESS", "FAILED"].includes(job.status) && Number(job.computeTimeMs) > 0);
+  const durationByType = new Map();
+  for (const job of terminal) {
+    const list = durationByType.get(job.type) || [];
+    list.push(Number(job.computeTimeMs));
+    durationByType.set(job.type, list);
+  }
+  const estimateFor = (job) => {
+    const samples = durationByType.get(job.type) || [];
+    if (samples.length > 0) return Math.round(samples.reduce((sum, item) => sum + item, 0) / samples.length);
+    return DEFAULT_JOB_ESTIMATES_MS[job.type] || 60_000;
+  };
+  const active = rows
+    .filter((job) => ["QUEUED", "RUNNING"].includes(job.status))
+    .sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
+  const now = Date.now();
+  let waitMs = 0;
+  let queuedPosition = 0;
+  for (const [index, job] of active.entries()) {
+    const estimatedDurationMs = estimateFor(job);
+    const progress = Math.max(0, Math.min(100, Number(job.progress || 0)));
+    const remainingMs = job.status === "RUNNING"
+      ? Math.max(0, Math.round(estimatedDurationMs * (1 - progress / 100)))
+      : estimatedDurationMs;
+    const startAt = job.status === "RUNNING" ? now : now + waitMs;
+    job.queuePosition = index + 1;
+    job.estimatedDurationMs = estimatedDurationMs;
+    job.estimatedRemainingMs = remainingMs;
+    job.estimatedFinishAt = new Date(startAt + remainingMs).toISOString();
+    job.etaConfidence = (durationByType.get(job.type) || []).length >= 3
+      ? "HIGH"
+      : (durationByType.get(job.type) || []).length > 0 ? "MEDIUM" : "LOW";
+    if (job.status === "QUEUED") {
+      queuedPosition += 1;
+      job.queuePosition = queuedPosition;
+    }
+    waitMs += remainingMs;
+  }
+  return rows;
+};
 
 const withDbRetry = async (fn, maxRetries = 2, delayMs = 250) => {
   let attempt = 0;
@@ -86,7 +152,7 @@ export const listProjectJobs = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Job retrieved successfully!",
-      jobs,
+      jobs: decorateJobsWithEta(jobs),
     });
   } catch (error) {
     console.error("[listProjectJobs] Error:", error.message || error);
@@ -126,7 +192,7 @@ export const listUserJobs = async (req, res) => {
     );
     return res
       .status(200)
-      .json({ message: "All jobs retrieved successfully!", jobs });
+      .json({ message: "All jobs retrieved successfully!", jobs: decorateJobsWithEta(jobs) });
   } catch (error) {
     console.error("[listUserJobs] Error:", error.message || error);
     return res.status(500).json({ message: "Internal server error!" });
@@ -375,7 +441,7 @@ export const cancelJobController = async (req, res) => {
     });
     return res.status(200).json({
       success: true,
-      message: "Job was cancelled/paused successfully.",
+      message: "Job was canceled successfully.",
       job: canceled,
     });
   } catch (error) {
@@ -383,6 +449,44 @@ export const cancelJobController = async (req, res) => {
       return res.status(error.statusCode).json({ success: false, message: error.message });
     }
     return res.status(500).json({ success: false, message: error.message || "Error cancelling job." });
+  }
+};
+
+const mutateJobWithAccess = async ({ req, jobId, mutate, action }) => {
+  const userId = req.user?.id;
+  if (!userId) throw new ServiceError("Unauthorized.", 401);
+  const job = await prisma.job.findUnique({
+    where: { id: jobId },
+    select: { id: true, projectId: true, userId: true, status: true },
+  });
+  if (!job) throw new ServiceError("Job does not exist.", 404);
+  return withProjectGuard({ projectId: job.projectId, userId, capability: "tests.run" }, async (_tx, access) => {
+    if (access.role !== "OWNER" && job.userId !== userId) {
+      throw new ServiceError(`Only Owner can ${action} another member's job`, 403, "CAPABILITY_DENIED");
+    }
+    return mutate(jobId);
+  });
+};
+
+export const pauseJobController = async (req, res) => {
+  try {
+    const job = await mutateJobWithAccess({ req, jobId: req.params.jobId, mutate: pauseJob, action: "pause" });
+    return res.status(200).json({ success: true, message: "Job paused successfully.", job });
+  } catch (error) {
+    if (error instanceof ServiceError) return res.status(error.statusCode).json({ success: false, message: error.message });
+    console.error("[JobController] Pause job failed:", error);
+    return res.status(500).json({ success: false, message: error.message || "Error pausing job." });
+  }
+};
+
+export const resumeJobController = async (req, res) => {
+  try {
+    const job = await mutateJobWithAccess({ req, jobId: req.params.jobId, mutate: resumeJob, action: "resume" });
+    return res.status(200).json({ success: true, message: "Job resumed successfully.", job });
+  } catch (error) {
+    if (error instanceof ServiceError) return res.status(error.statusCode).json({ success: false, message: error.message });
+    console.error("[JobController] Resume job failed:", error);
+    return res.status(503).json({ success: false, message: error.message || "Unable to resume job." });
   }
 };
 
@@ -426,7 +530,7 @@ export const streamJobStatus = async (req, res) => {
         });
         if (!job) return close({error:'Job not found'});
         if (!ended) res.write(`data: ${JSON.stringify({status:job.status,progress:job.progress ?? 0,logs:job.logs || [],errorMessage:job.errorMessage})}\n\n`);
-        if (['SUCCESS','FAILED','CANCELED'].includes(job.status)) close();
+        if (['SUCCESS','FAILED','CANCELED','PAUSED'].includes(job.status)) close();
       });
     } catch (error) { close({type:'ACCESS_REVOKED',code:error.code || 'STREAM_FAILED'}); }
     finally { polling = false; }

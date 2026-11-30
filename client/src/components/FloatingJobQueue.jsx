@@ -23,7 +23,8 @@ import {
 import { useToast } from "./dashboard/ToastContext.jsx";
 import JobTaskList from "./common/JobTaskList.jsx";
 
-const ACTIVE_STATUSES = new Set(["QUEUED", "RUNNING"]);
+// Paused jobs still count as active work in the pill badge
+const ACTIVE_STATUSES = new Set(["QUEUED", "RUNNING", "PAUSED"]);
 const PUBLIC_PATHS = ["/", "/login", "/register", "/reset-password", "/privacy", "/terms", "/telemetry", "/auth/github/callback"];
 const DRAG_THRESHOLD_PX = 5;
 

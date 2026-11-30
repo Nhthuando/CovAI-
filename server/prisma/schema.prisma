@@ -1528,6 +1528,7 @@ enum JobType {
 enum JobStatus {
   QUEUED
   RUNNING
+  PAUSED
   SUCCESS
   FAILED
   CANCELED
