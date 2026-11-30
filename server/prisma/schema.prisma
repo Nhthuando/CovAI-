@@ -377,6 +377,10 @@ model Project {
   createdAt                 DateTime                      @default(now())
   updatedAt                 DateTime                      @updatedAt
   hasJest                   Boolean                       @default(false)
+  webhookEnabled            Boolean                       @default(false)
+  webhookSecretEnc          String?
+  webhookBranch             String?
+  lastAnalyzedCommit        String?
   jestCommand               String?
   hasVitest                 Boolean                       @default(false)
   vitestCommand             String?

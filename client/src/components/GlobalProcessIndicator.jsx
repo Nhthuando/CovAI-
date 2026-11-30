@@ -53,6 +53,8 @@ export default function GlobalProcessIndicator() {
     const params = new URLSearchParams(location.search);
     params.set("tab", "coverage");
     params.set("type", coverageType);
+    // A leftover coverageType from another screen would override the requested type.
+    params.delete("coverageType");
     const finalProjId = targetProjId || currentProjectId;
     if (finalProjId && !params.get("projectId")) {
       params.set("projectId", finalProjId);
@@ -114,8 +116,8 @@ export default function GlobalProcessIndicator() {
       glowColor: "rgba(168, 85, 247, 0.15)",
       icon: <Activity size={16} className="text-purple-400 animate-spin" />,
       title: "Running Coverage Analysis",
-      progressPct: analysis.progress || 10,
-      stats: `${analysis.progress || 10}%`,
+      progressPct: Math.max(10, analysis.progress || 0),
+      stats: `${Math.max(10, analysis.progress || 0)}%`,
       subtitle: analysis.step || "Running test suites in background...",
       actionLabel: "View in Coverage",
       onAction: () => navigateToCoverage(analysis.type || "unit", analysis.projectId),

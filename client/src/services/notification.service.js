@@ -42,7 +42,8 @@ export const notificationService = {
             });
             return response.data;
         } catch (error) {
-            if (error?.response?.status === 401 || error?.code === 'ERR_NETWORK' || !navigator.onLine) {
+            // Network errors are rethrown so the UI can show "Failed to load notifications"
+            if (error?.response?.status === 401) {
                 return {
                     success: true,
                     data: [],

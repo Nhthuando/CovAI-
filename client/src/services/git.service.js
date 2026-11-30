@@ -614,6 +614,15 @@ export const gitService = {
     return handleResponse(res, "Failed to load Pull Requests");
   },
 
+  getPullRequestRemediationPreview: async (projectId, number, { signal } = {}) => {
+    const query = encodeQuery({ projectId });
+    const res = await gitFetch(
+      `${BASE_URL}/git/github/pulls/${encodeURIComponent(number)}/remediation-preview?${query}`,
+      { headers: getAuthHeaders(), signal },
+    );
+    return handleResponse(res, "Failed to build remediation preview");
+  },
+
   createPullRequest: async (projectId, payload) => {
     const res = await gitFetch(`${BASE_URL}/git/github/pulls`, {
       method: "POST",

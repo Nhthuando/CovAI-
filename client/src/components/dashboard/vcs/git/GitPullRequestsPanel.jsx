@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  FlaskConical,
   GitPullRequest,
   Plus,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
 import Button from "../../../common/Button";
 import { gitService } from "../../../../services/git.service";
 import { formatRelativeTime } from "../../../../services/vcsUiHelpers";
+import GitPullRequestRemediationPreview from "./GitPullRequestRemediationPreview";
 
 export default function GitPullRequestsPanel({
   projectId,
@@ -21,6 +23,8 @@ export default function GitPullRequestsPanel({
   branches = [],
   canRemoteWrite = false,
   disabledReason = "",
+  canAi = false,
+  canWriteFiles = false,
   onLog,
   onNotice,
 }) {
@@ -35,6 +39,7 @@ export default function GitPullRequestsPanel({
   const [head, setHead] = useState(currentBranch || "main");
   const [base, setBase] = useState(defaultBranch || "main");
   const [draft, setDraft] = useState(false);
+  const [previewPr, setPreviewPr] = useState(null);
 
   const loadData = useCallback(async () => {
     if (!projectId || !repoUrl) return;
@@ -334,6 +339,19 @@ export default function GitPullRequestsPanel({
                 </div>
               </div>
 
+              {pr.state === "open" && !pr.mergedAt && (
+                <button
+                  type="button"
+                  disabled={!canAi}
+                  title={canAi ? "Preview proposed tests for this pull request" : "Requires permission to use AI"}
+                  onClick={() => setPreviewPr(pr)}
+                  className="inline-flex cursor-pointer items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] hover:border-[var(--color-primary)] text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <FlaskConical size={11} />
+                  <span>Preview remediation</span>
+                </button>
+              )}
+
               <a
                 href={pr.htmlUrl}
                 target="_blank"
@@ -346,6 +364,18 @@ export default function GitPullRequestsPanel({
             </div>
           ))}
         </div>
+      )}
+
+      {previewPr && (
+        <GitPullRequestRemediationPreview
+          projectId={projectId}
+          pr={previewPr}
+          canApply={canWriteFiles}
+          applyDisabledReason="Requires permission to write project files (OWNER or EDITOR)."
+          onClose={() => setPreviewPr(null)}
+          onNotice={onNotice}
+          onLog={onLog}
+        />
       )}
     </div>
   );

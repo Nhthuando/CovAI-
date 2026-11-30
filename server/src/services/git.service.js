@@ -3276,6 +3276,25 @@ export class GitService {
     return GitHubPlatformService.listPullRequests(userId, project.repoUrl, { state });
   }
 
+  /**
+   * Read-only remediation proposal (changed files + proposed tests) for one PR.
+   * Never writes to the workspace and never pushes to GitHub.
+   */
+  static async getPullRequestRemediationPreview(projectId, userId, number) {
+    await resolveProjectAccess({ projectId, userId, capability: "ai.use" });
+    const { project } = await this.getRepoPath(projectId, userId);
+    if (!project.repoUrl) {
+      throw new ServiceError("Repository is not linked to GitHub", 400, "GIT_REMOTE_MISSING");
+    }
+    const { buildPullRequestRemediationPreview } = await import(
+      "./gitPullRequestRemediation.service.js"
+    );
+    return buildPullRequestRemediationPreview(
+      { userId, repoUrl: project.repoUrl, number },
+      { github: GitHubPlatformService },
+    );
+  }
+
   static async createPullRequest(projectId, userId, payload) {
     await resolveProjectAccess({ projectId, userId, capability: "integrations.write" });
     const { project } = await this.getRepoPath(projectId, userId);

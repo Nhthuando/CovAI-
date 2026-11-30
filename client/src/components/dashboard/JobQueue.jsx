@@ -28,6 +28,7 @@ import {
   FolderGit2,
   Code2,
   Zap,
+  AlertCircle,
 } from "lucide-react";
 import {
   getUserJobsApi,
@@ -36,6 +37,7 @@ import {
 import { openFloatingJobQueue } from "../../lib/floatingJobQueuePrefs";
 import { getProjectEventsApi } from "../../services/project.service";
 import { JobsListSkeleton } from "../common/Skeleton";
+import JobTaskList from "../common/JobTaskList.jsx";
 
 /* ── Helpers: map backend enums to UI props ────────────────── */
 
@@ -296,6 +298,8 @@ export default function JobQueue({ projectId }) {
   const [eventCategoryFilter, setEventCategoryFilter] = useState("ALL"); // ALL | tasks | workspace | team
   const [activitySearch, setActivitySearch] = useState("");
   const [expandedEventId, setExpandedEventId] = useState(null);
+  const [activeTab, setActiveTab] = useState("activity"); // activity | queue
+  const [queueDomainFilter, setQueueDomainFilter] = useState("all");
 
   /* ── Job Summary State (fed into timeline) ───────────────── */
   const [jobs, setJobs] = useState([]);
@@ -308,7 +312,6 @@ export default function JobQueue({ projectId }) {
     async (silent = false) => {
       if (!projectId) return;
       if (!silent) setLoadingEvents(true);
-      setErrorEvents(null);
       try {
         const res = await getProjectEventsApi(projectId, { after: 0, limit: 100 });
         if (res?.success && res?.data?.events) {
@@ -318,10 +321,11 @@ export default function JobQueue({ projectId }) {
         } else {
           setEvents([]);
         }
+        setErrorEvents(null);
       } catch (err) {
-        // If event endpoint is not supported yet or 404, fall back gracefully
+        // Keep the last loaded list and surface the failure in the Activity Log
         console.warn("Could not load project events:", err.message);
-        setErrorEvents(err.message || "Failed to load project activity");
+        setErrorEvents("Failed to load project activity");
       } finally {
         setLoadingEvents(false);
       }
@@ -771,7 +775,58 @@ export default function JobQueue({ projectId }) {
         </div>
       </div>
 
+      {/* ── Tabs: Activity Log | Task Queue ────────────────────── */}
+      <div
+        role="tablist"
+        className="flex items-center gap-5 border-b border-[var(--color-border)]"
+        style={{ marginBottom: 16 }}
+      >
+        {[
+          { id: "activity", label: "Activity Log" },
+          { id: "queue", label: "Task Queue" },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`inline-flex items-center gap-1.5 border-b-2 py-2 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 ${
+              activeTab === tab.id
+                ? "border-[var(--color-text)] text-[var(--color-text)]"
+                : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]"
+            }`}
+          >
+            <span>{tab.label}</span>
+            {tab.id === "queue" && (
+              <span className="text-[11px] font-mono tabular-nums text-[var(--color-text-muted)]">
+                {jobs.length}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* ── TASK QUEUE ─────────────────────────────────────────── */}
+      {activeTab === "queue" && (
+        <div
+          className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)]"
+          style={{ height: "min(70vh, 640px)", minHeight: 360 }}
+        >
+          <JobTaskList
+            jobs={jobs}
+            loading={loadingJobs}
+            error={null}
+            currentProjectId={projectId}
+            domainFilter={queueDomainFilter}
+            onDomainFilterChange={setQueueDomainFilter}
+            onRefresh={fetchJobs}
+          />
+        </div>
+      )}
+
       {/* ── ACTIVITY LOG & AUDIT TRAIL ─────────────────────────── */}
+      {activeTab === "activity" && (
       <div className="flex flex-col gap-4">
           {/* Filters & Search Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -835,13 +890,24 @@ export default function JobQueue({ projectId }) {
             </div>
           </div>
 
+          {/* Error state */}
+          {errorEvents && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-[var(--radius-md)] border border-rose-500/20 bg-rose-500/[0.04] px-3.5 py-2.5 text-xs text-rose-400"
+            >
+              <AlertCircle size={14} className="shrink-0" />
+              <span>{errorEvents}</span>
+            </div>
+          )}
+
           {/* Loading state */}
           {(loadingEvents || loadingJobs) && unifiedActivities.length === 0 && (
             <JobsListSkeleton count={4} />
           )}
 
           {/* Empty state */}
-          {!loadingEvents && !loadingJobs && filteredActivities.length === 0 && (
+          {!loadingEvents && !loadingJobs && !errorEvents && filteredActivities.length === 0 && (
             <div
               className="flex flex-col items-center justify-center rounded-[var(--radius-lg)] p-12 text-center"
               style={{
@@ -1084,6 +1150,7 @@ export default function JobQueue({ projectId }) {
             })}
           </div>
         </div>
+      )}
     </div>
   );
 }

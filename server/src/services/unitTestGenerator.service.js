@@ -1542,6 +1542,8 @@ export const generateAiUnitTestSuite = async ({
   targetTestFile,
   selectedAiModel = null,
   validateCollection = false,
+  // Preview callers (e.g. PR remediation) have no runnable workspace, so skip the run/repair loop.
+  skipVerification = false,
 }) => {
   const cleanSource = sanitizeSourceFilePath(
     snapshot?.rootDir,
@@ -2214,6 +2216,7 @@ export const generateAiUnitTestSuite = async ({
 
   let finalSuggestion = primarySuggestion;
   if (
+    !skipVerification &&
     !process.env.JEST_WORKER_ID &&
     snapshot?.rootDir &&
     fs.existsSync(snapshot.rootDir)

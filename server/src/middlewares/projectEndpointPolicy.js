@@ -79,7 +79,8 @@ export const projectEndpointRule = (family, method, path, input = {}) => {
         if (family === "ai-suggestions" && parts[0] === "refresh") projectId = cleanId(parts[1]) || projectId;
         capability = read ? "project.read" : "ai.use";
     } else if (family === "git") {
-        if (read || (method === "POST" && path === "/command")) capability = "project.read";
+        if (/^\/github\/pulls\/\d+\/remediation-preview$/.test(path)) capability = "ai.use";
+        else if (read || (method === "POST" && path === "/command")) capability = "project.read";
         else if (path === "/ai-commit-message") capability = "ai.use";
         else if (
             /^\/(?:stage|unstage|stage-hunk|unstage-hunk|revert-hunk|discard|commit|undo-commit|gitignore|conflicts\/resolve)$/.test(path) ||

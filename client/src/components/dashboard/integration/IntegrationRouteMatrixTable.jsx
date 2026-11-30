@@ -130,6 +130,7 @@ const IntegrationRouteMatrixTable = forwardRef(
       onApplyScenario,
       onApplySelectedScenarios = null,
       onOpenSourceFile,
+      onOpenArchitecture = null,
       onSimulateEndpoint = null,
       onSimulateScenario = null,
       isGenerating = false,
@@ -1131,6 +1132,20 @@ const IntegrationRouteMatrixTable = forwardRef(
                               {sourceLine ? `:${sourceLine}` : ""}
                             </span>
                           </button>
+                          {onOpenArchitecture && sourceFile !== "express-router" && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenArchitecture(sourceFile);
+                              }}
+                              className="mt-0.5 flex items-center gap-1 font-mono text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-primary)] hover:underline transition-colors duration-150 cursor-pointer"
+                              title={`View ${sourceFile} in Architecture`}
+                            >
+                              <Network className="w-2.5 h-2.5 shrink-0 opacity-70" />
+                              <span>View in Architecture</span>
+                            </button>
+                          )}
                         </td>
 
                         {/* Clean Status Indicator */}

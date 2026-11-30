@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { useRunningProcess } from "../../../contexts/RunningProcessContext.jsx";
+import { useGlobalJobIndicator } from "../../../hooks/useGlobalJobIndicator.js";
 import { useProjectAccess } from "../../../hooks/useProjectAccess";
 import { useChatTestContext } from "../../../hooks/useChatTestContext";
 import {
@@ -243,6 +244,7 @@ export default function UnitTestWorkspace({
   // Active async job state (RUN / GENERATE / APPLY)
   const [activeJobId, setActiveJobId] = useState(null);
   const [activeJobType, setActiveJobType] = useState(null); // "RUN" | "GENERATE" | "APPLY"
+  const [activeJobTotal, setActiveJobTotal] = useState(0);
   const [pendingAction, setPendingAction] = useState(null);
   const [runningTargetKey, setRunningTargetKey] = useState(null);
   const [fixingTestId, setFixingTestId] = useState(null);
@@ -685,6 +687,18 @@ export default function UnitTestWorkspace({
   );
 
   const isJobActive = Boolean(activeJobId);
+
+  // Show this job in the global process indicator on every project screen.
+  useGlobalJobIndicator({
+    projectId,
+    snapshotId,
+    type: "unit",
+    jobId: activeJobId,
+    jobKind: activeJobType,
+    progress,
+    statusLabel,
+    totalCount: activeJobTotal,
+  });
 
   // Merge executed Jest + Vitest test scenarios
   const allExecutedScenarios = useMemo(() => {
@@ -1479,6 +1493,7 @@ export default function UnitTestWorkspace({
       });
       const payload = res?.data || res;
       if (payload?.queued && payload?.job?.id) {
+        setActiveJobTotal(paths.length);
         setActiveJobId(payload.job.id);
         setActiveJobType("GENERATE");
       } else if (Array.isArray(payload?.suggestions)) {
@@ -1532,6 +1547,7 @@ export default function UnitTestWorkspace({
       });
       const payload = res?.data || res;
       if (payload?.queued && payload?.job?.id) {
+        setActiveJobTotal(cleaned.length);
         setActiveJobId(payload.job.id);
         setActiveJobType("APPLY");
       } else {

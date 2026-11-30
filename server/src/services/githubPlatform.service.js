@@ -136,6 +136,109 @@ export class GitHubPlatformService {
   }
 
   /**
+   * Reads one Pull Request (read-only) including its head SHA for later file reads.
+   */
+  static async getPullRequest(userId, repoUrl, number, deps = {}) {
+    const { owner, repo } = parseRepoOwnerAndName(repoUrl);
+    const { token } = await resolveActingUserGithubToken(userId);
+    const response = await githubFetch(
+      `https://api.github.com/repos/${owner}/${repo}/pulls/${Number(number)}`,
+      { headers: buildGithubHeaders(token) },
+      deps,
+    );
+    if (!response.ok) {
+      await handleGithubApiError(response, "Failed to load Pull Request from GitHub");
+    }
+    const pr = await response.json();
+    return {
+      number: pr.number,
+      title: pr.title,
+      state: pr.state,
+      draft: Boolean(pr.draft),
+      htmlUrl: pr.html_url,
+      headRef: pr.head?.ref || "",
+      headSha: pr.head?.sha || "",
+      baseRef: pr.base?.ref || "",
+      author: pr.user?.login || null,
+      mergedAt: pr.merged_at || null,
+      changedFiles: pr.changed_files ?? null,
+    };
+  }
+
+  /**
+   * Lists files changed by a Pull Request (filename, status, counts, unified patch).
+   */
+  static async listPullRequestFiles(userId, repoUrl, number, { maxFiles = 100 } = {}, deps = {}) {
+    const { owner, repo } = parseRepoOwnerAndName(repoUrl);
+    const { token } = await resolveActingUserGithubToken(userId);
+    const perPage = Math.min(Math.max(Number(maxFiles) || 100, 1), 100);
+    const response = await githubFetch(
+      `https://api.github.com/repos/${owner}/${repo}/pulls/${Number(number)}/files?per_page=${perPage}`,
+      { headers: buildGithubHeaders(token) },
+      deps,
+    );
+    if (!response.ok) {
+      await handleGithubApiError(response, "Failed to load Pull Request files from GitHub");
+    }
+    const list = await response.json();
+    return (Array.isArray(list) ? list : []).map((file) => ({
+      path: file.filename,
+      previousPath: file.previous_filename || null,
+      status: file.status,
+      additions: file.additions ?? 0,
+      deletions: file.deletions ?? 0,
+      patch: typeof file.patch === "string" ? file.patch : "",
+    }));
+  }
+
+  /**
+   * Lists every file path of a commit tree (used to find existing tests).
+   */
+  static async listTreePaths(userId, repoUrl, ref, deps = {}) {
+    const { owner, repo } = parseRepoOwnerAndName(repoUrl);
+    const { token } = await resolveActingUserGithubToken(userId);
+    const response = await githubFetch(
+      `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
+      { headers: buildGithubHeaders(token) },
+      deps,
+    );
+    if (!response.ok) {
+      await handleGithubApiError(response, "Failed to load repository tree from GitHub");
+    }
+    const data = await response.json();
+    return {
+      paths: (Array.isArray(data?.tree) ? data.tree : [])
+        .filter((entry) => entry.type === "blob")
+        .map((entry) => entry.path),
+      truncated: Boolean(data?.truncated),
+    };
+  }
+
+  /**
+   * Reads a text file at a ref; returns null when the file does not exist.
+   */
+  static async getFileContent(userId, repoUrl, filePath, ref, deps = {}) {
+    const { owner, repo } = parseRepoOwnerAndName(repoUrl);
+    const { token } = await resolveActingUserGithubToken(userId);
+    const encodedPath = String(filePath).split("/").map(encodeURIComponent).join("/");
+    const response = await githubFetch(
+      `https://api.github.com/repos/${owner}/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(ref)}`,
+      {
+        headers: {
+          ...buildGithubHeaders(token),
+          Accept: "application/vnd.github.raw+json",
+        },
+      },
+      deps,
+    );
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      await handleGithubApiError(response, `Failed to read ${filePath} from GitHub`);
+    }
+    return response.text();
+  }
+
+  /**
    * Creates a Pull Request on GitHub using ONLY the acting user's token.
    */
   static async createPullRequest(
