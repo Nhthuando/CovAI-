@@ -121,6 +121,79 @@ export function resolveJobDurationMs(job) {
   return null;
 }
 
+function parseJsonValue(value) {
+  if (!value) return null;
+  if (typeof value === "object") return value;
+  if (typeof value !== "string") return null;
+  try {
+    return JSON.parse(value);
+  } catch (error) {
+    console.warn("[unifiedDashboardMetrics] Failed to parse telemetry JSON:", error?.message || error);
+    return null;
+  }
+}
+
+/** Extract provider-reported token usage without exposing prompts or generated code. */
+export function resolveJobTokenUsage(job) {
+  const root = parseJsonValue(job?.resultJson ?? job?.result ?? job?.output);
+  const total = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+  const visited = new Set();
+  const add = (value) => {
+    if (!value || typeof value !== "object") return;
+    const prompt = Number(value.prompt ?? value.promptTokens ?? value.promptTokenCount ?? 0);
+    const completion = Number(value.completion ?? value.outputTokens ?? value.candidatesTokenCount ?? 0);
+    const explicitTotal = Number(value.total ?? value.totalTokens ?? value.totalTokenCount ?? 0);
+    if (Number.isFinite(prompt) && prompt > 0) total.promptTokens += prompt;
+    if (Number.isFinite(completion) && completion > 0) total.completionTokens += completion;
+    if (Number.isFinite(explicitTotal) && explicitTotal > 0) total.totalTokens += explicitTotal;
+    else if (prompt > 0 || completion > 0) total.totalTokens += Math.max(0, prompt) + Math.max(0, completion);
+  };
+  const visit = (value) => {
+    if (!value || typeof value !== "object" || visited.has(value)) return;
+    visited.add(value);
+    if (Array.isArray(value)) return value.forEach(visit);
+    for (const [key, item] of Object.entries(value)) {
+      if (["tokens", "tokenUsage", "aiUsage", "usageMetadata"].includes(key)) add(item);
+      if (item && typeof item === "object") visit(item);
+    }
+  };
+  visit(root);
+  return total;
+}
+
+function resourceLayerForJob(job) {
+  const type = String(job?.type || "").toUpperCase();
+  if (type === "AI_EVALUATION" || type === "AI_EVALUATION_PREPARE") return "aiEvaluation";
+  if (["RUN_TESTS", "RUN_VITEST_TESTS", "VITEST_COVERAGE", "UNIT_TEST_SUGGEST", "UNIT_TEST_APPLY"].includes(type)) return "unit";
+  if (type === "AI_TESTS") {
+    const mode = parseJobPayloadMode(job?.payloadJson);
+    return mode && ["PLAYWRIGHT_E2E", "PLAYWRIGHT", "CYPRESS", "SYSTEM"].some((item) => mode.includes(item)) ? "system" : "integration";
+  }
+  if (["SUPERTEST_COVERAGE", "PLAYWRIGHT_API_COVERAGE", "AI_SUGGEST"].includes(type)) return "integration";
+  if (["SYSTEM_TEST_ANALYSIS", "SYSTEM_TEST_ASSESSMENT", "SYSTEM_TEST_IMPROVEMENT", "SYSTEM_TEST_MUTATION", "CYPRESS_SYSTEM_TEST", "CYPRESS_SYSTEM_COVERAGE", "PLAYWRIGHT_SYSTEM_TEST", "PLAYWRIGHT_SYSTEM_COVERAGE"].includes(type)) return "system";
+  return null;
+}
+
+export function aggregateLayerResourceUsage(jobs = [], runtimeByLayer = {}) {
+  const output = {
+    unit: { runtimeMs: Number(runtimeByLayer.unit || 0), promptTokens: 0, completionTokens: 0, totalTokens: 0, jobCount: 0 },
+    integration: { runtimeMs: Number(runtimeByLayer.integration || 0), promptTokens: 0, completionTokens: 0, totalTokens: 0, jobCount: 0 },
+    system: { runtimeMs: Number(runtimeByLayer.system || 0), promptTokens: 0, completionTokens: 0, totalTokens: 0, jobCount: 0 },
+    aiEvaluation: { runtimeMs: Number(runtimeByLayer.aiEvaluation || 0), promptTokens: 0, completionTokens: 0, totalTokens: 0, jobCount: 0 },
+  };
+  for (const job of Array.isArray(jobs) ? jobs : []) {
+    const layer = resourceLayerForJob(job);
+    if (!layer || !output[layer]) continue;
+    const usage = resolveJobTokenUsage(job);
+    output[layer].promptTokens += usage.promptTokens;
+    output[layer].completionTokens += usage.completionTokens;
+    output[layer].totalTokens += usage.totalTokens;
+    output[layer].jobCount += 1;
+    if (layer === "aiEvaluation" && !output[layer].runtimeMs) output[layer].runtimeMs = resolveJobDurationMs(job) || 0;
+  }
+  return output;
+}
+
 export function classifyJobFeatureKey(job) {
   const type = String(job?.type || "").trim().toUpperCase();
   if (!type) return null;
@@ -180,6 +253,7 @@ export function aggregateFeatureExecutionDurations(jobs = []) {
     if (!bucket) continue;
     bucket.entries.push({
       durationMs,
+      ...resolveJobTokenUsage(job),
       status: String(job.status).toUpperCase(),
       runAt: toIsoOrNull(job.finishedAt || job.createdAt),
     });
@@ -197,12 +271,20 @@ export function aggregateFeatureExecutionDurations(jobs = []) {
         latestDurationMs: null,
         totalDurationMs: null,
         avgDurationMs: null,
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
         lastRunAt: null,
         lastStatus: "NOT_RUN",
       };
     }
 
     const totalDurationMs = entries.reduce((sum, item) => sum + item.durationMs, 0);
+    const tokenUsage = entries.reduce((sum, item) => ({
+      promptTokens: sum.promptTokens + item.promptTokens,
+      completionTokens: sum.completionTokens + item.completionTokens,
+      totalTokens: sum.totalTokens + item.totalTokens,
+    }), { promptTokens: 0, completionTokens: 0, totalTokens: 0 });
     const runCount = entries.length;
     const latest = entries[0];
     return {
@@ -213,6 +295,7 @@ export function aggregateFeatureExecutionDurations(jobs = []) {
       latestDurationMs: latest.durationMs,
       totalDurationMs,
       avgDurationMs: Math.round(totalDurationMs / runCount),
+      ...tokenUsage,
       lastRunAt: latest.runAt,
       lastStatus: latest.status,
     };

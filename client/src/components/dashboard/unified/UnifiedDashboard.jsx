@@ -11,6 +11,7 @@ import { ExecutiveKpiRow } from "./zones/ExecutiveKpiRow.jsx";
 import { QualityChartsRow } from "./zones/QualityChartsRow.jsx";
 import { PyramidAndPillarsZone } from "./zones/PyramidAndPillarsZone.jsx";
 import { FeatureExecutionDurationsPanel } from "./execution/FeatureExecutionDurationsPanel.jsx";
+import { ProjectScopeAndUsagePanel } from "./execution/ProjectScopeAndUsagePanel.jsx";
 import { AiTrustworthinessSummaryPanel } from "./trustworthiness/AiTrustworthinessSummaryPanel.jsx";
 import { AnalysisTabsZone } from "./zones/AnalysisTabsZone.jsx";
 import { SlideOverInspectorDrawer } from "./inspector/SlideOverInspectorDrawer.jsx";
@@ -306,6 +307,14 @@ export function UnifiedDashboard({
         <ZoneErrorBoundary zoneTitle="Per-Feature Execution Durations" onRetry={refetch}>
           <FeatureExecutionDurationsPanel
             featureDurations={vm?.featureDurations}
+            loading={isDashboardLoading}
+          />
+        </ZoneErrorBoundary>
+
+        <ZoneErrorBoundary zoneTitle="Project Scope & Test Cost" onRetry={refetch}>
+          <ProjectScopeAndUsagePanel
+            projectSize={vm?.projectSize}
+            resourceUsage={vm?.resourceUsage}
             loading={isDashboardLoading}
           />
         </ZoneErrorBoundary>

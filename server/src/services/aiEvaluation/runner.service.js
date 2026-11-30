@@ -136,6 +136,21 @@ export function buildRunSummary(run, status, extraSummary = null) {
         .filter(c => c.testCase?.definition?.referenceUnverified === true)
         .map(c => c.testCase.caseKey);
 
+    const aiTokenUsage = run.cases
+        .flatMap(c => c.criteria || [])
+        .map(c => c.evaluator?.usage || c.evaluator?.usageMetadata || null)
+        .filter(Boolean)
+        .reduce((sum, usage) => {
+            const promptTokens = Number(usage.promptTokenCount ?? usage.promptTokens ?? usage.prompt ?? 0);
+            const completionTokens = Number(usage.candidatesTokenCount ?? usage.outputTokens ?? usage.completion ?? 0);
+            const totalTokens = Number(usage.totalTokenCount ?? usage.totalTokens ?? usage.total ?? promptTokens + completionTokens);
+            return {
+                promptTokens: sum.promptTokens + (Number.isFinite(promptTokens) ? promptTokens : 0),
+                completionTokens: sum.completionTokens + (Number.isFinite(completionTokens) ? completionTokens : 0),
+                totalTokens: sum.totalTokens + (Number.isFinite(totalTokens) ? totalTokens : 0),
+            };
+        }, { promptTokens: 0, completionTokens: 0, totalTokens: 0 });
+
     const baseSummary = aggregateTrustProfile(
         [...aggregationInputs(run.cases.flatMap(c => c.criteria)), ...(run.manifest.additionalCriteria || [])],
         run.manifest.scoring,
@@ -159,6 +174,7 @@ export function buildRunSummary(run, status, extraSummary = null) {
         unverifiedReferenceCount: unverifiedReferenceCaseKeys.length,
         ...(unverifiedReferenceCaseKeys.length > 0 ? { unverifiedReferenceCaseKeys } : {}),
         ...(persistedProbe || {}),
+        aiTokenUsage,
         ...(cleanExtra || {}),
     };
 }

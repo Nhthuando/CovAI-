@@ -24,6 +24,7 @@ import {
 } from "../../../shared/portfolioGovernance.js";
 import {
   aggregateFeatureExecutionDurations,
+  aggregateLayerResourceUsage,
   buildAiEvaluationSummary,
 } from "./unifiedDashboardMetrics.service.js";
 
@@ -38,6 +39,32 @@ function getPassRate(passed = 0, failed = 0) {
   const executed = (Number(passed) || 0) + (Number(failed) || 0);
   if (executed <= 0) return null;
   return Number((((Number(passed) || 0) / executed) * 100).toFixed(1));
+}
+
+function buildProjectSizeMetrics(structureAnalysis, integrationWorkspace) {
+  let parsed = structureAnalysis?.resultJson ?? structureAnalysis ?? null;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch (error) {
+      console.warn("[UnifiedQualityDashboard] Failed to parse structure analysis:", error?.message || error);
+      parsed = null;
+    }
+  }
+  const summary = parsed?.summary || {};
+  const nodes = Array.isArray(parsed?.graph?.nodes) ? parsed.graph.nodes : [];
+  const sourceLines = nodes.reduce((sum, node) => sum + Math.max(0, Number(node?.lineCount || 0)), 0);
+  const endpointCoverage = integrationWorkspace?.summary?.endpointCoverageMetrics;
+  const apiEndpoints = Number(endpointCoverage?.totalEndpoints ?? integrationWorkspace?.summary?.totalEndpoints ?? (Array.isArray(integrationWorkspace?.endpoints) ? integrationWorkspace.endpoints.length : 0));
+  return {
+    sourceFiles: Math.max(0, Number(summary.totalFiles || nodes.length || 0)),
+    sourceLines,
+    functions: Math.max(0, Number(summary.totalFunctions || 0)),
+    exportedFunctions: Math.max(0, Number(summary.exportedFunctionCount || 0)),
+    apiEndpoints: Number.isFinite(apiEndpoints) ? Math.max(0, apiEndpoints) : 0,
+    analyzedAt: parsed?.analyzedAt || null,
+    available: Boolean(parsed || structureAnalysis),
+  };
 }
 
 // In-memory caches for sub-300ms warm performance
@@ -1314,6 +1341,7 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     snapshotJobs,
     projectSnapshots,
     aiTestsList,
+    structureAnalysis,
     historicalTestRuns,
     snapshotSpecificRuns,
     projectTerminalJobs,
@@ -1394,6 +1422,15 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
       where: { project: { snapshots: { some: { id: snapshotId } } } },
       orderBy: { createdAt: "desc" },
     }),
+    typeof prisma.projectStructureAnalysis?.findUnique === "function"
+      ? prisma.projectStructureAnalysis.findUnique({
+          where: { snapshotId },
+          select: { schemaVersion: true, resultJson: true, updatedAt: true },
+        }).catch((error) => {
+          console.warn("[UnifiedQualityDashboard] Structure metrics unavailable:", error?.message || error);
+          return null;
+        })
+      : Promise.resolve(null),
     prisma.testRun.findMany({
       where: {
         snapshot: { project: { snapshots: { some: { id: snapshotId } } } },
@@ -1433,6 +1470,7 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
         type: true,
         status: true,
         payloadJson: true,
+        resultJson: true,
         startedAt: true,
         finishedAt: true,
         computeTimeMs: true,
@@ -2098,6 +2136,18 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     runs: aiEvaluationRuns,
     designAudit: aiDesignAudit,
   });
+  const projectSize = buildProjectSizeMetrics(structureAnalysis, integrationWs);
+  const resourceUsage = aggregateLayerResourceUsage(projectTerminalJobs, {
+    unit: unitDurationMs,
+    integration: intDurationMs,
+    system: sysDurationMs,
+  });
+  const evaluationTokenUsage = aiEvaluationRuns?.[0]?.summary?.aiTokenUsage;
+  if (evaluationTokenUsage) {
+    resourceUsage.aiEvaluation.promptTokens = Number(evaluationTokenUsage.promptTokens || 0);
+    resourceUsage.aiEvaluation.completionTokens = Number(evaluationTokenUsage.completionTokens || 0);
+    resourceUsage.aiEvaluation.totalTokens = Number(evaluationTokenUsage.totalTokens || 0);
+  }
 
   const activeSuiteRun = activeJob
     ? {
@@ -2156,6 +2206,8 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
       runs: historyRuns,
     },
     featureDurations,
+    projectSize,
+    resourceUsage,
     aiEvaluation,
   };
 

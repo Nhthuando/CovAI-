@@ -95,6 +95,29 @@
  * @property {number | null} avgDurationMs
  * @property {string | null} lastRunAt
  * @property {'SUCCESS' | 'FAILED' | 'NOT_RUN'} lastStatus
+ * @property {number} promptTokens
+ * @property {number} completionTokens
+ * @property {number} totalTokens
+ */
+
+/**
+ * @typedef ProjectSizeVM
+ * @property {number} sourceFiles
+ * @property {number} sourceLines
+ * @property {number} functions
+ * @property {number} exportedFunctions
+ * @property {number} apiEndpoints
+ * @property {string | null} analyzedAt
+ * @property {boolean} available
+ */
+
+/**
+ * @typedef ResourceUsageVM
+ * @property {number} runtimeMs
+ * @property {number} promptTokens
+ * @property {number} completionTokens
+ * @property {number} totalTokens
+ * @property {number} jobCount
  */
 
 /**
@@ -137,5 +160,7 @@
  * @property {{ series: TrendPointVM[], beforeAfter: { before: Record<Pillar, number>, after: Record<Pillar, number> }, source: DataSource }} trend
  * @property {{ runs: RunVM[], source: DataSource }} history
  * @property {FeatureDurationVM[]} featureDurations
+ * @property {ProjectSizeVM} projectSize
+ * @property {{ unit: ResourceUsageVM, integration: ResourceUsageVM, system: ResourceUsageVM, aiEvaluation: ResourceUsageVM }} resourceUsage
  * @property {AiTrustworthinessVM} aiTrustworthiness
  */

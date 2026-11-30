@@ -10,6 +10,7 @@ import {
   markJobSuccess,
   markJobFailed,
   getJobById,
+  createAnalysisJob,
 } from "./job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import { buildCfgForSnapshot } from "./buildCfg.service.js";
@@ -19,6 +20,19 @@ import { detectLanguageFromDirectory } from "../utils/languageDetector.js";
 const assertStringField = (value, fieldName) => {
   if (!value || typeof value !== "string" || value.trim().length === 0) {
     throw new ServiceError(`${fieldName} is required`, 400);
+  }
+};
+
+const enqueueProjectAnalysis = async ({ projectId, snapshotId, userId }) => {
+  try {
+    const analysisJob = await createAnalysisJob({ projectId, snapshotId, userId });
+    if (!analysisJob?.reused) {
+      const { addJobToQueue } = await import("./queue.service.js");
+      await addJobToQueue("ANALYSIS", analysisJob.id);
+    }
+  } catch (error) {
+    // Import remains successful when the optional follow-up analysis cannot be queued.
+    console.error("[Ingest] Could not enqueue automatic project analysis:", error);
   }
 };
 
@@ -143,6 +157,7 @@ export const processIngestJob = async (jobId) => {
     await updateJobProgress(jobId, 90);
 
     await markJobSuccess(jobId, { rootDir: resolvedRootDir });
+    await enqueueProjectAnalysis({ projectId: job.projectId, snapshotId: job.snapshotId, userId: job.userId });
 
     console.log(
       `[Job ${jobId}] Ingest pipeline completed: ${resolvedRootDir}`,
@@ -283,6 +298,7 @@ export const processUploadAndIngestJob = async (
 
     await updateJobProgress(jobId, 100);
     await markJobSuccess(jobId, { rootDir: resolvedRootDir });
+    await enqueueProjectAnalysis({ projectId: job.projectId, snapshotId: job.snapshotId, userId: job.userId });
 
     console.log(
       `[Job ${jobId}] Upload & ingest pipeline completed: ${resolvedRootDir}`,

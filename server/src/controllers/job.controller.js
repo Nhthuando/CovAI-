@@ -10,6 +10,70 @@ import { addJobToQueue } from "../services/queue.service.js";
 import { createSnapshotIngestJob, cleanupAllStaleJobs, cancelJob } from "../services/job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 
+const DEFAULT_JOB_ESTIMATES_MS = Object.freeze({
+  INGEST: 45_000,
+  ANALYSIS: 90_000,
+  RUN_TESTS: 180_000,
+  RUN_VITEST_TESTS: 180_000,
+  SUPERTEST_COVERAGE: 150_000,
+  PLAYWRIGHT_API_COVERAGE: 180_000,
+  AI_TESTS: 120_000,
+  UNIT_TEST_SUGGEST: 90_000,
+  UNIT_TEST_APPLY: 120_000,
+  SYSTEM_TEST_ANALYSIS: 180_000,
+  SYSTEM_TEST_ASSESSMENT: 240_000,
+  SYSTEM_TEST_IMPROVEMENT: 300_000,
+  AI_EVALUATION: 240_000,
+});
+
+const toMs = (value) => {
+  const result = value ? new Date(value).getTime() : 0;
+  return Number.isFinite(result) ? result : 0;
+};
+
+const decorateJobsWithEta = (jobs = []) => {
+  const rows = Array.isArray(jobs) ? jobs.map((job) => ({ ...job })) : [];
+  const terminal = rows.filter((job) => ["SUCCESS", "FAILED"].includes(job.status) && Number(job.computeTimeMs) > 0);
+  const durationByType = new Map();
+  for (const job of terminal) {
+    const list = durationByType.get(job.type) || [];
+    list.push(Number(job.computeTimeMs));
+    durationByType.set(job.type, list);
+  }
+  const estimateFor = (job) => {
+    const samples = durationByType.get(job.type) || [];
+    if (samples.length > 0) return Math.round(samples.reduce((sum, item) => sum + item, 0) / samples.length);
+    return DEFAULT_JOB_ESTIMATES_MS[job.type] || 60_000;
+  };
+  const active = rows
+    .filter((job) => ["QUEUED", "RUNNING"].includes(job.status))
+    .sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
+  const now = Date.now();
+  let waitMs = 0;
+  let queuedPosition = 0;
+  for (const [index, job] of active.entries()) {
+    const estimatedDurationMs = estimateFor(job);
+    const progress = Math.max(0, Math.min(100, Number(job.progress || 0)));
+    const remainingMs = job.status === "RUNNING"
+      ? Math.max(0, Math.round(estimatedDurationMs * (1 - progress / 100)))
+      : estimatedDurationMs;
+    const startAt = job.status === "RUNNING" ? now : now + waitMs;
+    job.queuePosition = index + 1;
+    job.estimatedDurationMs = estimatedDurationMs;
+    job.estimatedRemainingMs = remainingMs;
+    job.estimatedFinishAt = new Date(startAt + remainingMs).toISOString();
+    job.etaConfidence = (durationByType.get(job.type) || []).length >= 3
+      ? "HIGH"
+      : (durationByType.get(job.type) || []).length > 0 ? "MEDIUM" : "LOW";
+    if (job.status === "QUEUED") {
+      queuedPosition += 1;
+      job.queuePosition = queuedPosition;
+    }
+    waitMs += remainingMs;
+  }
+  return rows;
+};
+
 const withDbRetry = async (fn, maxRetries = 2, delayMs = 250) => {
   let attempt = 0;
   while (true) {
@@ -86,7 +150,7 @@ export const listProjectJobs = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Job retrieved successfully!",
-      jobs,
+      jobs: decorateJobsWithEta(jobs),
     });
   } catch (error) {
     console.error("[listProjectJobs] Error:", error.message || error);
@@ -126,7 +190,7 @@ export const listUserJobs = async (req, res) => {
     );
     return res
       .status(200)
-      .json({ message: "All jobs retrieved successfully!", jobs });
+      .json({ message: "All jobs retrieved successfully!", jobs: decorateJobsWithEta(jobs) });
   } catch (error) {
     console.error("[listUserJobs] Error:", error.message || error);
     return res.status(500).json({ message: "Internal server error!" });

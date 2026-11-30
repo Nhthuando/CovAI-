@@ -105,6 +105,13 @@ function formatDuration(job) {
   return secs < 60 ? `${secs.toFixed(1)}s` : `${Math.floor(secs / 60)}m ${Math.round(secs % 60)}s`;
 }
 
+function formatEta(job) {
+  if (!ACTIVE_STATUSES.has(job?.status) || !job?.estimatedFinishAt) return null;
+  const eta = new Date(job.estimatedFinishAt);
+  if (Number.isNaN(eta.getTime())) return null;
+  return `ETA ${eta.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+}
+
 function isPublicRoute(pathname) {
   if (PUBLIC_PATHS.includes(pathname)) return true;
   if (pathname.startsWith("/invitations/")) return true;
@@ -692,6 +699,8 @@ export default function FloatingJobQueue() {
                             <span>{formatTimeAgo(job.createdAt)}</span>
                             <span className="opacity-40">·</span>
                             <span>{formatDuration(job)}</span>
+                            {formatEta(job) && <><span className="opacity-40">·</span><span className="text-[var(--color-text-secondary)]">{formatEta(job)}</span></>}
+                            {job.status === "QUEUED" && job.queuePosition && <span className="text-[var(--color-text-muted)]">#{job.queuePosition}</span>}
                           </div>
 
                           <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${statusCfg.textClass}`}>
@@ -731,6 +740,7 @@ export default function FloatingJobQueue() {
                         <span>{formatTimeAgo(job.createdAt)}</span>
                         <span className="opacity-40">·</span>
                         <span>{formatDuration(job)}</span>
+                        {formatEta(job) && <><span className="opacity-40">·</span><span>{formatEta(job)}</span></>}
                       </div>
 
                       {isActive && (

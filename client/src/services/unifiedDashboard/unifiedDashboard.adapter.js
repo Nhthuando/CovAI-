@@ -1472,6 +1472,8 @@ export function adaptUnifiedDashboard({
       (unitPillar.lowCoverageItems?.filter((f) => (f.branchesPct ?? 0) < 75).length || 0);
 
   const featureDurations = normalizeFeatureDurations(unifiedBackendRaw?.featureDurations);
+  const projectSize = normalizeProjectSize(unifiedBackendRaw?.projectSize);
+  const resourceUsage = normalizeResourceUsage(unifiedBackendRaw?.resourceUsage);
   const aiTrustworthiness = normalizeAiTrustworthiness(unifiedBackendRaw?.aiEvaluation);
 
   return {
@@ -1523,6 +1525,8 @@ export function adaptUnifiedDashboard({
       runs: liveRuns,
     },
     featureDurations,
+    projectSize,
+    resourceUsage,
     aiTrustworthiness,
   };
 }
@@ -1591,10 +1595,39 @@ export function normalizeFeatureDurations(rawList) {
       latestDurationMs,
       totalDurationMs,
       avgDurationMs,
+      promptTokens: Math.max(0, Number(raw?.promptTokens ?? 0) || 0),
+      completionTokens: Math.max(0, Number(raw?.completionTokens ?? 0) || 0),
+      totalTokens: Math.max(0, Number(raw?.totalTokens ?? 0) || 0),
       lastRunAt: hasRuns && raw?.lastRunAt ? String(raw.lastRunAt) : null,
       lastStatus: hasRuns ? String(raw?.lastStatus || "SUCCESS").toUpperCase() : "NOT_RUN",
     };
   });
+}
+
+export function normalizeProjectSize(rawSize) {
+  return {
+    sourceFiles: Math.max(0, Number(rawSize?.sourceFiles ?? 0) || 0),
+    sourceLines: Math.max(0, Number(rawSize?.sourceLines ?? 0) || 0),
+    functions: Math.max(0, Number(rawSize?.functions ?? 0) || 0),
+    exportedFunctions: Math.max(0, Number(rawSize?.exportedFunctions ?? 0) || 0),
+    apiEndpoints: Math.max(0, Number(rawSize?.apiEndpoints ?? 0) || 0),
+    analyzedAt: rawSize?.analyzedAt || null,
+    available: Boolean(rawSize?.available),
+  };
+}
+
+export function normalizeResourceUsage(rawUsage) {
+  const keys = ["unit", "integration", "system", "aiEvaluation"];
+  return Object.fromEntries(keys.map((key) => {
+    const raw = rawUsage?.[key] || {};
+    return [key, {
+      runtimeMs: Math.max(0, Number(raw.runtimeMs ?? 0) || 0),
+      promptTokens: Math.max(0, Number(raw.promptTokens ?? 0) || 0),
+      completionTokens: Math.max(0, Number(raw.completionTokens ?? 0) || 0),
+      totalTokens: Math.max(0, Number(raw.totalTokens ?? 0) || 0),
+      jobCount: Math.max(0, Number(raw.jobCount ?? 0) || 0),
+    }];
+  }));
 }
 
 export function normalizeAiTrustworthiness(rawEval) {
