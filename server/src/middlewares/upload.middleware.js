@@ -157,13 +157,6 @@ export const scanArchiveBomb = async (source, filename) => {
       }
 
       if (
-        path.extname(rawPath).toLowerCase() === ".zip" ||
-        path.extname(rawPath).toLowerCase() === ".rar"
-      ) {
-        throw new Error("Nested archives are not allowed.");
-      }
-
-      if (
         file.type !== "Directory" &&
         !rawPath.endsWith("/") &&
         isDisallowedSecretFile(rawPath)
@@ -215,13 +208,6 @@ export const scanArchiveBomb = async (source, filename) => {
         const normalized = path.normalize(filePath).replace(/\\/g, "/");
         if (normalized.startsWith("..") || path.isAbsolute(normalized)) {
           throw new Error("Path traversal detected in archive.");
-        }
-
-        if (
-          path.extname(filePath).toLowerCase() === ".zip" ||
-          path.extname(filePath).toLowerCase() === ".rar"
-        ) {
-          throw new Error("Nested archives are not allowed.");
         }
 
         if (isDisallowedSecretFile(filePath)) {
