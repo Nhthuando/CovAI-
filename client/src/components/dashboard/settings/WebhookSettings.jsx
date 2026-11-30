@@ -7,7 +7,7 @@ import {
   getWebhookConfigApi,
   updateWebhookBranchApi,
 } from "../../../services/webhook.service.js";
-import { useToast } from "../ToastContext.js";
+import { useToast } from "../ToastContext";
 
 export default function WebhookSettings({ projectId }) {
   const [config, setConfig] = useState(null);
@@ -19,21 +19,27 @@ export default function WebhookSettings({ projectId }) {
   const { showToast } = useToast();
 
   useEffect(() => {
+    let cancelled = false;
     const fetchWebhookConfig = async () => {
       try {
         setLoading(true);
         const response = await getWebhookConfigApi(projectId);
-        setConfig(response.config);
-        setSelectedBranch(response.config.webhookBranch || "main");
+        if (cancelled) return;
+        setConfig(response.config || null);
+        setSelectedBranch(response.config?.webhookBranch || "main");
       } catch (error) {
         console.error("[WebhookSettings] Error fetching config:", error);
+        if (cancelled) return;
         setConfig(null);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchWebhookConfig();
+    return () => {
+      cancelled = true;
+    };
   }, [projectId]);
 
   const handleEnableWebhook = async () => {
@@ -51,11 +57,22 @@ export default function WebhookSettings({ projectId }) {
         ...config,
         webhookEnabled: true,
         webhookUrl: response.webhookUrl,
+        webhookBranch: selectedBranch,
       });
 
       // Copy secret to clipboard
       if (response.secret) {
-        navigator.clipboard.writeText(response.secret);
+        try {
+          await navigator.clipboard.writeText(response.secret);
+        } catch (clipboardError) {
+          console.error("[WebhookSettings] Clipboard write failed:", clipboardError);
+          showToast({
+            type: "warning",
+            title: "Copy Failed",
+            message: "Could not copy the webhook secret to the clipboard.",
+          });
+          return;
+        }
         showToast({
           type: "info",
           title: "Secret Copied",
@@ -88,7 +105,10 @@ export default function WebhookSettings({ projectId }) {
       setConfig({
         ...config,
         webhookEnabled: false,
+        webhookBranch: null,
       });
+      // Server clears the tracked branch on disable; next enable starts from main.
+      setSelectedBranch("main");
     } catch (error) {
       console.error("[WebhookSettings] Error disabling webhook:", error);
       showToast({
@@ -126,8 +146,18 @@ export default function WebhookSettings({ projectId }) {
     }
   };
 
-  const copyToClipboard = (text) => {
-    navigator.clipboard.writeText(text);
+  const copyToClipboard = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (clipboardError) {
+      console.error("[WebhookSettings] Clipboard write failed:", clipboardError);
+      showToast({
+        type: "error",
+        title: "Copy Failed",
+        message: "Could not copy the webhook URL to the clipboard.",
+      });
+      return;
+    }
     setCopySuccess(true);
     showToast({
       type: "info",
@@ -201,7 +231,7 @@ export default function WebhookSettings({ projectId }) {
             } ${
               config?.webhookEnabled
                 ? "bg-[var(--color-danger)]/10 border-[var(--color-danger)]/25 text-[var(--color-danger)] hover:bg-[var(--color-danger)]/20"
-                : "bg-[var(--color-primary)] border-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)] shadow-xs"
+                : "bg-[var(--color-primary)] border-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)]"
             }`}
           >
             {enabling || disabling ? (

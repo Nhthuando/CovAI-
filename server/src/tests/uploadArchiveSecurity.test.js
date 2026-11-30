@@ -49,6 +49,15 @@ describe('Archive Upload & GitHub Import Secret File Blacklist (.env, .env.*, .p
         await expect(scanArchiveBomb(zipBuf, 'safe-project.zip')).resolves.toBeUndefined();
     });
 
+    test('allows nested .zip and .rar files inside project archives', async () => {
+        const zipBuf = createZipBuffer({
+            'package.json': '{"name":"sample"}\n',
+            'fixtures/sample.zip': 'dummy-zip-bytes',
+            'assets/archive.rar': 'dummy-rar-bytes',
+        });
+        await expect(scanArchiveBomb(zipBuf, 'repo-with-nested.zip')).resolves.toBeUndefined();
+    });
+
     test('throws when a disallowed secret file cannot be removed', async () => {
         const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'covai-purge-failure-'));
         tempDirs.push(workspace);

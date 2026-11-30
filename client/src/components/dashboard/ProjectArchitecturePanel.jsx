@@ -36,6 +36,11 @@ import {
   getArchitectureAiSummaryApi,
 } from "../../services/project.service";
 import { getProjectJobsApi } from "../../services/job.service";
+import {
+  aiSummaryKey,
+  findArchitectureNode,
+  resolveRoleTheme,
+} from "./architectureUtils";
 import "./portfolio/portfolio.css";
 
 /* --- ROLE VISUAL THEMES (QUIET DESATURATED STUDIO PALETTE) --- */
@@ -106,6 +111,30 @@ export const ROLE_THEMES = {
     bg: "var(--ps-inset)",
     border: "var(--ps-line-strong)",
   },
+  middleware: {
+    label: "Middleware",
+    color: "var(--ps-indigo)",
+    bg: "var(--ps-inset)",
+    border: "var(--ps-line-strong)",
+  },
+  context: {
+    label: "Context",
+    color: "var(--ps-teal)",
+    bg: "var(--ps-inset)",
+    border: "var(--ps-line-strong)",
+  },
+  layout: {
+    label: "Layout",
+    color: "var(--ps-emerald)",
+    bg: "var(--ps-inset)",
+    border: "var(--ps-line-strong)",
+  },
+  style: {
+    label: "Style",
+    color: "var(--ps-cobalt)",
+    bg: "var(--ps-inset)",
+    border: "var(--ps-line-strong)",
+  },
   unknown: {
     label: "Other",
     color: "var(--ps-ink-muted)",
@@ -135,10 +164,24 @@ const pointsToSvgPath = (points) => {
 export default function ProjectArchitecturePanel({ projectId, initialFile }) {
   const [snapshots, setSnapshots] = useState([]);
   const [snapshotId, setSnapshotId] = useState("");
-  const [analysis, setAnalysis] = useState(null);
+  // The analysis is stored together with the snapshot it belongs to so a stale
+  // graph is never shown (or used for AI requests) under another snapshot id.
+  const [analysisState, setAnalysisState] = useState({
+    snapshotId: "",
+    data: null,
+  });
   const [job, setJob] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  // Separate loading / error channels: snapshots list, analysis load, job actions
+  const [snapshotsLoading, setSnapshotsLoading] = useState(false);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [snapshotsError, setSnapshotsError] = useState("");
+  const [analysisError, setAnalysisError] = useState("");
+  const [jobError, setJobError] = useState("");
+  // Key (project:snapshot) of the last settled analysis request (success or failure)
+  const [settledAnalysisKey, setSettledAnalysisKey] = useState("");
+  const analysisRequestRef = useRef(0);
+  const snapshotsRequestRef = useRef(0);
 
   // Views & Filters
   const [viewMode, setViewMode] = useState("overview"); // "overview" | "module"
@@ -156,8 +199,11 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
 
   // AI Summary State
   const [aiSummaryMap, setAiSummaryMap] = useState({});
-  const [isAiLoading, setIsAiLoading] = useState(false);
-  const [aiError, setAiError] = useState("");
+  // All AI state is keyed by `${snapshotId}:${filePath}` (per request / per file)
+  const [aiLoadingMap, setAiLoadingMap] = useState({});
+  const [aiErrorMap, setAiErrorMap] = useState({});
+  const aiInFlightRef = useRef(new Set());
+  const aiAttemptedRef = useRef(new Set());
 
   // Pan & Zoom
   const [zoom, setZoom] = useState(1);
@@ -165,6 +211,11 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
   const [isDragging, setIsDragging] = useState(false);
   const dragOriginRef = useRef({ startX: 0, startY: 0, panX: 0, panY: 0 });
   const canvasRef = useRef(null);
+  const [canvasEl, setCanvasEl] = useState(null);
+  const setCanvasNode = useCallback((node) => {
+    canvasRef.current = node;
+    setCanvasEl(node);
+  }, []);
 
   // Clear job belonging to a different snapshot via derived value
   const activeJob =
@@ -174,10 +225,15 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
 
   // Load Snapshots
   const loadSnapshots = useCallback(async () => {
-    if (!projectId) return;
-    setLoading(true);
+    const requestId = ++snapshotsRequestRef.current;
+    if (!projectId) {
+      setSnapshotsLoading(false);
+      return;
+    }
+    setSnapshotsLoading(true);
     try {
       const response = await getProjectSnapshotsApi(projectId);
+      if (requestId !== snapshotsRequestRef.current) return;
       const nextSnapshots = response.data || [];
       setSnapshots(nextSnapshots);
       setSnapshotId((curr) =>
@@ -185,23 +241,34 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
           ? curr
           : nextSnapshots[0]?.id || "",
       );
-      setError("");
+      setSnapshotsError("");
     } catch (err) {
-      setError(err.message || "Failed to load project snapshots.");
+      if (requestId !== snapshotsRequestRef.current) return;
+      setSnapshotsError(err.message || "Failed to load project snapshots.");
     } finally {
-      setLoading(false);
+      if (requestId === snapshotsRequestRef.current) {
+        setSnapshotsLoading(false);
+      }
     }
   }, [projectId]);
 
   // Load Architecture Analysis Data
   const loadAnalysis = useCallback(async () => {
-    if (!projectId || !snapshotId) return;
-    setLoading(true);
+    // Every call supersedes older ones: stale responses are ignored below
+    const requestId = ++analysisRequestRef.current;
+    if (!projectId || !snapshotId) {
+      setAnalysisLoading(false);
+      return;
+    }
+    const requestKey = `${projectId}:${snapshotId}`;
+    setAnalysisLoading(true);
+    setAnalysisError("");
     try {
       const response = await getProjectStructureAnalysisApi(
         projectId,
         snapshotId,
       );
+      if (requestId !== analysisRequestRef.current) return;
       const data = response.data;
       const isValidAnalysis = Boolean(
         data &&
@@ -209,7 +276,7 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
           data.graph &&
           Array.isArray(data.graph.nodes),
       );
-      setAnalysis(isValidAnalysis ? data : null);
+      setAnalysisState({ snapshotId, data: isValidAnalysis ? data : null });
 
       if (isValidAnalysis) {
         const availableRoles = new Set(
@@ -218,14 +285,9 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
         setSelectedRoles(availableRoles);
 
         if (initialFile) {
-          const matched = data.graph.nodes.find(
-            (n) => n.relativePath === initialFile || n.id === initialFile,
-          );
-          if (matched) {
-            setSelectedNodeId(matched.id);
-          } else {
-            setSelectedNodeId(data.graph.nodes[0]?.id || null);
-          }
+          const matched = findArchitectureNode(data.graph.nodes, initialFile);
+          setSelectedNodeId(matched?.id || data.graph.nodes[0]?.id || null);
+          setIsDrawerOpen(true);
         } else {
           setSelectedNodeId((prev) =>
             prev && data.graph.nodes.some((n) => n.id === prev)
@@ -237,32 +299,58 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
         setSelectedRoles(new Set());
         setSelectedNodeId(null);
       }
-      setError("");
+      setAnalysisError("");
     } catch (err) {
+      if (requestId !== analysisRequestRef.current) return;
       if (/Architecture analysis not found/i.test(err.message)) {
-        setAnalysis(null);
+        setAnalysisState({ snapshotId, data: null });
+        setSelectedRoles(new Set());
         setSelectedNodeId(null);
+        setAnalysisError("");
       } else {
-        setError(err.message || "Failed to load architecture analysis.");
+        setAnalysisError(
+          err.message || "Failed to load architecture analysis.",
+        );
       }
     } finally {
-      setLoading(false);
-      void getProjectJobsApi(projectId)
-        .then((jobsResponse) => {
-          const activeAnalysisJob = (jobsResponse.jobs || [])
-            .filter((candidate) =>
-              candidate.type === "ANALYSIS" &&
-              candidate.snapshotId === snapshotId &&
-              ["QUEUED", "RUNNING", "PAUSED"].includes(candidate.status),
-            )
-            .sort((left, right) => new Date(right.createdAt || 0) - new Date(left.createdAt || 0))[0];
-          if (activeAnalysisJob) setJob(activeAnalysisJob);
-        })
-        .catch((jobError) => {
-          console.warn("[ProjectArchitecturePanel] Could not discover active analysis job:", jobError?.message || jobError);
-        });
+      if (requestId === analysisRequestRef.current) {
+        setAnalysisLoading(false);
+        setSettledAnalysisKey(requestKey);
+        // Re-attach to an analysis job that is still queued, running or paused for this snapshot
+        void getProjectJobsApi(projectId)
+          .then((jobsResponse) => {
+            if (requestId !== analysisRequestRef.current) return;
+            const activeAnalysisJob = (jobsResponse.jobs || [])
+              .filter((candidate) =>
+                candidate.type === "ANALYSIS" &&
+                candidate.snapshotId === snapshotId &&
+                ["QUEUED", "RUNNING", "PAUSED"].includes(candidate.status),
+              )
+              .sort((left, right) => new Date(right.createdAt || 0) - new Date(left.createdAt || 0))[0];
+            if (activeAnalysisJob) setJob(activeAnalysisJob);
+          })
+          .catch((jobDiscoveryError) => {
+            console.warn("[ProjectArchitecturePanel] Could not discover active analysis job:", jobDiscoveryError?.message || jobDiscoveryError);
+          });
+      }
     }
   }, [projectId, snapshotId, initialFile]);
+
+  // Only an analysis that belongs to the selected snapshot is ever used
+  const analysis =
+    analysisState.snapshotId === snapshotId ? analysisState.data : null;
+  // The selected snapshot still waits for its first analysis response
+  const analysisPending =
+    Boolean(projectId && snapshotId) &&
+    settledAnalysisKey !== `${projectId}:${snapshotId}`;
+  const loading =
+    snapshotsLoading || analysisLoading || actionLoading || analysisPending;
+  const error = analysisError || jobError || snapshotsError;
+  const handleRetry = () => {
+    setJobError("");
+    if (snapshotsError || !snapshotId) loadSnapshots();
+    if (snapshotId) loadAnalysis();
+  };
 
   useEffect(() => {
     loadSnapshots();
@@ -288,7 +376,7 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
         setJob(updated);
         if (updated.status === "SUCCESS") loadAnalysis();
         if (updated.status === "FAILED") {
-          setError(updated.errorMessage || "Architecture analysis failed.");
+          setJobError(updated.errorMessage || "Architecture analysis failed.");
         }
       } catch {
         /* ignore polling errors */
@@ -300,18 +388,18 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
 
   const startAnalysis = async () => {
     if (!projectId) return;
-    setLoading(true);
+    setActionLoading(true);
     try {
       const response = await runProjectStructureAnalysisApi(
         projectId,
         snapshotId || undefined,
       );
       setJob(response.job || response.data?.job || null);
-      setError("");
+      setJobError("");
     } catch (err) {
-      setError(err.message || "Failed to start architecture analysis.");
+      setJobError(err.message || "Failed to start architecture analysis.");
     } finally {
-      setLoading(false);
+      setActionLoading(false);
     }
   };
 
@@ -466,10 +554,13 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
     [allNodes, selectedNodeId],
   );
 
-  const selectedAiSummary = useMemo(() => {
-    if (!snapshotId || !selectedNode?.relativePath) return null;
-    return aiSummaryMap[`${snapshotId}:${selectedNode.relativePath}`] || null;
-  }, [aiSummaryMap, snapshotId, selectedNode]);
+  const selectedRoleTheme = resolveRoleTheme(selectedNode?.role, ROLE_THEMES);
+  const selectedAiKey = aiSummaryKey(snapshotId, selectedNode?.relativePath);
+  const selectedAiSummary = selectedAiKey
+    ? aiSummaryMap[selectedAiKey] || null
+    : null;
+  const isAiLoading = Boolean(selectedAiKey && aiLoadingMap[selectedAiKey]);
+  const aiError = (selectedAiKey && aiErrorMap[selectedAiKey]) || "";
 
   // Incoming & Outgoing for selected node
   const selectedNodeDeps = useMemo(() => {
@@ -491,71 +582,67 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
     return { incoming, outgoing };
   }, [allEdges, allNodes, selectedNodeId]);
 
-  // AI Summary Handler
-  const handleGenerateAiSummary = useCallback(
-    async (filePath, force = false) => {
-      if (!filePath || !projectId || !snapshotId) return;
-      const summaryKey = `${snapshotId}:${filePath}`;
-      if (!force && aiSummaryMap[summaryKey]) return;
+  // AI Summary request: state is tracked per snapshot+file key, so a response
+  // can never hide or replace the summary state of another file/snapshot.
+  const requestAiSummary = useCallback(
+    async (requestSnapshotId, filePath, force = false) => {
+      const summaryKey = aiSummaryKey(requestSnapshotId, filePath);
+      if (!summaryKey || !projectId) return;
+      if (aiInFlightRef.current.has(summaryKey)) return;
 
-      setIsAiLoading(true);
-      setAiError("");
+      aiAttemptedRef.current.add(summaryKey);
+      aiInFlightRef.current.add(summaryKey);
+      setAiLoadingMap((prev) => ({ ...prev, [summaryKey]: true }));
+      setAiErrorMap((prev) => {
+        if (!prev[summaryKey]) return prev;
+        const next = { ...prev };
+        delete next[summaryKey];
+        return next;
+      });
       try {
         const res = await getArchitectureAiSummaryApi(projectId, {
-          snapshotId,
+          snapshotId: requestSnapshotId,
           filePath,
           force,
         });
-        if (res.data) {
-          setAiSummaryMap((prev) => ({
-            ...prev,
-            [summaryKey]: res.data,
-          }));
+        if (res?.data) {
+          setAiSummaryMap((prev) => ({ ...prev, [summaryKey]: res.data }));
         }
       } catch (err) {
-        setAiError(err.message || "Failed to generate AI summary.");
+        setAiErrorMap((prev) => ({
+          ...prev,
+          [summaryKey]: err.message || "Failed to generate AI summary.",
+        }));
       } finally {
-        setIsAiLoading(false);
+        aiInFlightRef.current.delete(summaryKey);
+        setAiLoadingMap((prev) => {
+          const next = { ...prev };
+          delete next[summaryKey];
+          return next;
+        });
       }
     },
-    [projectId, snapshotId, aiSummaryMap],
+    [projectId],
   );
 
-  // Automatically fetch AI Summary when a file node is selected
+  const handleGenerateAiSummary = useCallback(
+    (filePath, force = false) => {
+      if (!filePath || !snapshotId) return;
+      requestAiSummary(snapshotId, filePath, force);
+    },
+    [snapshotId, requestAiSummary],
+  );
+
+  // Automatically fetch the AI Summary once per snapshot+file when a node is
+  // selected. selectedNode only exists for the analysis of the current snapshot,
+  // so no request is ever sent for a stale selection with a new snapshot id.
+  const selectedFilePath = selectedNode?.relativePath;
   useEffect(() => {
-    const filePath = selectedNode?.relativePath;
-    if (!filePath || !projectId || !snapshotId) return;
-    const summaryKey = `${snapshotId}:${filePath}`;
-    if (aiSummaryMap[summaryKey]) return;
-
-    let isCancelled = false;
-    setIsAiLoading(true);
-    setAiError("");
-
-    getArchitectureAiSummaryApi(projectId, { snapshotId, filePath })
-      .then((res) => {
-        if (!isCancelled && res?.data) {
-          setAiSummaryMap((prev) => ({
-            ...prev,
-            [summaryKey]: res.data,
-          }));
-        }
-      })
-      .catch((err) => {
-        if (!isCancelled) {
-          setAiError(err.message || "Failed to generate AI summary.");
-        }
-      })
-      .finally(() => {
-        if (!isCancelled) {
-          setIsAiLoading(false);
-        }
-      });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [selectedNode?.relativePath, projectId, snapshotId, aiSummaryMap]);
+    if (!selectedFilePath || !projectId || !snapshotId) return;
+    const summaryKey = aiSummaryKey(snapshotId, selectedFilePath);
+    if (aiAttemptedRef.current.has(summaryKey)) return;
+    requestAiSummary(snapshotId, selectedFilePath);
+  }, [selectedFilePath, projectId, snapshotId, requestAiSummary]);
 
   // Toggle role filter
   const toggleRole = (role) => {
@@ -600,11 +687,18 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
     setIsDragging(false);
   };
 
-  const handleWheel = (e) => {
-    e.preventDefault();
-    const zoomFactor = e.deltaY < 0 ? 1.08 : 0.92;
-    setZoom((prev) => Math.max(0.25, Math.min(2.5, prev * zoomFactor)));
-  };
+  // Native non-passive wheel listener: React's onWheel is passive, so
+  // preventDefault() would be ignored and the page could scroll while zooming.
+  useEffect(() => {
+    if (!canvasEl) return undefined;
+    const onWheel = (e) => {
+      e.preventDefault();
+      const zoomFactor = e.deltaY < 0 ? 1.08 : 0.92;
+      setZoom((prev) => Math.max(0.25, Math.min(2.5, prev * zoomFactor)));
+    };
+    canvasEl.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvasEl.removeEventListener("wheel", onWheel);
+  }, [canvasEl]);
 
   const handleResetView = () => {
     setZoom(1);
@@ -768,7 +862,10 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
           {/* Snapshot selector */}
           <select
             value={snapshotId}
-            onChange={(e) => setSnapshotId(e.target.value)}
+            onChange={(e) => {
+              setSnapshotId(e.target.value);
+              setJobError("");
+            }}
             className="ps-select !h-7"
             title="Select Git commit snapshot"
           >
@@ -900,7 +997,7 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
               Roles:
             </span>
             {availableRoles.map(([role, count]) => {
-              const theme = ROLE_THEMES[role] || ROLE_THEMES.unknown;
+              const theme = resolveRoleTheme(role, ROLE_THEMES);
               const isActive = selectedRoles.has(role);
               return (
                 <button
@@ -950,7 +1047,7 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
           </div>
           <button
             type="button"
-            onClick={loadAnalysis}
+            onClick={handleRetry}
             className="text-[11px] underline font-semibold cursor-pointer"
           >
             Retry
@@ -1023,12 +1120,11 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
         <div className="flex-1 flex relative overflow-hidden w-full h-full">
           {/* CANVAS AREA */}
           <div
-            ref={canvasRef}
+            ref={setCanvasNode}
             className="flex-1 h-full relative overflow-hidden select-none cursor-grab active:cursor-grabbing bg-[var(--color-bg)]"
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
-            onWheel={handleWheel}
           >
             {/* TRANSFORMED GRAPH CONTAINER */}
             <div
@@ -1174,7 +1270,7 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
 
               {/* SLEEK DEVELOPER TOOL NODE CARDS */}
               {layout.nodes.map((node) => {
-                const theme = ROLE_THEMES[node.role] || ROLE_THEMES.unknown;
+                const theme = resolveRoleTheme(node.role, ROLE_THEMES);
                 const isSelected = selectedNodeId === node.id;
                 const isHovered = hoveredNodeId === node.id;
                 const isHoverConnected = hoverFocusInfo.connectedNodeIds.has(
@@ -1402,23 +1498,18 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
                       <span
                         className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border text-[10px] ps-mono font-medium"
                         style={{
-                          backgroundColor:
-                            ROLE_THEMES[selectedNode.role]?.bg || "var(--ps-surface)",
+                          backgroundColor: selectedRoleTheme.bg,
                           color: "var(--ps-ink-secondary)",
-                          borderColor:
-                            ROLE_THEMES[selectedNode.role]?.border || "var(--ps-line)",
+                          borderColor: selectedRoleTheme.border,
                         }}
                       >
                         <span
                           className="w-1.5 h-1.5 rounded-full"
                           style={{
-                            backgroundColor:
-                              ROLE_THEMES[selectedNode.role]?.color ||
-                              "var(--ps-ink-muted)",
+                            backgroundColor: selectedRoleTheme.color,
                           }}
                         />
-                        {ROLE_THEMES[selectedNode.role]?.label ||
-                          selectedNode.role}
+                        {selectedRoleTheme.label}
                       </span>
                       {selectedNode.domain && (
                         <span className="px-1.5 py-0.5 rounded text-[10px] ps-mono text-[var(--ps-ink-muted)] bg-[var(--ps-surface)] border border-[var(--ps-line)]">
@@ -1711,9 +1802,9 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
                               <span className="inline-flex items-center gap-1.5 text-[10px] ps-mono uppercase px-1.5 py-0.5 rounded border border-[var(--ps-line)] bg-[var(--ps-surface)] text-[var(--ps-ink-secondary)]">
                                 <span
                                   className="w-1.5 h-1.5 rounded-full"
-                                  style={{ backgroundColor: ROLE_THEMES[dep.role]?.color || "var(--ps-ink-muted)" }}
+                                  style={{ backgroundColor: resolveRoleTheme(dep.role, ROLE_THEMES).color }}
                                 />
-                                {dep.role}
+                                {resolveRoleTheme(dep.role, ROLE_THEMES).label}
                               </span>
                             </button>
                           ))}
@@ -1755,9 +1846,9 @@ export default function ProjectArchitecturePanel({ projectId, initialFile }) {
                               <span className="inline-flex items-center gap-1.5 text-[10px] ps-mono uppercase px-1.5 py-0.5 rounded border border-[var(--ps-line)] bg-[var(--ps-surface)] text-[var(--ps-ink-secondary)]">
                                 <span
                                   className="w-1.5 h-1.5 rounded-full"
-                                  style={{ backgroundColor: ROLE_THEMES[dep.role]?.color || "var(--ps-ink-muted)" }}
+                                  style={{ backgroundColor: resolveRoleTheme(dep.role, ROLE_THEMES).color }}
                                 />
-                                {dep.role}
+                                {resolveRoleTheme(dep.role, ROLE_THEMES).label}
                               </span>
                             </button>
                           ))}

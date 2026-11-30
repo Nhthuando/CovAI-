@@ -1,33 +1,21 @@
-import React, { createContext, useState, useCallback } from 'react';
-import { ToastContainer } from '../components/ToastContainer';
+import { createContext, useCallback } from 'react';
 
 export const NotificationContext = createContext();
 
+/**
+ * Keeps the legacy addToast API but renders nothing itself: toasts are dispatched as a window
+ * "showToast" event and displayed by the single bottom-right stack of ToastProvider.
+ */
 export const NotificationProvider = ({ children }) => {
-    const [toasts, setToasts] = useState([]);
-
     const addToast = useCallback((title, message, type = 'info', duration = 4500) => {
-        const id = Date.now();
-        setToasts(prev => [...prev, { id, title, message, type, duration }]);
-        setTimeout(() => {
-            setToasts(prev => prev.filter(t => t.id !== id));
-        }, duration);
+        window.dispatchEvent(
+            new CustomEvent('showToast', { detail: { title, message, type, duration } }),
+        );
     }, []);
-
-    // Listen for custom toast events (from NotificationCenter)
-    React.useEffect(() => {
-        const handleShowToast = (event) => {
-            const { title, message, type, duration } = event.detail;
-            addToast(title, message, type, duration);
-        };
-        window.addEventListener('showToast', handleShowToast);
-        return () => window.removeEventListener('showToast', handleShowToast);
-    }, [addToast]);
 
     return (
         <NotificationContext.Provider value={{ addToast }}>
             {children}
-            <ToastContainer toasts={toasts} setToasts={setToasts} />
         </NotificationContext.Provider>
     );
 };

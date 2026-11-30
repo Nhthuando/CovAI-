@@ -1,12 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Gauge,
-  Clock,
-  ShieldCheck,
   ChevronDown,
   Coins,
   RefreshCw,
-  Layers,
 } from "lucide-react";
 import {
   API_BASE,
@@ -26,11 +23,7 @@ function getAuthHeaders() {
 
 export default function GlobalAiTokenPill() {
   const [quota, setQuota] = useState({
-    dailyLimit: 50,
-    usedToday: 0,
-    remainingRequests: 50,
     totalTokens: 0,
-    usageDate: null,
   });
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -44,13 +37,7 @@ export default function GlobalAiTokenPill() {
       if (res.ok) {
         const data = await res.json();
         setQuota({
-          dailyLimit: data.dailyLimit ?? 50,
-          usedToday: data.usedToday ?? 0,
-          remainingRequests:
-            data.remainingRequests ??
-            Math.max(0, (data.dailyLimit ?? 50) - (data.usedToday ?? 0)),
           totalTokens: data.totalTokens ?? 0,
-          usageDate: data.usageDate ?? null,
         });
       }
     } catch {
@@ -89,15 +76,6 @@ export default function GlobalAiTokenPill() {
     };
   }, [isOpen]);
 
-  const usedPct = Math.min(
-    100,
-    Math.round(
-      ((quota.usedToday || 0) / Math.max(1, quota.dailyLimit || 50)) * 100,
-    ),
-  );
-  const isWarning = usedPct >= 75 && usedPct < 90;
-  const isCritical = usedPct >= 90;
-
   return (
     <div className="relative inline-block" ref={containerRef}>
       {/* Top Bar Pill Trigger */}
@@ -109,29 +87,15 @@ export default function GlobalAiTokenPill() {
             ? "bg-[var(--ps-surface-2)] border-[var(--ps-line-strong)] text-[var(--ps-ink)]"
             : "bg-[var(--ps-inset)] hover:bg-[var(--ps-surface-2)] border-[var(--ps-line)] text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)]"
         }`}
-        title="View AI Token Usage & Daily Quota"
-        aria-label="AI Token Quota Hub"
+        title="View AI Token Usage"
+        aria-label="AI Token Hub"
       >
-        <Gauge
-          size={12}
-          className={
-            isCritical
-              ? "text-[var(--ps-rose)]"
-              : isWarning
-                ? "text-[var(--ps-amber)]"
-                : "text-[var(--ps-cobalt)]"
-          }
-        />
+        <Gauge size={12} className="text-[var(--ps-cobalt)]" />
         <span className="font-semibold text-[var(--ps-ink)] tabular-nums">
-          {quota.remainingRequests}
-          <span className="text-[10px] text-[var(--ps-ink-muted)] font-normal font-sans ml-0.5">
-            reqs
+          {(quota.totalTokens || 0).toLocaleString()}
+          <span className="text-[10px] text-[var(--ps-ink-muted)] font-normal font-sans ml-1">
+            tok
           </span>
-        </span>
-        <span className="text-[var(--ps-line-strong)]">|</span>
-        <span className="text-[11px] text-[var(--ps-ink-muted)] font-sans hidden md:inline tabular-nums">
-          {(quota.totalTokens || 0).toLocaleString()}{" "}
-          <span className="text-[10px]">tok</span>
         </span>
         <ChevronDown
           size={11}
@@ -150,7 +114,7 @@ export default function GlobalAiTokenPill() {
               </div>
               <div>
                 <h4 className="font-bold text-sm text-[var(--color-text)] leading-tight">
-                  AI Token &amp; Quota Hub
+                  AI Token Hub
                 </h4>
                 <p className="text-[10px] text-[var(--color-text-muted)] m-0">
                   Global telemetry across all test levels
@@ -165,37 +129,10 @@ export default function GlobalAiTokenPill() {
                 setLoading(false);
               }}
               className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors rounded cursor-pointer"
-              title="Refresh quota"
+              title="Refresh usage"
             >
               <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
             </button>
-          </div>
-
-          {/* Daily Request Budget Gauge */}
-          <div className="py-3 space-y-1.5 border-b border-[var(--color-border)]">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-[var(--color-text-secondary)] font-medium">
-                Daily Requests Budget
-              </span>
-              <span className="font-mono font-bold text-[var(--color-text)]">
-                {quota.usedToday} / {quota.dailyLimit}{" "}
-                <span className="text-[10px] text-[var(--color-text-muted)]">
-                  ({quota.remainingRequests} left)
-                </span>
-              </span>
-            </div>
-            <div className="w-full h-1.5 rounded-sm bg-[var(--ps-inset)] border border-[var(--ps-line)] overflow-hidden">
-              <div
-                className={`h-full transition-all duration-300 rounded-sm ${
-                  isCritical
-                    ? "bg-[var(--ps-rose)]"
-                    : isWarning
-                      ? "bg-[var(--ps-amber)]"
-                      : "bg-[var(--ps-cobalt)]"
-                }`}
-                style={{ width: `${usedPct}%` }}
-              />
-            </div>
           </div>
 
           {/* Cumulative Token Telemetry */}
@@ -215,17 +152,8 @@ export default function GlobalAiTokenPill() {
             </p>
           </div>
 
-          {/* Level Status & Reset Window */}
+          {/* Level Status */}
           <div className="pt-3 space-y-2">
-            <div className="flex items-center justify-between text-[10px] text-[var(--ps-ink-muted)]">
-              <span className="flex items-center gap-1">
-                <Clock size={11} />
-                <span>Daily Reset</span>
-              </span>
-              <span className="ps-mono font-semibold text-[var(--ps-ink-secondary)]">
-                00:00 (UTC+7)
-              </span>
-            </div>
             <div className="grid grid-cols-3 gap-1.5 pt-1 text-center ps-mono text-[10px]">
               <div className="p-1.5 rounded-md bg-[var(--ps-inset)] border border-[var(--ps-line)]">
                 <span className="text-[var(--ps-ink-muted)] block text-[9px] font-sans">

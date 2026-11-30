@@ -23,13 +23,20 @@ export function runStatus(run, live) {
 }
 // The rule-based keyFacts check is reported on its own; it never decides a question's result.
 export const verdictChecks = item => (item.criteria || []).filter(check => check.criterionKey !== 'keyFacts');
+// The server's case verdict is the single source of truth (it drives the run verdict, exports and Home).
+// Only a case without any server verdict falls back to deriving the result from its checks.
 export function questionResult(item) {
   const checks = verdictChecks(item);
-  if (item.verdict === 'FAILED' || checks.some(check => check.status === 'FAILED')) return 'FAILED';
-  if (['ERROR', 'INSUFFICIENT_EVIDENCE'].includes(item.verdict)) return item.verdict;
+  if (item.verdict === 'PASSED' || item.verdict === 'FAILED') return item.verdict;
+  if (item.verdict === 'ERROR' || item.verdict === 'INSUFFICIENT_EVIDENCE') return item.verdict;
+  if (item.verdict) {
+    // Any other server verdict (e.g. INCOMPLETE) is not graded; never turn it into a pass/fail here.
+    return checks.some(check => check.status === 'INSUFFICIENT_EVIDENCE') && !checks.some(check => check.status === 'ERROR') ? 'INSUFFICIENT_EVIDENCE' : 'ERROR';
+  }
+  if (checks.some(check => check.status === 'FAILED')) return 'FAILED';
   if (checks.some(check => check.status === 'ERROR')) return 'ERROR';
   if (checks.some(check => check.status === 'INSUFFICIENT_EVIDENCE')) return 'INSUFFICIENT_EVIDENCE';
-  return item.verdict === 'PASSED' ? 'PASSED' : 'ERROR';
+  return checks.length && checks.every(check => check.status === 'PASSED' || check.status === 'NOT_APPLICABLE') ? 'PASSED' : 'ERROR';
 }
 export function seconds(value) { return Number.isFinite(value) ? (value / 1000).toFixed(1) : '—'; }
 export function representativeScore(summary) {

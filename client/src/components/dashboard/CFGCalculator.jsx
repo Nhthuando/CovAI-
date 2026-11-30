@@ -1,7 +1,7 @@
 import { getJobDetailApi } from "../../services/job.service.js";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import dagre from "dagre";
+import { computeLayout, fillMissingLines, getComplexityLevel } from "./cfgLayout.js";
 import {
   X,
   Info,
@@ -72,50 +72,6 @@ function syntaxHighlight(text) {
         </span>
       );
     });
-}
-
-function computeLayout(nodes, edges) {
-  if (!nodes || nodes.length === 0)
-    return { nodes: [], edges: [], width: 400, height: 400 };
-  const g = new dagre.graphlib.Graph();
-  g.setGraph({
-    rankdir: "TB",
-    marginx: 50,
-    marginy: 50,
-    nodesep: 60,
-    ranksep: 80,
-  });
-  g.setDefaultEdgeLabel(() => ({}));
-
-  nodes.forEach((n) => {
-    // Label length heuristic for width
-    const label = n.label || n.type || n.id;
-    const width = Math.max(120, label.length * 8 + 40);
-    g.setNode(n.id, { width, height: 40 });
-  });
-
-  edges.forEach((e) => {
-    g.setEdge(e.from, e.to);
-  });
-
-  dagre.layout(g);
-
-  const graphInfo = g.graph();
-  const graphWidth = Math.max(graphInfo.width || 0, 400);
-  const graphHeight = Math.max(graphInfo.height || 0, 300);
-
-  return {
-    width: graphWidth,
-    height: graphHeight,
-    nodes: nodes.map((n) => {
-      const pos = g.node(n.id);
-      return { ...n, x: pos.x, y: pos.y, width: pos.width };
-    }),
-    edges: edges.map((e) => {
-      const edgePos = g.edge(e.from, e.to);
-      return { ...e, points: edgePos.points };
-    }),
-  };
 }
 
 const pointsToSvgPath = (points) => {
@@ -561,7 +517,7 @@ export default function CFGCalculator({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const dragOriginRef = useRef({ startX: 0, startY: 0, panX: 0, panY: 0 });
-  const canvasRef = useRef(null);
+  const [canvasEl, setCanvasEl] = useState(null);
   const [rebuilding, setRebuilding] = useState(false);
 
   // Resize state
@@ -811,9 +767,12 @@ export default function CFGCalculator({
   const graphLayout = useMemo(() => {
     if (isCallGraph) {
       // Just layout the functions side by side or vertically
+      // Unique ids (index based): function names can repeat or collide with
+      // Object.prototype members ("constructor"); the name stays in functionName.
       const nodes = fileCfgs.map((c, i) => ({
-        id: c.functionName,
+        id: `fn:${i}`,
         label: c.functionName,
+        functionName: c.functionName,
       }));
       const edges = [];
       // Create a dummy chain so dagre lays them out nicely vertically
@@ -853,7 +812,7 @@ export default function CFGCalculator({
           }
         }
 
-        return computeLayout(nodes, edges);
+        return computeLayout(fillMissingLines(nodes, edges), edges);
       } catch (e) {
         console.warn("Unable to read CFG graph:", e);
         return { nodes: [], edges: [], width: 400, height: 400 };
@@ -905,10 +864,11 @@ export default function CFGCalculator({
     };
   }, [isDragging]);
 
-  // Handle canvas mouse wheel zoom
+  // Handle canvas mouse wheel zoom. The canvas mounts only after the data has
+  // loaded, so it is tracked in state (callback ref) and the native listener is
+  // attached whenever the element appears; non-passive so the page never scrolls.
   useEffect(() => {
-    const container = canvasRef.current;
-    if (!container) return;
+    if (!canvasEl) return;
 
     const onWheel = (e) => {
       e.preventDefault();
@@ -918,9 +878,9 @@ export default function CFGCalculator({
       );
     };
 
-    container.addEventListener("wheel", onWheel, { passive: false });
-    return () => container.removeEventListener("wheel", onWheel);
-  }, []);
+    canvasEl.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvasEl.removeEventListener("wheel", onWheel);
+  }, [canvasEl]);
 
   // Handle node selection and smooth scroll to source line
   const handleNodeClick = (node) => {
@@ -1310,7 +1270,7 @@ export default function CFGCalculator({
               </div>
 
               <div
-                ref={canvasRef}
+                ref={setCanvasEl}
                 onMouseDown={handleCanvasMouseDown}
                 style={{
                   flex: 1,
@@ -1360,10 +1320,10 @@ export default function CFGCalculator({
                       {graphLayout.nodes.map((n) => (
                         <FuncNode
                           key={n.id}
-                          label={n.id}
+                          label={n.label}
                           x={n.x}
                           y={n.y}
-                          onClick={() => setSelectedFunc(n.id)}
+                          onClick={() => setSelectedFunc(n.functionName)}
                         />
                       ))}
                     </div>
@@ -1514,20 +1474,11 @@ export default function CFGCalculator({
                             {maxCc}
                           </span>
                           <span
-                            className={`w-2 h-2 rounded-full ${
-                              maxCc >= 10
-                                ? "bg-[var(--ps-rose)]"
-                                : maxCc >= 5
-                                  ? "bg-[var(--ps-amber)]"
-                                  : "bg-[var(--ps-emerald)]"
-                            }`}
-                            title={
-                              maxCc >= 10
-                                ? "High complexity"
-                                : maxCc >= 5
-                                  ? "Moderate complexity"
-                                  : "Low complexity"
-                            }
+                            className="w-2 h-2 rounded-full"
+                            style={{
+                              backgroundColor: getComplexityMeta(maxCc).color,
+                            }}
+                            title={`${getComplexityLevel(maxCc)} complexity`}
                           />
                         </div>
                       </div>

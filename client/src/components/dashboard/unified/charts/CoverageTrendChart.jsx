@@ -3,31 +3,44 @@ import { SegmentedFilter } from "../primitives/SegmentedFilter.jsx";
 import { ZonePanel } from "../primitives/ZonePanel.jsx";
 import { fmtPct } from "../../../../services/unifiedDashboard/format.js";
 
+function fmtRunDate(ts) {
+  const d = new Date(Number(ts));
+  return Number.isFinite(d.getTime()) ? ` (${d.toLocaleDateString("en-GB")})` : "";
+}
+
 export function CoverageTrendChart({
   trendData,
-  vm = null,
   loading = false,
   className = "",
 }) {
   const [viewMode, setViewMode] = useState("trend"); // 'trend' | 'before_after'
   const [activeMetric, setActiveMetric] = useState("coverage"); // 'coverage' | 'pass_rate'
-  const [hoveredPoint, setHoveredPoint] = useState(null);
+  const [hoveredIdx, setHoveredIdx] = useState(null);
+  const [hiddenSeries, setHiddenSeries] = useState(() => new Set());
 
-  const rawSeries = trendData?.series || [];
-  const series =
-    rawSeries.length > 0
-      ? rawSeries
-      : vm
-      ? [
-          {
-            runLabel: "Current",
-            unitCoverage: Number(vm.coverage?.codePct ?? 0),
-            integrationCoverage: Number(vm.coverage?.apiPct ?? 0),
-            systemCoverage: Number(vm.coverage?.flowPct ?? 0),
-            passRate: Number(vm.execution?.passRate ?? 0),
-          },
-        ]
-      : [];
+  // Only real historical points are charted; with none we show the empty state (no synthetic "Current" point).
+  const series = trendData?.series || [];
+
+  const SERIES_DEFS = {
+    coverage: [
+      { key: "unit", label: "Unit Code Coverage", color: "var(--ud-unit)", get: (d) => d.unitCoverage, width: "2.5", r: "3.5" },
+      { key: "integration", label: "API Endpoint Coverage", color: "var(--ud-integration)", get: (d) => d.integrationCoverage, width: "2", r: "3" },
+      { key: "system", label: "System Flow Coverage", color: "var(--ud-system)", get: (d) => d.systemCoverage, width: "2", r: "3" },
+    ],
+    pass_rate: [
+      { key: "pass", label: "Multi-Suite Pass Rate %", color: "var(--ud-pass)", get: (d) => d.passRate, width: "2.5", r: "3.5" },
+    ],
+  };
+  const activeDefs = SERIES_DEFS[activeMetric] || SERIES_DEFS.coverage;
+  const visibleDefs = activeDefs.filter((def) => !hiddenSeries.has(def.key));
+  const toggleSeries = (key) =>
+    setHiddenSeries((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const hoveredPt = hoveredIdx != null ? series[hoveredIdx] : null;
   const beforeAfter = trendData?.beforeAfter || {
     before: { unit: 0, integration: 0, system: 0, unitPassRate: 0, integrationPassRate: 0, systemPassRate: 0 },
     after: { unit: 0, integration: 0, system: 0, unitPassRate: 0, integrationPassRate: 0, systemPassRate: 0 },
@@ -67,11 +80,6 @@ export function CoverageTrendChart({
       .join(" ");
   };
 
-  const unitPath = makePath((d) => d.unitCoverage);
-  const intPath = makePath((d) => d.integrationCoverage);
-  const sysPath = makePath((d) => d.systemCoverage);
-  const passPath = makePath((d) => d.passRate);
-
   const makeAreaPath = (accessor) => {
     if (series.length < 2) return "";
     const line = makePath(accessor);
@@ -80,8 +88,8 @@ export function CoverageTrendChart({
     const baseY = padTop + chartH;
     return `${line} L ${lastX} ${baseY} L ${firstX} ${baseY} Z`;
   };
-  const unitAreaPath = makeAreaPath((d) => d.unitCoverage);
-  const passAreaPath = makeAreaPath((d) => d.passRate);
+  const unitAreaPath = hiddenSeries.has("unit") ? "" : makeAreaPath((d) => d.unitCoverage);
+  const passAreaPath = hiddenSeries.has("pass") ? "" : makeAreaPath((d) => d.passRate);
 
   return (
     <ZonePanel
@@ -235,181 +243,102 @@ export function CoverageTrendChart({
               })}
 
               {/* Data Lines */}
-              {activeMetric === "coverage" ? (
-                <>
-                  {/* Unit Area Tint (flat translucent) */}
-                  {unitAreaPath && (
-                    <path
-                      d={unitAreaPath}
-                      fill="var(--ud-unit)"
-                      fillOpacity="0.08"
-                    />
-                  )}
-                  {/* System (Teal) */}
-                  <path
-                    d={sysPath}
-                    fill="none"
-                    stroke="var(--ud-system)"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                  {/* Integration (Purple) */}
-                  <path
-                    d={intPath}
-                    fill="none"
-                    stroke="var(--ud-integration)"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                  {/* Unit (Blue) */}
-                  <path
-                    d={unitPath}
-                    fill="none"
-                    stroke="var(--ud-unit)"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
+              {activeMetric === "coverage" && unitAreaPath && (
+                <path d={unitAreaPath} fill="var(--ud-unit)" fillOpacity="0.08" />
+              )}
+              {activeMetric === "pass_rate" && passAreaPath && (
+                <path d={passAreaPath} fill="var(--ud-pass)" fillOpacity="0.08" />
+              )}
+              {[...visibleDefs].reverse().map((def) => (
+                <path
+                  key={def.key}
+                  d={makePath(def.get)}
+                  fill="none"
+                  stroke={def.color}
+                  strokeWidth={def.width}
+                  strokeLinecap="round"
+                />
+              ))}
 
-                  {/* Interactive Points */}
-                  {series.map((pt, i) => {
-                    const x = getX(i, series.length);
-                    const yUnit = getY(pt.unitCoverage);
-                    const yInt = getY(pt.integrationCoverage);
-                    const ySys = getY(pt.systemCoverage);
-
-                    return (
-                      <g key={i}>
-                        <circle
-                          cx={x}
-                          cy={yUnit}
-                          r="3.5"
-                          fill="var(--ud-surface)"
-                          stroke="var(--ud-unit)"
-                          strokeWidth="2"
-                          onMouseEnter={() =>
-                            setHoveredPoint({
-                              label: pt.runLabel,
-                              value: `Unit: ${fmtPct(pt.unitCoverage)}`,
-                            })
-                          }
-                          onMouseLeave={() => setHoveredPoint(null)}
-                          className="cursor-pointer"
-                        />
-                        <circle
-                          cx={x}
-                          cy={yInt}
-                          r="3"
-                          fill="var(--ud-surface)"
-                          stroke="var(--ud-integration)"
-                          strokeWidth="2"
-                          onMouseEnter={() =>
-                            setHoveredPoint({
-                              label: pt.runLabel,
-                              value: `Integration: ${fmtPct(pt.integrationCoverage)}`,
-                            })
-                          }
-                          onMouseLeave={() => setHoveredPoint(null)}
-                          className="cursor-pointer"
-                        />
-                        <circle
-                          cx={x}
-                          cy={ySys}
-                          r="3"
-                          fill="var(--ud-surface)"
-                          stroke="var(--ud-system)"
-                          strokeWidth="2"
-                          onMouseEnter={() =>
-                            setHoveredPoint({
-                              label: pt.runLabel,
-                              value: `System: ${fmtPct(pt.systemCoverage)}`,
-                            })
-                          }
-                          onMouseLeave={() => setHoveredPoint(null)}
-                          className="cursor-pointer"
-                        />
-                      </g>
-                    );
-                  })}
-                </>
-              ) : (
-                <>
-                  {/* Pass Rate Area Tint */}
-                  {passAreaPath && (
-                    <path
-                      d={passAreaPath}
-                      fill="var(--ud-pass)"
-                      fillOpacity="0.08"
-                    />
-                  )}
-                  {/* Overall Pass Rate Line (Green) */}
-                  <path
-                    d={passPath}
-                    fill="none"
-                    stroke="var(--ud-pass)"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
+              {/* Hover columns: one per run so the readout covers every visible series */}
+              {series.map((pt, i) => {
+                const x = getX(i, series.length);
+                const colW = series.length > 1 ? chartW / (series.length - 1) : chartW;
+                return (
+                  <rect
+                    key={`hover-${i}`}
+                    x={x - colW / 2}
+                    y={padTop}
+                    width={colW}
+                    height={chartH}
+                    fill={hoveredIdx === i ? "var(--ud-text-muted)" : "transparent"}
+                    fillOpacity="0.08"
+                    onMouseEnter={() => setHoveredIdx(i)}
+                    onMouseLeave={() => setHoveredIdx(null)}
                   />
-                  {series.map((pt, i) => {
-                    const x = getX(i, series.length);
-                    const y = getY(pt.passRate);
-                    return (
+                );
+              })}
+
+              {/* Interactive Points */}
+              {series.map((pt, i) => {
+                const x = getX(i, series.length);
+                return (
+                  <g key={i}>
+                    {visibleDefs.map((def) => (
                       <circle
-                        key={i}
+                        key={def.key}
                         cx={x}
-                        cy={y}
-                        r="3.5"
+                        cy={getY(def.get(pt))}
+                        r={def.r}
                         fill="var(--ud-surface)"
-                        stroke="var(--ud-pass)"
+                        stroke={def.color}
                         strokeWidth="2"
-                        onMouseEnter={() =>
-                          setHoveredPoint({
-                            label: pt.runLabel,
-                            value: `Pass Rate: ${fmtPct(pt.passRate)}`,
-                          })
-                        }
-                        onMouseLeave={() => setHoveredPoint(null)}
+                        onMouseEnter={() => setHoveredIdx(i)}
+                        onMouseLeave={() => setHoveredIdx(null)}
                         className="cursor-pointer"
                       />
-                    );
-                  })}
-                </>
-              )}
+                    ))}
+                  </g>
+                );
+              })}
             </svg>
           </div>
 
           {/* Interactive Legend & Tooltip readout */}
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs pt-1 border-t border-[var(--ud-border)]">
-            <div className="flex items-center gap-3">
-              {activeMetric === "coverage" ? (
-                <>
-                  <div className="flex items-center gap-1.5 font-sans text-xs">
-                    <span className="w-2.5 h-1 bg-[var(--ud-unit)] rounded-full" />
-                    <span className="text-[var(--ud-text-muted)]">Unit Coverage</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 font-sans text-xs">
-                    <span className="w-2.5 h-1 bg-[var(--ud-integration)] rounded-full" />
-                    <span className="text-[var(--ud-text-muted)]">
-                      Integration Coverage
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 font-sans text-xs">
-                    <span className="w-2.5 h-1 bg-[var(--ud-system)] rounded-full" />
-                    <span className="text-[var(--ud-text-muted)]">System Flow</span>
-                  </div>
-                </>
-              ) : (
-                <div className="flex items-center gap-1.5 font-sans text-xs">
-                  <span className="w-2.5 h-1 bg-[var(--ud-pass)] rounded-full" />
-                  <span className="text-[var(--ud-text-muted)]">
-                    Multi-Suite Pass Rate %
-                  </span>
-                </div>
-              )}
+            <div className="flex flex-wrap items-center gap-3" role="group" aria-label="Chart series">
+              {activeDefs.map((def) => {
+                const hidden = hiddenSeries.has(def.key);
+                return (
+                  <button
+                    key={def.key}
+                    type="button"
+                    aria-pressed={!hidden}
+                    title={hidden ? `Show ${def.label}` : `Hide ${def.label}`}
+                    onClick={() => toggleSeries(def.key)}
+                    className={`flex items-center gap-1.5 font-sans text-xs rounded-md px-1.5 py-0.5 transition-colors duration-150 hover:bg-[var(--ud-surface-2)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--ud-text-muted)] ${
+                      hidden ? "opacity-40 line-through" : ""
+                    }`}
+                  >
+                    <span className="w-2.5 h-1 rounded-full" style={{ backgroundColor: def.color }} />
+                    <span className="text-[var(--ud-text-muted)]">{def.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Hovered point value readout */}
-            <div className="font-mono text-xs text-[var(--ud-text)] font-semibold h-4">
-              {hoveredPoint ? `${hoveredPoint.label}: ${hoveredPoint.value}` : ""}
+            {/* Hovered run readout: every visible series */}
+            <div
+              className="font-mono text-xs text-[var(--ud-text)] font-semibold min-h-4 tabular-nums"
+              aria-live="polite"
+            >
+              {hoveredPt
+                ? `${hoveredPt.runLabel}${fmtRunDate(hoveredPt.timestamp)} | ${
+                    visibleDefs.length
+                      ? visibleDefs.map((def) => `${def.label}: ${fmtPct(def.get(hoveredPt))}`).join(" | ")
+                      : "No visible series"
+                  }`
+                : ""}
             </div>
           </div>
         </div>
