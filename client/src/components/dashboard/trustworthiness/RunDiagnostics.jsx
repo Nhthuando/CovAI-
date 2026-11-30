@@ -9,7 +9,7 @@ import ReviewForm from './ReviewForm';
 import AnswerText from './AnswerText';
 import { numberText } from './evaluationTheme';
 import { CRITERION_LABELS, criterionLabel } from './criterionLabels';
-import { questionGroup, questionResult } from './reportHelpers';
+import { questionGroup, questionResult, verdictChecks } from './reportHelpers';
 import { ResultCell, ResultChip } from './reportUi';
 import { GroupIcon } from './questionUi';
 
@@ -89,7 +89,9 @@ export default function RunDiagnostics({ run, api, act, busy }) {
                   {columns.map(key => (
                     <td key={key} className="px-1.5 py-2.5"><ResultCell value={byKey[key] || 'NOT_APPLICABLE'} label={criterionLabel(key)} /></td>
                   ))}
-                  <td className="px-3 py-2.5"><ResultChip value={result} /></td>
+                  <td className="px-3 py-2.5">
+                    <span title={result === 'PASSED' && verdictChecks(item).some(check => check.status === 'FAILED') ? 'Passed overall; some checks failed' : undefined}><ResultChip value={result} /></span>
+                  </td>
                   <td className="pr-4 text-[var(--color-text-muted)]"><ChevronRight className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" /></td>
                 </tr>
               );

@@ -2567,6 +2567,8 @@ export default function GitWorkspace({
                     branches={branchesData.local || []}
                     canRemoteWrite={perms.canRemoteWrite}
                     disabledReason={perms.disabledReason("remote")}
+                    canAi={perms.canAi}
+                    canWriteFiles={access.can("files.write")}
                     onLog={appendLog}
                     onNotice={showNotice}
                   />

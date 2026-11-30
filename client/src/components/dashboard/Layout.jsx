@@ -26,6 +26,7 @@ import { buildWorkspaceUrl } from "../../services/unifiedDashboard/workspaceNavi
 import SettingsSidebar from "./settings/SettingsSidebar";
 import ProjectMembersSettings from "./settings/ProjectMembersSettings";
 import ProjectGeneralSettings from "./settings/ProjectGeneralSettings";
+import WebhookSettings from "./settings/WebhookSettings";
 import { shouldShowTopbarLifecycleBadge } from "./settings/lifecycleSettings.utils";
 import {
   applyProjectPatchToPortfolioCache,
@@ -278,6 +279,7 @@ function LayoutInner() {
     "billing",
     "project-general",
     "members",
+    "webhook",
   ];
   const selectedSetting = searchParams.get("setting");
   const activeSetting = allowedSettings.includes(selectedSetting)
@@ -2032,6 +2034,9 @@ function LayoutInner() {
                     );
                   }}
                 />
+              )}
+              {activeSetting === "webhook" && project?.id && (
+                <WebhookSettings key={project.id} projectId={project.id} />
               )}
               {activeSetting === "members" && project?.id && (
                 <ProjectMembersSettings

@@ -215,6 +215,8 @@ app.use("/api/portfolio", portfolioRoute);
 app.use("/api/settings/ai-quotas", aiQuotaSettingsRoute);
 app.use("/api/reports", reportRoute);
 app.use("/webhook", webhookRoute);
+// Same router under /api so the client (same-origin /api proxy) can manage webhooks
+app.use("/api/webhook", webhookRoute);
 
 // Centralized API Error Handler
 app.use((err, req, res, next) => {

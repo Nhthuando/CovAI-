@@ -68,7 +68,7 @@ export default function SnapshotVcsWorkspace({
   const [captureLabel, setCaptureLabel] = useState("");
   const [captureMessage, setCaptureMessage] = useState("");
   const [captureTag, setCaptureTag] = useState("");
-  const [showExtraFields, setShowExtraFields] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
 
   // Selected Diff
@@ -440,12 +440,11 @@ export default function SnapshotVcsWorkspace({
         setCaptureLabel(data.label || "");
         if (data.message) {
           setCaptureMessage(data.message);
-          setShowExtraFields(true);
         }
         if (data.suggestedTag) {
           setCaptureTag(data.suggestedTag);
-          setShowExtraFields(true);
         }
+        setCaptureOpen(true);
       }
     } catch (err) {
       showNotice("error", err?.message || "Failed to generate AI summary");
@@ -456,7 +455,11 @@ export default function SnapshotVcsWorkspace({
 
   const handleCapture = async (e) => {
     e?.preventDefault?.();
-    if (!captureLabel.trim() || busyAction) return;
+    if (busyAction) return;
+    if (!captureLabel.trim()) {
+      showNotice("error", "Enter a checkpoint label to capture.");
+      return;
+    }
     const totalDirty =
       (status?.staged?.length || 0) + (status?.unstaged?.length || 0);
     if (totalDirty === 0) {
@@ -480,6 +483,7 @@ export default function SnapshotVcsWorkspace({
       },
     );
     if (res) {
+      setCaptureOpen(false);
       setCaptureLabel("");
       setCaptureMessage("");
       setCaptureTag("");
@@ -756,14 +760,11 @@ export default function SnapshotVcsWorkspace({
       <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-12 gap-3.5 overflow-y-auto xl:overflow-hidden">
         {/* LEFT PANE: Capture Box & Working Tree Changes */}
         <div className="xl:col-span-4 flex flex-col min-h-0 xl:overflow-y-auto custom-scrollbar gap-2.5 xl:pr-0.5">
-          <form
-            onSubmit={handleCapture}
-            className="p-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] space-y-2 shrink-0"
-          >
+          <div className="p-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] space-y-2 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] flex items-center gap-1.5">
                 <BookmarkPlus size={13} className="text-[var(--color-primary)]" />
-                Capture Checkpoint
+                Checkpoints
               </span>
               <button
                 type="button"
@@ -785,54 +786,7 @@ export default function SnapshotVcsWorkspace({
               </button>
             </div>
 
-            <input
-              type="text"
-              value={captureLabel}
-              onChange={(e) => setCaptureLabel(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  void handleCapture();
-                }
-              }}
-              disabled={!perms.canLocalWrite}
-              placeholder={
-                perms.canLocalWrite
-                  ? "Checkpoint label (Ctrl+Enter to capture)"
-                  : perms.disabledReason("local")
-              }
-              className="w-full h-9 px-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] focus:border-[var(--color-primary)] outline-none text-xs font-medium text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] disabled:opacity-50"
-            />
-
-            {showExtraFields && (
-              <div className="space-y-2">
-                <textarea
-                  value={captureMessage}
-                  onChange={(e) => setCaptureMessage(e.target.value)}
-                  disabled={!perms.canLocalWrite}
-                  placeholder="Detailed checkpoint notes (optional)"
-                  rows={2}
-                  className="w-full p-2 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] focus:border-[var(--color-primary)] outline-none text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] resize-y"
-                />
-                <input
-                  type="text"
-                  value={captureTag}
-                  onChange={(e) => setCaptureTag(e.target.value)}
-                  disabled={!perms.canLocalWrite}
-                  placeholder="Optional milestone tag (e.g. v1.2.0)"
-                  className="w-full h-8 px-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] font-mono text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] outline-none"
-                />
-              </div>
-            )}
-
-            <div className="flex items-center justify-between text-[11px]">
-              <button
-                type="button"
-                onClick={() => setShowExtraFields((v) => !v)}
-                className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
-              >
-                {showExtraFields ? "Hide notes & tag" : "+ Notes & tag"}
-              </button>
+            <div className="flex items-center justify-end text-[11px]">
               <span className="font-mono tabular-nums text-[var(--color-text-muted)]">
                 {stagedCount > 0
                   ? `${stagedCount} staged`
@@ -841,25 +795,19 @@ export default function SnapshotVcsWorkspace({
             </div>
 
             <Button
-              type="submit"
+              type="button"
               variant="primary"
               size="md"
               icon={BookmarkPlus}
               loading={busyAction === "capture checkpoint"}
-              disabled={
-                !perms.canLocalWrite ||
-                !captureLabel.trim() ||
-                totalChanges === 0 ||
-                Boolean(busyAction)
-              }
+              disabled={!perms.canLocalWrite || Boolean(busyAction)}
               title={!perms.canLocalWrite ? perms.disabledReason("local") : ""}
+              onClick={() => setCaptureOpen(true)}
               className="w-full"
             >
-              {stagedCount > 0
-                ? `Capture Staged (${stagedCount})`
-                : `Stage All & Capture (${totalChanges})`}
+              {busyAction === "capture checkpoint" ? "Capturing..." : "Capture Checkpoint"}
             </Button>
-          </form>
+          </div>
 
           <VcsChangesTree
             mode="snapshot"
@@ -1135,7 +1083,7 @@ export default function SnapshotVcsWorkspace({
                         ZIP
                       </Button>
 
-                      {!selectedCheckpoint.isCurrent && (
+                      {(!selectedCheckpoint.isCurrent || totalChanges > 0) && (
                         <Button
                           size="sm"
                           variant="primary"
@@ -1144,14 +1092,14 @@ export default function SnapshotVcsWorkspace({
                           title={
                             !perms.canRestoreAndAdmin
                               ? perms.disabledReason("restore")
-                              : "Rollback entire workspace to this checkpoint"
+                              : "Revert workspace code to this checkpoint"
                           }
                           onClick={() => {
                             setRollbackAutoBackup(true);
                             setPendingRollback(selectedCheckpoint);
                           }}
                         >
-                          Full Rollback
+                          Rollback to this
                         </Button>
                       )}
 
@@ -1798,6 +1746,57 @@ export default function SnapshotVcsWorkspace({
         variant="danger"
       />
 
+      {/* Capture Checkpoint Dialog */}
+      <ConfirmDialog
+        isOpen={captureOpen}
+        onClose={() => setCaptureOpen(false)}
+        onConfirm={() => void handleCapture()}
+        title="Capture Checkpoint"
+        message={
+          stagedCount > 0
+            ? `${stagedCount} staged file(s) will be saved as a new checkpoint.`
+            : `All ${totalChanges} changed file(s) will be staged and saved as a new checkpoint.`
+        }
+        confirmText={busyAction === "capture checkpoint" ? "Capturing..." : "Capture Checkpoint"}
+        variant="primary"
+        icon={BookmarkPlus}
+        loading={busyAction === "capture checkpoint"}
+      >
+        <div className="space-y-2">
+          <input
+            type="text"
+            autoFocus
+            aria-label="Checkpoint label"
+            value={captureLabel}
+            onChange={(e) => setCaptureLabel(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void handleCapture();
+              }
+            }}
+            placeholder="e.g. Before refactoring auth service"
+            className="w-full h-9 px-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] focus:border-[var(--color-primary)] outline-none text-xs font-medium text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]"
+          />
+          <textarea
+            aria-label="Checkpoint note"
+            value={captureMessage}
+            onChange={(e) => setCaptureMessage(e.target.value)}
+            placeholder="Detailed checkpoint notes (optional)"
+            rows={2}
+            className="w-full p-2 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] focus:border-[var(--color-primary)] outline-none text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] resize-y"
+          />
+          <input
+            type="text"
+            aria-label="Milestone tag"
+            value={captureTag}
+            onChange={(e) => setCaptureTag(e.target.value)}
+            placeholder="Optional milestone tag (e.g. v1.2.0)"
+            className="w-full h-8 px-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] font-mono text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] outline-none"
+          />
+        </div>
+      </ConfirmDialog>
+
       {/* Full Rollback Confirmation */}
       <ConfirmDialog
         isOpen={Boolean(pendingRollback)}
@@ -1822,10 +1821,10 @@ export default function SnapshotVcsWorkspace({
           setDiffData(null);
           await Promise.all([loadCheckpoints(), loadBranches()]);
         }}
-        title={`Rollback Workspace to #v${pendingRollback?.versionNumber || 1}?`}
-        message={`All files in the live workspace will revert to "${pendingRollback?.label || "Checkpoint"}".`}
-        confirmText="Confirm Full Rollback"
-        variant="warning"
+        title="Rollback Workspace to Snapshot?"
+        message={`Your current uncommitted changes will be replaced with the code of checkpoint "${pendingRollback?.label || "Checkpoint"}" (#v${pendingRollback?.versionNumber || 1}).`}
+        confirmText="Rollback Code"
+        variant="danger"
         loading={busyAction.startsWith("rollback")}
       >
         <label className="inline-flex items-center gap-2 text-xs text-[var(--color-text-secondary)] cursor-pointer">

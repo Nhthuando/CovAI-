@@ -84,6 +84,7 @@ import SourceCodeViewerModal from "./integration/SourceCodeViewerModal.jsx";
 import IntegrationSimulationStudioModal from "./integration/IntegrationSimulationStudioModal.jsx";
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
 import { TEST_UI, calmProgressFillClass } from "./shared/testingUiTokens.js";
+import { useGlobalJobIndicator } from "../../hooks/useGlobalJobIndicator.js";
 import {
   getEndpointCaseCoverage,
   getEpIdentityKey,
@@ -917,6 +918,15 @@ export default function IntegrationWorkspace({
     },
     [activeJobId, isCancelling, load],
   );
+
+  // Show the running integration coverage job in the global process indicator.
+  useGlobalJobIndicator({
+    projectId,
+    snapshotId,
+    type: "integration",
+    jobId: activeJobId,
+    jobKind: activeJobType === "EXECUTE" ? "RUN" : null,
+  });
 
   const { logs: activeLogs, logsEndRef } = useLiveJobLogs(
     activeJobId,
@@ -3235,6 +3245,7 @@ export default function IntegrationWorkspace({
                   projectAccess.can("ai.use") ? handleAIFixScenario : null
                 }
                 onOpenSourceFile={onOpenFile}
+                onOpenArchitecture={onOpenArchitecture}
                 onSimulateEndpoint={(ep) =>
                   setSimulationModalState({
                     isOpen: true,

@@ -838,6 +838,24 @@ export const listPullRequests = async (req, res) => {
   }
 };
 
+export const getPullRequestRemediationPreview = async (req, res) => {
+  try {
+    const { projectId } = parseInput(gitProjectOnlySchema, req.query);
+    const number = Number.parseInt(req.params.number, 10);
+    if (!Number.isInteger(number) || number < 1) {
+      return res.status(400).json({ success: false, message: "Invalid Pull Request number" });
+    }
+    const data = await GitService.getPullRequestRemediationPreview(
+      projectId,
+      req.user?.id,
+      number,
+    );
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return handleError(res, error, "Failed to build remediation preview");
+  }
+};
+
 export const createPullRequest = async (req, res) => {
   try {
     const input = parseInput(gitCreatePrSchema, req.body);

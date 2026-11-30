@@ -135,7 +135,8 @@ export const NotificationCenter = ({
         setUnreadCount(result.meta?.unreadCount ?? 0);
         setHasMore(pageNum < (result.meta?.pagination?.totalPages ?? 0));
       } catch (err) {
-        setError(err.response?.data?.message || "Failed to load notifications");
+        console.error("[NotificationCenter] Failed to load notifications:", err);
+        setError("Failed to load notifications");
       } finally {
         setLoading(false);
         isFetchingRef.current = false;
@@ -278,7 +279,7 @@ export const NotificationCenter = ({
         <Bell size={size} />
         {unreadCount > 0 && (
           <span className="absolute -top-1 -right-1 bg-[var(--color-text)] text-[var(--color-bg)] rounded-full min-w-[15px] h-[15px] px-1 text-[9px] font-mono font-semibold tabular-nums flex items-center justify-center pointer-events-none ring-2 ring-[var(--color-bg)]">
-            {unreadCount > 99 ? "99+" : unreadCount}
+            {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
       </button>
@@ -319,7 +320,7 @@ export const NotificationCenter = ({
                     disabled={unreadCount === 0}
                     className="text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] disabled:text-[var(--color-text-muted)] disabled:opacity-45 disabled:pointer-events-none transition-colors cursor-pointer"
                   >
-                    Mark all read
+                    Mark all as read
                   </button>
                 </div>
               </div>
@@ -359,11 +360,15 @@ export const NotificationCenter = ({
 
             {/* List */}
             <div className="max-h-[360px] overflow-y-auto divide-y divide-[var(--color-border)] custom-scrollbar bg-[var(--color-surface)]">
-              {error ? (
-                <div className="m-3 p-3 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-xs text-rose-400/90 text-center">
+              {error && (
+                <div
+                  role="alert"
+                  className="m-3 p-3 rounded-md border border-rose-500/25 bg-rose-500/10 text-xs text-rose-400 text-center"
+                >
                   {error}
                 </div>
-              ) : loading && notifications.length === 0 ? (
+              )}
+              {loading && notifications.length === 0 ? (
                 <div className="p-3.5 space-y-3">
                   {[0, 1, 2].map((idx) => (
                     <div key={idx} className="flex items-start gap-2.5 animate-pulse">
@@ -376,6 +381,7 @@ export const NotificationCenter = ({
                   ))}
                 </div>
               ) : visibleNotifications.length === 0 ? (
+                error ? null : (
                 <div className="py-10 px-6 text-center flex flex-col items-center gap-1.5">
                   <BellOff size={16} className="text-[var(--color-text-muted)] mb-1" />
                   <div className="text-xs font-medium text-[var(--color-text-secondary)]">
@@ -387,6 +393,7 @@ export const NotificationCenter = ({
                       : "Updates from test runs and analysis will show here."}
                   </p>
                 </div>
+                )
               ) : (
                 <div>
                   {visibleNotifications.map((notification) => {
@@ -450,13 +457,14 @@ export const NotificationCenter = ({
                 </div>
               )}
 
-              {!loading && hasMore && notifications.length > 0 && activeFilter === "all" && (
+              {hasMore && notifications.length > 0 && activeFilter === "all" && (
                 <button
                   type="button"
                   onClick={handleLoadMore}
-                  className="w-full py-2.5 text-center text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)]/60 border-t border-[var(--color-border)] transition-colors cursor-pointer"
+                  disabled={loading}
+                  className="w-full py-2.5 text-center text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)]/60 border-t border-[var(--color-border)] transition-colors cursor-pointer disabled:cursor-default disabled:opacity-60"
                 >
-                  Load more
+                  {loading ? "Loading..." : "Load more"}
                 </button>
               )}
             </div>

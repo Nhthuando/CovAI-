@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useRef } from "react";
+import { createContext, useContext, useState, useCallback, useRef, useEffect } from "react";
 import { AnimatePresence } from "framer-motion";
 import Toast from "./Toast.jsx";
 
@@ -22,7 +22,7 @@ export function ToastProvider({ children }) {
   const showToast = useCallback(
     ({ type = "info", title, message, duration = 4500 }) => {
       const id = ++toastIdCounter;
-      const toast = { id, type, title, message };
+      const toast = { id, type, title, message, duration };
 
       setToasts((prev) => {
         // Keep max 5 toasts
@@ -40,6 +40,18 @@ export function ToastProvider({ children }) {
     [removeToast]
   );
 
+  // Single bottom-right stack: also render toasts requested through the window "showToast" event
+  // (dispatched by NotificationCenter / NotificationProvider) so no second container overlaps this one.
+  useEffect(() => {
+    if (parentCtx) return undefined;
+    const handleShowToast = (event) => {
+      const { title, message, type, duration } = event.detail || {};
+      showToast({ title, message, type, duration });
+    };
+    window.addEventListener("showToast", handleShowToast);
+    return () => window.removeEventListener("showToast", handleShowToast);
+  }, [parentCtx, showToast]);
+
   // If already inside a global ToastProvider, pass children through without mounting a duplicate fixed container
   if (parentCtx) {
     return children;
@@ -49,20 +61,20 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={{ showToast, addToast: showToast, removeToast }}>
       {children}
 
-      {/* Toast Container — fixed top-right */}
+      {/* Toast Container — fixed bottom-right, 10px gap, click-through */}
       <div
         style={{
           position: "fixed",
-          top: 16,
-          right: 16,
+          bottom: 48,
+          right: 24,
           zIndex: 9999,
           display: "flex",
           flexDirection: "column",
           alignItems: "flex-end",
-          gap: 8,
+          gap: 10,
           pointerEvents: "none",
           maxWidth: 380,
-          width: "calc(100vw - 32px)",
+          width: "calc(100vw - 48px)",
         }}
       >
         <AnimatePresence mode="popLayout">

@@ -27,6 +27,7 @@ import {
   getFileAtRef,
   getFileDiff,
   getFileDiffPair,
+  getPullRequestRemediationPreview,
   getStashDiff,
   getStatus,
   handleGitCommand,
@@ -145,6 +146,7 @@ router.delete("/tags/:name", deleteTag);
 // GitHub Platform Integration (PRs & CI Checks)
 router.get("/github/pulls", gitRemoteLimiter, listPullRequests);
 router.post("/github/pulls", gitRemoteLimiter, createPullRequest);
+router.get("/github/pulls/:number/remediation-preview", aiLimiter, getPullRequestRemediationPreview);
 router.get("/github/checks", gitRemoteLimiter, getCommitChecks);
 
 // Restricted Read-only Diagnostic Command Runner

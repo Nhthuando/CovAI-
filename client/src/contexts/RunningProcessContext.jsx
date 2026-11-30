@@ -217,7 +217,12 @@ export function RunningProcessProvider({ children, sessionUserId }) {
         const prog = typeof job.progress === "number" ? job.progress : undefined;
         let stepDescription = processes.analysis.step;
 
-        if (prog !== undefined) {
+        if (prog !== undefined && processes.analysis.type === "integration") {
+          if (prog <= 25) stepDescription = "Preparing Supertest integration test suite...";
+          else if (prog <= 70) stepDescription = "Executing HTTP route endpoints & assertions...";
+          else if (prog < 100) stepDescription = "Calculating API integration coverage metrics...";
+          else stepDescription = "Integration test execution completed!";
+        } else if (prog !== undefined) {
           if (prog <= 20) stepDescription = "Preparing dependencies & isolated mock environment...";
           else if (prog <= 45) stepDescription = "Running Jest unit test suites & generating coverage...";
           else if (prog <= 65) stepDescription = "Running Vitest unit test suites & generating coverage...";
@@ -244,7 +249,12 @@ export function RunningProcessProvider({ children, sessionUserId }) {
             invalidateCoverageQueries(snapshotId);
           }
           return;
-        } else if (["FAILED", "CANCELED"].includes(job.status)) {
+        } else if (job.status === "CANCELED") {
+          // A user-canceled job is not an error: drop the card silently.
+          dismissProcess("analysis");
+          return;
+        }
+        if (["FAILED", "CANCELED"].includes(job.status)) {
           pollingRef.current = null;
           setProcesses((prev) => ({
             ...prev,
@@ -289,7 +299,7 @@ export function RunningProcessProvider({ children, sessionUserId }) {
         pollingRef.current = null;
       }
     };
-  }, [processes.analysis.isRunning, processes.analysis.jobId, processes.analysis.snapshotId, scheduleAutoDismiss]);
+  }, [processes.analysis.isRunning, processes.analysis.jobId, processes.analysis.snapshotId, scheduleAutoDismiss, dismissProcess]);
 
   // Background poller for queued UNIT_TEST_SUGGEST job (survives project switches)
   useEffect(() => {
@@ -344,6 +354,11 @@ export function RunningProcessProvider({ children, sessionUserId }) {
           scheduleAutoDismiss("suggestion", 3500);
           return;
         }
+        if (job.status === "CANCELED") {
+          // A user-canceled job is not an error: drop the card silently.
+          dismissProcess("suggestion");
+          return;
+        }
         if (["FAILED", "CANCELED"].includes(job.status)) {
           setProcesses((prev) => ({
             ...prev,
@@ -368,7 +383,7 @@ export function RunningProcessProvider({ children, sessionUserId }) {
       isDisposed = true;
       if (timer) clearTimeout(timer);
     };
-  }, [processes.suggestion.isGenerating, processes.suggestion.jobId, processes.suggestion.snapshotId, scheduleAutoDismiss]);
+  }, [processes.suggestion.isGenerating, processes.suggestion.jobId, processes.suggestion.snapshotId, scheduleAutoDismiss, dismissProcess]);
 
   // Background poller for queued UNIT_TEST_APPLY job (survives project switches)
   useEffect(() => {
@@ -412,6 +427,11 @@ export function RunningProcessProvider({ children, sessionUserId }) {
           if (snapshotId) invalidateCoverageQueries(snapshotId);
           return;
         }
+        if (job.status === "CANCELED") {
+          // A user-canceled job is not an error: drop the card silently.
+          dismissProcess("bulkApply");
+          return;
+        }
         if (["FAILED", "CANCELED"].includes(job.status)) {
           setProcesses((prev) => ({
             ...prev,
@@ -438,7 +458,7 @@ export function RunningProcessProvider({ children, sessionUserId }) {
       isDisposed = true;
       if (timer) clearTimeout(timer);
     };
-  }, [processes.bulkApply.isApplying, processes.bulkApply.jobId, processes.bulkApply.snapshotId, scheduleAutoDismiss]);
+  }, [processes.bulkApply.isApplying, processes.bulkApply.jobId, processes.bulkApply.snapshotId, scheduleAutoDismiss, dismissProcess]);
 
   // Methods for Analysis Process
   const startAnalysis = useCallback(({ snapshotId, projectId, type = "unit", jobId = null, progress = null }) => {

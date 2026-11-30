@@ -10,7 +10,7 @@ export const ToastContainer = ({ toasts, setToasts }) => {
   };
 
   return (
-    <div className="fixed bottom-12 right-6 z-[9999] flex flex-col-reverse gap-2.5 pointer-events-none max-w-[400px] w-[calc(100vw-2rem)]">
+    <div className="fixed bottom-12 right-6 z-[9999] flex flex-col items-end gap-2.5 pointer-events-none max-w-[400px] w-[calc(100vw-2rem)]">
       <AnimatePresence mode="popLayout">
         {toasts.map((toast) => (
           <Toast
