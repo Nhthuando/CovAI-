@@ -1,14 +1,21 @@
-import { AI_MODELS, GEMINI_MODEL_IDS, normalizeModelId } from '../../../shared/aiModels.js';
-import { geminiQuotaError } from '../utils/geminiQuota.js';
-import { ServiceError } from '../utils/serviceError.js';
+import {
+  AI_MODELS,
+  GEMINI_MODEL_IDS,
+  normalizeModelId,
+} from "../../../shared/aiModels.js";
+import { geminiQuotaError } from "../utils/geminiQuota.js";
+import { ServiceError } from "../utils/serviceError.js";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import dotenv from "dotenv";
-import { runGeminiRequest, isDailyQuotaError } from './geminiRequestPolicy.service.js';
-import { currentAiJobBudget } from './aiJobBudget.service.js';
-import { isCollaborationLocalTest } from '../config/collaborationLocal.js';
-import { geminiConfiguration } from './geminiRouting.service.js';
-import { buildAgentInstruction } from '../agents/registry.js';
-import { chatThinkingConfig } from './chatResponsePolicy.service.js';
+import {
+  runGeminiRequest,
+  isDailyQuotaError,
+} from "./geminiRequestPolicy.service.js";
+import { currentAiJobBudget } from "./aiJobBudget.service.js";
+import { isCollaborationLocalTest } from "../config/collaborationLocal.js";
+import { geminiConfiguration } from "./geminiRouting.service.js";
+import { buildAgentInstruction } from "../agents/registry.js";
+import { chatThinkingConfig } from "./chatResponsePolicy.service.js";
 import {
   withGeminiChannel,
   getCurrentGeminiChannel,
@@ -25,19 +32,41 @@ import {
   notifyAiBusy,
   selectHealthyPoolSlots,
 } from "./geminiPool.service.js";
+import {
+  getOpenAiBaseUrl,
+  getOpenAiPoolKeys,
+  getOpenAiPoolModels,
+  invokeOpenAiModel,
+  isOpenAiFailoverEligibleError,
+  isOpenAiPrimaryActive,
+  markOpenAiSlotFailed,
+  notifyOpenAiFailover,
+  selectHealthyOpenAiSlots,
+} from "./openaiPool.service.js";
 
 export { withGeminiChannel, getCurrentGeminiChannel };
 
-dotenv.config();
+if (process.env.NODE_ENV !== "test" && !process.env.JEST_WORKER_ID) {
+  dotenv.config();
+}
 
 // Task-to-Environment-Variable mapping for independent quota separation
 export const TASK_KEY_MAP = {
   unit: ["GEMINI_KEY_UNIT_TEST", "GEMINI_UNIT_TEST_API_KEY"],
   "unit-test": ["GEMINI_KEY_UNIT_TEST", "GEMINI_UNIT_TEST_API_KEY"],
   unit_test: ["GEMINI_KEY_UNIT_TEST", "GEMINI_UNIT_TEST_API_KEY"],
-  integration: ["GEMINI_KEY_INTEGRATION_TEST", "GEMINI_INTEGRATION_TEST_API_KEY"],
-  "integration-test": ["GEMINI_KEY_INTEGRATION_TEST", "GEMINI_INTEGRATION_TEST_API_KEY"],
-  integration_test: ["GEMINI_KEY_INTEGRATION_TEST", "GEMINI_INTEGRATION_TEST_API_KEY"],
+  integration: [
+    "GEMINI_KEY_INTEGRATION_TEST",
+    "GEMINI_INTEGRATION_TEST_API_KEY",
+  ],
+  "integration-test": [
+    "GEMINI_KEY_INTEGRATION_TEST",
+    "GEMINI_INTEGRATION_TEST_API_KEY",
+  ],
+  integration_test: [
+    "GEMINI_KEY_INTEGRATION_TEST",
+    "GEMINI_INTEGRATION_TEST_API_KEY",
+  ],
   supertest: ["GEMINI_KEY_INTEGRATION_TEST", "GEMINI_INTEGRATION_TEST_API_KEY"],
   e2e: ["GEMINI_KEY_E2E_TEST", "GEMINI_SYSTEM_TEST_API_KEY"],
   "e2e-test": ["GEMINI_KEY_E2E_TEST", "GEMINI_SYSTEM_TEST_API_KEY"],
@@ -54,33 +83,59 @@ export const TASK_KEY_MAP = {
  * Validates availability of task-specific environment keys on service startup.
  */
 export function validateGeminiKeys() {
+  if (isOpenAiPrimaryActive()) {
+    const oaiKeys = getOpenAiPoolKeys();
+    const oaiModels = getOpenAiPoolModels();
+    console.log(
+      `[AI Provider] Primary OpenAI pool active (${oaiKeys.length} key(s) x ${oaiModels.length} model(s): ${oaiModels.join(", ")}).`,
+    );
+  }
   if (hasGeminiPoolKeys()) {
     const keys = getGeminiPoolKeys();
     const models = getGeminiPoolModels();
-    console.log(`[Gemini API] Shared pool active (${keys.length} key(s) x ${models.length} model(s): ${models.join(', ')}).`);
+    console.log(
+      `[Gemini API] Shared pool active (${keys.length} key(s) x ${models.length} model(s): ${models.join(", ")}).`,
+    );
     return;
   }
+  if (isOpenAiPrimaryActive()) return;
   const REQUIRED = [
-    { label: "GEMINI_KEY_UNIT_TEST", vars: ["GEMINI_KEY_UNIT_TEST", "GEMINI_UNIT_TEST_API_KEY"] },
-    { label: "GEMINI_KEY_INTEGRATION_TEST", vars: ["GEMINI_KEY_INTEGRATION_TEST", "GEMINI_INTEGRATION_TEST_API_KEY"] },
-    { label: "GEMINI_KEY_E2E_TEST", vars: ["GEMINI_KEY_E2E_TEST", "GEMINI_SYSTEM_TEST_API_KEY"] },
-    { label: "GEMINI_KEY_CHATBOX", vars: ["GEMINI_KEY_CHATBOX", "GEMINI_CHATBOX_API_KEY", "GEMINI_API_KEY"] },
+    {
+      label: "GEMINI_KEY_UNIT_TEST",
+      vars: ["GEMINI_KEY_UNIT_TEST", "GEMINI_UNIT_TEST_API_KEY"],
+    },
+    {
+      label: "GEMINI_KEY_INTEGRATION_TEST",
+      vars: ["GEMINI_KEY_INTEGRATION_TEST", "GEMINI_INTEGRATION_TEST_API_KEY"],
+    },
+    {
+      label: "GEMINI_KEY_E2E_TEST",
+      vars: ["GEMINI_KEY_E2E_TEST", "GEMINI_SYSTEM_TEST_API_KEY"],
+    },
+    {
+      label: "GEMINI_KEY_CHATBOX",
+      vars: ["GEMINI_KEY_CHATBOX", "GEMINI_CHATBOX_API_KEY", "GEMINI_API_KEY"],
+    },
   ];
   for (const req of REQUIRED) {
-    const hasKey = req.vars.some(v => Boolean(process.env[v]?.trim()));
+    const hasKey = req.vars.some((v) => Boolean(process.env[v]?.trim()));
     if (!hasKey) {
       console.warn(
-        `[Gemini API] WARNING: Dedicated environment variable ${req.label} is not defined. Falling back to GEMINI_API_KEY.`
+        `[Gemini API] WARNING: Dedicated environment variable ${req.label} is not defined. Falling back to GEMINI_API_KEY.`,
       );
     }
   }
-  if (!process.env.GEMINI_API_KEY && !process.env.GEMINI_KEY_INTEGRATION_TEST && !process.env.GEMINI_INTEGRATION_TEST_API_KEY) {
+  if (
+    !process.env.GEMINI_API_KEY &&
+    !process.env.GEMINI_KEY_INTEGRATION_TEST &&
+    !process.env.GEMINI_INTEGRATION_TEST_API_KEY
+  ) {
     console.warn(
       "[Gemini API] CRITICAL: Neither GEMINI_KEY_INTEGRATION_TEST nor GEMINI_API_KEY is configured in environment.",
     );
   }
 }
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== "test") {
   validateGeminiKeys();
 }
 
@@ -93,7 +148,10 @@ if (process.env.NODE_ENV !== 'test') {
  */
 export function getGeminiApiKey(taskType = "integration") {
   const normalizedTask = String(taskType || "integration").toLowerCase();
-  const envVars = TASK_KEY_MAP[normalizedTask] || ["GEMINI_KEY_INTEGRATION_TEST", "GEMINI_INTEGRATION_TEST_API_KEY"];
+  const envVars = TASK_KEY_MAP[normalizedTask] || [
+    "GEMINI_KEY_INTEGRATION_TEST",
+    "GEMINI_INTEGRATION_TEST_API_KEY",
+  ];
   const list = Array.isArray(envVars) ? envVars : [envVars];
   for (const v of list) {
     if (process.env[v]?.trim()) return process.env[v].trim();
@@ -139,8 +197,11 @@ const OVERLOADED_MODEL_COOLDOWN_MS = 60_000;
 
 function sleepAbortable(ms, signals = []) {
   const activeSignals = (signals || []).filter(Boolean);
-  if (activeSignals.some(s => s.aborted)) {
-    return Promise.reject(activeSignals.find(s => s.aborted)?.reason || new Error('AI request canceled'));
+  if (activeSignals.some((s) => s.aborted)) {
+    return Promise.reject(
+      activeSignals.find((s) => s.aborted)?.reason ||
+        new Error("AI request canceled"),
+    );
   }
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -150,23 +211,28 @@ function sleepAbortable(ms, signals = []) {
     const onAbort = () => {
       clearTimeout(timer);
       cleanup();
-      reject(activeSignals.find(s => s.aborted)?.reason || new Error('AI request canceled'));
+      reject(
+        activeSignals.find((s) => s.aborted)?.reason ||
+          new Error("AI request canceled"),
+      );
     };
     const cleanup = () => {
-      for (const sig of activeSignals) sig.removeEventListener('abort', onAbort);
+      for (const sig of activeSignals)
+        sig.removeEventListener("abort", onAbort);
     };
-    for (const sig of activeSignals) sig.addEventListener('abort', onAbort, { once: true });
+    for (const sig of activeSignals)
+      sig.addEventListener("abort", onAbort, { once: true });
   });
 }
 
 function markModelOverloaded(modelName, configuration) {
   if (!modelName) return;
-  const key = `${configuration?.credentialId || 'default'}:${modelName}`;
+  const key = `${configuration?.credentialId || "default"}:${modelName}`;
   overloadedModels.set(key, Date.now() + OVERLOADED_MODEL_COOLDOWN_MS);
 }
 
 function isModelOverloaded(modelName, configuration) {
-  const key = `${configuration?.credentialId || 'default'}:${modelName}`;
+  const key = `${configuration?.credentialId || "default"}:${modelName}`;
   const until = overloadedModels.get(key);
   if (!until) return false;
   if (until > Date.now()) return true;
@@ -197,14 +263,23 @@ const ALLOWED_GENERATION_CONFIG_KEYS = new Set([
 /**
  * Checks if a model is currently exhausted and cleans up expired entries.
  */
-export function markModelExhausted(modelName, error = { message: 'daily quota' }, configuration = geminiConfiguration()) {
-  if (modelName) exhaustedModels.set(`${configuration.credentialId}:${modelName}`, geminiQuotaError(error, modelName));
+export function markModelExhausted(
+  modelName,
+  error = { message: "daily quota" },
+  configuration = geminiConfiguration(),
+) {
+  if (modelName)
+    exhaustedModels.set(
+      `${configuration.credentialId}:${modelName}`,
+      geminiQuotaError(error, modelName),
+    );
 }
 
 function getModelQuotaError(modelName, configuration) {
-  const quotaKey = `${configuration?.credentialId || 'default'}:${modelName}`;
+  const quotaKey = `${configuration?.credentialId || "default"}:${modelName}`;
   const blocked = exhaustedModels.get(quotaKey);
-  if (blocked?.resetAt && Date.parse(blocked.resetAt) > Date.now()) return blocked;
+  if (blocked?.resetAt && Date.parse(blocked.resetAt) > Date.now())
+    return blocked;
   exhaustedModels.delete(quotaKey);
 }
 
@@ -212,25 +287,42 @@ function getModelQuotaError(modelName, configuration) {
  * Normalizes model names, replacing deprecated or quota-exhausted models
  * with the currently active and verified models.
  */
-function resolveModelName(requestedModel, configuration, { strictModel = false } = {}) {
-  const preferred = (requestedModel && requestedModel.trim()) || configuration?.model || process.env.GEMINI_MODEL || AI_MODELS[0].id;
+function resolveModelName(
+  requestedModel,
+  configuration,
+  { strictModel = false } = {},
+) {
+  const preferred =
+    (requestedModel && requestedModel.trim()) ||
+    configuration?.model ||
+    process.env.GEMINI_MODEL ||
+    AI_MODELS[0].id;
   const normalized = normalizeModelId(preferred);
   if (!VALID_MODELS.includes(normalized)) {
-    const fallback = normalizeModelId(configuration?.model || process.env.GEMINI_MODEL || AI_MODELS[0].id);
+    const fallback = normalizeModelId(
+      configuration?.model || process.env.GEMINI_MODEL || AI_MODELS[0].id,
+    );
     if (VALID_MODELS.includes(fallback)) {
-      console.warn(`[Gemini API] Model '${preferred}' is not in catalog. Falling back to '${fallback}'.`);
+      console.warn(
+        `[Gemini API] Model '${preferred}' is not in catalog. Falling back to '${fallback}'.`,
+      );
       return fallback;
     }
-    throw new ServiceError('Select one of the supported Gemini models.', 400);
+    throw new ServiceError("Select one of the supported Gemini models.", 400);
   }
   const blocked = getModelQuotaError(normalized, configuration);
   if (blocked) throw blocked;
   if (!strictModel && isModelOverloaded(normalized, configuration)) {
     const healthy = AI_MODELS.find(
-      ({ id }) => id !== normalized && !getModelQuotaError(id, configuration) && !isModelOverloaded(id, configuration),
+      ({ id }) =>
+        id !== normalized &&
+        !getModelQuotaError(id, configuration) &&
+        !isModelOverloaded(id, configuration),
     );
     if (healthy) {
-      console.warn(`[Gemini API] Skipping overloaded model ${normalized} during cooldown; using ${healthy.id}`);
+      console.warn(
+        `[Gemini API] Skipping overloaded model ${normalized} during cooldown; using ${healthy.id}`,
+      );
       return healthy.id;
     }
   }
@@ -254,10 +346,12 @@ export const generateText = async (
   let systemInstruction = null;
   let generationConfig = {};
 
-  const isModelName = typeof modelOrInstruction === "string" &&
+  const isModelName =
+    typeof modelOrInstruction === "string" &&
     !modelOrInstruction.includes(" ") &&
     !modelOrInstruction.includes("\n") &&
-    (modelOrInstruction.startsWith("gemini-") || modelOrInstruction.startsWith("models/"));
+    (modelOrInstruction.startsWith("gemini-") ||
+      modelOrInstruction.startsWith("models/"));
 
   if (isModelName) {
     modelName = modelOrInstruction;
@@ -382,9 +476,20 @@ export const generateMultimodalText = async (
       return "[LOCAL AI FIXTURE] Shared conversation context retained for the collaboration test.";
     return "[LOCAL AI FIXTURE] Shared project chat response. This deterministic response verifies collaboration; no live Gemini request was made.";
   }
-  const configuration = geminiConfiguration(undefined, { required: true });
-  let genAI = clients.get(configuration.credentialId);
-  if (!genAI) { genAI = new GoogleGenerativeAI(configuration.apiKey); clients.set(configuration.credentialId, genAI); }
+  const openAiPrimary =
+    !modelNameOrConfig?.apiKey &&
+    !maybeConfig?.apiKey &&
+    isOpenAiPrimaryActive();
+  const configuration = geminiConfiguration(undefined, {
+    required: !openAiPrimary,
+  });
+  let genAI = configuration.apiKey
+    ? clients.get(configuration.credentialId)
+    : null;
+  if (configuration.apiKey && !genAI) {
+    genAI = new GoogleGenerativeAI(configuration.apiKey);
+    clients.set(configuration.credentialId, genAI);
+  }
 
   let modelName = null;
   let generationConfig = {};
@@ -399,8 +504,14 @@ export const generateMultimodalText = async (
   }
 
   const taskType =
-    generationConfig.taskType || getCurrentGeminiChannel() || configuration.feature || "integration";
-  const resolvedApiKey = generationConfig.apiKey || configuration.apiKey || getGeminiApiKey(taskType);
+    generationConfig.taskType ||
+    getCurrentGeminiChannel() ||
+    configuration.feature ||
+    "integration";
+  const resolvedApiKey =
+    generationConfig.apiKey ||
+    configuration.apiKey ||
+    getGeminiApiKey(taskType);
   if (generationConfig.apiKey) {
     genAI = getGeminiClient(taskType, generationConfig.apiKey);
   }
@@ -431,11 +542,17 @@ export const generateMultimodalText = async (
     }
   }
 
-  const poolKeys = !generationConfig.apiKey && hasGeminiPoolKeys() ? getGeminiPoolKeys() : [];
+  const poolKeys =
+    !generationConfig.apiKey && hasGeminiPoolKeys() ? getGeminiPoolKeys() : [];
   const usePool = poolKeys.length > 0;
   const primaryModelName = usePool
-    ? getGeminiPoolModels(modelName || configuration.model || process.env.GEMINI_MODEL || null, { strictModel: strictModel === true || allowModelFallback === false })[0]
-    : resolveModelName(modelName, configuration, { strictModel: strictModel === true });
+    ? getGeminiPoolModels(
+        modelName || configuration.model || process.env.GEMINI_MODEL || null,
+        { strictModel: strictModel === true || allowModelFallback === false },
+      )[0]
+    : resolveModelName(modelName, configuration, {
+        strictModel: strictModel === true,
+      });
   const triedModels = new Set([primaryModelName]);
   let currentModelName = primaryModelName;
   const budget = currentAiJobBudget();
@@ -443,9 +560,13 @@ export const generateMultimodalText = async (
 
   const createModelInstance = (mName, client = genAI) => {
     const modelOptions = { model: mName };
-    const specialist = ['general', 'chatbox'].includes(configuration.feature) ? '' : buildAgentInstruction(configuration.feature);
+    const specialist = ["general", "chatbox"].includes(configuration.feature)
+      ? ""
+      : buildAgentInstruction(configuration.feature);
     if (specialist || systemInstruction) {
-      modelOptions.systemInstruction = [specialist, systemInstruction].filter(Boolean).join('\n');
+      modelOptions.systemInstruction = [specialist, systemInstruction]
+        .filter(Boolean)
+        .join("\n");
     }
     return client.getGenerativeModel(modelOptions);
   };
@@ -469,8 +590,16 @@ export const generateMultimodalText = async (
 
   parts.push({ text: prompt });
 
-  const apiCall = async ({ signal }, activeModel = primaryModelName, activeClient = genAI, activeKey = resolvedApiKey, credentialLabel = configuration.keyEnv) => {
-    const requestSignal = callerSignals.length ? AbortSignal.any([signal, ...callerSignals]) : signal;
+  const apiCall = async (
+    { signal },
+    activeModel = primaryModelName,
+    activeClient = genAI,
+    activeKey = resolvedApiKey,
+    credentialLabel = configuration.keyEnv,
+  ) => {
+    const requestSignal = callerSignals.length
+      ? AbortSignal.any([signal, ...callerSignals])
+      : signal;
     requestSignal.throwIfAborted();
     if (!usePool) {
       const blocked = getModelQuotaError(activeModel, configuration);
@@ -481,20 +610,36 @@ export const generateMultimodalText = async (
     try {
       const model = createModelInstance(activeModel, activeClient);
       const callStartTime = Date.now();
-      const result = await model.generateContent({
-        contents: [{ role: "user", parts }],
-        generationConfig: {
-          maxOutputTokens: 65536,
-          ...cleanProviderConfig,
-          ...(configuration.feature === 'chatbox' && chatThinkingConfig(activeModel) ? { thinkingConfig: chatThinkingConfig(activeModel) } : {}),
+      const result = await model.generateContent(
+        {
+          contents: [{ role: "user", parts }],
+          generationConfig: {
+            maxOutputTokens: 65536,
+            ...cleanProviderConfig,
+            ...(configuration.feature === "chatbox" &&
+            chatThinkingConfig(activeModel)
+              ? { thinkingConfig: chatThinkingConfig(activeModel) }
+              : {}),
+          },
         },
-      }, { signal: requestSignal });
-      if (requestSignal.aborted) throw requestSignal.reason || new Error('AI request canceled');
+        { signal: requestSignal },
+      );
+      if (requestSignal.aborted)
+        throw requestSignal.reason || new Error("AI request canceled");
       const durationMs = Date.now() - callStartTime;
       await budget?.record(result.response?.usageMetadata);
-      console.log(`[Gemini API] feature=${configuration.feature} credential=${credentialLabel} model=${activeModel} (${durationMs}ms)`);
-      if (result.response && result.response.candidates && result.response.candidates.length > 0) {
-        console.log(`[Gemini API] Provider returned version info (if any):`, result.response.modelVersion || 'N/A');
+      console.log(
+        `[Gemini API] feature=${configuration.feature} credential=${credentialLabel} model=${activeModel} (${durationMs}ms)`,
+      );
+      if (
+        result.response &&
+        result.response.candidates &&
+        result.response.candidates.length > 0
+      ) {
+        console.log(
+          `[Gemini API] Provider returned version info (if any):`,
+          result.response.modelVersion || "N/A",
+        );
       }
       let rawText = "";
       try {
@@ -563,7 +708,10 @@ export const generateMultimodalText = async (
       return rawText;
     } catch (primaryErr) {
       if (requestSignal.aborted) throw primaryErr;
-      if (primaryErr.status === 429 || /429|quota exceeded|RESOURCE_EXHAUSTED/i.test(primaryErr.message || '')) {
+      if (
+        primaryErr.status === 429 ||
+        /429|quota exceeded|RESOURCE_EXHAUSTED/i.test(primaryErr.message || "")
+      ) {
         try {
           recordGeminiRateLimit({
             taskType,
@@ -577,17 +725,197 @@ export const generateMultimodalText = async (
             rateLimitErr.message,
           );
         }
-        if (!usePool && isDailyQuotaError(primaryErr)) markModelExhausted(activeModel, primaryErr, configuration);
+        if (!usePool && isDailyQuotaError(primaryErr))
+          markModelExhausted(activeModel, primaryErr, configuration);
         throw geminiQuotaError(primaryErr, activeModel);
       }
       throw primaryErr;
     }
   };
 
+  const resolvedOpenAiPrimary = !generationConfig.apiKey && openAiPrimary;
+  if (resolvedOpenAiPrimary) {
+    const oaiKeys = getOpenAiPoolKeys();
+    const oaiModels = getOpenAiPoolModels(modelName);
+    const oaiBaseUrl = getOpenAiBaseUrl();
+    const deadline = Date.now() + (totalTimeoutMs ?? 300_000);
+    const perRequestTimeout = requestTimeoutMs ?? 120_000;
+    const maxSlots = Math.min(oaiKeys.length * oaiModels.length, 6);
+    const triedOpenAiSlots = new Set();
+    const specialist = ["general", "chatbox"].includes(configuration.feature)
+      ? ""
+      : buildAgentInstruction(configuration.feature);
+    const fullSystemInstruction =
+      [specialist, systemInstruction].filter(Boolean).join("\n") || null;
+    const hasGeminiFallback = usePool || Boolean(resolvedApiKey);
+    let lastOpenAiError = null;
+
+    for (let attemptIdx = 0; attemptIdx < maxSlots; attemptIdx++) {
+      if (callerSignals.some((s) => s.aborted)) {
+        throw (
+          callerSignals.find((s) => s.aborted)?.reason ||
+          new Error("AI request canceled")
+        );
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        lastOpenAiError ||= new Error("OpenAI request deadline exceeded.");
+        break;
+      }
+      const { healthy } = selectHealthyOpenAiSlots({
+        keys: oaiKeys,
+        models: oaiModels,
+        excludeSlotKeys: triedOpenAiSlots,
+      });
+      if (healthy.length === 0) break;
+
+      const slot = healthy[0];
+      triedOpenAiSlots.add(slot.id);
+
+      try {
+        return await runGeminiRequest(
+          async ({ signal }) => {
+            const requestSignal = callerSignals.length
+              ? AbortSignal.any([signal, ...callerSignals])
+              : signal;
+            requestSignal.throwIfAborted();
+            await budget?.beforeRequest();
+            requestSignal.throwIfAborted();
+
+            const callStartTime = Date.now();
+            const oaiResult = await invokeOpenAiModel({
+              apiKey: slot.apiKey,
+              model: slot.model,
+              baseUrl: oaiBaseUrl,
+              prompt,
+              images,
+              systemInstruction: fullSystemInstruction,
+              maxOutputTokens: cleanProviderConfig.maxOutputTokens || 16384,
+              temperature: cleanProviderConfig.temperature,
+              responseMimeType: cleanProviderConfig.responseMimeType,
+              responseSchema: cleanProviderConfig.responseSchema,
+              signal: requestSignal,
+            });
+            if (requestSignal.aborted)
+              throw requestSignal.reason || new Error("AI request canceled");
+            const durationMs = Date.now() - callStartTime;
+            const rawText = oaiResult.text || "";
+            const promptTokens =
+              oaiResult.usage?.promptTokenCount ||
+              Math.max(1, Math.round(prompt.length / 4));
+            const completionTokens =
+              oaiResult.usage?.candidatesTokenCount ||
+              Math.max(1, Math.round(rawText.length / 4));
+            const totalTokens =
+              oaiResult.usage?.totalTokenCount ||
+              promptTokens + completionTokens;
+
+            await budget?.record(
+              oaiResult.usage || {
+                promptTokenCount: promptTokens,
+                candidatesTokenCount: completionTokens,
+                totalTokenCount: totalTokens,
+              },
+            );
+            console.log(
+              `[OpenAI Primary] feature=${configuration.feature} credential=${slot.keyLabel} model=${slot.model} (${durationMs}ms)`,
+            );
+
+            if (generationConfig?.userId) {
+              import("./aiQuota.service.js")
+                .then(({ incrementTokenUsage }) => {
+                  incrementTokenUsage(
+                    generationConfig.userId,
+                    totalTokens,
+                  ).catch(() => {});
+                })
+                .catch(() => {});
+            }
+
+            if (generationConfig?.returnTelemetry) {
+              return {
+                text: rawText,
+                telemetry: {
+                  durationMs,
+                  durationSeconds: Number((durationMs / 1000).toFixed(2)),
+                  tokens: {
+                    prompt: promptTokens,
+                    completion: completionTokens,
+                    total: totalTokens,
+                  },
+                  model: oaiResult.actualModel || `openai/${slot.model}`,
+                },
+              };
+            }
+            return rawText;
+          },
+          {
+            requestTimeoutMs: Math.min(perRequestTimeout, remaining),
+            totalTimeoutMs: remaining,
+            maxAttempts: 1,
+            onWait,
+            retryBaseDelayMs: 0,
+          },
+        );
+      } catch (oaiErr) {
+        lastOpenAiError = oaiErr;
+        if (
+          oaiErr?.code === "AI_JOB_BUDGET_EXCEEDED" ||
+          callerSignals.some((s) => s.aborted)
+        ) {
+          throw oaiErr;
+        }
+        if (isOpenAiFailoverEligibleError(oaiErr)) {
+          markOpenAiSlotFailed(slot.apiKey, slot.model, oaiErr);
+          const nextPreview = selectHealthyOpenAiSlots({
+            keys: oaiKeys,
+            models: oaiModels,
+            excludeSlotKeys: triedOpenAiSlots,
+          });
+          const nextSlot = nextPreview.healthy[0];
+          if (nextSlot) {
+            await notifyOpenAiFailover({
+              fromSlot: slot,
+              nextSlot,
+              error: oaiErr,
+            });
+            continue;
+          }
+          if (hasGeminiFallback) {
+            await notifyOpenAiFailover({
+              fromSlot: slot,
+              error: oaiErr,
+              fallbackToGemini: true,
+            });
+            break;
+          }
+          throw oaiErr;
+        }
+        throw oaiErr;
+      }
+    }
+
+    if (!hasGeminiFallback) {
+      throw (
+        lastOpenAiError || new Error("OpenAI primary pool attempts exhausted")
+      );
+    }
+    if (lastOpenAiError && triedOpenAiSlots.size === 0) {
+      await notifyOpenAiFailover({
+        fromSlot: null,
+        error: lastOpenAiError,
+        fallbackToGemini: true,
+      });
+    }
+  }
+
   if (usePool) {
-    const poolModels = getGeminiPoolModels(modelName || configuration.model || process.env.GEMINI_MODEL || null, {
-      strictModel: strictModel === true || allowModelFallback === false,
-    });
+    const poolModels = getGeminiPoolModels(
+      modelName || configuration.model || process.env.GEMINI_MODEL || null,
+      {
+        strictModel: strictModel === true || allowModelFallback === false,
+      },
+    );
     const deadline = Date.now() + (totalTimeoutMs ?? 300_000);
     const perRequestTimeout = requestTimeoutMs ?? 120_000;
     const maxSlotsPerRound = Math.min(poolKeys.length * poolModels.length, 6);
@@ -599,23 +927,38 @@ export const generateMultimodalText = async (
       let roundAttempts = 0;
 
       while (roundAttempts < maxSlotsPerRound) {
-        if (callerSignals.some(s => s.aborted)) {
-          throw callerSignals.find(s => s.aborted)?.reason || new Error('AI request canceled');
+        if (callerSignals.some((s) => s.aborted)) {
+          throw (
+            callerSignals.find((s) => s.aborted)?.reason ||
+            new Error("AI request canceled")
+          );
         }
         const remaining = deadline - Date.now();
         if (remaining <= 0) {
-          throw lastPoolError || new Error('Gemini request deadline exceeded. Retry this job later.');
+          throw (
+            lastPoolError ||
+            new Error("Gemini request deadline exceeded. Retry this job later.")
+          );
         }
 
-        const { healthy, minWaitMs, allDailyExhausted } = selectHealthyPoolSlots({
-          keys: poolKeys,
-          models: poolModels,
-          excludeSlotKeys: triedInRound,
-        });
+        const { healthy, minWaitMs, allDailyExhausted } =
+          selectHealthyPoolSlots({
+            keys: poolKeys,
+            models: poolModels,
+            excludeSlotKeys: triedInRound,
+          });
 
         if (healthy.length === 0) {
           if (allDailyExhausted) {
-            throw lastPoolError || geminiQuotaError({ message: 'Daily quota exhausted across all shared pool keys' }, poolModels[0]);
+            throw (
+              lastPoolError ||
+              geminiQuotaError(
+                {
+                  message: "Daily quota exhausted across all shared pool keys",
+                },
+                poolModels[0],
+              )
+            );
           }
           if (round < maxWaitRounds && minWaitMs > 0) {
             const waitMs = Math.min(minWaitMs, 65_000);
@@ -623,17 +966,27 @@ export const generateMultimodalText = async (
               const waitSec = Math.ceil(waitMs / 1000);
               const busyMsg = `AI rate limit reached across keys. Waiting ~${waitSec}s before continuing — this may take extra time.`;
               await notifyAiBusy({
-                type: 'rate_limit_wait',
+                type: "rate_limit_wait",
                 waitMs,
                 retryAt: new Date(Date.now() + waitMs).toISOString(),
                 message: busyMsg,
               });
-              await onRetry?.({ attempt: round + 1, maxAttempts: maxWaitRounds + 1, waitMs, reason: 'rate limit (429)' });
+              await onRetry?.({
+                attempt: round + 1,
+                maxAttempts: maxWaitRounds + 1,
+                waitMs,
+                reason: "rate limit (429)",
+              });
               await sleepAbortable(waitMs, callerSignals);
               break;
             }
           }
-          throw lastPoolError || new Error('All shared Gemini keys are currently rate-limited. Retry shortly.');
+          throw (
+            lastPoolError ||
+            new Error(
+              "All shared Gemini keys are currently rate-limited. Retry shortly.",
+            )
+          );
         }
 
         const slot = healthy[0];
@@ -643,7 +996,8 @@ export const generateMultimodalText = async (
 
         try {
           return await runGeminiRequest(
-            opts => apiCall(opts, slot.model, slotClient, slot.apiKey, slot.keyLabel),
+            (opts) =>
+              apiCall(opts, slot.model, slotClient, slot.apiKey, slot.keyLabel),
             {
               requestTimeoutMs: Math.min(perRequestTimeout, remaining),
               totalTimeoutMs: remaining,
@@ -654,12 +1008,20 @@ export const generateMultimodalText = async (
           );
         } catch (slotErr) {
           lastPoolError = slotErr;
-          if (slotErr?.code === 'AI_JOB_BUDGET_EXCEEDED' || callerSignals.some(s => s.aborted)) {
+          if (
+            slotErr?.code === "AI_JOB_BUDGET_EXCEEDED" ||
+            callerSignals.some((s) => s.aborted)
+          ) {
             throw slotErr;
           }
-          const isTimeout = slotErr?.code === 'AI_REQUEST_TIMEOUT';
+          const isTimeout = slotErr?.code === "AI_REQUEST_TIMEOUT";
           if (isTimeout || isRateLimitOrBusyError(slotErr)) {
-            const is429 = slotErr?.status === 429 || slotErr?.statusCode === 429 || /429|quota exceeded|RESOURCE_EXHAUSTED/i.test(String(slotErr?.message || ''));
+            const is429 =
+              slotErr?.status === 429 ||
+              slotErr?.statusCode === 429 ||
+              /429|quota exceeded|RESOURCE_EXHAUSTED/i.test(
+                String(slotErr?.message || ""),
+              );
             if (is429) {
               markPoolSlotRateLimited(slot.apiKey, slot.model, slotErr);
             } else {
@@ -672,11 +1034,17 @@ export const generateMultimodalText = async (
             });
             const nextSlot = nextPreview.healthy[0];
             if (nextSlot) {
-              const reasonLabel = is429 ? 'rate limit reached' : isTimeout ? 'request timeout' : 'AI overloaded';
+              const reasonLabel = is429
+                ? "rate limit reached"
+                : isTimeout
+                  ? "request timeout"
+                  : "AI overloaded";
               const switchMsg = `AI is busy (${reasonLabel}). Switching to ${nextSlot.keyLabel} (${nextSlot.model}) — this may take extra time.`;
-              console.warn(`[GeminiPool] ${slot.keyLabel}:${slot.model} ${reasonLabel}; switching to ${nextSlot.keyLabel}:${nextSlot.model}`);
+              console.warn(
+                `[GeminiPool] ${slot.keyLabel}:${slot.model} ${reasonLabel}; switching to ${nextSlot.keyLabel}:${nextSlot.model}`,
+              );
               await notifyAiBusy({
-                type: is429 ? 'rate_limit_switch' : 'overload_switch',
+                type: is429 ? "rate_limit_switch" : "overload_switch",
                 from: `${slot.keyLabel}:${slot.model}`,
                 to: `${nextSlot.keyLabel}:${nextSlot.model}`,
                 message: switchMsg,
@@ -689,35 +1057,83 @@ export const generateMultimodalText = async (
       }
     }
 
-    throw lastPoolError || new Error('Gemini pool attempts exhausted');
+    throw lastPoolError || new Error("Gemini pool attempts exhausted");
   }
 
-  const getFallbackRequest = error => {
-    if (strictModel === true || allowModelFallback === false || error.name === 'AbortError' || callerSignals.some(signal => signal.aborted)) return;
+  const getFallbackRequest = (error) => {
+    if (
+      strictModel === true ||
+      allowModelFallback === false ||
+      error.name === "AbortError" ||
+      callerSignals.some((signal) => signal.aborted)
+    )
+      return;
     const status = Number(error.status ?? error.statusCode);
-    const message = String(error.message || '');
-    if ((status >= 400 && status < 500) || /(?:^|\[|\bHTTP\s+|\bstatus(?:\s+code)?\s*[:=]?\s*)4\d{2}\b/i.test(message)) return;
-    if (status !== 503 && !/503|Service Unavailable|high demand|overloaded|UNAVAILABLE/i.test(message)) return;
+    const message = String(error.message || "");
+    if (
+      (status >= 400 && status < 500) ||
+      /(?:^|\[|\bHTTP\s+|\bstatus(?:\s+code)?\s*[:=]?\s*)4\d{2}\b/i.test(
+        message,
+      )
+    )
+      return;
+    if (
+      status !== 503 &&
+      !/503|Service Unavailable|high demand|overloaded|UNAVAILABLE/i.test(
+        message,
+      )
+    )
+      return;
 
-    const fallback = AI_MODELS.find(({ id }) => !triedModels.has(id) && !getModelQuotaError(id, configuration) && !isModelOverloaded(id, configuration))
-      || AI_MODELS.find(({ id }) => !triedModels.has(id) && !getModelQuotaError(id, configuration));
+    const fallback =
+      AI_MODELS.find(
+        ({ id }) =>
+          !triedModels.has(id) &&
+          !getModelQuotaError(id, configuration) &&
+          !isModelOverloaded(id, configuration),
+      ) ||
+      AI_MODELS.find(
+        ({ id }) =>
+          !triedModels.has(id) && !getModelQuotaError(id, configuration),
+      );
     if (!fallback) return;
     const previousModel = currentModelName;
     markModelOverloaded(previousModel, configuration);
     triedModels.add(fallback.id);
     currentModelName = fallback.id;
-    console.warn(`[Gemini API] ${previousModel} is overloaded; retrying once with ${fallback.id}`);
-    return options => apiCall(options, fallback.id);
+    console.warn(
+      `[Gemini API] ${previousModel} is overloaded; retrying once with ${fallback.id}`,
+    );
+    return (options) => apiCall(options, fallback.id);
   };
 
-  const effectiveOnRetry = onRetry || (({ attempt, maxAttempts, waitMs, reason }) => notifyAiBusy({
-    type: 'rate_limit_wait',
-    waitMs,
-    attempt,
-    maxAttempts,
-    reason,
-    message: `AI is busy (${reason}). Waiting ${Math.ceil(waitMs / 1000)}s to retry (${attempt}/${maxAttempts}) — this may take extra time.`,
-  }));
+  const effectiveOnRetry =
+    onRetry ||
+    (({ attempt, maxAttempts, waitMs, reason }) =>
+      notifyAiBusy({
+        type: "rate_limit_wait",
+        waitMs,
+        attempt,
+        maxAttempts,
+        reason,
+        message: `AI is busy (${reason}). Waiting ${Math.ceil(waitMs / 1000)}s to retry (${attempt}/${maxAttempts}) — this may take extra time.`,
+      }));
 
-  return runGeminiRequest(apiCall, { requestTimeoutMs, totalTimeoutMs, maxAttempts, onRetry: effectiveOnRetry, onWait, retryBaseDelayMs, getFallbackRequest });
+  if (!genAI) {
+    throw new ServiceError(
+      "No Gemini fallback key configured after primary AI failure",
+      503,
+      "AI_KEY_NOT_CONFIGURED",
+    );
+  }
+
+  return runGeminiRequest(apiCall, {
+    requestTimeoutMs,
+    totalTimeoutMs,
+    maxAttempts,
+    onRetry: effectiveOnRetry,
+    onWait,
+    retryBaseDelayMs,
+    getFallbackRequest,
+  });
 };
