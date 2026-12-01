@@ -114,11 +114,18 @@ export function getGeminiPoolModels(preferredModel = null, { strictModel = false
         models.push(modelId);
     };
 
-    if (normalizedPreferred && GEMINI_MODEL_IDS.includes(normalizedPreferred)) {
-        pushModel(normalizedPreferred);
-    }
-    for (const modelId of baseModels) {
-        pushModel(modelId);
+    if (configuredPoolModels.length > 0 && normalizedPreferred && !configuredPoolModels.includes(normalizedPreferred)) {
+        // Explicit GEMINI_POOL_MODELS takes priority over non-pool defaults (e.g. 5-RPM 3.8-flash)
+        for (const modelId of baseModels) {
+            pushModel(modelId);
+        }
+    } else {
+        if (normalizedPreferred && GEMINI_MODEL_IDS.includes(normalizedPreferred)) {
+            pushModel(normalizedPreferred);
+        }
+        for (const modelId of baseModels) {
+            pushModel(modelId);
+        }
     }
 
     return models.length > 0 ? models : [AI_MODELS[0].id];

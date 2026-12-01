@@ -13,6 +13,20 @@ if (process.env.DATABASE_URL) {
     }
 }
 
+// Keep developer .env pool/provider overrides from altering isolated Jest unit tests;
+// pool tests explicitly set their own fixture keys inside each test.
+delete process.env.AI_PRIMARY_PROVIDER;
+delete process.env.OPENAI_API_KEY_POOL;
+delete process.env.OPENAI_POOL_MODELS;
+delete process.env.OPENAI_MODEL;
+delete process.env.OPENAI_BASE_URL;
+delete process.env.GEMINI_API_KEY_POOL;
+delete process.env.GEMINI_POOL_MODELS;
+for (let i = 1; i <= 20; i++) {
+    delete process.env[`GEMINI_POOL_KEY_${i}`];
+    delete process.env[`OPENAI_POOL_KEY_${i}`];
+}
+
 export const createSafeDatabaseFallbackProxy = () => {
     const modelCache = new Map();
     const handler = {

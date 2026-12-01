@@ -19,6 +19,17 @@ import {
     selectHealthyPoolSlots,
 } from '../geminiPool.service.js';
 import {
+    getOpenAiBaseUrl,
+    getOpenAiPoolKeys,
+    getOpenAiPoolModels,
+    invokeOpenAiModel,
+    isOpenAiFailoverEligibleError,
+    isOpenAiPrimaryActive,
+    markOpenAiSlotFailed,
+    notifyOpenAiFailover,
+    selectHealthyOpenAiSlots,
+} from '../openaiPool.service.js';
+import {
     CANONICAL_CRITERIA_KEYS,
     CRITERIA_APPLICABILITY_MATRIX,
     DEFAULT_EVALUATION_CONFIG,
@@ -358,6 +369,7 @@ export async function dispatchValidatedGeminiJson({
     const fallbackLabel = `openai/${fallback?.model || 'injected'}`;
     const poolKeys = !provider && hasGeminiPoolKeys() ? getGeminiPoolKeys() : [];
     const usePool = poolKeys.length > 0;
+    const useOpenAiPrimary = !provider && isOpenAiPrimaryActive();
     let lastError = null;
     let outputTruncated = false;
     let fallbackAttempted = false;
@@ -442,8 +454,130 @@ export async function dispatchValidatedGeminiJson({
         }
 
         let response;
+        let usedActualModel = selectedModel;
         let validating = false;
         try {
+            if (useOpenAiPrimary) {
+                const oaiKeys = getOpenAiPoolKeys();
+                const oaiModels = getOpenAiPoolModels(null);
+                const oaiBaseUrl = getOpenAiBaseUrl();
+                const deadline = Date.now() + 180_000;
+                const maxSlots = Math.min(oaiKeys.length * oaiModels.length, 6);
+                const triedOpenAiSlots = new Set();
+                const hasGeminiFallback = usePool || Boolean(getGeminiApiKey('chatbox') || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+                let lastOpenAiError = null;
+
+                for (let attemptIdx = 0; attemptIdx < maxSlots; attemptIdx++) {
+                    if (signal?.aborted) fail('JUDGE_CANCELED', 'AI evaluation request was canceled', 409);
+                    const remaining = deadline - Date.now();
+                    if (remaining <= 0) {
+                        lastOpenAiError ||= Object.assign(new Error('OpenAI request deadline exceeded'), { code: 'AI_REQUEST_TIMEOUT' });
+                        break;
+                    }
+                    const { healthy } = selectHealthyOpenAiSlots({
+                        keys: oaiKeys,
+                        models: oaiModels,
+                        excludeSlotKeys: triedOpenAiSlots,
+                    });
+                    if (healthy.length === 0) break;
+
+                    const slot = healthy[0];
+                    triedOpenAiSlots.add(slot.id);
+
+                    try {
+                        response = await runGeminiRequest(
+                            async ({ signal: policySignal, attempt: transportAttempt }) => {
+                                const combinedSignal = signal ? AbortSignal.any([signal, policySignal]) : policySignal;
+                                if (combinedSignal.aborted) fail('JUDGE_CANCELED', 'AI evaluation request was canceled', 409);
+                                if (!quota) fail('QUOTA_REQUIRED', 'Evaluation quota context is required', 500);
+                                const reservation = await reserveAiQuota(
+                                    { userId: quota.userId, requestKey: `${quota.key}:fmt${formatAttempt}:oai${attemptIdx}:net${transportAttempt}` },
+                                    quota.db,
+                                );
+                                await consumeAiQuota(reservation.id, quota.db);
+                                const rawResponse = await invokeOpenAiModel({
+                                    apiKey: slot.apiKey,
+                                    model: slot.model,
+                                    baseUrl: oaiBaseUrl,
+                                    prompt: { ...promptPayload, model: slot.model },
+                                    systemInstruction: systemInstruction || 'Return only one JSON object.',
+                                    maxOutputTokens,
+                                    temperature: 0,
+                                    responseMimeType: 'application/json',
+                                    signal: combinedSignal,
+                                });
+                                if (Number.isSafeInteger(rawResponse?.usage?.totalTokenCount) && rawResponse.usage.totalTokenCount > 0) {
+                                    await quota.db.user.update({
+                                        where: { id: quota.userId },
+                                        data: { aiTokenUsage: { increment: rawResponse.usage.totalTokenCount } },
+                                        select: { id: true },
+                                    });
+                                }
+                                return rawResponse;
+                            },
+                            {
+                                requestTimeoutMs: Math.min(60_000, remaining),
+                                totalTimeoutMs: remaining,
+                                maxAttempts: 1,
+                                retryBaseDelayMs: 0,
+                            },
+                        );
+                        usedActualModel = response?.actualModel || `openai/${slot.model}`;
+                        break;
+                    } catch (oaiErr) {
+                        lastOpenAiError = oaiErr;
+                        if (signal?.aborted || oaiErr?.code === 'AI_APP_QUOTA_EXCEEDED' || oaiErr?.code === 'JUDGE_CANCELED') {
+                            throw oaiErr;
+                        }
+                        if (isOpenAiFailoverEligibleError(oaiErr)) {
+                            markOpenAiSlotFailed(slot.apiKey, slot.model, oaiErr);
+                            const nextPreview = selectHealthyOpenAiSlots({
+                                keys: oaiKeys,
+                                models: oaiModels,
+                                excludeSlotKeys: triedOpenAiSlots,
+                            });
+                            const nextSlot = nextPreview.healthy[0];
+                            if (nextSlot) {
+                                await notifyOpenAiFailover({ fromSlot: slot, nextSlot, error: oaiErr });
+                                continue;
+                            }
+                            if (hasGeminiFallback) {
+                                await notifyOpenAiFailover({ fromSlot: slot, error: oaiErr, fallbackToGemini: true });
+                                break;
+                            }
+                            throw oaiErr;
+                        }
+                        throw oaiErr;
+                    }
+                }
+
+                if (!response && !hasGeminiFallback) {
+                    throw lastOpenAiError || Object.assign(new Error('All OpenAI primary keys failed'), { status: 503 });
+                }
+                if (!response && lastOpenAiError && triedOpenAiSlots.size === 0) {
+                    await notifyOpenAiFailover({ fromSlot: null, error: lastOpenAiError, fallbackToGemini: true });
+                }
+            }
+
+            if (response) {
+                validating = true;
+                const validated = parseModelJsonWithRepair(response?.text, schema);
+                if (typeof postValidate === 'function') {
+                    postValidate(validated);
+                }
+                return {
+                    result: validated,
+                    evaluator: {
+                        requestedModel: selectedModel,
+                        actualModel: usedActualModel,
+                        usage: response?.usage || null,
+                        promptVersion: VERSIONS.judge,
+                        purpose,
+                        attemptsUsed: formatAttempt + 1,
+                    },
+                };
+            }
+
             if (usePool) {
                 const poolModels = getGeminiPoolModels(selectedModel);
                 const deadline = Date.now() + 180_000;
