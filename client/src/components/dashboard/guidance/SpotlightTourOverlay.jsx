@@ -2,7 +2,11 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, Link2, Sparkles, X } from "lucide-react";
 import { GUIDANCE_TOURS } from "./platformGuidanceData.js";
-import { hasSeenTour, markTourSeen } from "./guidanceStorage.js";
+import {
+  GUIDANCE_RESET_EVENT,
+  hasSeenTour,
+  markTourSeen,
+} from "./guidanceStorage.js";
 
 const SPOTLIGHT_PADDING = 6;
 const POPOVER_GAP = 14;
@@ -113,9 +117,20 @@ export default function SpotlightTourOverlay({
 }) {
   const [activeTourKey, setActiveTourKey] = useState(null);
   const [stepIndex, setStepIndex] = useState(0);
+  const [resetTick, setResetTick] = useState(0);
 
   useEffect(() => {
-    if (!tourKey || suppressed) return undefined;
+    const handleGuidanceReset = () => {
+      setResetTick((prev) => prev + 1);
+    };
+    window.addEventListener(GUIDANCE_RESET_EVENT, handleGuidanceReset);
+    return () => {
+      window.removeEventListener(GUIDANCE_RESET_EVENT, handleGuidanceReset);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!tourKey || !userId || suppressed) return undefined;
     const tour = GUIDANCE_TOURS[tourKey];
     if (!tour || !tour.steps?.length) return undefined;
     if (hasSeenTour(userId, tourKey)) return undefined;
@@ -151,7 +166,7 @@ export default function SpotlightTourOverlay({
       cancelled = true;
       window.clearTimeout(initialTimer);
     };
-  }, [tourKey, userId, suppressed]);
+  }, [tourKey, userId, suppressed, resetTick]);
 
   const dismissTour = useCallback(() => {
     const keyToMark = activeTourKey || tourKey;

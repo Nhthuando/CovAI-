@@ -212,6 +212,9 @@ const ensureSnapshotSourceOnDisk = async (snapshot, resolvedRootDir) => {
         snapshot.id,
         snapshot.storagePath,
       );
+      if (resolvedRootDir && fs.existsSync(resolvedRootDir)) {
+        return resolvedRootDir;
+      }
       const restored = resolveSnapshotRootDir(extracted) || extracted;
       if (restored && fs.existsSync(restored)) {
         return restored;
