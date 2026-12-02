@@ -1212,7 +1212,11 @@ export default function SystemTestWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" data-guide="sys-run" onClick={() => handleRunTests()} disabled={!projectAccess.can("tests.run") || runningTests || (!frameworksData && workspaceLoading)}>
               {runningTests ? <Loader2 className="animate-spin" /> : <Play />}
-              {runningTests ? "Running…" : "Run tests"}
+              {runningTests
+                ? typeof jobProgress?.progress === "number"
+                  ? `Running (${Math.max(0, Math.min(100, Math.round(jobProgress.progress)))}%)...`
+                  : "Running…"
+                : "Run tests"}
             </Button>
             {projectAccess.can("ai.use") && (
               <Button size="sm" variant="outline" onClick={openGenerator}>

@@ -1,4 +1,5 @@
 const TOUR_STORAGE_PREFIX = "covai_tour_seen_v1_";
+export const GUIDANCE_RESET_EVENT = "covai:guidance-reset";
 
 function storageKey(userId) {
   return `${TOUR_STORAGE_PREFIX}${userId || "anon"}`;
@@ -42,6 +43,9 @@ export function resetGuidanceTours(storage = typeof window !== "undefined" ? win
       }
     }
     keysToDelete.forEach((key) => storage.removeItem(key));
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      window.dispatchEvent(new Event(GUIDANCE_RESET_EVENT));
+    }
   } catch {
     // Ignore storage access errors
   }

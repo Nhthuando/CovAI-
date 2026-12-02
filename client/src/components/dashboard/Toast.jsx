@@ -29,8 +29,7 @@ export default function Toast({ toast, onClose }) {
   const Icon = cfg.icon;
 
   return (
-    <motion.div
-      layout
+    <motion.section
       initial={{ opacity: 0, x: 14, y: -6, scale: 0.98 }}
       animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
       exit={{ opacity: 0, x: 14, scale: 0.97 }}
@@ -75,6 +74,6 @@ export default function Toast({ toast, onClose }) {
           className={`absolute bottom-0 left-0 right-0 h-[1.5px] origin-left ${cfg.progressClass}`}
         />
       )}
-    </motion.div>
+    </motion.section>
   );
 }

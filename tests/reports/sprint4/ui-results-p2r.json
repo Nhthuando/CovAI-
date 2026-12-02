@@ -1,0 +1,965 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint4/ui/automation-monitoring.spec.mjs",
+      "sprint4/ui/realtime-alerts.spec.mjs",
+      "-g",
+      "(TC_WH_02|TC_WH_03|TC_WH_06|TC_WH_07|TC_WH_10|TC_NT_05|TC_NT_06|TC_NT_07|TC_WH_12|TC_HT_05|TC_HT_07|TC_HT_06|TC_WH_15|TC_WH_16|TC_WH_17|TC_SL_04|TC_PR_01|TC_PR_02|TC_WH_18|TC_WH_19|TC_SRT_08) ",
+      "--output",
+      "reports/ui-artifacts-p2r"
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts-p2r",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint4\\ui\\automation-monitoring.spec.mjs",
+      "file": "sprint4/ui/automation-monitoring.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_WH_02 enables webhook tracking on main",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 21948,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:09:30.514Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-fa6e5367f957ed8b644b",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 81,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_03 displays the editor's enable error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 19367,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:10:18.285Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-ca8c815cbc9d0932df27",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 88,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_06 shows the stale tab's branch update error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 30069,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:10:37.747Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-bad87d7db7d067535264",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 115,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_07 persists a disabled webhook across reload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 25547,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:11:07.875Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-b7d9b9630855a657ce8d",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 132,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_10 copies the returned webhook secret",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15270,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:11:33.469Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-b52f5f11a757623cf6ab",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 154,
+          "column": 1
+        },
+        {
+          "title": "TC_NT_05 displays the unread badge at its boundaries",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 28529,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:11:48.793Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-944b3fe6aff687bdfcb7",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 181,
+          "column": 1
+        },
+        {
+          "title": "TC_NT_06 marks one unread notification as read",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9640,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:12:17.350Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-96c664e5e9dc7469fe5d",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 194,
+          "column": 1
+        },
+        {
+          "title": "TC_NT_07 clears the badge after marking all notifications as read",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 31424,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:12:27.027Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-3f9e13373c075ae17816",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 205,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_12 appends all remaining notification rows on Load more",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12134,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:12:58.496Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-6182a2c8e59cc5cd3e5b",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 216,
+          "column": 1
+        },
+        {
+          "title": "TC_HT_05 searches checkpoint notes case-insensitively",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 66841,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:13:10.674Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-2ab21ce2479c77ac1189",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 370,
+          "column": 1
+        },
+        {
+          "title": "TC_HT_07 rolls back to the checkpoint's addition implementation",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 47017,
+                  "error": {
+                    "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"",
+                    "stack": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:388:25",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                      "column": 25,
+                      "line": 388
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 386 |\u001b[39m   \u001b[36mawait\u001b[39m click(graphLabels(page)\u001b[33m.\u001b[39mfilter({ hasText\u001b[33m:\u001b[39m \u001b[35m/^Before refactor$/\u001b[39m }))\u001b[33m;\u001b[39m\n \u001b[90m 387 |\u001b[39m   \u001b[36mawait\u001b[39m click(button(main(page)\u001b[33m,\u001b[39m \u001b[32m\"Rollback to this\"\u001b[39m))\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 388 |\u001b[39m   \u001b[36mconst\u001b[39m rollback \u001b[33m=\u001b[39m page\u001b[33m.\u001b[39mwaitForResponse((response) \u001b[33m=>\u001b[39m\n \u001b[90m     |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 389 |\u001b[39m     \u001b[35m/\\/snapshot-vcs\\/checkpoints\\/[^/]+\\/restore$/\u001b[39m\u001b[33m.\u001b[39mtest(\u001b[36mnew\u001b[39m \u001b[33mURL\u001b[39m(response\u001b[33m.\u001b[39murl())\u001b[33m.\u001b[39mpathname) \u001b[33m&&\u001b[39m\n \u001b[90m 390 |\u001b[39m     response\u001b[33m.\u001b[39mrequest()\u001b[33m.\u001b[39mmethod() \u001b[33m===\u001b[39m \u001b[32m\"POST\"\u001b[39m\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m 391 |\u001b[39m   \u001b[36mawait\u001b[39m click(button(dialog(page\u001b[33m,\u001b[39m \u001b[32m\"Rollback Workspace to Snapshot?\"\u001b[39m)\u001b[33m,\u001b[39m \u001b[32m\"Rollback Code\"\u001b[39m))\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                        "column": 25,
+                        "line": 388
+                      },
+                      "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n\n  386 |   await click(graphLabels(page).filter({ hasText: /^Before refactor$/ }));\n  387 |   await click(button(main(page), \"Rollback to this\"));\n> 388 |   const rollback = page.waitForResponse((response) =>\n      |                         ^\n  389 |     /\\/snapshot-vcs\\/checkpoints\\/[^/]+\\/restore$/.test(new URL(response.url()).pathname) &&\n  390 |     response.request().method() === \"POST\", timeout);\n  391 |   await click(button(dialog(page, \"Rollback Workspace to Snapshot?\"), \"Rollback Code\"));\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:388:25"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4u20ed0hjakc7k1zvtb167: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:14:17.551Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-automation-moni-99361-t-s-addition-implementation\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-automation-moni-99361-t-s-addition-implementation\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-automation-moni-99361-t-s-addition-implementation\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-automation-moni-99361-t-s-addition-implementation\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                    "column": 25,
+                    "line": 388
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-a27d5394daab3b039f69",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 381,
+          "column": 1
+        },
+        {
+          "title": "TC_HT_06 puts the captured checkpoint at the top of the graph",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 32335,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:15:13.203Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-bb34d8714d1649b319aa",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 397,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_15 shows the changed checkpoint line as an addition",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 56326,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:16:10.772Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-aa6ede8689058e82ac28",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 412,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_16 rejects a whitespace-only checkpoint label",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 20226,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:17:07.109Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-2e7f290594d88b01b12a",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 429,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_17 disables checkpoint capture for the viewer",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 14502,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:17:27.346Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-3156864b35b29a3ac228",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 438,
+          "column": 1
+        },
+        {
+          "title": "TC_SL_04 displays exactly the expected job badges for each status filter",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5456,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:17:41.858Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-4d464771dc759a8d2865",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 514,
+          "column": 1
+        },
+        {
+          "title": "TC_PR_01 opens the remediation preview for PR #42",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5951,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:17:47.334Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-9dd39cc96e955d36c5a6",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 628,
+          "column": 1
+        },
+        {
+          "title": "TC_PR_02 shows the proposed Vitest assertion in an added diff row",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6380,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:17:53.295Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-00b8d9f2da77a77c6846",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 632,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_18 applies the proposed test to the workspace and opens it in Explorer",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 35784,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"sidebar-explorer\"]').getByText('sum.test.js', { exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"sidebar-explorer\"]').getByText('sum.test.js', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"sidebar-explorer\"]').getByText('sum.test.js', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"sidebar-explorer\"]').getByText('sum.test.js', { exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"sidebar-explorer\"]').getByText('sum.test.js', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"sidebar-explorer\"]').getByText('sum.test.js', { exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at openSource (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:107:13)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:651:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"sidebar-explorer\"]').getByText('sum.test.js', { exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"sidebar-explorer\"]').getByText('sum.test.js', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"sidebar-explorer\"]').getByText('sum.test.js', { exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at openSource (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:107:13)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:651:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4u9bze0hl2kc7kz7m8lsv2: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:17:59.685Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-automation-moni-26c49-ce-and-opens-it-in-Explorer\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-automation-moni-26c49-ce-and-opens-it-in-Explorer\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-automation-moni-26c49-ce-and-opens-it-in-Explorer\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-automation-moni-26c49-ce-and-opens-it-in-Explorer\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-112cf95ead625d3b606e",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 642,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_19 denies remediation preview to a viewer",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6360,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:18:43.617Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-9ea48b3840e8df401237",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 655,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint4\\ui\\realtime-alerts.spec.mjs",
+      "file": "sprint4/ui/realtime-alerts.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_SRT_08 marking all as read shows No unread notifications",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 25282,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('header').getByRole('button', { name: 'Notifications', exact: true }).locator('..').locator('span.text-xs.truncate')\nTimeout: 20000ms\n\u001b[32m- Expected  - 0\u001b[39m\n\u001b[31m+ Received  + 1\u001b[39m\n\n\u001b[2m  Array [\u001b[22m\n\u001b[31m+   \"Job SUCCESS\",\u001b[39m\n\u001b[2m    \"Build finished\",\u001b[22m\n\u001b[2m    \"Review finished\",\u001b[22m\n\u001b[2m  ]\u001b[22m\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" locator('header').getByRole('button', { name: 'Notifications', exact: true }).locator('..').locator('span.text-xs.truncate') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('header').getByRole('button', { name: 'Notifications', exact: true }).locator('..').locator('span.text-xs.truncate')\u001b[22m\n\u001b[2m    43 × locator resolved to 3 elements\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('header').getByRole('button', { name: 'Notifications', exact: true }).locator('..').locator('span.text-xs.truncate')\nTimeout: 20000ms\n\u001b[32m- Expected  - 0\u001b[39m\n\u001b[31m+ Received  + 1\u001b[39m\n\n\u001b[2m  Array [\u001b[22m\n\u001b[31m+   \"Job SUCCESS\",\u001b[39m\n\u001b[2m    \"Build finished\",\u001b[22m\n\u001b[2m    \"Review finished\",\u001b[22m\n\u001b[2m  ]\u001b[22m\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" locator('header').getByRole('button', { name: 'Notifications', exact: true }).locator('..').locator('span.text-xs.truncate') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('header').getByRole('button', { name: 'Notifications', exact: true }).locator('..').locator('span.text-xs.truncate')\u001b[22m\n\u001b[2m    43 × locator resolved to 3 elements\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\realtime-alerts.spec.mjs:106:31",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\realtime-alerts.spec.mjs",
+                      "column": 31,
+                      "line": 106
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 104 |\u001b[39m   \u001b[36mconst\u001b[39m panel \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m openNotifications(page\u001b[33m,\u001b[39m inbox)\u001b[33m;\u001b[39m\n \u001b[90m 105 |\u001b[39m   \u001b[36mawait\u001b[39m unread(panel)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 106 |\u001b[39m   \u001b[36mawait\u001b[39m expect(titles(panel))\u001b[33m.\u001b[39mtoHaveText([build\u001b[33m,\u001b[39m review]\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                               \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 107 |\u001b[39m   \u001b[36mawait\u001b[39m click(panel\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"button\"\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m\"Mark all as read\"\u001b[39m\u001b[33m,\u001b[39m exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m;\u001b[39m\n \u001b[90m 108 |\u001b[39m   \u001b[36mawait\u001b[39m expect(panel\u001b[33m.\u001b[39mgetByText(\u001b[32m\"No unread notifications\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m 109 |\u001b[39m })\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\realtime-alerts.spec.mjs",
+                        "column": 31,
+                        "line": 106
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('header').getByRole('button', { name: 'Notifications', exact: true }).locator('..').locator('span.text-xs.truncate')\nTimeout: 20000ms\n\u001b[32m- Expected  - 0\u001b[39m\n\u001b[31m+ Received  + 1\u001b[39m\n\n\u001b[2m  Array [\u001b[22m\n\u001b[31m+   \"Job SUCCESS\",\u001b[39m\n\u001b[2m    \"Build finished\",\u001b[22m\n\u001b[2m    \"Review finished\",\u001b[22m\n\u001b[2m  ]\u001b[22m\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" locator('header').getByRole('button', { name: 'Notifications', exact: true }).locator('..').locator('span.text-xs.truncate') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('header').getByRole('button', { name: 'Notifications', exact: true }).locator('..').locator('span.text-xs.truncate')\u001b[22m\n\u001b[2m    43 × locator resolved to 3 elements\u001b[22m\n\n\n  104 |   const panel = await openNotifications(page, inbox);\n  105 |   await unread(panel);\n> 106 |   await expect(titles(panel)).toHaveText([build, review], timeout);\n      |                               ^\n  107 |   await click(panel.getByRole(\"button\", { name: \"Mark all as read\", exact: true }));\n  108 |   await expect(panel.getByText(\"No unread notifications\", { exact: true })).toBeVisible(timeout);\n  109 | });\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\realtime-alerts.spec.mjs:106:31"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:19:17.370Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-realtime-alerts-d5ba4-ows-No-unread-notifications\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-realtime-alerts-d5ba4-ows-No-unread-notifications\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-realtime-alerts-d5ba4-ows-No-unread-notifications\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2r\\sprint4-ui-realtime-alerts-d5ba4-ows-No-unread-notifications\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\realtime-alerts.spec.mjs",
+                    "column": 31,
+                    "line": 106
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "930f1761d632aac68ea9-7274debcb2fe0cafd287",
+          "file": "sprint4/ui/realtime-alerts.spec.mjs",
+          "line": 103,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T15:09:27.585Z",
+    "duration": 642952.6329999999,
+    "expected": 18,
+    "skipped": 0,
+    "unexpected": 3,
+    "flaky": 0
+  }
+}

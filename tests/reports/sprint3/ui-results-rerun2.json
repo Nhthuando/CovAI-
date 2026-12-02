@@ -1,0 +1,247 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint3",
+      "-g",
+      "TC_SK_02 |TC_RC_03 |TC_AW_12 "
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint3\\ui\\ai-analysis-changes.spec.mjs",
+      "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_SK_02 restores the baseline of an existing test file",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 72575,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:05:24.900Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "9f2ac9972c23fcdca50a-b0b342faf7b54fb0856f",
+          "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+          "line": 27,
+          "column": 1
+        },
+        {
+          "title": "TC_RC_03 shows All Applied after writing both drafts",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 59849,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:06:37.746Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "9f2ac9972c23fcdca50a-98ab78fe6e3f6a648890",
+          "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+          "line": 61,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint3\\ui\\ai-analysis-runners.spec.mjs",
+      "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_AW_12 sends the integration coverage POST from Run Coverage",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 52678,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('button[data-guide=\"int-run\"]')\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('button[data-guide=\"int-run\"]') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"int-run\"]')\u001b[22m\n\u001b[2m    5 × locator resolved to <button disabled type=\"button\" data-guide=\"int-run\" title=\"Select all API endpoints and run integration test coverage\" class=\"inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:pointer-events-none\">…</button>\u001b[22m\n\u001b[2m      - unexpected value \"disabled\"\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('button[data-guide=\"int-run\"]')\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('button[data-guide=\"int-run\"]') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"int-run\"]')\u001b[22m\n\u001b[2m    5 × locator resolved to <button disabled type=\"button\" data-guide=\"int-run\" title=\"Select all API endpoints and run integration test coverage\" class=\"inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:pointer-events-none\">…</button>\u001b[22m\n\u001b[2m      - unexpected value \"disabled\"\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:16:25)\n    at runRequest (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:28:5)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:107:21\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:96:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                      "column": 25,
+                      "line": 16
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint3\\ui\\ai-analysis-fixtures.mjs:16\n\n\u001b[0m \u001b[90m 14 |\u001b[39m\n \u001b[90m 15 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 16 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 17 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 18 |\u001b[39m }\n \u001b[90m 19 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                        "column": 25,
+                        "line": 16
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('button[data-guide=\"int-run\"]')\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('button[data-guide=\"int-run\"]') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"int-run\"]')\u001b[22m\n\u001b[2m    5 × locator resolved to <button disabled type=\"button\" data-guide=\"int-run\" title=\"Select all API endpoints and run integration test coverage\" class=\"inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:pointer-events-none\">…</button>\u001b[22m\n\u001b[2m      - unexpected value \"disabled\"\u001b[22m\n\n\n   at sprint3\\ui\\ai-analysis-fixtures.mjs:16\n\n  14 |\n  15 | export async function click(locator) {\n> 16 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  17 |   await locator.click();\n  18 | }\n  19 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:16:25)\n    at runRequest (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:28:5)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:107:21\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:96:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:07:37.618Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-1df2f-rage-POST-from-Run-Coverage\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-1df2f-rage-POST-from-Run-Coverage\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-1df2f-rage-POST-from-Run-Coverage\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                    "column": 25,
+                    "line": 16
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "fbbbbf88d236fb37ec77-324c0e17a1a1bcff00aa",
+          "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+          "line": 95,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T14:05:24.265Z",
+    "duration": 186839.954,
+    "expected": 2,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}

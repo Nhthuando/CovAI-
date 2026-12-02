@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import {
   ListOrdered,
@@ -11,6 +11,8 @@ import {
   FLOATING_QUEUE_OPEN_EVENT,
   FLOATING_QUEUE_VISIBILITY_EVENT,
   clampFloatingPos,
+  getDefaultFloatingPos,
+  hasSavedFloatingJobQueuePos,
   isFloatingJobQueueVisible,
   loadFloatingJobQueuePos,
   saveFloatingJobQueuePos,
@@ -50,6 +52,7 @@ export default function FloatingJobQueue() {
   const [domainFilter, setDomainFilter] = useState("all");
 
   const buttonRef = useRef(null);
+  const hasCustomPosRef = useRef(hasSavedFloatingJobQueuePos());
   const dragStateRef = useRef({
     active: false,
     moved: false,
@@ -111,11 +114,17 @@ export default function FloatingJobQueue() {
     return () => clearTimeout(id);
   }, [location.pathname, location.search]);
 
-  // Keep button clamped inside viewport when window resizes
+  // Keep button clamped inside viewport (or bottom-centered if not dragged yet) when window resizes
   useEffect(() => {
     const handleResize = () => {
       const rect = buttonRef.current?.getBoundingClientRect();
-      setPosition((prev) => clampFloatingPos(prev, rect?.width || 196, rect?.height || 42));
+      const w = rect?.width || 180;
+      const h = rect?.height || 38;
+      if (!hasCustomPosRef.current) {
+        setPosition(getDefaultFloatingPos(w, h));
+      } else {
+        setPosition((prev) => clampFloatingPos(prev, w, h));
+      }
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
@@ -157,6 +166,17 @@ export default function FloatingJobQueue() {
     () => jobs.filter((job) => ACTIVE_STATUSES.has(job.status)).length,
     [jobs],
   );
+
+  // Keep default bottom-center alignment accurate across label/badge width changes until user drags it
+  useLayoutEffect(() => {
+    if (hasCustomPosRef.current || hiddenRoute || !visible || !buttonRef.current) return;
+    const rect = buttonRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const centered = getDefaultFloatingPos(rect.width, rect.height);
+    setPosition((prev) =>
+      prev.x === centered.x && prev.y === centered.y ? prev : centered,
+    );
+  }, [hiddenRoute, visible, activeCount, jobs.length]);
 
   useEffect(() => {
     if (hiddenRoute || (!visible && !isOpen)) return undefined;
@@ -216,6 +236,7 @@ export default function FloatingJobQueue() {
       setIsDragging(false);
 
       if (state.moved) {
+        hasCustomPosRef.current = true;
         setPosition((latest) => {
           saveFloatingJobQueuePos(latest);
           return latest;

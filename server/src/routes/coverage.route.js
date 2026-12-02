@@ -64,6 +64,8 @@ import {
     aiFixSystemTestCaseController,
     getIntegrationSimulationTraceController,
     bulkDeleteIntegrationScenarios,
+    triggerUnitScan,
+    triggerIntegrationScan,
 } from "../controllers/coverage.controller.js";
 
 const router = express.Router();
@@ -143,6 +145,8 @@ router.post("/:snapshotId/unit/test-case/ai-fix", authMiddleware, aiFixUnitTestC
 router.post("/:snapshotId/run", authMiddleware, runCoverage);
 
 router.post("/:snapshotId/integration/run", authMiddleware, runSupertestCoverage);
+router.post("/:snapshotId/integration/scan", authMiddleware, triggerIntegrationScan);
+router.post("/:snapshotId/unit/scan", authMiddleware, triggerUnitScan);
 router.post("/:snapshotId/supertest/run", authMiddleware, runSupertestCoverage);
 router.post("/:snapshotId/:coverageType/run", authMiddleware, runCoverageByType);
 

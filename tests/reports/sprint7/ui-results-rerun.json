@@ -1,0 +1,287 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint7",
+      "-g",
+      "TC_DVT_03 |TC_DEMO_01 |TC_DEMO_02 |TC_DEMO_04 ",
+      "--output",
+      "reports/ui-artifacts-s7c"
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts-s7c",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint7\\ui\\live.spec.mjs",
+      "file": "sprint7/ui/live.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_DVT_03 serves scripts, styles, images, fonts and the favicon on both routes",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "timedOut",
+                  "duration": 60011,
+                  "error": {
+                    "message": "\u001b[31mTest timeout of 60000ms exceeded.\u001b[39m",
+                    "stack": "\u001b[31mTest timeout of 60000ms exceeded.\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "message": "\u001b[31mTest timeout of 60000ms exceeded.\u001b[39m"
+                    },
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                        "column": 18,
+                        "line": 37
+                      },
+                      "message": "Error: page.goto: Test ended.\nCall log:\n\u001b[2m  - navigating to \"https://covai.tech/login\", waiting until \"load\"\u001b[22m\n\n\n  35 |         }\n  36 |       });\n> 37 |       await page.goto(url(path), { waitUntil: \"load\" });\n     |                  ^\n  38 |       const href = await page.locator('link[rel=\"icon\"]').getAttribute(\"href\", timeout);\n  39 |       const favicon = new URL(href, page.url()).href;\n  40 |       if (!assets.some((request) => request.url() === favicon)) {\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:37:18"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:15:51.493Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s7c\\sprint7-ui-live-TC-DVT-03--7ae7e--the-favicon-on-both-routes\\error-context.md"
+                    }
+                  ]
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-3be73c8a89f180b650c9",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 25,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_01 shows the landing page document title",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 55517,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:16:54.223Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-f2ee8da3c96068ac92be",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 83,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_02 opens the IDE preview in Chromium, Firefox and WebKit",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 37398,
+                  "error": {
+                    "message": "Error: browserType.launch: spawn UNKNOWN\nCall log:\n\u001b[2m  - <launching> C:\\Users\\thuan\\AppData\\Local\\ms-playwright\\firefox-1543\\firefox\\firefox.exe -no-remote -headless -profile C:\\Users\\thuan\\AppData\\Local\\Temp\\playwright_firefoxdev_profile-LYqNDZ -juggler-pipe -silent\u001b[22m\n",
+                    "stack": "Error: browserType.launch: spawn UNKNOWN\nCall log:\n\u001b[2m  - <launching> C:\\Users\\thuan\\AppData\\Local\\ms-playwright\\firefox-1543\\firefox\\firefox.exe -no-remote -headless -profile C:\\Users\\thuan\\AppData\\Local\\Temp\\playwright_firefoxdev_profile-LYqNDZ -juggler-pipe -silent\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:91:34",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                      "column": 34,
+                      "line": 91
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 89 |\u001b[39m   test\u001b[33m.\u001b[39msetTimeout(\u001b[35m120\u001b[39m_000)\u001b[33m;\u001b[39m\n \u001b[90m 90 |\u001b[39m   \u001b[36mfor\u001b[39m (\u001b[36mconst\u001b[39m engine \u001b[36mof\u001b[39m [chromium\u001b[33m,\u001b[39m firefox\u001b[33m,\u001b[39m webkit]) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 91 |\u001b[39m     \u001b[36mconst\u001b[39m browser \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m engine\u001b[33m.\u001b[39mlaunch({\n \u001b[90m    |\u001b[39m                                  \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 92 |\u001b[39m       channel\u001b[33m:\u001b[39m engine \u001b[33m===\u001b[39m chromium \u001b[33m?\u001b[39m \u001b[32m\"msedge\"\u001b[39m \u001b[33m:\u001b[39m undefined\u001b[33m,\u001b[39m\n \u001b[90m 93 |\u001b[39m       headless\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m\u001b[33m,\u001b[39m\n \u001b[90m 94 |\u001b[39m     })\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                        "column": 34,
+                        "line": 91
+                      },
+                      "message": "Error: browserType.launch: spawn UNKNOWN\nCall log:\n\u001b[2m  - <launching> C:\\Users\\thuan\\AppData\\Local\\ms-playwright\\firefox-1543\\firefox\\firefox.exe -no-remote -headless -profile C:\\Users\\thuan\\AppData\\Local\\Temp\\playwright_firefoxdev_profile-LYqNDZ -juggler-pipe -silent\u001b[22m\n\n\n  89 |   test.setTimeout(120_000);\n  90 |   for (const engine of [chromium, firefox, webkit]) {\n> 91 |     const browser = await engine.launch({\n     |                                  ^\n  92 |       channel: engine === chromium ? \"msedge\" : undefined,\n  93 |       headless: true,\n  94 |     });\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:91:34"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:17:50.628Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s7c\\sprint7-ui-live-TC-DEMO-02-222bd-Chromium-Firefox-and-WebKit\\error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                    "column": 34,
+                    "line": 91
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-623b34cbdfbaf947bc24",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 88,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_04 shows an empty project directory when the search has no matches",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 39309,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:18:29.354Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-14efa2b8cff253e5cdb4",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 106,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T17:15:50.191Z",
+    "duration": 199598.21,
+    "expected": 2,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}

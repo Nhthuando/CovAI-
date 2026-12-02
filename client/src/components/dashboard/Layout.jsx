@@ -77,6 +77,7 @@ import { useBreakpoints } from "../../hooks/useMediaQuery";
 
 import {
   getProjectsApi,
+  getProjectSnapshotsApi,
   getProjectTreeApi,
   generateSkeletonApi,
   createProjectFileApi,
@@ -103,7 +104,7 @@ import {
 
 const INITIAL_TABS = [];
 const DEFAULT_SIDEBAR_WIDTH = 260;
-const DEFAULT_AI_PANEL_WIDTH = 340;
+const DEFAULT_AI_PANEL_WIDTH = 380;
 
 const COVERAGE_TEST_TABS = [
   { key: "unit", label: "Unit Test", shortLabel: "Unit", icon: FlaskConical },
@@ -419,6 +420,31 @@ function LayoutInner() {
     }
     return null;
   });
+
+  // The projects list intentionally contains only the latest snapshot for a
+  // fast portfolio paint. Load the complete snapshot history for workspace
+  // controls so the overview switcher is available before the heavy metrics
+  // dashboard finishes loading.
+  useEffect(() => {
+    if (!project?.id) return undefined;
+    let cancelled = false;
+    getProjectSnapshotsApi(project.id)
+      .then((response) => {
+        if (cancelled || !Array.isArray(response?.data)) return;
+        setProject((current) =>
+          current && current.id === project.id
+            ? { ...current, snapshots: response.data }
+            : current,
+        );
+      })
+      .catch((error) => {
+        console.error("[Layout] Failed to load project snapshots:", error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project?.id]);
+
   const projectAccess = useProjectAccess(project?.id);
   const vcsSummary = useVcsSync(project?.id);
   const chatSnapshotId =

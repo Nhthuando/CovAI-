@@ -7,6 +7,45 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const serverRootDir = path.resolve(__dirname, "../../");
 
+export const SERVER_ROOT_DIR = serverRootDir;
+
+/**
+ * Resolves a storage/upload path relative to the current server root directory,
+ * independent of process.cwd() or deployment environment (local Windows/macOS or Linux VPS).
+ */
+export const resolveServerStoragePath = (...segments) =>
+    path.resolve(serverRootDir, ...segments);
+
+/**
+ * Converts a disk path inside the current server root (or matching CovAI's
+ * uploads/snapshots or storage/projects layout) into a portable POSIX relative path
+ * (e.g. "uploads/snapshots/<id>") for database persistence.
+ * External paths (e.g. OS temp dirs in tests) are preserved as-is.
+ */
+export const toPortableSnapshotPath = (rawPath) => {
+    if (!rawPath || typeof rawPath !== "string") return rawPath;
+    const trimmed = rawPath.trim();
+    if (!trimmed) return rawPath;
+
+    const normalized = trimmed.replace(/\\/g, "/");
+    const strippedDrive = normalized.replace(/^[a-zA-Z]:(?:\/|$)/, "/");
+
+    const layoutMatch = strippedDrive.match(/(?:^|\/)((?:uploads\/snapshots|storage\/projects)\/[^/]+.*)$/);
+    if (layoutMatch) {
+        return layoutMatch[1].replace(/\/+$/, "");
+    }
+
+    const resolved = path.resolve(trimmed);
+    if (inside(serverRootDir, resolved)) {
+        const rel = path.relative(serverRootDir, resolved).replace(/\\/g, "/");
+        if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+            return rel;
+        }
+    }
+
+    return rawPath;
+};
+
 export const inside = (root, target) => {
     const relative = path.relative(root, target);
     return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
@@ -57,14 +96,13 @@ export const normalizeDiskPath = (rawPath) => {
         const parentCandidate = path.resolve(process.cwd(), "..", match[1]);
         if (fs.existsSync(parentCandidate)) return parentCandidate;
 
-        // Priority 4: Check /app candidate (in Docker)
+        // Priority 4: Check /app candidate (in Docker) only if it exists, otherwise fall back to serverCandidate
         if (process.platform !== "win32") {
             const appCandidate = path.posix.resolve("/app", match[1]);
             if (fs.existsSync(appCandidate)) return appCandidate;
-            return appCandidate;
         }
 
-        // On Windows fallback to serverCandidate
+        // Fallback to current server root directory (works on both Windows local and Linux VPS)
         return serverCandidate;
     }
 

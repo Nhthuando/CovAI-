@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Palette, Check, Code2, Sun, Moon, Monitor } from "lucide-react";
+import { Palette, Check, Code2, Sun, Moon, Monitor, Compass, RotateCcw } from "lucide-react";
 import { useToast } from "../ToastContext";
 import { useTheme } from "../../../contexts/ThemeContext";
 import Button from "../../common/Button";
@@ -8,6 +8,7 @@ import {
   isFloatingJobQueueVisible,
   setFloatingJobQueueVisible,
 } from "../../../lib/floatingJobQueuePrefs";
+import { resetGuidanceTours } from "../guidance/guidanceStorage";
 
 export default function Appearance() {
   const { showToast } = useToast();
@@ -105,6 +106,15 @@ export default function Appearance() {
       type: "success",
       title: "Preferences Saved",
       message: "Editor and appearance settings have been applied.",
+    });
+  };
+
+  const handleResetGuidance = () => {
+    resetGuidanceTours();
+    showToast({
+      type: "success",
+      title: "Guidance Tours Enabled",
+      message: "Interactive walkthrough tours will appear again across workspace views.",
     });
   };
 
@@ -347,6 +357,35 @@ export default function Appearance() {
               onClick={handleSavePreferences}
             >
               Save Preferences
+            </Button>
+          </div>
+        </div>
+
+        {/* Interactive Guidance Tours */}
+        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-8 h-8 rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] border border-[var(--color-border)] flex items-center justify-center shrink-0 mt-0.5">
+                <Compass size={16} className="text-[var(--color-primary)]" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--color-text)]">
+                  Interactive Guidance Tours
+                </h3>
+                <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
+                  Walkthrough spotlights appear automatically on your first visit to each workspace view. Re-enable them to replay all tours.
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              icon={RotateCcw}
+              onClick={handleResetGuidance}
+              className="shrink-0"
+            >
+              Turn On Guidance
             </Button>
           </div>
         </div>

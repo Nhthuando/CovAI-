@@ -228,17 +228,15 @@ export const notificationService = {
             const validatedNotificationId = NotificationIdSchema.parse(notificationId);
             const validatedUserId = CuidSchema.parse(userId);
 
-            const existingNotification = await prisma.notification.findUnique({
-                where: { id: validatedNotificationId },
-                select: { userId: true },
+            // Scope the lookup to the authenticated user so another user's
+            // notification is indistinguishable from a missing notification.
+            const existingNotification = await prisma.notification.findFirst({
+                where: { id: validatedNotificationId, userId: validatedUserId },
+                select: { id: true },
             });
 
             if (!existingNotification) {
                 throw new ServiceError('Notification not found.', 404);
-            }
-
-            if (existingNotification.userId !== validatedUserId) {
-                throw new ServiceError('You do not have permission.', 403);
             }
 
             return await prisma.notification.update({

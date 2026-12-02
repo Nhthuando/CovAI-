@@ -27,6 +27,10 @@ import {
   Copy,
   ExternalLink,
   X,
+  Radar,
+  Layers,
+  RefreshCw,
+  Terminal,
 } from "lucide-react";
 import { getFileCoverage, getUnitTestCaseDetail } from "../../../services/coverage.service.js";
 import ConfirmDialog from "../../common/ConfirmDialog.jsx";
@@ -129,6 +133,9 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
   {
     snapshotId = null,
     fileEntries = [],
+    hasScanned = true,
+    isScanning = false,
+    onScanFunctions = null,
     onSuggestSelected,
     onSuggestAllUncovered,
     onApplySelected,
@@ -474,6 +481,82 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
     filteredEntries.length > 0 &&
     filteredEntries.every((e) => selectedFiles.has(e.filePath));
 
+  // STATE 1: Not yet scanned & 0 source files loaded (mirrors Integration & System zero-scan state)
+  if (!hasScanned && fileEntries.length === 0) {
+    return (
+      <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)] flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-[var(--color-primary)]" />
+            <h3 className="text-xs font-semibold text-[var(--color-text)] m-0">
+              Files & Tests Matrix
+            </h3>
+          </div>
+          <span className="px-2 py-0.5 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[11px] font-mono text-[var(--color-text-muted)]">
+            Awaiting scan
+          </span>
+        </div>
+
+        <div className="py-12 px-6 max-w-2xl mx-auto">
+          <div className="text-center mb-7">
+            <h4 className="text-sm font-semibold text-[var(--color-text)] tracking-tight mb-1.5">
+              Scan your unit functions before running coverage
+            </h4>
+            <p className="text-xs text-[var(--color-text-secondary)] max-w-md mx-auto leading-relaxed">
+              Scan your business logic source files via AST to list functions,
+              locations, and existing unit tests, then run Jest/Vitest or
+              generate missing tests.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+            <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-text)] mb-1">
+                <Radar className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+                <span>1. Scan unit functions</span>
+              </div>
+              <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
+                Extracts business logic files, function signatures, and line
+                ranges without executing tests.
+              </p>
+            </div>
+            <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-text)] mb-1">
+                <Terminal className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                <span>2. Run or generate tests</span>
+              </div>
+              <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
+                Measure Jest/Vitest line, branch, and function coverage or
+                generate unit tests for uncovered functions.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={onScanFunctions}
+              disabled={isScanning || isRunning || !onScanFunctions}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-semibold bg-[var(--color-primary)]/90 hover:bg-[var(--color-primary)] text-[var(--color-primary-foreground)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              {isScanning ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>Scanning Unit Functions...</span>
+                </>
+              ) : (
+                <>
+                  <Radar className="w-3.5 h-3.5" />
+                  <span>Scan Unit Functions</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
       {/* ── Filter & Batch Toolbar ── */}
@@ -521,6 +604,22 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
 
           {/* Global / Batch Actions */}
           <div className="flex flex-wrap items-center gap-2">
+            {onScanFunctions && (
+              <button
+                type="button"
+                onClick={onScanFunctions}
+                disabled={isScanning || isRunning || isGenerating || isApplying}
+                title="Rescan source files and unit functions via AST"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw
+                  size={12}
+                  className={isScanning ? "animate-spin text-[var(--color-primary)]" : "text-[var(--color-text-muted)]"}
+                />
+                <span>{isScanning ? "Scanning..." : "Rescan Functions"}</span>
+              </button>
+            )}
+
             {onSuggestAllUncovered &&
               selectedFileList.length === 0 &&
               selectedTestCasesList.length === 0 && (

@@ -33,46 +33,190 @@ async function loadSourceFilesFromDir(dirPath) {
     return files;
 }
 
+const normalizePosix = (p = "") => String(p).replace(/\\/g, "/");
+
+const stripModuleExt = (p = "") => normalizePosix(p).replace(/\.(js|ts|mjs|cjs)$/i, "");
+
+const resolveRelativeImportTarget = (fromFilePath, importSpec) => {
+    if (!importSpec || !importSpec.startsWith(".")) return null;
+    const fromDir = path.posix.dirname(normalizePosix(fromFilePath));
+    const joined = path.posix.normalize(path.posix.join(fromDir, importSpec));
+    return stripModuleExt(joined).replace(/^\/+/, "");
+};
+
+const matchesImportedFile = (routeFilePath, mountSourceFile, importSpec) => {
+    if (!importSpec) return false;
+    const normRouteNoExt = stripModuleExt(routeFilePath).replace(/^\/+/, "").toLowerCase();
+    const resolvedRel = resolveRelativeImportTarget(mountSourceFile || "", importSpec);
+    if (resolvedRel) {
+        const cleanRel = resolvedRel.toLowerCase();
+        if (
+            normRouteNoExt === cleanRel ||
+            normRouteNoExt.endsWith("/" + cleanRel) ||
+            normRouteNoExt === cleanRel + "/index" ||
+            normRouteNoExt.endsWith("/" + cleanRel + "/index")
+        ) {
+            return true;
+        }
+    }
+    const normImported = stripModuleExt(importSpec).replace(/^\.\//, "").toLowerCase();
+    return (
+        normRouteNoExt === normImported ||
+        normRouteNoExt.endsWith("/" + normImported) ||
+        normRouteNoExt === normImported + "/index" ||
+        normRouteNoExt.endsWith("/" + normImported + "/index")
+    );
+};
+
+const collectRelativeImports = (file) => {
+    const imports = [];
+    if (!file?.content) return imports;
+
+    const reqSingleRegex = /(?:const|let|var)\s+(\w+)\s*=\s*require\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
+    let m;
+    while ((m = reqSingleRegex.exec(file.content)) !== null) {
+        imports.push({ localName: m[1], importedName: m[1], spec: m[2] });
+    }
+
+    const reqDestructRegex = /(?:const|let|var)\s*\{([^}]+)\}\s*=\s*require\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
+    while ((m = reqDestructRegex.exec(file.content)) !== null) {
+        const spec = m[2];
+        for (const rawPart of m[1].split(",")) {
+            const cleaned = rawPart.trim();
+            if (!cleaned) continue;
+            const [orig, alias] = cleaned.split(":").map((s) => s.trim());
+            const localName = alias || orig;
+            if (localName) imports.push({ localName, importedName: orig, spec });
+        }
+    }
+
+    const importDefaultRegex = /import\s+(?:(\w+)|\*\s+as\s+(\w+))\s+from\s*['"`]([^'"`]+)['"`]/g;
+    while ((m = importDefaultRegex.exec(file.content)) !== null) {
+        const localName = m[1] || m[2];
+        imports.push({ localName, importedName: localName, spec: m[3] });
+    }
+
+    const importNamedRegex = /import\s*\{([^}]+)\}\s*from\s*['"`]([^'"`]+)['"`]/g;
+    while ((m = importNamedRegex.exec(file.content)) !== null) {
+        const spec = m[2];
+        for (const rawPart of m[1].split(",")) {
+            const cleaned = rawPart.trim();
+            if (!cleaned) continue;
+            const [orig, alias] = cleaned.split(/\s+as\s+/i).map((s) => s.trim());
+            const localName = alias || orig;
+            if (localName) imports.push({ localName, importedName: orig, spec });
+        }
+    }
+
+    return imports;
+};
+
 export const extractMountPaths = (sourceCode) => {
     if (!Array.isArray(sourceCode)) return [];
     const mounts = [];
     const appFiles = (sourceCode || []).filter(
         (f) => f.path.includes("app.js") || f.path.includes("index.js") || f.path.includes("server.js") ||
-               (f.content && f.content.includes("app.use("))
+               (f.content && (f.content.includes("app.use(") || f.content.includes("router.use(")))
     );
 
     for (const file of appFiles) {
         if (!file.content) continue;
 
-        // Track variable -> imported file path
         const varImports = new Map();
-        const reqRegex = /(?:const|let|var)\s+(\w+)\s*=\s*require\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
-        let rMatch;
-        while ((rMatch = reqRegex.exec(file.content)) !== null) {
-            varImports.set(rMatch[1], rMatch[2]);
-        }
-        const importRegex = /import\s+(?:(\w+)|\*\s+as\s+(\w+))\s+from\s*['"`]([^'"`]+)['"`]/g;
-        let iMatch;
-        while ((iMatch = importRegex.exec(file.content)) !== null) {
-            varImports.set(iMatch[1] || iMatch[2], iMatch[3]);
+        for (const imp of collectRelativeImports(file)) {
+            if (imp.localName && imp.spec) {
+                varImports.set(imp.localName, { spec: imp.spec, importedName: imp.importedName });
+            }
         }
 
-        // Standard app.use('/prefix', routeVar)
+        const parsed = parseJavaScriptCode(file.content);
+        if (parsed.success) {
+            traverse(parsed.ast, {
+                CallExpression(astPath) {
+                    const callee = astPath.node.callee;
+                    if (
+                        callee?.type !== "MemberExpression" ||
+                        callee.property?.name !== "use" ||
+                        !["app", "router", "api", "server"].includes(String(callee.object?.name || "").toLowerCase())
+                    ) {
+                        return;
+                    }
+                    const args = astPath.node.arguments || [];
+                    if (args.length === 0) return;
+
+                    let mountPath = "";
+                    let handlerArgs = args;
+                    if (args[0].type === "StringLiteral") {
+                        mountPath = args[0].value;
+                        handlerArgs = args.slice(1);
+                    }
+                    const mountLine = astPath.node.loc?.start?.line || 1;
+
+                    for (const arg of handlerArgs) {
+                        if (arg.type === "Identifier") {
+                            const imp = varImports.get(arg.name);
+                            if (imp || args[0]?.type === "StringLiteral") {
+                                mounts.push({
+                                    mountPath,
+                                    routeVarName: arg.name,
+                                    factoryName: imp?.importedName || null,
+                                    importedPath: imp?.spec || null,
+                                    sourceFile: file.path,
+                                    mountLine,
+                                });
+                            }
+                        } else if (arg.type === "CallExpression") {
+                            if (
+                                arg.callee?.type === "Identifier" &&
+                                arg.callee.name === "require" &&
+                                arg.arguments?.[0]?.type === "StringLiteral"
+                            ) {
+                                mounts.push({
+                                    mountPath,
+                                    routeVarName: "",
+                                    factoryName: null,
+                                    importedPath: arg.arguments[0].value,
+                                    sourceFile: file.path,
+                                    mountLine,
+                                });
+                            } else if (arg.callee?.type === "Identifier") {
+                                const fnName = arg.callee.name;
+                                const imp = varImports.get(fnName);
+                                if (imp) {
+                                    mounts.push({
+                                        mountPath,
+                                        routeVarName: fnName,
+                                        factoryName: imp.importedName || fnName,
+                                        importedPath: imp.spec,
+                                        sourceFile: file.path,
+                                        mountLine,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                },
+            });
+            continue;
+        }
+
+        // Regex fallback if file fails AST parse
         const mountRegex = /app\.use\(\s*['"`]([^'"`]+)['"`]\s*,\s*(\w+)/g;
         let match;
         while ((match = mountRegex.exec(file.content)) !== null) {
             const upToMatch = file.content.substring(0, match.index);
             const mountLine = (upToMatch.match(/\n/g) || []).length + 1;
+            const imp = varImports.get(match[2]);
             mounts.push({
                 mountPath: match[1],
                 routeVarName: match[2],
-                importedPath: varImports.get(match[2]) || null,
+                factoryName: imp?.importedName || null,
+                importedPath: imp?.spec || null,
                 sourceFile: file.path,
                 mountLine
             });
         }
 
-        // Inline require: app.use('/prefix', require('./routes/...'))
         const inlineMountRegex = /app\.use\(\s*['"`]([^'"`]+)['"`]\s*,\s*require\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
         let inMatch;
         while ((inMatch = inlineMountRegex.exec(file.content)) !== null) {
@@ -81,6 +225,7 @@ export const extractMountPaths = (sourceCode) => {
             mounts.push({
                 mountPath: inMatch[1],
                 routeVarName: "",
+                factoryName: null,
                 importedPath: inMatch[2],
                 sourceFile: file.path,
                 mountLine
@@ -528,6 +673,81 @@ export function findControllerLocation(sourceCode, controllerName, methodName, r
     return { controllerFile: null, controllerLine: null, matchedFile: null };
 }
 
+const findMatchingMounts = (routeFile, mounts) => {
+    const matched = [];
+    for (const mount of mounts) {
+        if (mount.importedPath) {
+            if (matchesImportedFile(routeFile.path, mount.sourceFile, mount.importedPath)) {
+                matched.push(mount);
+            }
+            continue;
+        }
+        const fileBase = normalizePosix(routeFile.path).split("/").pop().replace(/\.(js|ts)$/, "").replace(/[.\-_]/g, "").toLowerCase();
+        const varName = (mount.routeVarName || "").toLowerCase();
+        if (varName && (varName.includes(fileBase.replace("routes", "").replace("route", "")) || fileBase.includes(varName.replace("routes", "").replace("route", "")))) {
+            matched.push(mount);
+        }
+    }
+    return matched;
+};
+
+const buildReachableAppFiles = (sourceFiles, mounts) => {
+    const reachable = new Set();
+    if (!Array.isArray(sourceFiles) || sourceFiles.length === 0 || !Array.isArray(mounts) || mounts.length === 0) {
+        return reachable;
+    }
+    const appEntryPattern = /\bapp\.use\s*\(/;
+    const queue = [];
+    for (const f of sourceFiles) {
+        if (f?.content && appEntryPattern.test(f.content)) {
+            reachable.add(f.path);
+            queue.push(f.path);
+        }
+    }
+    if (queue.length === 0) {
+        for (const m of mounts) {
+            if (m.sourceFile && !reachable.has(m.sourceFile)) {
+                reachable.add(m.sourceFile);
+                queue.push(m.sourceFile);
+            }
+        }
+    }
+    while (queue.length > 0) {
+        const currentPath = queue.shift();
+        const currentFile = sourceFiles.find((f) => f.path === currentPath);
+        if (!currentFile?.content) continue;
+        for (const imp of collectRelativeImports(currentFile)) {
+            if (!imp.spec?.startsWith(".")) continue;
+            for (const candidate of sourceFiles) {
+                if (!reachable.has(candidate.path) && matchesImportedFile(candidate.path, currentFile.path, imp.spec)) {
+                    reachable.add(candidate.path);
+                    queue.push(candidate.path);
+                }
+            }
+        }
+    }
+    return reachable;
+};
+
+const getEnclosingFactoryName = (astPath) => {
+    let cur = astPath.parentPath;
+    while (cur) {
+        const node = cur.node;
+        if (node?.type === "FunctionDeclaration" && node.id?.name) {
+            return node.id.name;
+        }
+        if (
+            (node?.type === "FunctionExpression" || node?.type === "ArrowFunctionExpression") &&
+            cur.parentPath?.node?.type === "VariableDeclarator" &&
+            cur.parentPath.node.id?.type === "Identifier"
+        ) {
+            return cur.parentPath.node.id.name;
+        }
+        cur = cur.parentPath;
+    }
+    return null;
+};
+
 export const parseEndpointsFromFiles = (sourceCode) => {
     if (!sourceCode || sourceCode.length === 0) return [];
 
@@ -549,28 +769,18 @@ export const parseEndpointsFromFiles = (sourceCode) => {
         return isRouteNamed || hasRouteSyntax;
     });
 
+    const reachableFromMounts = buildReachableAppFiles(sourceFiles, mounts);
+    const hasResolvedMountTree = routeFiles.some((rf) => findMatchingMounts(rf, mounts).length > 0);
+
     for (const routeFile of routeFiles) {
-        let mountPath = "";
-        let matchedMount = null;
-        for (const mount of mounts) {
-            // Strategy 1: Match against resolved importedPath
-            if (mount.importedPath) {
-                const normImported = mount.importedPath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\.(js|ts|mjs|cjs)$/, "").toLowerCase();
-                const normRouteFile = routeFile.path.replace(/\\/g, "/").toLowerCase();
-                if (normRouteFile.endsWith(normImported) || normRouteFile.includes("/" + normImported) || normRouteFile.endsWith(normImported + ".js") || normRouteFile.endsWith(normImported + ".ts")) {
-                    mountPath = mount.mountPath;
-                    matchedMount = mount;
-                    break;
-                }
-            }
-            // Strategy 2: Match variable name with route filename heuristic
-            const fileBase = routeFile.path.split("/").pop().replace(/\.(js|ts)$/, "").replace(/[.\-_]/g, "").toLowerCase();
-            const varName = (mount.routeVarName || "").toLowerCase();
-            if (varName && (varName.includes(fileBase.replace("routes", "").replace("route", "")) || fileBase.includes(varName.replace("routes", "").replace("route", "")))) {
-                mountPath = mount.mountPath;
-                matchedMount = mount;
-                break;
-            }
+        const fileMounts = findMatchingMounts(routeFile, mounts);
+
+        // When the project clearly uses app.use(...) to mount router modules, skip unmounted dead route files
+        if (
+            hasResolvedMountTree &&
+            !reachableFromMounts.has(routeFile.path)
+        ) {
+            continue;
         }
 
         const parseResult = parseJavaScriptCode(routeFile.content);
@@ -596,8 +806,30 @@ export const parseEndpointsFromFiles = (sourceCode) => {
                         const isCommonRouter = ["router", "app", "api", "server"].includes(objName.toLowerCase()) || objName.toLowerCase().includes("router");
                         if (!isCommonRouter && !routePathNode.value.startsWith("/")) return;
 
+                        let mountPath = "";
+                        let matchedMount = null;
+                        if (fileMounts.length > 0) {
+                            const enclosingFactory = getEnclosingFactoryName(astPath);
+                            if (enclosingFactory) {
+                                matchedMount =
+                                    fileMounts.find(
+                                        (m) => m.factoryName === enclosingFactory || m.routeVarName === enclosingFactory
+                                    ) || null;
+                            }
+                            if (!matchedMount) {
+                                const allFactoryMounts = fileMounts.every((m) => Boolean(m.factoryName));
+                                if (allFactoryMounts && enclosingFactory) {
+                                    // Unmounted factory function inside a mounted route file
+                                    return;
+                                }
+                                matchedMount = fileMounts[0];
+                            }
+                            mountPath = matchedMount?.mountPath || "";
+                        }
+
+                        const cleanMount = mountPath === "/" ? "" : mountPath.replace(/\/+$/, "");
                         const subPath = routePathNode.value === "/" ? "" : routePathNode.value;
-                        const fullPath = mountPath + subPath;
+                        const fullPath = cleanMount + subPath;
 
                         const handlerNode = args[args.length - 1];
                         let controllerMethod = null;

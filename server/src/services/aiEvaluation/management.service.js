@@ -34,7 +34,10 @@ export async function readAccess(db, projectId, userId) {
 }
 
 export async function exportAccess(db, projectId, userId) {
-    return resolveProjectAccess({ projectId, userId, capability: 'project.export', db });
+    // Evaluation exports contain execution evidence and are an editor/owner
+    // action. Project-level export permission is intentionally broader for
+    // ordinary project reports, so use the run capability here.
+    return resolveProjectAccess({ projectId, userId, capability: 'tests.run', db });
 }
 
 export async function runAccess(db, projectId, userId) {

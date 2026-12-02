@@ -1,0 +1,1256 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint7",
+      "--output",
+      "reports/ui-artifacts-s7b"
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts-s7b",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint7\\ui\\demo-import.spec.mjs",
+      "file": "sprint7/ui/demo-import.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_DEMO_03 shows the incorrect password alert",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9360,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T16:58:58.483Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "06c07a788ea8804c14e7-16429247557333f86ad2",
+          "file": "sprint7/ui/demo-import.spec.mjs",
+          "line": 30,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_05 shows the indexing toast after importing the ZIP",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15493,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T16:59:10.040Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "06c07a788ea8804c14e7-b32c6ef9ffe0797b4df1",
+          "file": "sprint7/ui/demo-import.spec.mjs",
+          "line": 36,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint7\\ui\\demo-workspace.spec.mjs",
+      "file": "sprint7/ui/demo-workspace.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_DEMO_06 opens the project card at its Overview",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9340,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T16:59:42.589Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-eec701ad1ae3bd25cbea",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 118,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_07 shows saved Unit code coverage",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 21231,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:00:16.654Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-29061c80d7628deae1da",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 126,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_08 downloads unit reports in HTML, Markdown and JSON",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 34121,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:00:37.921Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-c3f92e0a4ad0e3f24c2c",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 132,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_09 opens the system coverage route from System Test",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15733,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:01:12.103Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-9d8351b3a2ec8a4ef1b1",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 142,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_10 opens the control flow graph for completeTodo",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 28592,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:01:27.931Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-8cc51b309e2b20c59eee",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 149,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_11 shows Completed on the saved architecture status chip",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 20228,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:01:56.576Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-47da22ae0a3fd0687aaf",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 179,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_12 downloads the completed Chatbot Evaluation report as PDF",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 28840,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:02:16.860Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-a9b124f2f9c892c41833",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 189,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_13 exports the active checkpoint as a ZIP",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 19889,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:02:45.732Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-412154b215f72a254735",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 213,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_14 downloads portfolio reports in PDF, CSV and JSON",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 172607,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:03:05.699Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-e551f8fe56bbf5566c53",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 222,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_15 persists Light Clean after reloading the workspace",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 29056,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:05:58.348Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-daa4ff45dfe90e5a243f",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 245,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_17 returns to the landing route after confirming Settings sign-out",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 23810,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4xzpkn0iglkc7kpfeamzds: Timeout of 5000ms exceeded\n"
+                    },
+                    {
+                      "text": "Could not clean up QA project cmx4y45v20ih3kc7kc9w0s05o: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:06:27.495Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68729e3c104210724cce-a2b4353064afa2f89008",
+          "file": "sprint7/ui/demo-workspace.spec.mjs",
+          "line": 257,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint7\\ui\\guidance.spec.mjs",
+      "file": "sprint7/ui/guidance.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_MAN_04 closes the Projects Portfolio tour on Done",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7929,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:07:01.439Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0a96a50dc75150dedf06-f7c152545e21e05821a0",
+          "file": "sprint7/ui/guidance.spec.mjs",
+          "line": 61,
+          "column": 1
+        },
+        {
+          "title": "TC_MAN_05 keeps the portfolio tour closed for seven seconds after reload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 56160,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:07:21.603Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0a96a50dc75150dedf06-7b464271f8f2a8e99235",
+          "file": "sprint7/ui/guidance.spec.mjs",
+          "line": 77,
+          "column": 1
+        },
+        {
+          "title": "TC_MAN_06 moves between the portfolio steps with the arrow keys",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9246,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:08:17.794Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0a96a50dc75150dedf06-b1333d0f0fd102e63aed",
+          "file": "sprint7/ui/guidance.spec.mjs",
+          "line": 98,
+          "column": 1
+        },
+        {
+          "title": "TC_MAN_09 opens the Chatbot Evaluation guide on first visit",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12279,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:08:27.073Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0a96a50dc75150dedf06-6d7b02b4e1247d322e58",
+          "file": "sprint7/ui/guidance.spec.mjs",
+          "line": 110,
+          "column": 1
+        },
+        {
+          "title": "TC_MAN_10 clears all tour completion keys on sign-out",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10663,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4y953c0ijfkc7klr4vyboa: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:08:39.394Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0a96a50dc75150dedf06-73fafb4fb184fbf32f1e",
+          "file": "sprint7/ui/guidance.spec.mjs",
+          "line": 120,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint7\\ui\\live.spec.mjs",
+      "file": "sprint7/ui/live.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_DVT_03 serves scripts, styles, images, fonts and the favicon on both routes",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "timedOut",
+                  "duration": 60010,
+                  "error": {
+                    "message": "\u001b[31mTest timeout of 60000ms exceeded.\u001b[39m",
+                    "stack": "\u001b[31mTest timeout of 60000ms exceeded.\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "message": "\u001b[31mTest timeout of 60000ms exceeded.\u001b[39m"
+                    },
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                        "column": 18,
+                        "line": 37
+                      },
+                      "message": "Error: page.goto: Test ended.\nCall log:\n\u001b[2m  - navigating to \"https://covai.tech/login\", waiting until \"load\"\u001b[22m\n\n\n  35 |         }\n  36 |       });\n> 37 |       await page.goto(url(path), { waitUntil: \"load\" });\n     |                  ^\n  38 |       const href = await page.locator('link[rel=\"icon\"]').getAttribute(\"href\", timeout);\n  39 |       const favicon = new URL(href, page.url()).href;\n  40 |       if (!assets.some((request) => request.url() === favicon)) {\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:37:18"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:09:01.061Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s7b\\sprint7-ui-live-TC-DVT-03--7ae7e--the-favicon-on-both-routes\\error-context.md"
+                    }
+                  ]
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-3be73c8a89f180b650c9",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 25,
+          "column": 1
+        },
+        {
+          "title": "TC_DVT_04 boots and reloads the public pages without page errors",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 39684,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:10:03.600Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-f4753b952549a81d79e2",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 56,
+          "column": 1
+        },
+        {
+          "title": "TC_DVT_12 sends a signed-out visitor back to the landing page",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 36650,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:10:43.964Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-04e7ae34d4284ff632bc",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 65,
+          "column": 1
+        },
+        {
+          "title": "TC_DVT_17 shows the login branding only on desktop",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 50135,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:11:20.654Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-01c13accdeda0218397a",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 74,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_01 shows the landing page document title",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "timedOut",
+                  "duration": 60082,
+                  "error": {
+                    "message": "\u001b[31mTest timeout of 60000ms exceeded.\u001b[39m",
+                    "stack": "\u001b[31mTest timeout of 60000ms exceeded.\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "message": "\u001b[31mTest timeout of 60000ms exceeded.\u001b[39m"
+                    },
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                        "column": 14,
+                        "line": 84
+                      },
+                      "message": "Error: page.goto: Test timeout of 60000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"https://covai.tech/\", waiting until \"load\"\u001b[22m\n\n\n  82 |\n  83 | test(\"TC_DEMO_01 shows the landing page document title\", async ({ page }) => {\n> 84 |   await page.goto(url(\"/\"));\n     |              ^\n  85 |   await expect(page).toHaveTitle(title, timeout);\n  86 | });\n  87 |\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:84:14"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:12:10.823Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s7b\\sprint7-ui-live-TC-DEMO-01-0cb81-landing-page-document-title\\error-context.md"
+                    }
+                  ]
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-f2ee8da3c96068ac92be",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 83,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_02 opens the IDE preview in Chromium, Firefox and WebKit",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 24768,
+                  "error": {
+                    "message": "Error: page.goto: net::ERR_NAME_NOT_RESOLVED at https://covai.tech/\nCall log:\n\u001b[2m  - navigating to \"https://covai.tech/\", waiting until \"load\"\u001b[22m\n",
+                    "stack": "Error: page.goto: net::ERR_NAME_NOT_RESOLVED at https://covai.tech/\nCall log:\n\u001b[2m  - navigating to \"https://covai.tech/\", waiting until \"load\"\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:97:18",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                      "column": 18,
+                      "line": 97
+                    },
+                    "snippet": "\u001b[0m \u001b[90m  95 |\u001b[39m     \u001b[36mtry\u001b[39m {\n \u001b[90m  96 |\u001b[39m       \u001b[36mconst\u001b[39m page \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m browser\u001b[33m.\u001b[39mnewPage({ viewport\u001b[33m:\u001b[39m { width\u001b[33m:\u001b[39m \u001b[35m1440\u001b[39m\u001b[33m,\u001b[39m height\u001b[33m:\u001b[39m \u001b[35m900\u001b[39m } })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m  97 |\u001b[39m       \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgoto(url(\u001b[32m\"/\"\u001b[39m))\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                  \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m  98 |\u001b[39m       \u001b[36mawait\u001b[39m click(page\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"link\"\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m\"Live sandbox\"\u001b[39m\u001b[33m,\u001b[39m exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m;\u001b[39m\n \u001b[90m  99 |\u001b[39m       \u001b[36mawait\u001b[39m expect(page\u001b[33m,\u001b[39m engine\u001b[33m.\u001b[39mname())\u001b[33m.\u001b[39mtoHaveURL(url(\u001b[32m\"/#ide-preview\"\u001b[39m)\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m 100 |\u001b[39m     } \u001b[36mfinally\u001b[39m {\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                        "column": 18,
+                        "line": 97
+                      },
+                      "message": "Error: page.goto: net::ERR_NAME_NOT_RESOLVED at https://covai.tech/\nCall log:\n\u001b[2m  - navigating to \"https://covai.tech/\", waiting until \"load\"\u001b[22m\n\n\n   95 |     try {\n   96 |       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });\n>  97 |       await page.goto(url(\"/\"));\n      |                  ^\n   98 |       await click(page.getByRole(\"link\", { name: \"Live sandbox\", exact: true }));\n   99 |       await expect(page, engine.name()).toHaveURL(url(\"/#ide-preview\"), timeout);\n  100 |     } finally {\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:97:18"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:13:12.431Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s7b\\sprint7-ui-live-TC-DEMO-02-222bd-Chromium-Firefox-and-WebKit\\error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                    "column": 18,
+                    "line": 97
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-623b34cbdfbaf947bc24",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 88,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_04 shows an empty project directory when the search has no matches",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 4,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 13049,
+                  "error": {
+                    "message": "Error: page.goto: net::ERR_NAME_NOT_RESOLVED at https://covai.tech/login\nCall log:\n\u001b[2m  - navigating to \"https://covai.tech/login\", waiting until \"load\"\u001b[22m\n",
+                    "stack": "Error: page.goto: net::ERR_NAME_NOT_RESOLVED at https://covai.tech/login\nCall log:\n\u001b[2m  - navigating to \"https://covai.tech/login\", waiting until \"load\"\u001b[22m\n\n    at liveLogin (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:18:14)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:107:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                      "column": 14,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 16 |\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m liveLogin(page) {\n \u001b[90m 17 |\u001b[39m   \u001b[36mawait\u001b[39m dismissTours(page)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgoto(url(\u001b[32m\"/login\"\u001b[39m))\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m              \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mlocator(\u001b[32m\"#auth-email\"\u001b[39m)\u001b[33m.\u001b[39mfill(process\u001b[33m.\u001b[39menv\u001b[33m.\u001b[39mtaikhoan_covaitech)\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m   \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mlocator(\u001b[32m\"#auth-password\"\u001b[39m)\u001b[33m.\u001b[39mfill(process\u001b[33m.\u001b[39menv\u001b[33m.\u001b[39mmatkhau_covaitech)\u001b[33m;\u001b[39m\n \u001b[90m 21 |\u001b[39m   \u001b[36mawait\u001b[39m click(page\u001b[33m.\u001b[39mlocator(\u001b[32m\"#auth-submit-btn\"\u001b[39m))\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                        "column": 14,
+                        "line": 18
+                      },
+                      "message": "Error: page.goto: net::ERR_NAME_NOT_RESOLVED at https://covai.tech/login\nCall log:\n\u001b[2m  - navigating to \"https://covai.tech/login\", waiting until \"load\"\u001b[22m\n\n\n  16 | async function liveLogin(page) {\n  17 |   await dismissTours(page);\n> 18 |   await page.goto(url(\"/login\"));\n     |              ^\n  19 |   await page.locator(\"#auth-email\").fill(process.env.taikhoan_covaitech);\n  20 |   await page.locator(\"#auth-password\").fill(process.env.matkhau_covaitech);\n  21 |   await click(page.locator(\"#auth-submit-btn\"));\n    at liveLogin (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:18:14)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs:107:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:13:38.091Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s7b\\sprint7-ui-live-TC-DEMO-04-cb14c-n-the-search-has-no-matches\\error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint7\\ui\\live.spec.mjs",
+                    "column": 14,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-14efa2b8cff253e5cdb4",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 106,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_16 points Back to home to Projects for a signed-in visitor",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 33582,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:14:02.126Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-be566d19aa5b6beb5ad6",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 113,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_18 opens Projects after signing in with the demo account",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 26381,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:14:36.670Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-dee7bf291bee0e5dfefc",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 120,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_19 loads the production entry module",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 20937,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:15:03.084Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-fad59bddf76678c98ff3",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 124,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_20 serves the declared favicon as SVG",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1605,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:15:24.047Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-ddb59ddca330c486f41d",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 133,
+          "column": 1
+        },
+        {
+          "title": "TC_DEMO_21 lists the canonical homepage in the sitemap",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 713,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:15:25.679Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-59f436af685e7f19d504",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 147,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T16:58:56.739Z",
+    "duration": 990131.534,
+    "expected": 26,
+    "skipped": 0,
+    "unexpected": 4,
+    "flaky": 0
+  }
+}

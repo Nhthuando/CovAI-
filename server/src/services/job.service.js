@@ -425,6 +425,85 @@ export const createAnalysisJob = async ({ projectId, snapshotId, userId, request
   return {...admitted.job,reused:admitted.reused,operationId:admitted.operationId};
 };
 
+const createWorkspaceScanJob = async ({ projectId, snapshotId, userId, mode }) => {
+  assertStringField(projectId, "projectId");
+  assertStringField(snapshotId, "snapshotId");
+  assertStringField(userId, "userId");
+  assertStringField(mode, "mode");
+
+  await resolveProjectAccess({ projectId, userId, capability: "project.read" });
+
+  const [snapshot, user] = await Promise.all([
+    prisma.projectSnapshot.findUnique({
+      where: { id: snapshotId },
+      select: { id: true, projectId: true },
+    }),
+    prisma.user.findUnique({ where: { id: userId }, select: { id: true } }),
+  ]);
+  if (!snapshot) throw new ServiceError("Snapshot not found", 404);
+  if (snapshot.projectId !== projectId) {
+    throw new ServiceError("Snapshot does not belong to project", 400);
+  }
+  if (!user) throw new ServiceError("User not found", 404);
+
+  const activeCandidates = await prisma.job.findMany({
+    where: {
+      projectId,
+      snapshotId,
+      type: "PARSE_COVERAGE",
+      status: { in: ["QUEUED", "RUNNING"] },
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      projectId: true,
+      snapshotId: true,
+      userId: true,
+      type: true,
+      status: true,
+      progress: true,
+      payloadJson: true,
+      createdAt: true,
+    },
+  });
+
+  const existingSameMode = activeCandidates.find((candidate) => {
+    try {
+      const parsed = candidate.payloadJson ? JSON.parse(candidate.payloadJson) : {};
+      return String(parsed?.mode || "").toUpperCase() === mode;
+    } catch {
+      return false;
+    }
+  });
+  if (existingSameMode) {
+    return { ...existingSameMode, mode, reused: true };
+  }
+
+  const job = await prisma.$transaction(async (tx) => {
+    const created = await tx.job.create({
+      data: {
+        projectId,
+        snapshotId,
+        userId,
+        type: "PARSE_COVERAGE",
+        status: "QUEUED",
+        progress: 0,
+        payloadJson: JSON.stringify({ snapshotId, mode }),
+      },
+    });
+    await addJobLog(created.id, "INFO", `Job created (PARSE_COVERAGE:${mode})`, tx);
+    return created;
+  });
+
+  return { ...job, mode, reused: false };
+};
+
+export const createUnitScanJob = ({ projectId, snapshotId, userId }) =>
+  createWorkspaceScanJob({ projectId, snapshotId, userId, mode: "UNIT_SCAN_FUNCTIONS" });
+
+export const createIntegrationScanJob = ({ projectId, snapshotId, userId }) =>
+  createWorkspaceScanJob({ projectId, snapshotId, userId, mode: "INTEGRATION_SCAN_APIS" });
+
 // ---------------------------------------------------------------------------
 // Create jobs
 // ---------------------------------------------------------------------------
@@ -525,6 +604,50 @@ export const createIngestJobForSnapshot = async ({
 
   await addJobLog(job.id, "INFO", "Job created");
 
+  return job;
+};
+
+/**
+ * Creates a queued INGEST job for an asynchronous GitHub repository import.
+ * `snapshotId` starts null and is linked once the clone succeeds.
+ */
+export const createGitHubIngestJob = async ({
+  projectId,
+  userId,
+  payloadJson = {},
+}) => {
+  assertStringField(projectId, "projectId");
+  assertStringField(userId, "userId");
+
+  const job = await withProjectGuard({ projectId, userId, capability: "integrations.write" }, async (tx) => {
+    const [project, user] = await Promise.all([
+      tx.project.findUnique({ where: { id: projectId }, select: { id: true } }),
+      tx.user.findUnique({ where: { id: userId }, select: { id: true } }),
+    ]);
+
+    if (!project) throw new ServiceError("Project not found", 404);
+    if (!user) throw new ServiceError("User not found", 404);
+
+    await assertNoActiveJob(projectId, "INGEST", tx);
+    await assertEditorSnapshotChangeAllowed(tx, projectId);
+
+    const created = await tx.job.create({
+      data: {
+        projectId,
+        snapshotId: null,
+        userId,
+        type: "INGEST",
+        status: "QUEUED",
+        progress: 0,
+        payloadJson: JSON.stringify({ source: "GITHUB", ...payloadJson }),
+      },
+    });
+
+    await addJobLog(created.id, "INFO", "GitHub import job created", tx);
+    return created;
+  });
+
+  projectAccessModule.invalidateProjectAccessCache?.(projectId);
   return job;
 };
 
@@ -1014,6 +1137,12 @@ export const pauseJob = async (jobId) => {
     await addJobLog(jobId, "INFO", "Job paused. Resume will continue from the next safe checkpoint.", tx);
     return updated;
   });
+  try {
+    const { removeQueuedJob } = await import('./queue.service.js');
+    await removeQueuedJob(currentJob.type, jobId);
+  } catch (error) {
+    console.error(`[Job ${jobId}] Could not remove paused BullMQ delivery:`, error);
+  }
   abortJob(jobId);
   return job;
 };
@@ -1038,6 +1167,14 @@ export const resumeJob = async (jobId) => {
     } catch (error) {
       console.warn(`[Job ${jobId}] Could not parse paused job payload before resume:`, error?.message || error);
     }
+  }
+
+  try {
+    const { waitForJobDeliveryToFinish } = await import('./queue.service.js');
+    await waitForJobDeliveryToFinish(currentJob.type, jobId);
+  } catch (error) {
+    console.error(`[Job ${jobId}] Paused worker has not finished yet:`, error);
+    throw error;
   }
 
   resetJobCancellation(jobId);
@@ -1078,11 +1215,31 @@ export const retryJob = async (jobId) => {
   if (!oldJob) throw new ServiceError("Job not found", 404);
   if (oldJob.status !== "FAILED")
     throw new ServiceError("Only failed jobs can be retried", 400);
-  if (!oldJob.snapshotId)
-    throw new ServiceError("Job has no associated snapshot", 400);
   if (!oldJob.userId) throw new ServiceError("Job has no owner", 400);
   if (oldJob.type !== "INGEST")
     throw new ServiceError("Only INGEST jobs can be retried", 400);
+
+  let parsedPayload = null;
+  if (oldJob.payloadJson) {
+    try {
+      parsedPayload = JSON.parse(oldJob.payloadJson);
+    } catch {
+      parsedPayload = null;
+    }
+  }
+
+  if (!oldJob.snapshotId) {
+    if (parsedPayload?.source === "GITHUB") {
+      const newJob = await createGitHubIngestJob({
+        projectId: oldJob.projectId,
+        userId: oldJob.userId,
+        payloadJson: parsedPayload,
+      });
+      await addJobLog(newJob.id, "INFO", `Retried from failed job ${jobId}`);
+      return newJob;
+    }
+    throw new ServiceError("Job has no associated snapshot", 400);
+  }
 
   const snapshot = await prisma.projectSnapshot.findUnique({
     where: { id: oldJob.snapshotId },
@@ -1099,7 +1256,7 @@ export const retryJob = async (jobId) => {
     projectId: oldJob.projectId,
     snapshotId: oldJob.snapshotId,
     userId: oldJob.userId,
-    payloadJson: oldJob.payloadJson ? JSON.parse(oldJob.payloadJson) : null,
+    payloadJson: parsedPayload,
   });
 
   await addJobLog(newJob.id, "INFO", `Retried from failed job ${jobId}`);

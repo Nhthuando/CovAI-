@@ -1,0 +1,1265 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint2"
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint2\\ui\\ast-parser.spec.mjs",
+      "file": "sprint2/ui/ast-parser.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_AST_18 displays the arrow and export badges and exact source range",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 40019,
+                  "error": {
+                    "message": "Error: locator.click: Error: strict mode violation: getByRole('button', { name: 'Run Analysis', exact: true }) resolved to 2 elements:\n    1) <button disabled type=\"button\" class=\"h-7 px-3 rounded-md ps-btn-contrast text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed\">…</button> aka locator('header').getByRole('button', { name: 'Run Analysis' })\n    2) <button disabled type=\"button\" class=\"mt-4 flex items-center gap-1.5 px-3.5 py-1.5 rounded-md ps-btn-contrast text-xs cursor-pointer disabled:opacity-45\">…</button> aka getByRole('button', { name: 'Run Analysis' }).nth(1)\n\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Run Analysis', exact: true })\u001b[22m\n",
+                    "stack": "Error: locator.click: Error: strict mode violation: getByRole('button', { name: 'Run Analysis', exact: true }) resolved to 2 elements:\n    1) <button disabled type=\"button\" class=\"h-7 px-3 rounded-md ps-btn-contrast text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed\">…</button> aka locator('header').getByRole('button', { name: 'Run Analysis' })\n    2) <button disabled type=\"button\" class=\"mt-4 flex items-center gap-1.5 px-3.5 py-1.5 rounded-md ps-btn-contrast text-xs cursor-pointer disabled:opacity-45\">…</button> aka getByRole('button', { name: 'Run Analysis' }).nth(1)\n\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Run Analysis', exact: true })\u001b[22m\n\n    at analyzeAndOpenFile (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\ast-parser.spec.mjs:10:73)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\ast-parser.spec.mjs:21:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\ast-parser.spec.mjs:20:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\ast-parser.spec.mjs",
+                      "column": 73,
+                      "line": 10
+                    },
+                    "snippet": "\u001b[0m \u001b[90m  8 |\u001b[39m   \u001b[36mawait\u001b[39m expect(page)\u001b[33m.\u001b[39mtoHaveURL(\u001b[35m/\\/projects(?:\\?|$)/\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m  9 |\u001b[39m   \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgoto(\u001b[32m`/main-editor?projectId=${project.id}&snapshotId=${snapshot.id}&tab=architecture`\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 10 |\u001b[39m   \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"button\"\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m\"Run Analysis\"\u001b[39m\u001b[33m,\u001b[39m exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                                                                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 11 |\u001b[39m   \u001b[36mconst\u001b[39m graph \u001b[33m=\u001b[39m page\u001b[33m.\u001b[39mlocator(\u001b[32m\"svg:has(#arch-dot-grid)\"\u001b[39m)\u001b[33m.\u001b[39mlocator(\u001b[32m\"..\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 12 |\u001b[39m   \u001b[36mconst\u001b[39m file \u001b[33m=\u001b[39m graph\u001b[33m.\u001b[39mgetByTitle(filePath\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 13 |\u001b[39m   \u001b[36mawait\u001b[39m expect(file)\u001b[33m.\u001b[39mtoBeVisible({ timeout\u001b[33m:\u001b[39m \u001b[35m180\u001b[39m_000 })\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\ast-parser.spec.mjs",
+                        "column": 73,
+                        "line": 10
+                      },
+                      "message": "Error: locator.click: Error: strict mode violation: getByRole('button', { name: 'Run Analysis', exact: true }) resolved to 2 elements:\n    1) <button disabled type=\"button\" class=\"h-7 px-3 rounded-md ps-btn-contrast text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed\">…</button> aka locator('header').getByRole('button', { name: 'Run Analysis' })\n    2) <button disabled type=\"button\" class=\"mt-4 flex items-center gap-1.5 px-3.5 py-1.5 rounded-md ps-btn-contrast text-xs cursor-pointer disabled:opacity-45\">…</button> aka getByRole('button', { name: 'Run Analysis' }).nth(1)\n\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Run Analysis', exact: true })\u001b[22m\n\n\n   8 |   await expect(page).toHaveURL(/\\/projects(?:\\?|$)/);\n   9 |   await page.goto(`/main-editor?projectId=${project.id}&snapshotId=${snapshot.id}&tab=architecture`);\n> 10 |   await page.getByRole(\"button\", { name: \"Run Analysis\", exact: true }).click();\n     |                                                                         ^\n  11 |   const graph = page.locator(\"svg:has(#arch-dot-grid)\").locator(\"..\");\n  12 |   const file = graph.getByTitle(filePath, { exact: true });\n  13 |   await expect(file).toBeVisible({ timeout: 180_000 });\n    at analyzeAndOpenFile (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\ast-parser.spec.mjs:10:73)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\ast-parser.spec.mjs:21:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\ast-parser.spec.mjs:20:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:22:56.925Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint2-ui-ast-parser-TC-A-0d700-dges-and-exact-source-range\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint2-ui-ast-parser-TC-A-0d700-dges-and-exact-source-range\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint2-ui-ast-parser-TC-A-0d700-dges-and-exact-source-range\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\ast-parser.spec.mjs",
+                    "column": 73,
+                    "line": 10
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "2d9b90139de5b8802c8d-a88ee63ffea576d27aa8",
+          "file": "sprint2/ui/ast-parser.spec.mjs",
+          "line": 17,
+          "column": 1
+        },
+        {
+          "title": "TC_AST_19 displays the empty function list for a constants file",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 72941,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4lzmfu0dmokc7k0hjqm40u: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:23:40.842Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2d9b90139de5b8802c8d-166af4dc7e5d53421fe4",
+          "file": "sprint2/ui/ast-parser.spec.mjs",
+          "line": 31,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint2\\ui\\cfg-builder.spec.mjs",
+      "file": "sprint2/ui/cfg-builder.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_CFG_17 sends a build request for the open snapshot",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 37888,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4m15ld0dntkc7kcn8t8etc: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:24:54.674Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "41261639f53dda8acdea-32a4b5d223948e3db019",
+          "file": "sprint2/ui/cfg-builder.spec.mjs",
+          "line": 54,
+          "column": 1
+        },
+        {
+          "title": "TC_CFG_18 shows the control flow graph for the selected function",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 38613,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:25:32.602Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "41261639f53dda8acdea-353bea9b977675bcd939",
+          "file": "sprint2/ui/cfg-builder.spec.mjs",
+          "line": 68,
+          "column": 1
+        },
+        {
+          "title": "TC_CFG_19 explains a condition node in the inspector",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 39988,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4m2t6i0dozkc7kh7wi9ncn: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:26:11.242Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "41261639f53dda8acdea-bc8f806b710cad1b4493",
+          "file": "sprint2/ui/cfg-builder.spec.mjs",
+          "line": 78,
+          "column": 1
+        },
+        {
+          "title": "TC_CFG_20 shows risk badges at the complexity boundaries",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 43918,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:26:51.258Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "41261639f53dda8acdea-151f60c7701b90d6bf9d",
+          "file": "sprint2/ui/cfg-builder.spec.mjs",
+          "line": 92,
+          "column": 1
+        },
+        {
+          "title": "TC_CFG_21 clamps graph zoom to 20 percent and 300 percent",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 40493,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:27:35.203Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "41261639f53dda8acdea-f33d6c8a1cd59a1a1e8f",
+          "file": "sprint2/ui/cfg-builder.spec.mjs",
+          "line": 118,
+          "column": 1
+        },
+        {
+          "title": "TC_CFG_22 opens checkout.js at line four in Explorer",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 39306,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:28:15.719Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "41261639f53dda8acdea-3ef3e492312aa86faa97",
+          "file": "sprint2/ui/cfg-builder.spec.mjs",
+          "line": 135,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint2\\ui\\coverage-dashboard.spec.mjs",
+      "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_CD_01 displays rounded Unit statement, branch, and function percentages and exact line percentage",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 40599,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:28:55.153Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-e743c29634e4bc0a4eae",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 79,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_02 updates the URL for every coverage test level",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 34067,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:29:35.777Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-436f48dba111f4bb28cc",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 91,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_03 applies line coverage colors and opacities in both themes",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 113234,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:30:09.871Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-32afd25f25d7f463a27c",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 102,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_04 disables Refresh while the Unit summary request is pending",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 41688,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:32:03.138Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-5fc07808d8413c5b542f",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 139,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_05 shows pulsing placeholders while the first Unit summary is pending",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 38986,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:32:44.866Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-40b88dc1e6234651bdfb",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 159,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_06 filters source rows by function name and coverage status",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 39199,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:33:23.872Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-6e3737521032d1cd9af5",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 176,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_07 opens file analysis with the selected source path in the header",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 38804,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:34:03.092Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-48d36def947742e794ad",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 198,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_08 opens the Project Job Queue from every test level",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 34952,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:34:41.917Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-db09a2bac4c54791898c",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 209,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_09 renders the System Test job progress on the run button",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 41950,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('button[data-guide=\"sys-run\"]')\nExpected: \u001b[32m\"Running\u001b[7m (42%)...\u001b[27m\"\u001b[39m\nReceived: \u001b[31m\"Running\u001b[7m…\u001b[27m\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" locator('button[data-guide=\"sys-run\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"sys-run\"]')\u001b[22m\n\u001b[2m    13 × locator resolved to <button disabled type=\"button\" data-guide=\"sys-run\" class=\"inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-all duration-150 cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 bg-[var(--color-primary)] text-[var(--color-primary-foreground)] hover:bg-[var(--color-pri…>…</button>\u001b[22m\n\u001b[2m       - unexpected value \"Running…\"\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('button[data-guide=\"sys-run\"]')\nExpected: \u001b[32m\"Running\u001b[7m (42%)...\u001b[27m\"\u001b[39m\nReceived: \u001b[31m\"Running\u001b[7m…\u001b[27m\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" locator('button[data-guide=\"sys-run\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"sys-run\"]')\u001b[22m\n\u001b[2m    13 × locator resolved to <button disabled type=\"button\" data-guide=\"sys-run\" class=\"inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-all duration-150 cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 bg-[var(--color-primary)] text-[var(--color-primary-foreground)] hover:bg-[var(--color-pri…>…</button>\u001b[22m\n\u001b[2m       - unexpected value \"Running…\"\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\coverage-dashboard.spec.mjs:260:23\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\coverage-dashboard.spec.mjs:231:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\coverage-dashboard.spec.mjs",
+                      "column": 23,
+                      "line": 260
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 258 |\u001b[39m       run\u001b[33m.\u001b[39mclick()\u001b[33m,\u001b[39m\n \u001b[90m 259 |\u001b[39m     ])\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 260 |\u001b[39m     \u001b[36mawait\u001b[39m expect(run)\u001b[33m.\u001b[39mtoHaveText(\u001b[32m\"Running (42%)...\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                       \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 261 |\u001b[39m   })\u001b[33m;\u001b[39m\n \u001b[90m 262 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 263 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\coverage-dashboard.spec.mjs",
+                        "column": 23,
+                        "line": 260
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('button[data-guide=\"sys-run\"]')\nExpected: \u001b[32m\"Running\u001b[7m (42%)...\u001b[27m\"\u001b[39m\nReceived: \u001b[31m\"Running\u001b[7m…\u001b[27m\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" locator('button[data-guide=\"sys-run\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"sys-run\"]')\u001b[22m\n\u001b[2m    13 × locator resolved to <button disabled type=\"button\" data-guide=\"sys-run\" class=\"inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-all duration-150 cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 bg-[var(--color-primary)] text-[var(--color-primary-foreground)] hover:bg-[var(--color-pri…>…</button>\u001b[22m\n\u001b[2m       - unexpected value \"Running…\"\u001b[22m\n\n\n  258 |       run.click(),\n  259 |     ]);\n> 260 |     await expect(run).toHaveText(\"Running (42%)...\");\n      |                       ^\n  261 |   });\n  262 | });\n  263 |\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\coverage-dashboard.spec.mjs:260:23\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\coverage-dashboard.spec.mjs:231:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:35:16.895Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint2-ui-coverage-dashbo-5675a--progress-on-the-run-button\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint2-ui-coverage-dashbo-5675a--progress-on-the-run-button\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint2-ui-coverage-dashbo-5675a--progress-on-the-run-button\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint2\\ui\\coverage-dashboard.spec.mjs",
+                    "column": 23,
+                    "line": 260
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-dbf1f8f7945962ffef19",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 223,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_10 shows the pending import label during a local archive upload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 33336,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:36:04.384Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-45b15ef98c29581d0de9",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 264,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_11 shows Import queued for the configured public fixture repository",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 21741,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:36:38.354Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-bc503947ad97db6f6749",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 291,
+          "column": 1
+        },
+        {
+          "title": "TC_CD_17 shows the covered line count in the expanded source row",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 38649,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4mgp7n0dwvkc7k05jk6p1h: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:37:00.124Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-1e8ffa2084c12c9a97dc",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 315,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_01 opens Logic Analysis at Functions in file",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 34690,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:37:38.800Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-c5a00edb769801e23798",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 374,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_02 selects the file after building CFG and complexity",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 92269,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:38:13.516Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-ccc41ad5cc4413b92cb6",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 382,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_03 rebuilds the current snapshot after an initial CFG request fails",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 34767,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4mk9440dzakc7krkkua7jj: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:39:45.809Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-88d20276500fb4b021ee",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 392,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_04 switches from a selected function to the new file graph",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 37839,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:40:20.601Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-a9e43fdce66e320b549c",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 408,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_05 shows the complexity status at each risk boundary",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 38805,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:40:58.463Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-18995ca1a4eae0c0bec8",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 435,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_06 groups high and critical values in the file distribution",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 36939,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:41:37.290Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-7cd2f1e0a4e0920e6960",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 451,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_07 updates and clamps the graph zoom readout",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 42290,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:42:14.249Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-51a517f79b95a8bcaa23",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 461,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_08 describes the two execution branches of a decision node",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 45651,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:42:56.560Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-5289b57fe17443861c62",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 488,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_09 includes the virtual exit in the graph equation",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 46667,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:43:42.242Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-f354c8ab56698ea8df70",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 498,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_10 shows the empty canvas for a start-only graph",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 46636,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:44:28.933Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-0ed7511b3349b8307f44",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 506,
+          "column": 1
+        },
+        {
+          "title": "TC_CFGUI_11 opens the selected source in Monaco at line 20",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 52188,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T11:45:15.592Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "53331ea064c698e3ebf1-f3c24bf4c581bf5555b8",
+          "file": "sprint2/ui/coverage-dashboard.spec.mjs",
+          "line": 516,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T11:22:55.275Z",
+    "duration": 1393957.6279999998,
+    "expected": 29,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}

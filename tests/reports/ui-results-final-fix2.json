@@ -1,0 +1,312 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint4/ui/realtime-alerts.spec.mjs",
+      "sprint5/ui/trustworthiness-ui.spec.mjs",
+      "-g",
+      "TC_SRT_08 |TC_TUI_19 |TC_TUI_20 ",
+      "--output",
+      "reports/ui-artifacts-final2"
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts-final2",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint4\\ui\\realtime-alerts.spec.mjs",
+      "file": "sprint4/ui/realtime-alerts.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_SRT_08 marking all as read shows No unread notifications",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 20322,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4xdvkn0i2ekc7koqkfooyk: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T16:42:43.766Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "930f1761d632aac68ea9-7274debcb2fe0cafd287",
+          "file": "sprint4/ui/realtime-alerts.spec.mjs",
+          "line": 104,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint5\\ui\\trustworthiness-ui.spec.mjs",
+      "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_TUI_19 shows an uploaded TXT document as Ready",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 229417,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.txt', { exact: true }) }).getByText('Ready', { exact: true })\nExpected: visible\nTimeout: 180000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.txt', { exact: true }) }).getByText('Ready', { exact: true }) with timeout 180000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.txt', { exact: true }) }).getByText('Ready', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.txt', { exact: true }) }).getByText('Ready', { exact: true })\nExpected: visible\nTimeout: 180000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.txt', { exact: true }) }).getByText('Ready', { exact: true }) with timeout 180000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.txt', { exact: true }) }).getByText('Ready', { exact: true })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:579:24",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                      "column": 24,
+                      "line": 579
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 577 |\u001b[39m   \u001b[36mawait\u001b[39m submitDocumentUpload(page\u001b[33m,\u001b[39m form)\u001b[33m;\u001b[39m\n \u001b[90m 578 |\u001b[39m   \u001b[36mconst\u001b[39m status \u001b[33m=\u001b[39m documentRow(documents\u001b[33m,\u001b[39m \u001b[32m\"refund-policy.txt\"\u001b[39m)\u001b[33m.\u001b[39mgetByText(\u001b[32m\"Ready\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 579 |\u001b[39m   \u001b[36mawait\u001b[39m expect(status)\u001b[33m.\u001b[39mtoBeVisible({ timeout\u001b[33m:\u001b[39m \u001b[35m180\u001b[39m_000 })\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                        \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 580 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 581 |\u001b[39m\n \u001b[90m 582 |\u001b[39m test(\u001b[32m\"TC_TUI_20 shows a dropped unsupported CSV document as Failed\"\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ page }) \u001b[33m=>\u001b[39m {\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                        "column": 24,
+                        "line": 579
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.txt', { exact: true }) }).getByText('Ready', { exact: true })\nExpected: visible\nTimeout: 180000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.txt', { exact: true }) }).getByText('Ready', { exact: true }) with timeout 180000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.txt', { exact: true }) }).getByText('Ready', { exact: true })\u001b[22m\n\n\n  577 |   await submitDocumentUpload(page, form);\n  578 |   const status = documentRow(documents, \"refund-policy.txt\").getByText(\"Ready\", { exact: true });\n> 579 |   await expect(status).toBeVisible({ timeout: 180_000 });\n      |                        ^\n  580 | });\n  581 |\n  582 | test(\"TC_TUI_20 shows a dropped unsupported CSV document as Failed\", async ({ page }) => {\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:579:24"
+                    },
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                        "column": 6,
+                        "line": 41
+                      },
+                      "message": "\u001b[31m\"afterAll\" hook timeout of 60000ms exceeded.\u001b[39m\n\n  39 | });\n  40 |\n> 41 | test.afterAll(async () => {\n     |      ^\n  42 |   try {\n  43 |     if (project) await cleanupProject(owner, project.id);\n  44 |   } finally {\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:41:6"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T16:43:35.061Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-final2\\sprint5-ui-trustworthiness-155fe-oaded-TXT-document-as-Ready\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-final2\\sprint5-ui-trustworthiness-155fe-oaded-TXT-document-as-Ready\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-final2\\sprint5-ui-trustworthiness-155fe-oaded-TXT-document-as-Ready\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-final2\\sprint5-ui-trustworthiness-155fe-oaded-TXT-document-as-Ready\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                    "column": 24,
+                    "line": 579
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-7c7229fcdedc6cf5dd28",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 569,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_20 shows a dropped unsupported CSV document as Failed",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 210739,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.csv', { exact: true }) }).getByText('Failed', { exact: true })\nExpected: visible\nTimeout: 180000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.csv', { exact: true }) }).getByText('Failed', { exact: true }) with timeout 180000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.csv', { exact: true }) }).getByText('Failed', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.csv', { exact: true }) }).getByText('Failed', { exact: true })\nExpected: visible\nTimeout: 180000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.csv', { exact: true }) }).getByText('Failed', { exact: true }) with timeout 180000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.csv', { exact: true }) }).getByText('Failed', { exact: true })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:594:24",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                      "column": 24,
+                      "line": 594
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 592 |\u001b[39m   \u001b[36mawait\u001b[39m submitDocumentUpload(page\u001b[33m,\u001b[39m form)\u001b[33m;\u001b[39m\n \u001b[90m 593 |\u001b[39m   \u001b[36mconst\u001b[39m status \u001b[33m=\u001b[39m documentRow(documents\u001b[33m,\u001b[39m \u001b[32m\"refund-policy.csv\"\u001b[39m)\u001b[33m.\u001b[39mgetByText(\u001b[32m\"Failed\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 594 |\u001b[39m   \u001b[36mawait\u001b[39m expect(status)\u001b[33m.\u001b[39mtoBeVisible({ timeout\u001b[33m:\u001b[39m \u001b[35m180\u001b[39m_000 })\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                        \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 595 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 596 |\u001b[39m\n \u001b[90m 597 |\u001b[39m test(\u001b[32m\"TC_TUI_22 removes a ready document from Business documents\"\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ page }) \u001b[33m=>\u001b[39m {\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                        "column": 24,
+                        "line": 594
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.csv', { exact: true }) }).getByText('Failed', { exact: true })\nExpected: visible\nTimeout: 180000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.csv', { exact: true }) }).getByText('Failed', { exact: true }) with timeout 180000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').getByRole('listitem').filter({ has: getByText('refund-policy.csv', { exact: true }) }).getByText('Failed', { exact: true })\u001b[22m\n\n\n  592 |   await submitDocumentUpload(page, form);\n  593 |   const status = documentRow(documents, \"refund-policy.csv\").getByText(\"Failed\", { exact: true });\n> 594 |   await expect(status).toBeVisible({ timeout: 180_000 });\n      |                        ^\n  595 | });\n  596 |\n  597 | test(\"TC_TUI_22 removes a ready document from Business documents\", async ({ page }) => {\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:594:24"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T16:48:59.700Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-final2\\sprint5-ui-trustworthiness-6b3ea-rted-CSV-document-as-Failed\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-final2\\sprint5-ui-trustworthiness-6b3ea-rted-CSV-document-as-Failed\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-final2\\sprint5-ui-trustworthiness-6b3ea-rted-CSV-document-as-Failed\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-final2\\sprint5-ui-trustworthiness-6b3ea-rted-CSV-document-as-Failed\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                    "column": 24,
+                    "line": 594
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-a720c237d78574ff9faa",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 582,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T16:42:41.016Z",
+    "duration": 641413.533,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}

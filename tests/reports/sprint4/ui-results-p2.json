@@ -1,0 +1,2343 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint4/ui/automation-monitoring.spec.mjs",
+      "--output",
+      "reports/ui-artifacts-p2"
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts-p2",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint4\\ui\\automation-monitoring.spec.mjs",
+      "file": "sprint4/ui/automation-monitoring.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_WH_01 shows Not enabled for an unconfigured webhook",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 17627,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:31:24.727Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-7f366b58c44d8b9a2425",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 75,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_02 enables webhook tracking on main",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 35541,
+                  "error": {
+                    "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"",
+                    "stack": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:59:19)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:84:9",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 15,
+                      "line": 113
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n\u001b[0m \u001b[90m 111 |\u001b[39m\n \u001b[90m 112 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36mfunction\u001b[39m observeResponse(page\u001b[33m,\u001b[39m path\u001b[33m,\u001b[39m method) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 113 |\u001b[39m   \u001b[36mreturn\u001b[39m page\u001b[33m.\u001b[39mwaitForResponse((response) \u001b[33m=>\u001b[39m\n \u001b[90m     |\u001b[39m               \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 114 |\u001b[39m     endpoint(path)(\u001b[36mnew\u001b[39m \u001b[33mURL\u001b[39m(response\u001b[33m.\u001b[39murl())) \u001b[33m&&\u001b[39m response\u001b[33m.\u001b[39mrequest()\u001b[33m.\u001b[39mmethod() \u001b[33m===\u001b[39m method\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m 115 |\u001b[39m }\n \u001b[90m 116 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 15,
+                        "line": 113
+                      },
+                      "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n  111 |\n  112 | export function observeResponse(page, path, method) {\n> 113 |   return page.waitForResponse((response) =>\n      |               ^\n  114 |     endpoint(path)(new URL(response.url())) && response.request().method() === method, timeout);\n  115 | }\n  116 |\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:59:19)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:84:9"
+                    },
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Enable', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Enable', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Enable', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:60:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:84:9"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:32:08.241Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-32923-es-webhook-tracking-on-main\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-32923-es-webhook-tracking-on-main\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-32923-es-webhook-tracking-on-main\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-32923-es-webhook-tracking-on-main\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 15,
+                    "line": 113
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-fa6e5367f957ed8b644b",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 81,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_03 displays the editor's enable error",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 36216,
+                  "error": {
+                    "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"",
+                    "stack": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:59:19)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:91:9",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 15,
+                      "line": 113
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n\u001b[0m \u001b[90m 111 |\u001b[39m\n \u001b[90m 112 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36mfunction\u001b[39m observeResponse(page\u001b[33m,\u001b[39m path\u001b[33m,\u001b[39m method) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 113 |\u001b[39m   \u001b[36mreturn\u001b[39m page\u001b[33m.\u001b[39mwaitForResponse((response) \u001b[33m=>\u001b[39m\n \u001b[90m     |\u001b[39m               \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 114 |\u001b[39m     endpoint(path)(\u001b[36mnew\u001b[39m \u001b[33mURL\u001b[39m(response\u001b[33m.\u001b[39murl())) \u001b[33m&&\u001b[39m response\u001b[33m.\u001b[39mrequest()\u001b[33m.\u001b[39mmethod() \u001b[33m===\u001b[39m method\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m 115 |\u001b[39m }\n \u001b[90m 116 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 15,
+                        "line": 113
+                      },
+                      "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n  111 |\n  112 | export function observeResponse(page, path, method) {\n> 113 |   return page.waitForResponse((response) =>\n      |               ^\n  114 |     endpoint(path)(new URL(response.url())) && response.request().method() === method, timeout);\n  115 | }\n  116 |\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:59:19)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:91:9"
+                    },
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Enable', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Enable', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Enable', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:60:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:91:9"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4sqvf50h16kc7kcajv6fa8: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:32:51.859Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-22f21-s-the-editor-s-enable-error\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-22f21-s-the-editor-s-enable-error\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-22f21-s-the-editor-s-enable-error\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-22f21-s-the-editor-s-enable-error\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 15,
+                    "line": 113
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-ca8c815cbc9d0932df27",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 88,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_04 copies the displayed webhook URL",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15006,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:34:00.436Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-c0a8b035acaa4114c8eb",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 95,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_05 persists the selected develop branch across reload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 16547,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:34:41.254Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-fef63a3d24e5d7cab3e2",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 106,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_06 shows the stale tab's branch update error",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 39335,
+                  "error": {
+                    "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"",
+                    "stack": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:59:19)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:123:11",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 15,
+                      "line": 113
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n\u001b[0m \u001b[90m 111 |\u001b[39m\n \u001b[90m 112 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36mfunction\u001b[39m observeResponse(page\u001b[33m,\u001b[39m path\u001b[33m,\u001b[39m method) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 113 |\u001b[39m   \u001b[36mreturn\u001b[39m page\u001b[33m.\u001b[39mwaitForResponse((response) \u001b[33m=>\u001b[39m\n \u001b[90m     |\u001b[39m               \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 114 |\u001b[39m     endpoint(path)(\u001b[36mnew\u001b[39m \u001b[33mURL\u001b[39m(response\u001b[33m.\u001b[39murl())) \u001b[33m&&\u001b[39m response\u001b[33m.\u001b[39mrequest()\u001b[33m.\u001b[39mmethod() \u001b[33m===\u001b[39m method\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m 115 |\u001b[39m }\n \u001b[90m 116 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 15,
+                        "line": 113
+                      },
+                      "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n  111 |\n  112 | export function observeResponse(page, path, method) {\n> 113 |   return page.waitForResponse((response) =>\n      |               ^\n  114 |     endpoint(path)(new URL(response.url())) && response.request().method() === method, timeout);\n  115 | }\n  116 |\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:59:19)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:123:11"
+                    },
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Disable', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Disable', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Disable', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:60:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:123:11"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4ssd8v0h1rkc7kxjo9acwb: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:34:57.833Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-559b8-e-tab-s-branch-update-error\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-559b8-e-tab-s-branch-update-error\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-559b8-e-tab-s-branch-update-error\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-559b8-e-tab-s-branch-update-error\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 15,
+                    "line": 113
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-bad87d7db7d067535264",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 115,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_07 persists a disabled webhook across reload",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 37009,
+                  "error": {
+                    "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"",
+                    "stack": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:59:19)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:135:9",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 15,
+                      "line": 113
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n\u001b[0m \u001b[90m 111 |\u001b[39m\n \u001b[90m 112 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36mfunction\u001b[39m observeResponse(page\u001b[33m,\u001b[39m path\u001b[33m,\u001b[39m method) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 113 |\u001b[39m   \u001b[36mreturn\u001b[39m page\u001b[33m.\u001b[39mwaitForResponse((response) \u001b[33m=>\u001b[39m\n \u001b[90m     |\u001b[39m               \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 114 |\u001b[39m     endpoint(path)(\u001b[36mnew\u001b[39m \u001b[33mURL\u001b[39m(response\u001b[33m.\u001b[39murl())) \u001b[33m&&\u001b[39m response\u001b[33m.\u001b[39mrequest()\u001b[33m.\u001b[39mmethod() \u001b[33m===\u001b[39m method\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m 115 |\u001b[39m }\n \u001b[90m 116 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 15,
+                        "line": 113
+                      },
+                      "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n  111 |\n  112 | export function observeResponse(page, path, method) {\n> 113 |   return page.waitForResponse((response) =>\n      |               ^\n  114 |     endpoint(path)(new URL(response.url())) && response.request().method() === method, timeout);\n  115 | }\n  116 |\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:59:19)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:135:9"
+                    },
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Disable', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Disable', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Disable', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:60:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:135:9"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4sult00h2ckc7k4lc669ig: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:35:45.826Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-601f8-abled-webhook-across-reload\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-601f8-abled-webhook-across-reload\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-601f8-abled-webhook-across-reload\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-601f8-abled-webhook-across-reload\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 15,
+                    "line": 113
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-b7d9b9630855a657ce8d",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 132,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_08 abbreviates the last analyzed commit to twelve characters",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 4,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13531,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:36:59.689Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-84f3f431c4fda612dba5",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 141,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_09 shows Not enabled when the editor's config request returns 404",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 4,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13441,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:37:37.600Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-43625ce4060549dc5167",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 148,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_10 copies the returned webhook secret",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 4,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 33763,
+                  "error": {
+                    "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"",
+                    "stack": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:59:19)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:158:26",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 15,
+                      "line": 113
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n\u001b[0m \u001b[90m 111 |\u001b[39m\n \u001b[90m 112 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36mfunction\u001b[39m observeResponse(page\u001b[33m,\u001b[39m path\u001b[33m,\u001b[39m method) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 113 |\u001b[39m   \u001b[36mreturn\u001b[39m page\u001b[33m.\u001b[39mwaitForResponse((response) \u001b[33m=>\u001b[39m\n \u001b[90m     |\u001b[39m               \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 114 |\u001b[39m     endpoint(path)(\u001b[36mnew\u001b[39m \u001b[33mURL\u001b[39m(response\u001b[33m.\u001b[39murl())) \u001b[33m&&\u001b[39m response\u001b[33m.\u001b[39mrequest()\u001b[33m.\u001b[39mmethod() \u001b[33m===\u001b[39m method\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m 115 |\u001b[39m }\n \u001b[90m 116 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 15,
+                        "line": 113
+                      },
+                      "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n  111 |\n  112 | export function observeResponse(page, path, method) {\n> 113 |   return page.waitForResponse((response) =>\n      |               ^\n  114 |     endpoint(path)(new URL(response.url())) && response.request().method() === method, timeout);\n  115 | }\n  116 |\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:59:19)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:158:26"
+                    },
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Enable', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Enable', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"workspace-main\"]').getByText('Automatic Analysis on Push', { exact: true }).locator('../..').getByRole('button', { name: 'Enable', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at webhookAction (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:60:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:158:26"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4sw7fq0h2xkc7kve0yzavm: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:37:51.092Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-612f8-the-returned-webhook-secret\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-612f8-the-returned-webhook-secret\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-612f8-the-returned-webhook-secret\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-612f8-the-returned-webhook-secret\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 15,
+                    "line": 113
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-b52f5f11a757623cf6ab",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 154,
+          "column": 1
+        },
+        {
+          "title": "TC_NT_05 displays the unread badge at its boundaries",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 21773,
+                  "error": {
+                    "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"",
+                    "stack": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:182:19",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 15,
+                      "line": 113
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n\u001b[0m \u001b[90m 111 |\u001b[39m\n \u001b[90m 112 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36mfunction\u001b[39m observeResponse(page\u001b[33m,\u001b[39m path\u001b[33m,\u001b[39m method) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 113 |\u001b[39m   \u001b[36mreturn\u001b[39m page\u001b[33m.\u001b[39mwaitForResponse((response) \u001b[33m=>\u001b[39m\n \u001b[90m     |\u001b[39m               \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 114 |\u001b[39m     endpoint(path)(\u001b[36mnew\u001b[39m \u001b[33mURL\u001b[39m(response\u001b[33m.\u001b[39murl())) \u001b[33m&&\u001b[39m response\u001b[33m.\u001b[39mrequest()\u001b[33m.\u001b[39mmethod() \u001b[33m===\u001b[39m method\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m 115 |\u001b[39m }\n \u001b[90m 116 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 15,
+                        "line": 113
+                      },
+                      "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n  111 |\n  112 | export function observeResponse(page, path, method) {\n> 113 |   return page.waitForResponse((response) =>\n      |               ^\n  114 |     endpoint(path)(new URL(response.url())) && response.request().method() === method, timeout);\n  115 | }\n  116 |\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:182:19"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4sy8000h3ikc7kyq8x7nkr: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:38:33.807Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-3526d-ead-badge-at-its-boundaries\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-3526d-ead-badge-at-its-boundaries\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-3526d-ead-badge-at-its-boundaries\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-3526d-ead-badge-at-its-boundaries\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 15,
+                    "line": 113
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-944b3fe6aff687bdfcb7",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 180,
+          "column": 1
+        },
+        {
+          "title": "TC_NT_06 marks one unread notification as read",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 33695,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByRole('button', { name: 'Notifications', exact: true }).locator('span')\nExpected: \u001b[32m\"2\"\u001b[39m\nReceived: \u001b[31m\"3\"\u001b[39m\nTimeout:  20000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" getByRole('button', { name: 'Notifications', exact: true }).locator('span') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('button', { name: 'Notifications', exact: true }).locator('span')\u001b[22m\n\u001b[2m    38 × locator resolved to <span class=\"absolute -top-1 -right-1 bg-[var(--color-text)] text-[var(--color-bg)] rounded-full min-w-[15px] h-[15px] px-1 text-[9px] font-mono font-semibold tabular-nums flex items-center justify-center pointer-events-none ring-2 ring-[var(--color-bg)]\">3</span>\u001b[22m\n\u001b[2m       - unexpected value \"3\"\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByRole('button', { name: 'Notifications', exact: true }).locator('span')\nExpected: \u001b[32m\"2\"\u001b[39m\nReceived: \u001b[31m\"3\"\u001b[39m\nTimeout:  20000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" getByRole('button', { name: 'Notifications', exact: true }).locator('span') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('button', { name: 'Notifications', exact: true }).locator('span')\u001b[22m\n\u001b[2m    38 × locator resolved to <span class=\"absolute -top-1 -right-1 bg-[var(--color-text)] text-[var(--color-bg)] rounded-full min-w-[15px] h-[15px] px-1 text-[9px] font-mono font-semibold tabular-nums flex items-center justify-center pointer-events-none ring-2 ring-[var(--color-bg)]\">3</span>\u001b[22m\n\u001b[2m       - unexpected value \"3\"\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:199:35",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                      "column": 35,
+                      "line": 199
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 197 |\u001b[39m   \u001b[36mconst\u001b[39m entries \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m seedNotifications([finished\u001b[33m,\u001b[39m queued])\u001b[33m;\u001b[39m\n \u001b[90m 198 |\u001b[39m   \u001b[36mawait\u001b[39m signIn(page\u001b[33m,\u001b[39m fixture\u001b[33m.\u001b[39mowner)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 199 |\u001b[39m   \u001b[36mawait\u001b[39m expect(unreadBadge(page))\u001b[33m.\u001b[39mtoHaveText(\u001b[32m\"2\"\u001b[39m\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                   \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 200 |\u001b[39m   \u001b[36mawait\u001b[39m click(notificationsButton(page))\u001b[33m;\u001b[39m\n \u001b[90m 201 |\u001b[39m   \u001b[36mconst\u001b[39m read \u001b[33m=\u001b[39m observeResponse(page\u001b[33m,\u001b[39m \u001b[32m\"/notifications/\"\u001b[39m \u001b[33m+\u001b[39m entries\u001b[33m.\u001b[39mfind((entry) \u001b[33m=>\u001b[39m entry\u001b[33m.\u001b[39mtitle \u001b[33m===\u001b[39m finished)\u001b[33m.\u001b[39mid \u001b[33m+\u001b[39m \u001b[32m\"/read\"\u001b[39m\u001b[33m,\u001b[39m \u001b[32m\"PATCH\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 202 |\u001b[39m   \u001b[36mawait\u001b[39m click(exact(notificationsPanel(page)\u001b[33m,\u001b[39m finished))\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                        "column": 35,
+                        "line": 199
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByRole('button', { name: 'Notifications', exact: true }).locator('span')\nExpected: \u001b[32m\"2\"\u001b[39m\nReceived: \u001b[31m\"3\"\u001b[39m\nTimeout:  20000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" getByRole('button', { name: 'Notifications', exact: true }).locator('span') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('button', { name: 'Notifications', exact: true }).locator('span')\u001b[22m\n\u001b[2m    38 × locator resolved to <span class=\"absolute -top-1 -right-1 bg-[var(--color-text)] text-[var(--color-bg)] rounded-full min-w-[15px] h-[15px] px-1 text-[9px] font-mono font-semibold tabular-nums flex items-center justify-center pointer-events-none ring-2 ring-[var(--color-bg)]\">3</span>\u001b[22m\n\u001b[2m       - unexpected value \"3\"\u001b[22m\n\n\n  197 |   const entries = await seedNotifications([finished, queued]);\n  198 |   await signIn(page, fixture.owner);\n> 199 |   await expect(unreadBadge(page)).toHaveText(\"2\", timeout);\n      |                                   ^\n  200 |   await click(notificationsButton(page));\n  201 |   const read = observeResponse(page, \"/notifications/\" + entries.find((entry) => entry.title === finished).id + \"/read\", \"PATCH\");\n  202 |   await click(exact(notificationsPanel(page), finished));\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:199:35"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4szfrl0h43kc7kbokru3ia: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:39:30.768Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-76113-unread-notification-as-read\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-76113-unread-notification-as-read\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-76113-unread-notification-as-read\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-76113-unread-notification-as-read\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                    "column": 35,
+                    "line": 199
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-96c664e5e9dc7469fe5d",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 196,
+          "column": 1
+        },
+        {
+          "title": "TC_NT_07 clears the badge after marking all notifications as read",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 7,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 33813,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByRole('button', { name: 'Notifications', exact: true }).locator('span')\nExpected: \u001b[32m\"2\"\u001b[39m\nReceived: \u001b[31m\"3\"\u001b[39m\nTimeout:  20000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" getByRole('button', { name: 'Notifications', exact: true }).locator('span') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('button', { name: 'Notifications', exact: true }).locator('span')\u001b[22m\n\u001b[2m    37 × locator resolved to <span class=\"absolute -top-1 -right-1 bg-[var(--color-text)] text-[var(--color-bg)] rounded-full min-w-[15px] h-[15px] px-1 text-[9px] font-mono font-semibold tabular-nums flex items-center justify-center pointer-events-none ring-2 ring-[var(--color-bg)]\">3</span>\u001b[22m\n\u001b[2m       - unexpected value \"3\"\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByRole('button', { name: 'Notifications', exact: true }).locator('span')\nExpected: \u001b[32m\"2\"\u001b[39m\nReceived: \u001b[31m\"3\"\u001b[39m\nTimeout:  20000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" getByRole('button', { name: 'Notifications', exact: true }).locator('span') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('button', { name: 'Notifications', exact: true }).locator('span')\u001b[22m\n\u001b[2m    37 × locator resolved to <span class=\"absolute -top-1 -right-1 bg-[var(--color-text)] text-[var(--color-bg)] rounded-full min-w-[15px] h-[15px] px-1 text-[9px] font-mono font-semibold tabular-nums flex items-center justify-center pointer-events-none ring-2 ring-[var(--color-bg)]\">3</span>\u001b[22m\n\u001b[2m       - unexpected value \"3\"\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:210:35",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                      "column": 35,
+                      "line": 210
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 208 |\u001b[39m   \u001b[36mawait\u001b[39m seedNotifications([finished\u001b[33m,\u001b[39m queued])\u001b[33m;\u001b[39m\n \u001b[90m 209 |\u001b[39m   \u001b[36mawait\u001b[39m signIn(page\u001b[33m,\u001b[39m fixture\u001b[33m.\u001b[39mowner)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 210 |\u001b[39m   \u001b[36mawait\u001b[39m expect(unreadBadge(page))\u001b[33m.\u001b[39mtoHaveText(\u001b[32m\"2\"\u001b[39m\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                   \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 211 |\u001b[39m   \u001b[36mawait\u001b[39m click(notificationsButton(page))\u001b[33m;\u001b[39m\n \u001b[90m 212 |\u001b[39m   \u001b[36mconst\u001b[39m read \u001b[33m=\u001b[39m observeResponse(page\u001b[33m,\u001b[39m \u001b[32m\"/notifications/read-all\"\u001b[39m\u001b[33m,\u001b[39m \u001b[32m\"PATCH\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 213 |\u001b[39m   \u001b[36mawait\u001b[39m click(button(notificationsPanel(page)\u001b[33m,\u001b[39m \u001b[32m\"Mark all as read\"\u001b[39m))\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                        "column": 35,
+                        "line": 210
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByRole('button', { name: 'Notifications', exact: true }).locator('span')\nExpected: \u001b[32m\"2\"\u001b[39m\nReceived: \u001b[31m\"3\"\u001b[39m\nTimeout:  20000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" getByRole('button', { name: 'Notifications', exact: true }).locator('span') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('button', { name: 'Notifications', exact: true }).locator('span')\u001b[22m\n\u001b[2m    37 × locator resolved to <span class=\"absolute -top-1 -right-1 bg-[var(--color-text)] text-[var(--color-bg)] rounded-full min-w-[15px] h-[15px] px-1 text-[9px] font-mono font-semibold tabular-nums flex items-center justify-center pointer-events-none ring-2 ring-[var(--color-bg)]\">3</span>\u001b[22m\n\u001b[2m       - unexpected value \"3\"\u001b[22m\n\n\n  208 |   await seedNotifications([finished, queued]);\n  209 |   await signIn(page, fixture.owner);\n> 210 |   await expect(unreadBadge(page)).toHaveText(\"2\", timeout);\n      |                                   ^\n  211 |   await click(notificationsButton(page));\n  212 |   const read = observeResponse(page, \"/notifications/read-all\", \"PATCH\");\n  213 |   await click(button(notificationsPanel(page), \"Mark all as read\"));\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:210:35"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4t0w150h4rkc7kgnk6qkjn: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:40:37.989Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-63f67-g-all-notifications-as-read\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-63f67-g-all-notifications-as-read\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-63f67-g-all-notifications-as-read\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-63f67-g-all-notifications-as-read\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                    "column": 35,
+                    "line": 210
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-3f9e13373c075ae17816",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 207,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_12 appends all remaining notification rows on Load more",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 39424,
+                  "error": {
+                    "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"",
+                    "stack": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:225:16",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 15,
+                      "line": 113
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n\u001b[0m \u001b[90m 111 |\u001b[39m\n \u001b[90m 112 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36mfunction\u001b[39m observeResponse(page\u001b[33m,\u001b[39m path\u001b[33m,\u001b[39m method) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 113 |\u001b[39m   \u001b[36mreturn\u001b[39m page\u001b[33m.\u001b[39mwaitForResponse((response) \u001b[33m=>\u001b[39m\n \u001b[90m     |\u001b[39m               \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 114 |\u001b[39m     endpoint(path)(\u001b[36mnew\u001b[39m \u001b[33mURL\u001b[39m(response\u001b[33m.\u001b[39murl())) \u001b[33m&&\u001b[39m response\u001b[33m.\u001b[39mrequest()\u001b[33m.\u001b[39mmethod() \u001b[33m===\u001b[39m method\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m 115 |\u001b[39m }\n \u001b[90m 116 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 15,
+                        "line": 113
+                      },
+                      "message": "TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event \"response\"\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:113\n\n  111 |\n  112 | export function observeResponse(page, path, method) {\n> 113 |   return page.waitForResponse((response) =>\n      |               ^\n  114 |     endpoint(path)(new URL(response.url())) && response.request().method() === method, timeout);\n  115 | }\n  116 |\n    at observeResponse (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:113:15)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:225:16"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4t2ha90h60kc7krwrj9h75: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:41:52.796Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-4b050-ification-rows-on-Load-more\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-4b050-ification-rows-on-Load-more\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-4b050-ification-rows-on-Load-more\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-4b050-ification-rows-on-Load-more\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 15,
+                    "line": 113
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-6182a2c8e59cc5cd3e5b",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 218,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_13 delivers a realtime execution toast through Socket.IO",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12032,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:43:10.673Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-6b9838e44f3be3bfdeb8",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 234,
+          "column": 1
+        },
+        {
+          "title": "TC_NT_08 opens integration coverage with the correct URL parameters",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 19762,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:43:44.952Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-75698c671c9cd51de07e",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 262,
+          "column": 1
+        },
+        {
+          "title": "TC_NT_10 hides Alpha's running indicator on the portfolio and in Beta",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 48766,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4t59b30h8hkc7kq8jwixha: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:44:04.796Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-f637e727117e997be926",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 273,
+          "column": 1
+        },
+        {
+          "title": "TC_HT_01 opens the multitier historical chart by default",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 18352,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:44:53.608Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-ae9c27f31cea6a944ca1",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 312,
+          "column": 1
+        },
+        {
+          "title": "TC_HT_02 omits the hidden Unit series from the latest hover readout",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 17457,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:45:12.001Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-dc2d6476bf7b1260d15f",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 317,
+          "column": 1
+        },
+        {
+          "title": "TC_HT_03 compares the first and latest Unit coverage points",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 18652,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:45:29.494Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-7ba07f8ee7495b2112a7",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 329,
+          "column": 1
+        },
+        {
+          "title": "TC_HT_04 displays the historical trend empty state",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 21249,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:45:48.193Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-f3b447c15b8b6da8d83f",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 336,
+          "column": 1
+        },
+        {
+          "title": "TC_HT_05 searches checkpoint notes case-insensitively",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 73012,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:372:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:372:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:46:09.481Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-eecaa-nt-notes-case-insensitively\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-eecaa-nt-notes-case-insensitively\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-eecaa-nt-notes-case-insensitively\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-eecaa-nt-notes-case-insensitively\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-2ab21ce2479c77ac1189",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 369,
+          "column": 1
+        },
+        {
+          "title": "TC_HT_07 rolls back to the checkpoint's addition implementation",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 10,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 58816,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:383:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:383:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:47:32.279Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-99361-t-s-addition-implementation\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-99361-t-s-addition-implementation\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-99361-t-s-addition-implementation\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-99361-t-s-addition-implementation\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-a27d5394daab3b039f69",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 380,
+          "column": 1
+        },
+        {
+          "title": "TC_HT_06 puts the captured checkpoint at the top of the graph",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 11,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 35070,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:398:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:398:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:49:01.407Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-2f799-int-at-the-top-of-the-graph\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-2f799-int-at-the-top-of-the-graph\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-2f799-int-at-the-top-of-the-graph\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-2f799-int-at-the-top-of-the-graph\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-bb34d8714d1649b319aa",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 396,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_15 shows the changed checkpoint line as an addition",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 12,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 66562,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:414:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:414:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4tczpq0hbokc7kvmql1z4n: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:50:04.239Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-34ff6-ckpoint-line-as-an-addition\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-34ff6-ckpoint-line-as-an-addition\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-34ff6-ckpoint-line-as-an-addition\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-34ff6-ckpoint-line-as-an-addition\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-aa6ede8689058e82ac28",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 411,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_16 rejects a whitespace-only checkpoint label",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 13,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 34932,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:430:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:430:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:51:39.058Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-6e040-space-only-checkpoint-label\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-6e040-space-only-checkpoint-label\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-6e040-space-only-checkpoint-label\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-6e040-space-only-checkpoint-label\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-2e7f290594d88b01b12a",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 428,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_17 disables checkpoint capture for the viewer",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 14,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 35250,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:440:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openVersionControl (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:356:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:440:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:52:41.394Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-ec8b0-oint-capture-for-the-viewer\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-ec8b0-oint-capture-for-the-viewer\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-ec8b0-oint-capture-for-the-viewer\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-ec8b0-oint-capture-for-the-viewer\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-3156864b35b29a3ac228",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 437,
+          "column": 1
+        },
+        {
+          "title": "TC_SL_01 defaults to the Activity Log tab",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 15,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4610,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:53:44.721Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-dd5fbb8612a95efd01ca",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 480,
+          "column": 1
+        },
+        {
+          "title": "TC_SL_02 displays the no-match message for an activity search",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 15,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6601,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:54:12.290Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-23ae842cacc563309943",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 486,
+          "column": 1
+        },
+        {
+          "title": "TC_SL_03 keeps only the test run's payload expanded",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 15,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6234,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:54:18.903Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-bce452249114ebb2564e",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 495,
+          "column": 1
+        },
+        {
+          "title": "TC_SL_04 displays exactly the expected job badges for each status filter",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 15,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 26201,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 0\u001b[39m\n\u001b[31m+ Received  + 2\u001b[39m\n\n\u001b[2m  Array [\u001b[22m\n\u001b[2m    \"Canceled\",\u001b[22m\n\u001b[2m    \"Completed\",\u001b[22m\n\u001b[31m+   \"Completed\",\u001b[39m\n\u001b[31m+   \"Failed\",\u001b[39m\n\u001b[2m    \"Failed\",\u001b[22m\n\u001b[2m    \"Paused\",\u001b[22m\n\u001b[2m    \"Queued\",\u001b[22m\n\u001b[2m    \"Running\",\u001b[22m\n\u001b[2m  ]\u001b[22m\n\nCall Log:\n- Timeout 20000ms exceeded while waiting on the predicate",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 0\u001b[39m\n\u001b[31m+ Received  + 2\u001b[39m\n\n\u001b[2m  Array [\u001b[22m\n\u001b[2m    \"Canceled\",\u001b[22m\n\u001b[2m    \"Completed\",\u001b[22m\n\u001b[31m+   \"Completed\",\u001b[39m\n\u001b[31m+   \"Failed\",\u001b[39m\n\u001b[2m    \"Failed\",\u001b[22m\n\u001b[2m    \"Paused\",\u001b[22m\n\u001b[2m    \"Queued\",\u001b[22m\n\u001b[2m    \"Running\",\u001b[22m\n\u001b[2m  ]\u001b[22m\n\nCall Log:\n- Timeout 20000ms exceeded while waiting on the predicate\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:524:84",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                      "column": 84,
+                      "line": 524
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 522 |\u001b[39m   ]) {\n \u001b[90m 523 |\u001b[39m     \u001b[36mawait\u001b[39m click(button(filter\u001b[33m,\u001b[39m name))\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 524 |\u001b[39m     \u001b[36mawait\u001b[39m expect\u001b[33m.\u001b[39mpoll(\u001b[36masync\u001b[39m () \u001b[33m=>\u001b[39m (\u001b[36mawait\u001b[39m badge\u001b[33m.\u001b[39mallTextContents())\u001b[33m.\u001b[39msort()\u001b[33m,\u001b[39m timeout)\u001b[33m.\u001b[39mtoEqual([\u001b[33m...\u001b[39mexpected]\u001b[33m.\u001b[39msort())\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                                                    \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 525 |\u001b[39m   }\n \u001b[90m 526 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 527 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                        "column": 84,
+                        "line": 524
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 0\u001b[39m\n\u001b[31m+ Received  + 2\u001b[39m\n\n\u001b[2m  Array [\u001b[22m\n\u001b[2m    \"Canceled\",\u001b[22m\n\u001b[2m    \"Completed\",\u001b[22m\n\u001b[31m+   \"Completed\",\u001b[39m\n\u001b[31m+   \"Failed\",\u001b[39m\n\u001b[2m    \"Failed\",\u001b[22m\n\u001b[2m    \"Paused\",\u001b[22m\n\u001b[2m    \"Queued\",\u001b[22m\n\u001b[2m    \"Running\",\u001b[22m\n\u001b[2m  ]\u001b[22m\n\nCall Log:\n- Timeout 20000ms exceeded while waiting on the predicate\n\n  522 |   ]) {\n  523 |     await click(button(filter, name));\n> 524 |     await expect.poll(async () => (await badge.allTextContents()).sort(), timeout).toEqual([...expected].sort());\n      |                                                                                    ^\n  525 |   }\n  526 | });\n  527 |\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:524:84"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:54:25.154Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-9150c-dges-for-each-status-filter\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-9150c-dges-for-each-status-filter\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-9150c-dges-for-each-status-filter\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-9150c-dges-for-each-status-filter\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs",
+                    "column": 84,
+                    "line": 524
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-4d464771dc759a8d2865",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 513,
+          "column": 1
+        },
+        {
+          "title": "TC_SL_05 shows Canceled after canceling a paused job",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 16,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11909,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:54:58.771Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-7e5bda788984b4be1a53",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 528,
+          "column": 1
+        },
+        {
+          "title": "TC_SL_07 shows the complete multiline error in expanded job logs",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 16,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6178,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:55:30.801Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-e76961fe040a23d85944",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 540,
+          "column": 1
+        },
+        {
+          "title": "TC_PR_01 opens the remediation preview for PR #42",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 16,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 27342,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openPullRequests (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:613:9)\n    at openPreview (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:619:3)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:628:16",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openPullRequests (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:613:9)\n    at openPreview (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:619:3)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:628:16"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4tjaty0heokc7kc6b3j1f8: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:55:36.994Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-89399-mediation-preview-for-PR-42\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-89399-mediation-preview-for-PR-42\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-89399-mediation-preview-for-PR-42\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-89399-mediation-preview-for-PR-42\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-9dd39cc96e955d36c5a6",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 627,
+          "column": 1
+        },
+        {
+          "title": "TC_PR_02 shows the proposed Vitest assertion in an added diff row",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 17,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 40598,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openPullRequests (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:613:9)\n    at openPreview (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:619:3)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:632:19",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openPullRequests (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:613:9)\n    at openPreview (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:619:3)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:632:19"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:56:12.360Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-5e2e6-ertion-in-an-added-diff-row\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-5e2e6-ertion-in-an-added-diff-row\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-5e2e6-ertion-in-an-added-diff-row\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-5e2e6-ertion-in-an-added-diff-row\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-00b8d9f2da77a77c6846",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 631,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_18 applies the proposed test to the workspace and opens it in Explorer",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 18,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 39123,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openPullRequests (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:613:9)\n    at openPreview (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:619:3)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:642:19",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openPullRequests (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:613:9)\n    at openPreview (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:619:3)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:642:19"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:57:25.328Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-26c49-ce-and-opens-it-in-Explorer\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-26c49-ce-and-opens-it-in-Explorer\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-26c49-ce-and-opens-it-in-Explorer\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-26c49-ce-and-opens-it-in-Explorer\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-112cf95ead625d3b606e",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 641,
+          "column": 1
+        },
+        {
+          "title": "TC_WH_19 denies remediation preview to a viewer",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 19,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 35321,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openPullRequests (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:613:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:655:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                      "column": 25,
+                      "line": 18
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n\u001b[0m \u001b[90m 16 |\u001b[39m\n \u001b[90m 17 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 18 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 19 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m }\n \u001b[90m 21 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                        "column": 25,
+                        "line": 18
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"activity-bar\"]').getByRole('button', { name: 'Version Control', exact: true })\u001b[22m\n\n\n   at sprint4\\ui\\automation-monitoring.fixtures.mjs:18\n\n  16 |\n  17 | export async function click(locator) {\n> 18 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  19 |   await locator.click();\n  20 | }\n  21 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:18:25)\n    at activity (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs:38:9)\n    at openPullRequests (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:613:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.spec.mjs:655:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4to16e0hggkc7kah0cgc0f: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:58:38.481Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-973cc-diation-preview-to-a-viewer\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-973cc-diation-preview-to-a-viewer\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-973cc-diation-preview-to-a-viewer\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-p2\\sprint4-ui-automation-moni-973cc-diation-preview-to-a-viewer\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint4\\ui\\automation-monitoring.fixtures.mjs",
+                    "column": 25,
+                    "line": 18
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "d90b993f492430f3aac4-9ea48b3840e8df401237",
+          "file": "sprint4/ui/automation-monitoring.spec.mjs",
+          "line": 654,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T14:31:22.546Z",
+    "duration": 1702436.205,
+    "expected": 17,
+    "skipped": 0,
+    "unexpected": 20,
+    "flaky": 0
+  }
+}

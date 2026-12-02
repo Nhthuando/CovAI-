@@ -1,0 +1,36 @@
+{
+  "name": "covai-sprint-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:jest": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.config.mjs --forceExit",
+    "test:s1": "npm run test:jest -- sprint1 --json --outputFile=reports/sprint1/jest-results.json",
+    "test:s1:ui": "npx playwright test --config playwright.config.mjs sprint1/ui",
+    "test:s2": "npm run test:jest -- sprint2 --json --outputFile=reports/sprint2/jest-results.json",
+    "test:s2:ui": "playwright test --config playwright.config.mjs sprint2",
+    "test:s3": "npm run test:jest -- sprint3 --json --outputFile=reports/sprint3/jest-results.json",
+    "test:s3:ui": "playwright test --config playwright.config.mjs sprint3",
+    "test:s4": "npm run test:jest -- sprint4 --json --outputFile=reports/sprint4/jest-results.json",
+    "test:s4:ui": "playwright test --config playwright.config.mjs sprint4",
+    "test:s5": "npm run test:jest -- sprint5 --json --outputFile=reports/sprint5/jest-results.json",
+    "test:s5:ui": "playwright test --config playwright.config.mjs sprint5 --pass-with-no-tests",
+    "test:s6": "npm run test:jest -- sprint6 --json --outputFile=reports/sprint6/jest-results.json",
+    "test:s6:ui": "playwright test --config playwright.config.mjs sprint6",
+    "test:s7": "npm run test:jest -- sprint7 --json --outputFile=reports/sprint7/jest-results.json",
+    "test:s7:ui": "playwright test --config playwright.config.mjs sprint7",
+    "test:sprint": "npm run test:jest --"
+  },
+  "devDependencies": {
+    "@babel/preset-env": "7.29.7",
+    "@babel/preset-react": "7.27.1",
+    "@babel/preset-typescript": "7.29.7",
+    "@jest/globals": "29.7.0",
+    "@playwright/test": "1.63.0",
+    "adm-zip": "0.5.17",
+    "babel-jest": "29.7.0",
+    "jest": "29.7.0",
+    "jest-environment-jsdom": "29.7.0",
+    "socket.io-client": "4.8.3",
+    "supertest": "7.2.2"
+  }
+}
