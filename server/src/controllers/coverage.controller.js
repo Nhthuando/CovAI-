@@ -5604,6 +5604,7 @@ export const runSystemTestCoverage = async (req, res) => {
       message: `System test analysis queued (${runner}, mode: ${executionMode}).`,
       data: {
         jobId: job.id,
+        job,
         runner,
         executionMode,
         testFile,

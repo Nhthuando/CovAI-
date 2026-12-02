@@ -1533,7 +1533,7 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
                 )}
 
                 <span className="font-mono text-[11px] truncate max-w-[140px]">
-                  {att.type === "project_file" ? `@${att.path}` : att.name}
+                  {att.name}
                 </span>
 
                 <button

@@ -38,7 +38,7 @@ export default function KnowledgeSources({ data, api, act, busy }) {
       {!!data.sources.length && <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-md border border-[var(--color-border)]">
         {data.sources.map(source => {
           const ready = source.status === 'READY';
-          const failed = source.status === 'FAILED';
+          const failed = ['FAILED', 'ERROR'].includes(source.status);
           const size = source.sizeBytes ?? source.size;
           const isProfile = source.provenance?.type === 'CHATBOT_PROFILE';
           const files = isProfile ? source.provenance.files || [] : [];

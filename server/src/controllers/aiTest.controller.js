@@ -20,7 +20,15 @@ export const storeAiTestResult = async (req, res) => {
     res.status(201).json(result);
   } catch (error) {
     console.error('Error storing AI test result:', error);
-    res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Failed to store AI test result' });
+    const message = error.statusCode ? error.message : 'Failed to store AI test result';
+    // Keep the legacy error field for clients that submit execution results,
+    // while exposing the standard message/code fields used by the API policy.
+    res.status(error.statusCode || 500).json({
+      success: false,
+      error: message,
+      message,
+      ...(error.code ? { code: error.code } : {}),
+    });
   }
 };
 

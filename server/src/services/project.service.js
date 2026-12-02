@@ -834,7 +834,7 @@ export const createProjectCheckpoint = async ({
   const { project } = await resolveProjectAccess({
     projectId,
     userId,
-    capability: "integrations.write",
+    capability: "vcs.local",
   });
   if (!project)
     throw new ServiceError("Project not found or unauthorized", 404);
@@ -975,7 +975,7 @@ export const createProjectCheckpoint = async ({
   const checksum = `${currentHash || "snap"}_v${newVersionNumber}`;
 
   const committed = await withProjectGuard(
-    { projectId, userId, capability: "integrations.write" },
+    { projectId, userId, capability: "vcs.local" },
     async (tx, access) => {
       await assertEditorSnapshotChangeAllowed(tx, projectId);
       if (access.project.workspaceRevision !== project.workspaceRevision)
