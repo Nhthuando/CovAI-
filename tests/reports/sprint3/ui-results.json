@@ -1,0 +1,1959 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint3"
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint3\\ui\\ai-analysis-changes.spec.mjs",
+      "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_SK_01 reports generation while the request is pending",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 51623,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Analyzing project coverage and generating test cases...', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Analyzing project coverage and generating test cases...', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Analyzing project coverage and generating test cases...', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Analyzing project coverage and generating test cases...', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Analyzing project coverage and generating test cases...', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Analyzing project coverage and generating test cases...', { exact: true })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:17:115\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:14:5",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs",
+                      "column": 115,
+                      "line": 17
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 15 |\u001b[39m       \u001b[36mtry\u001b[39m {\n \u001b[90m 16 |\u001b[39m         \u001b[36mawait\u001b[39m click(panel\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"button\"\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[35m/Generate tests for uncovered files/\u001b[39m }))\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 17 |\u001b[39m         \u001b[36mawait\u001b[39m expect(panel\u001b[33m.\u001b[39mgetByText(\u001b[32m\"Analyzing project coverage and generating test cases...\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                                                                                                                   \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 18 |\u001b[39m       } \u001b[36mfinally\u001b[39m {\n \u001b[90m 19 |\u001b[39m         release()\u001b[33m;\u001b[39m\n \u001b[90m 20 |\u001b[39m       }\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs",
+                        "column": 115,
+                        "line": 17
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Analyzing project coverage and generating test cases...', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Analyzing project coverage and generating test cases...', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Analyzing project coverage and generating test cases...', { exact: true })\u001b[22m\n\n\n  15 |       try {\n  16 |         await click(panel.getByRole(\"button\", { name: /Generate tests for uncovered files/ }));\n> 17 |         await expect(panel.getByText(\"Analyzing project coverage and generating test cases...\", { exact: true })).toBeVisible(timeout);\n     |                                                                                                                   ^\n  18 |       } finally {\n  19 |         release();\n  20 |       }\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:17:115\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:14:5"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:11:49.815Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-3b947-hile-the-request-is-pending\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-3b947-hile-the-request-is-pending\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-3b947-hile-the-request-is-pending\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs",
+                    "column": 115,
+                    "line": 17
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "9f2ac9972c23fcdca50a-005a0b120ecd46743b9d",
+          "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+          "line": 10,
+          "column": 1
+        },
+        {
+          "title": "TC_SK_02 restores the baseline of an existing test file",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 54944,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByRole('button', { name: /Generate tests for uncovered files/ })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByRole('button', { name: /Generate tests for uncovered files/ }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByRole('button', { name: /Generate tests for uncovered files/ })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByRole('button', { name: /Generate tests for uncovered files/ })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByRole('button', { name: /Generate tests for uncovered files/ }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByRole('button', { name: /Generate tests for uncovered files/ })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:16:25)\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:100:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:32:11\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:28:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                      "column": 25,
+                      "line": 16
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint3\\ui\\ai-analysis-fixtures.mjs:16\n\n\u001b[0m \u001b[90m 14 |\u001b[39m\n \u001b[90m 15 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 16 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 17 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 18 |\u001b[39m }\n \u001b[90m 19 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                        "column": 25,
+                        "line": 16
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByRole('button', { name: /Generate tests for uncovered files/ })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByRole('button', { name: /Generate tests for uncovered files/ }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByRole('button', { name: /Generate tests for uncovered files/ })\u001b[22m\n\n\n   at sprint3\\ui\\ai-analysis-fixtures.mjs:16\n\n  14 |\n  15 | export async function click(locator) {\n> 16 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  17 |   await locator.click();\n  18 | }\n  19 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:16:25)\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:100:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:32:11\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:28:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:12:42.701Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-e91d5-ne-of-an-existing-test-file\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-e91d5-ne-of-an-existing-test-file\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-e91d5-ne-of-an-existing-test-file\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                    "column": 25,
+                    "line": 16
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "9f2ac9972c23fcdca50a-b0b342faf7b54fb0856f",
+          "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+          "line": 27,
+          "column": 1
+        },
+        {
+          "title": "TC_RC_01 shows three changed files in the proposal header",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 50588,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('3 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('3 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('3 files changed', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('3 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('3 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('3 files changed', { exact: true })\u001b[22m\n\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:49:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:48:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                      "column": 24,
+                      "line": 103
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n\u001b[0m \u001b[90m 101 |\u001b[39m   \u001b[36mconst\u001b[39m widget \u001b[33m=\u001b[39m panel\u001b[33m.\u001b[39mgetByText(names\u001b[33m.\u001b[39mlength \u001b[33m+\u001b[39m \u001b[32m\" \"\u001b[39m \u001b[33m+\u001b[39m (names\u001b[33m.\u001b[39mlength \u001b[33m===\u001b[39m \u001b[35m1\u001b[39m \u001b[33m?\u001b[39m \u001b[32m\"file\"\u001b[39m \u001b[33m:\u001b[39m \u001b[32m\"files\"\u001b[39m) \u001b[33m+\u001b[39m \u001b[32m\" changed\"\u001b[39m\u001b[33m,\u001b[39m\n \u001b[90m 102 |\u001b[39m     { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 103 |\u001b[39m   \u001b[36mawait\u001b[39m expect(widget)\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                        \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 104 |\u001b[39m   \u001b[36mreturn\u001b[39m widget\u001b[33m.\u001b[39mlocator(\u001b[32m\"../../..\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 105 |\u001b[39m }\n \u001b[90m 106 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                        "column": 24,
+                        "line": 103
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('3 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('3 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('3 files changed', { exact: true })\u001b[22m\n\n\n   at sprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n  101 |   const widget = panel.getByText(names.length + \" \" + (names.length === 1 ? \"file\" : \"files\") + \" changed\",\n  102 |     { exact: true });\n> 103 |   await expect(widget).toBeVisible(timeout);\n      |                        ^\n  104 |   return widget.locator(\"../../..\");\n  105 | }\n  106 |\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:49:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:48:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:13:38.920Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-50e67-iles-in-the-proposal-header\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-50e67-iles-in-the-proposal-header\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-50e67-iles-in-the-proposal-header\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                    "column": 24,
+                    "line": 103
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "9f2ac9972c23fcdca50a-8a5429f263b6e0fd3b4e",
+          "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+          "line": 47,
+          "column": 1
+        },
+        {
+          "title": "TC_RC_02 shows the Applied badge on the written file",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 51816,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\u001b[22m\n\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:56:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:55:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                      "column": 24,
+                      "line": 103
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n\u001b[0m \u001b[90m 101 |\u001b[39m   \u001b[36mconst\u001b[39m widget \u001b[33m=\u001b[39m panel\u001b[33m.\u001b[39mgetByText(names\u001b[33m.\u001b[39mlength \u001b[33m+\u001b[39m \u001b[32m\" \"\u001b[39m \u001b[33m+\u001b[39m (names\u001b[33m.\u001b[39mlength \u001b[33m===\u001b[39m \u001b[35m1\u001b[39m \u001b[33m?\u001b[39m \u001b[32m\"file\"\u001b[39m \u001b[33m:\u001b[39m \u001b[32m\"files\"\u001b[39m) \u001b[33m+\u001b[39m \u001b[32m\" changed\"\u001b[39m\u001b[33m,\u001b[39m\n \u001b[90m 102 |\u001b[39m     { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 103 |\u001b[39m   \u001b[36mawait\u001b[39m expect(widget)\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                        \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 104 |\u001b[39m   \u001b[36mreturn\u001b[39m widget\u001b[33m.\u001b[39mlocator(\u001b[32m\"../../..\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 105 |\u001b[39m }\n \u001b[90m 106 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                        "column": 24,
+                        "line": 103
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\u001b[22m\n\n\n   at sprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n  101 |   const widget = panel.getByText(names.length + \" \" + (names.length === 1 ? \"file\" : \"files\") + \" changed\",\n  102 |     { exact: true });\n> 103 |   await expect(widget).toBeVisible(timeout);\n      |                        ^\n  104 |   return widget.locator(\"../../..\");\n  105 | }\n  106 |\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:56:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:55:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4py3p00fa3kc7ktai0277b: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:14:30.819Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-17be6-d-badge-on-the-written-file\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-17be6-d-badge-on-the-written-file\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-17be6-d-badge-on-the-written-file\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                    "column": 24,
+                    "line": 103
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "9f2ac9972c23fcdca50a-0cdbc1de020a2f767d5c",
+          "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+          "line": 54,
+          "column": 1
+        },
+        {
+          "title": "TC_RC_03 shows All Applied after writing both drafts",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 4,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 51410,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\u001b[22m\n\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:65:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:64:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                      "column": 24,
+                      "line": 103
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n\u001b[0m \u001b[90m 101 |\u001b[39m   \u001b[36mconst\u001b[39m widget \u001b[33m=\u001b[39m panel\u001b[33m.\u001b[39mgetByText(names\u001b[33m.\u001b[39mlength \u001b[33m+\u001b[39m \u001b[32m\" \"\u001b[39m \u001b[33m+\u001b[39m (names\u001b[33m.\u001b[39mlength \u001b[33m===\u001b[39m \u001b[35m1\u001b[39m \u001b[33m?\u001b[39m \u001b[32m\"file\"\u001b[39m \u001b[33m:\u001b[39m \u001b[32m\"files\"\u001b[39m) \u001b[33m+\u001b[39m \u001b[32m\" changed\"\u001b[39m\u001b[33m,\u001b[39m\n \u001b[90m 102 |\u001b[39m     { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 103 |\u001b[39m   \u001b[36mawait\u001b[39m expect(widget)\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                        \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 104 |\u001b[39m   \u001b[36mreturn\u001b[39m widget\u001b[33m.\u001b[39mlocator(\u001b[32m\"../../..\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 105 |\u001b[39m }\n \u001b[90m 106 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                        "column": 24,
+                        "line": 103
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\u001b[22m\n\n\n   at sprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n  101 |   const widget = panel.getByText(names.length + \" \" + (names.length === 1 ? \"file\" : \"files\") + \" changed\",\n  102 |     { exact: true });\n> 103 |   await expect(widget).toBeVisible(timeout);\n      |                        ^\n  104 |   return widget.locator(\"../../..\");\n  105 | }\n  106 |\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:65:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:64:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:15:23.890Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-ccbec-d-after-writing-both-drafts\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-ccbec-d-after-writing-both-drafts\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-ccbec-d-after-writing-both-drafts\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                    "column": 24,
+                    "line": 103
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "9f2ac9972c23fcdca50a-98ab78fe6e3f6a648890",
+          "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+          "line": 63,
+          "column": 1
+        },
+        {
+          "title": "TC_HD_01 opens the candidate unit-test review dialog",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 50223,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\u001b[22m\n\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:73:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:72:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                      "column": 24,
+                      "line": 103
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n\u001b[0m \u001b[90m 101 |\u001b[39m   \u001b[36mconst\u001b[39m widget \u001b[33m=\u001b[39m panel\u001b[33m.\u001b[39mgetByText(names\u001b[33m.\u001b[39mlength \u001b[33m+\u001b[39m \u001b[32m\" \"\u001b[39m \u001b[33m+\u001b[39m (names\u001b[33m.\u001b[39mlength \u001b[33m===\u001b[39m \u001b[35m1\u001b[39m \u001b[33m?\u001b[39m \u001b[32m\"file\"\u001b[39m \u001b[33m:\u001b[39m \u001b[32m\"files\"\u001b[39m) \u001b[33m+\u001b[39m \u001b[32m\" changed\"\u001b[39m\u001b[33m,\u001b[39m\n \u001b[90m 102 |\u001b[39m     { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 103 |\u001b[39m   \u001b[36mawait\u001b[39m expect(widget)\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                        \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 104 |\u001b[39m   \u001b[36mreturn\u001b[39m widget\u001b[33m.\u001b[39mlocator(\u001b[32m\"../../..\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 105 |\u001b[39m }\n \u001b[90m 106 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                        "column": 24,
+                        "line": 103
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\u001b[22m\n\n\n   at sprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n  101 |   const widget = panel.getByText(names.length + \" \" + (names.length === 1 ? \"file\" : \"files\") + \" changed\",\n  102 |     { exact: true });\n> 103 |   await expect(widget).toBeVisible(timeout);\n      |                        ^\n  104 |   return widget.locator(\"../../..\");\n  105 | }\n  106 |\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:73:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:72:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:16:16.550Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-d8e99-ate-unit-test-review-dialog\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-d8e99-ate-unit-test-review-dialog\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-d8e99-ate-unit-test-review-dialog\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                    "column": 24,
+                    "line": 103
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "9f2ac9972c23fcdca50a-ef6207e3474ea16d9812",
+          "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+          "line": 71,
+          "column": 1
+        },
+        {
+          "title": "TC_HD_02 opens the chosen candidate path in the review header",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 50420,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\u001b[22m\n\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:81:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:80:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                      "column": 24,
+                      "line": 103
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n\u001b[0m \u001b[90m 101 |\u001b[39m   \u001b[36mconst\u001b[39m widget \u001b[33m=\u001b[39m panel\u001b[33m.\u001b[39mgetByText(names\u001b[33m.\u001b[39mlength \u001b[33m+\u001b[39m \u001b[32m\" \"\u001b[39m \u001b[33m+\u001b[39m (names\u001b[33m.\u001b[39mlength \u001b[33m===\u001b[39m \u001b[35m1\u001b[39m \u001b[33m?\u001b[39m \u001b[32m\"file\"\u001b[39m \u001b[33m:\u001b[39m \u001b[32m\"files\"\u001b[39m) \u001b[33m+\u001b[39m \u001b[32m\" changed\"\u001b[39m\u001b[33m,\u001b[39m\n \u001b[90m 102 |\u001b[39m     { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 103 |\u001b[39m   \u001b[36mawait\u001b[39m expect(widget)\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                        \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 104 |\u001b[39m   \u001b[36mreturn\u001b[39m widget\u001b[33m.\u001b[39mlocator(\u001b[32m\"../../..\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 105 |\u001b[39m }\n \u001b[90m 106 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                        "column": 24,
+                        "line": 103
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('2 files changed', { exact: true })\u001b[22m\n\n\n   at sprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n  101 |   const widget = panel.getByText(names.length + \" \" + (names.length === 1 ? \"file\" : \"files\") + \" changed\",\n  102 |     { exact: true });\n> 103 |   await expect(widget).toBeVisible(timeout);\n      |                        ^\n  104 |   return widget.locator(\"../../..\");\n  105 | }\n  106 |\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:81:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:80:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:17:08.052Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-e73ee-e-path-in-the-review-header\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-e73ee-e-path-in-the-review-header\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-e73ee-e-path-in-the-review-header\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                    "column": 24,
+                    "line": 103
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "9f2ac9972c23fcdca50a-1e6f0314906d305d95bf",
+          "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+          "line": 79,
+          "column": 1
+        },
+        {
+          "title": "TC_HD_03 offers Apply Selected for one remaining test case",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 7,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 53643,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\u001b[22m\n\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:90:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:89:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                      "column": 24,
+                      "line": 103
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n\u001b[0m \u001b[90m 101 |\u001b[39m   \u001b[36mconst\u001b[39m widget \u001b[33m=\u001b[39m panel\u001b[33m.\u001b[39mgetByText(names\u001b[33m.\u001b[39mlength \u001b[33m+\u001b[39m \u001b[32m\" \"\u001b[39m \u001b[33m+\u001b[39m (names\u001b[33m.\u001b[39mlength \u001b[33m===\u001b[39m \u001b[35m1\u001b[39m \u001b[33m?\u001b[39m \u001b[32m\"file\"\u001b[39m \u001b[33m:\u001b[39m \u001b[32m\"files\"\u001b[39m) \u001b[33m+\u001b[39m \u001b[32m\" changed\"\u001b[39m\u001b[33m,\u001b[39m\n \u001b[90m 102 |\u001b[39m     { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 103 |\u001b[39m   \u001b[36mawait\u001b[39m expect(widget)\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                        \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 104 |\u001b[39m   \u001b[36mreturn\u001b[39m widget\u001b[33m.\u001b[39mlocator(\u001b[32m\"../../..\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 105 |\u001b[39m }\n \u001b[90m 106 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                        "column": 24,
+                        "line": 103
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('1 file changed', { exact: true })\u001b[22m\n\n\n   at sprint3\\ui\\ai-analysis-fixtures.mjs:103\n\n  101 |   const widget = panel.getByText(names.length + \" \" + (names.length === 1 ? \"file\" : \"files\") + \" changed\",\n  102 |     { exact: true });\n> 103 |   await expect(widget).toBeVisible(timeout);\n      |                        ^\n  104 |   return widget.locator(\"../../..\");\n  105 | }\n  106 |\n    at generateChanges (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:103:24)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:90:5\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-changes.spec.mjs:89:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:17:59.730Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-18850-for-one-remaining-test-case\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-18850-for-one-remaining-test-case\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-18850-for-one-remaining-test-case\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                    "column": 24,
+                    "line": 103
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "9f2ac9972c23fcdca50a-e70b49448e13905625ff",
+          "file": "sprint3/ui/ai-analysis-changes.spec.mjs",
+          "line": 88,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint3\\ui\\ai-analysis-chat.spec.mjs",
+      "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_AW_01 shows the Unit Test greeting in a fresh chat",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 30765,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4q3re60fgrkc7kmdhjl9qz: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:18:54.650Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-6c1b0f248efc2daddf5f",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 9,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_02 adds the sent message to the conversation",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 31859,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:19:25.679Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-963c3b7ed8507ef6d93f",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 14,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_03 disables Send message for empty and whitespace-only input",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 31665,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:19:57.547Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-27b5d514655e4a1fc1ea",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 21,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_04 attaches the project file selected by mention",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 71412,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('utils.js', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('utils.js', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('utils.js', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('utils.js', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('utils.js', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('utils.js', { exact: true })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:33:64\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:31:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                      "column": 64,
+                      "line": 33
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 31 |\u001b[39m   \u001b[36mawait\u001b[39m chatWorkspace(page\u001b[33m,\u001b[39m \u001b[32m\"aw04\"\u001b[39m\u001b[33m,\u001b[39m {}\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ panel\u001b[33m,\u001b[39m composer }) \u001b[33m=>\u001b[39m {\n \u001b[90m 32 |\u001b[39m     \u001b[36mawait\u001b[39m composer\u001b[33m.\u001b[39mfill(\u001b[32m\"@src/utils.js\"\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 33 |\u001b[39m     \u001b[36mawait\u001b[39m expect(panel\u001b[33m.\u001b[39mgetByText(\u001b[32m\"utils.js\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                                                                \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 34 |\u001b[39m     \u001b[36mawait\u001b[39m composer\u001b[33m.\u001b[39mpress(\u001b[32m\"Enter\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 35 |\u001b[39m     \u001b[36mconst\u001b[39m attachment \u001b[33m=\u001b[39m panel\u001b[33m.\u001b[39mgetByTitle(\u001b[32m\"Remove\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m.\u001b[39mlocator(\u001b[32m\"..\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 36 |\u001b[39m     \u001b[36mawait\u001b[39m expect(attachment\u001b[33m.\u001b[39mgetByText(\u001b[32m\"utils.js\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                        "column": 64,
+                        "line": 33
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('utils.js', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('utils.js', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('utils.js', { exact: true })\u001b[22m\n\n\n  31 |   await chatWorkspace(page, \"aw04\", {}, async ({ panel, composer }) => {\n  32 |     await composer.fill(\"@src/utils.js\");\n> 33 |     await expect(panel.getByText(\"utils.js\", { exact: true })).toBeVisible(timeout);\n     |                                                                ^\n  34 |     await composer.press(\"Enter\");\n  35 |     const attachment = panel.getByTitle(\"Remove\", { exact: true }).locator(\"..\");\n  36 |     await expect(attachment.getByText(\"utils.js\", { exact: true })).toBeVisible(timeout);\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:33:64\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:31:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:20:29.223Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-50df3-ct-file-selected-by-mention\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-50df3-ct-file-selected-by-mention\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-50df3-ct-file-selected-by-mention\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                    "column": 64,
+                    "line": 33
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-395edfc444e68a04abb0",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 30,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_05 removes the uploaded attachment chip",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 32621,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:21:41.680Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-9a777d53358dd52e58a7",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 40,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_06 filters conversation history by title",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 9,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 50963,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Cart coverage', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Cart coverage', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Cart coverage', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Cart coverage', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Cart coverage', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Cart coverage', { exact: true })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:58:64\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:56:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                      "column": 64,
+                      "line": 58
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 56 |\u001b[39m   \u001b[36mawait\u001b[39m chatWorkspace(page\u001b[33m,\u001b[39m \u001b[32m\"aw06\"\u001b[39m\u001b[33m,\u001b[39m { sessions\u001b[33m:\u001b[39m [login\u001b[33m,\u001b[39m cart] }\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ panel }) \u001b[33m=>\u001b[39m {\n \u001b[90m 57 |\u001b[39m     \u001b[36mconst\u001b[39m search \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m openHistory(panel)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 58 |\u001b[39m     \u001b[36mawait\u001b[39m expect(panel\u001b[33m.\u001b[39mgetByText(cart\u001b[33m.\u001b[39mtitle\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                                                                \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 59 |\u001b[39m     \u001b[36mawait\u001b[39m search\u001b[33m.\u001b[39mfill(login\u001b[33m.\u001b[39mtitle)\u001b[33m;\u001b[39m\n \u001b[90m 60 |\u001b[39m     \u001b[36mawait\u001b[39m expect(panel\u001b[33m.\u001b[39mgetByText(login\u001b[33m.\u001b[39mtitle\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m 61 |\u001b[39m     \u001b[36mawait\u001b[39m expect(panel\u001b[33m.\u001b[39mgetByText(cart\u001b[33m.\u001b[39mtitle\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoHaveCount(\u001b[35m0\u001b[39m\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                        "column": 64,
+                        "line": 58
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Cart coverage', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Cart coverage', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Cart coverage', { exact: true })\u001b[22m\n\n\n  56 |   await chatWorkspace(page, \"aw06\", { sessions: [login, cart] }, async ({ panel }) => {\n  57 |     const search = await openHistory(panel);\n> 58 |     await expect(panel.getByText(cart.title, { exact: true })).toBeVisible(timeout);\n     |                                                                ^\n  59 |     await search.fill(login.title);\n  60 |     await expect(panel.getByText(login.title, { exact: true })).toBeVisible(timeout);\n  61 |     await expect(panel.getByText(cart.title, { exact: true })).toHaveCount(0, timeout);\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:58:64\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:56:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:22:14.558Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-6ed79-nversation-history-by-title\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-6ed79-nversation-history-by-title\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-6ed79-nversation-history-by-title\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                    "column": 64,
+                    "line": 58
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-51a4afc8b439e1dff44d",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 55,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_07 displays the confirmation toast after renaming a conversation",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 10,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 51373,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByTitle('Rename conversation', { exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByTitle('Rename conversation', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByTitle('Rename conversation', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByTitle('Rename conversation', { exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByTitle('Rename conversation', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByTitle('Rename conversation', { exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:16:25)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:68:11\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:66:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                      "column": 25,
+                      "line": 16
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint3\\ui\\ai-analysis-fixtures.mjs:16\n\n\u001b[0m \u001b[90m 14 |\u001b[39m\n \u001b[90m 15 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 16 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 17 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 18 |\u001b[39m }\n \u001b[90m 19 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                        "column": 25,
+                        "line": 16
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByTitle('Rename conversation', { exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByTitle('Rename conversation', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByTitle('Rename conversation', { exact: true })\u001b[22m\n\n\n   at sprint3\\ui\\ai-analysis-fixtures.mjs:16\n\n  14 |\n  15 | export async function click(locator) {\n> 16 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  17 |   await locator.click();\n  18 | }\n  19 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:16:25)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:68:11\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:66:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:23:06.562Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-f0611-ter-renaming-a-conversation\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-f0611-ter-renaming-a-conversation\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-f0611-ter-renaming-a-conversation\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                    "column": 25,
+                    "line": 16
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-9199dcd968d55e39720b",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 65,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_08 opens the What AI knows dialog",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 11,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 50506,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('heading', { name: 'What AI knows', exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" getByRole('heading', { name: 'What AI knows', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('heading', { name: 'What AI knows', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('heading', { name: 'What AI knows', exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" getByRole('heading', { name: 'What AI knows', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('heading', { name: 'What AI knows', exact: true })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:79:85\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:77:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                      "column": 85,
+                      "line": 79
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 77 |\u001b[39m   \u001b[36mawait\u001b[39m chatWorkspace(page\u001b[33m,\u001b[39m \u001b[32m\"aw08\"\u001b[39m\u001b[33m,\u001b[39m {}\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ panel }) \u001b[33m=>\u001b[39m {\n \u001b[90m 78 |\u001b[39m     \u001b[36mawait\u001b[39m click(panel\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"button\"\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m\"What AI knows\"\u001b[39m\u001b[33m,\u001b[39m exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 79 |\u001b[39m     \u001b[36mawait\u001b[39m expect(page\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"heading\"\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m\"What AI knows\"\u001b[39m\u001b[33m,\u001b[39m exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                                                                                     \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 80 |\u001b[39m   })\u001b[33m;\u001b[39m\n \u001b[90m 81 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 82 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                        "column": 85,
+                        "line": 79
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('heading', { name: 'What AI knows', exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" getByRole('heading', { name: 'What AI knows', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('heading', { name: 'What AI knows', exact: true })\u001b[22m\n\n\n  77 |   await chatWorkspace(page, \"aw08\", {}, async ({ panel }) => {\n  78 |     await click(panel.getByRole(\"button\", { name: \"What AI knows\", exact: true }));\n> 79 |     await expect(page.getByRole(\"heading\", { name: \"What AI knows\", exact: true })).toBeVisible(timeout);\n     |                                                                                     ^\n  80 |   });\n  81 | });\n  82 |\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:79:85\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:77:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:23:59.191Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-55344-ns-the-What-AI-knows-dialog\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-55344-ns-the-What-AI-knows-dialog\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-55344-ns-the-What-AI-knows-dialog\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                    "column": 85,
+                    "line": 79
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-a3bd1e2767ec049cb498",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 76,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_09 copies the assistant reply to the clipboard",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 12,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 50656,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Line coverage measures which executable lines the tests run.', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Line coverage measures which executable lines the tests run.', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Line coverage measures which executable lines the tests run.', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Line coverage measures which executable lines the tests run.', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Line coverage measures which executable lines the tests run.', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Line coverage measures which executable lines the tests run.', { exact: true })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:88:27\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:85:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                      "column": 27,
+                      "line": 88
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 86 |\u001b[39m     \u001b[36mawait\u001b[39m sendMessage(composer)\u001b[33m;\u001b[39m\n \u001b[90m 87 |\u001b[39m     \u001b[36mconst\u001b[39m message \u001b[33m=\u001b[39m panel\u001b[33m.\u001b[39mgetByText(reply\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 88 |\u001b[39m     \u001b[36mawait\u001b[39m expect(message)\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                           \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 89 |\u001b[39m     \u001b[36mconst\u001b[39m text \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m message\u001b[33m.\u001b[39minnerText()\u001b[33m;\u001b[39m\n \u001b[90m 90 |\u001b[39m     \u001b[36mawait\u001b[39m message\u001b[33m.\u001b[39mhover()\u001b[33m;\u001b[39m\n \u001b[90m 91 |\u001b[39m     \u001b[36mawait\u001b[39m click(panel\u001b[33m.\u001b[39mgetByTitle(\u001b[32m\"Copy message\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                        "column": 27,
+                        "line": 88
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Line coverage measures which executable lines the tests run.', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Line coverage measures which executable lines the tests run.', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Line coverage measures which executable lines the tests run.', { exact: true })\u001b[22m\n\n\n  86 |     await sendMessage(composer);\n  87 |     const message = panel.getByText(reply, { exact: true });\n> 88 |     await expect(message).toBeVisible(timeout);\n     |                           ^\n  89 |     const text = await message.innerText();\n  90 |     await message.hover();\n  91 |     await click(panel.getByTitle(\"Copy message\", { exact: true }));\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:88:27\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:85:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:24:50.964Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-f6b8b-tant-reply-to-the-clipboard\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-f6b8b-tant-reply-to-the-clipboard\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-f6b8b-tant-reply-to-the-clipboard\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                    "column": 27,
+                    "line": 88
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-43c069a8e6fff00b1796",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 83,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_10 removes the deleted conversation from History",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 13,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 51684,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Disposable chat', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Disposable chat', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Disposable chat', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Disposable chat', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Disposable chat', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Disposable chat', { exact: true })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:101:25\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:98:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                      "column": 25,
+                      "line": 101
+                    },
+                    "snippet": "\u001b[0m \u001b[90m  99 |\u001b[39m     \u001b[36mawait\u001b[39m openHistory(panel)\u001b[33m;\u001b[39m\n \u001b[90m 100 |\u001b[39m     \u001b[36mconst\u001b[39m title \u001b[33m=\u001b[39m panel\u001b[33m.\u001b[39mgetByText(disposable\u001b[33m.\u001b[39mtitle\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 101 |\u001b[39m     \u001b[36mawait\u001b[39m expect(title)\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 102 |\u001b[39m     \u001b[36mawait\u001b[39m click(panel\u001b[33m.\u001b[39mgetByTitle(\u001b[32m\"Delete conversation\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m;\u001b[39m\n \u001b[90m 103 |\u001b[39m     \u001b[36mawait\u001b[39m expect(title)\u001b[33m.\u001b[39mtoHaveCount(\u001b[35m0\u001b[39m\u001b[33m,\u001b[39m timeout)\u001b[33m;\u001b[39m\n \u001b[90m 104 |\u001b[39m   })\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                        "column": 25,
+                        "line": 101
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Disposable chat', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Disposable chat', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('.portfolio-studio').filter({ has: getByPlaceholder('Ask COV or type @ to reference a file...') }).last().getByText('Disposable chat', { exact: true })\u001b[22m\n\n\n   99 |     await openHistory(panel);\n  100 |     const title = panel.getByText(disposable.title, { exact: true });\n> 101 |     await expect(title).toBeVisible(timeout);\n      |                         ^\n  102 |     await click(panel.getByTitle(\"Delete conversation\", { exact: true }));\n  103 |     await expect(title).toHaveCount(0, timeout);\n  104 |   });\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:101:25\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:98:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:25:42.868Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-e2326-d-conversation-from-History\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-e2326-d-conversation-from-History\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-e2326-d-conversation-from-History\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                    "column": 25,
+                    "line": 101
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-dc888ee58288a4401efa",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 96,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint3\\ui\\ai-analysis-runners.spec.mjs",
+      "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_MFR_01 marks the Auto per-file runner as Recommended",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 14,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 37603,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4qdn3t0fsskc7khd2a8f4w: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:26:35.789Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "fbbbbf88d236fb37ec77-23c097c031550fa23115",
+          "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+          "line": 33,
+          "column": 1
+        },
+        {
+          "title": "TC_MFR_02 shows the selected check on Vitest",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 14,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 39824,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:27:13.634Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "fbbbbf88d236fb37ec77-8ae186711cac06d414a3",
+          "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+          "line": 41,
+          "column": 1
+        },
+        {
+          "title": "TC_MFR_03 requests a restarted Jest coverage run",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 14,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 37886,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:27:53.475Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "fbbbbf88d236fb37ec77-ffb1e4c52d2ce9df05b0",
+          "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+          "line": 51,
+          "column": 1
+        },
+        {
+          "title": "TC_MFR_04 displays the install label while the package request is pending",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 14,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 36169,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:28:31.372Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "fbbbbf88d236fb37ec77-2c9f04050158b3407230",
+          "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+          "line": 63,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_12 sends the integration coverage POST from Run Coverage",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 14,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 48732,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('button[data-guide=\"int-run\"]')\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('button[data-guide=\"int-run\"]') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"int-run\"]')\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('button[data-guide=\"int-run\"]')\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('button[data-guide=\"int-run\"]') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"int-run\"]')\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:16:25)\n    at runRequest (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:28:5)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:102:21\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:96:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                      "column": 25,
+                      "line": 16
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39msprint3\\ui\\ai-analysis-fixtures.mjs:16\n\n\u001b[0m \u001b[90m 14 |\u001b[39m\n \u001b[90m 15 |\u001b[39m \u001b[36mexport\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 16 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 17 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 18 |\u001b[39m }\n \u001b[90m 19 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                        "column": 25,
+                        "line": 16
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('button[data-guide=\"int-run\"]')\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('button[data-guide=\"int-run\"]') with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"int-run\"]')\u001b[22m\n\n\n   at sprint3\\ui\\ai-analysis-fixtures.mjs:16\n\n  14 |\n  15 | export async function click(locator) {\n> 16 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  17 |   await locator.click();\n  18 | }\n  19 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs:16:25)\n    at runRequest (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:28:5)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:102:21\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:96:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:29:07.562Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-1df2f-rage-POST-from-Run-Coverage\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-1df2f-rage-POST-from-Run-Coverage\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-1df2f-rage-POST-from-Run-Coverage\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-fixtures.mjs",
+                    "column": 25,
+                    "line": 16
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "fbbbbf88d236fb37ec77-324c0e17a1a1bcff00aa",
+          "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+          "line": 95,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_13 sends Cypress in the system test run request",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 15,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 209575,
+                  "error": {
+                    "message": "TimeoutError: page.waitForRequest: Timeout 180000ms exceeded while waiting for event \"request\"",
+                    "stack": "TimeoutError: page.waitForRequest: Timeout 180000ms exceeded while waiting for event \"request\"\n    at runRequest (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:27:10)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:120:21\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:109:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs",
+                      "column": 10,
+                      "line": 27
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 25 |\u001b[39m     \u001b[33m?\u001b[39m route\u001b[33m.\u001b[39mfulfill(ok({}\u001b[33m,\u001b[39m \u001b[35m202\u001b[39m)) \u001b[33m:\u001b[39m route\u001b[33m.\u001b[39mfallback())\u001b[33m;\u001b[39m\n \u001b[90m 26 |\u001b[39m   \u001b[36mconst\u001b[39m [request] \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m \u001b[33mPromise\u001b[39m\u001b[33m.\u001b[39mall([\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 27 |\u001b[39m     page\u001b[33m.\u001b[39mwaitForRequest((request) \u001b[33m=>\u001b[39m request\u001b[33m.\u001b[39mmethod() \u001b[33m===\u001b[39m \u001b[32m\"POST\"\u001b[39m \u001b[33m&&\u001b[39m match(\u001b[36mnew\u001b[39m \u001b[33mURL\u001b[39m(request\u001b[33m.\u001b[39murl()))\u001b[33m,\u001b[39m { timeout\u001b[33m:\u001b[39m \u001b[35m180\u001b[39m_000 })\u001b[33m,\u001b[39m\n \u001b[90m    |\u001b[39m          \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 28 |\u001b[39m     click(button)\u001b[33m,\u001b[39m\n \u001b[90m 29 |\u001b[39m   ])\u001b[33m;\u001b[39m\n \u001b[90m 30 |\u001b[39m   \u001b[36mreturn\u001b[39m request\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs",
+                        "column": 10,
+                        "line": 27
+                      },
+                      "message": "TimeoutError: page.waitForRequest: Timeout 180000ms exceeded while waiting for event \"request\"\n\n  25 |     ? route.fulfill(ok({}, 202)) : route.fallback());\n  26 |   const [request] = await Promise.all([\n> 27 |     page.waitForRequest((request) => request.method() === \"POST\" && match(new URL(request.url())), { timeout: 180_000 }),\n     |          ^\n  28 |     click(button),\n  29 |   ]);\n  30 |   return request;\n    at runRequest (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:27:10)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:120:21\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:109:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:29:57.415Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-a3b33-the-system-test-run-request\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-a3b33-the-system-test-run-request\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-a3b33-the-system-test-run-request\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs",
+                    "column": 10,
+                    "line": 27
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "fbbbbf88d236fb37ec77-79b5c5a99ec978bf8d25",
+          "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+          "line": 107,
+          "column": 1
+        },
+        {
+          "title": "TC_HD_04 shows one pass and one failure in Recent Test Executions",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 16,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 48245,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('table').filter({ has: getByRole('columnheader', { name: 'Pass / Fail', exact: true }) }).getByRole('row').filter({ hasText: '#jest01' }).getByRole('cell', { name: '1 / 1', exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" getByRole('table').filter({ has: getByRole('columnheader', { name: 'Pass / Fail', exact: true }) }).getByRole('row').filter({ hasText: '#jest01' }).getByRole('cell', { name: '1 / 1', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('table').filter({ has: getByRole('columnheader', { name: 'Pass / Fail', exact: true }) }).getByRole('row').filter({ hasText: '#jest01' }).getByRole('cell', { name: '1 / 1', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('table').filter({ has: getByRole('columnheader', { name: 'Pass / Fail', exact: true }) }).getByRole('row').filter({ hasText: '#jest01' }).getByRole('cell', { name: '1 / 1', exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" getByRole('table').filter({ has: getByRole('columnheader', { name: 'Pass / Fail', exact: true }) }).getByRole('row').filter({ hasText: '#jest01' }).getByRole('cell', { name: '1 / 1', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('table').filter({ has: getByRole('columnheader', { name: 'Pass / Fail', exact: true }) }).getByRole('row').filter({ hasText: '#jest01' }).getByRole('cell', { name: '1 / 1', exact: true })\u001b[22m\n\n    at run (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:144:73)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:133:11\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at overview (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:126:3)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:138:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs",
+                      "column": 73,
+                      "line": 144
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 142 |\u001b[39m     \u001b[36mconst\u001b[39m table \u001b[33m=\u001b[39m page\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"table\"\u001b[39m)\u001b[33m.\u001b[39mfilter({ has\u001b[33m:\u001b[39m page\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"columnheader\"\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m\"Pass / Fail\"\u001b[39m\u001b[33m,\u001b[39m exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }) })\u001b[33m;\u001b[39m\n \u001b[90m 143 |\u001b[39m     \u001b[36mconst\u001b[39m row \u001b[33m=\u001b[39m table\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"row\"\u001b[39m)\u001b[33m.\u001b[39mfilter({ hasText\u001b[33m:\u001b[39m \u001b[32m\"#jest01\"\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 144 |\u001b[39m     \u001b[36mawait\u001b[39m expect(row\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"cell\"\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m\"1 / 1\"\u001b[39m\u001b[33m,\u001b[39m exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 145 |\u001b[39m   })\u001b[33m;\u001b[39m\n \u001b[90m 146 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 147 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs",
+                        "column": 73,
+                        "line": 144
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('table').filter({ has: getByRole('columnheader', { name: 'Pass / Fail', exact: true }) }).getByRole('row').filter({ hasText: '#jest01' }).getByRole('cell', { name: '1 / 1', exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" getByRole('table').filter({ has: getByRole('columnheader', { name: 'Pass / Fail', exact: true }) }).getByRole('row').filter({ hasText: '#jest01' }).getByRole('cell', { name: '1 / 1', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('table').filter({ has: getByRole('columnheader', { name: 'Pass / Fail', exact: true }) }).getByRole('row').filter({ hasText: '#jest01' }).getByRole('cell', { name: '1 / 1', exact: true })\u001b[22m\n\n\n  142 |     const table = page.getByRole(\"table\").filter({ has: page.getByRole(\"columnheader\", { name: \"Pass / Fail\", exact: true }) });\n  143 |     const row = table.getByRole(\"row\").filter({ hasText: \"#jest01\" });\n> 144 |     await expect(row.getByRole(\"cell\", { name: \"1 / 1\", exact: true })).toBeVisible(timeout);\n      |                                                                         ^\n  145 |   });\n  146 | });\n  147 |\n    at run (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:144:73)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:133:11\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at overview (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:126:3)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:138:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:33:28.312Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-22e36-e-in-Recent-Test-Executions\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-22e36-e-in-Recent-Test-Executions\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-22e36-e-in-Recent-Test-Executions\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs",
+                    "column": 73,
+                    "line": 144
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "fbbbbf88d236fb37ec77-30bd9ab7e07bfdce1d25",
+          "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+          "line": 137,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_14 displays the HIGH priority on the cart recommendation",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 17,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 48959,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#ud-smart-actions').getByText('Fix failing cart tests', { exact: true }).locator('xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]').getByText('HIGH', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('#ud-smart-actions').getByText('Fix failing cart tests', { exact: true }).locator('xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]').getByText('HIGH', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('#ud-smart-actions').getByText('Fix failing cart tests', { exact: true }).locator('xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]').getByText('HIGH', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#ud-smart-actions').getByText('Fix failing cart tests', { exact: true }).locator('xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]').getByText('HIGH', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('#ud-smart-actions').getByText('Fix failing cart tests', { exact: true }).locator('xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]').getByText('HIGH', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('#ud-smart-actions').getByText('Fix failing cart tests', { exact: true }).locator('xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]').getByText('HIGH', { exact: true })\u001b[22m\n\n    at run (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:155:59)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:133:11\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at overview (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:126:3)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:149:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs",
+                      "column": 59,
+                      "line": 155
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 153 |\u001b[39m     \u001b[36mconst\u001b[39m title \u001b[33m=\u001b[39m page\u001b[33m.\u001b[39mlocator(\u001b[32m\"#ud-smart-actions\"\u001b[39m)\u001b[33m.\u001b[39mgetByText(\u001b[32m\"Fix failing cart tests\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 154 |\u001b[39m     \u001b[36mconst\u001b[39m card \u001b[33m=\u001b[39m title\u001b[33m.\u001b[39mlocator(\u001b[32m'xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]'\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 155 |\u001b[39m     \u001b[36mawait\u001b[39m expect(card\u001b[33m.\u001b[39mgetByText(\u001b[32m\"HIGH\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible(timeout)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                           \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 156 |\u001b[39m   })\u001b[33m;\u001b[39m\n \u001b[90m 157 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 158 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs",
+                        "column": 59,
+                        "line": 155
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#ud-smart-actions').getByText('Fix failing cart tests', { exact: true }).locator('xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]').getByText('HIGH', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('#ud-smart-actions').getByText('Fix failing cart tests', { exact: true }).locator('xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]').getByText('HIGH', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('#ud-smart-actions').getByText('Fix failing cart tests', { exact: true }).locator('xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]').getByText('HIGH', { exact: true })\u001b[22m\n\n\n  153 |     const title = page.locator(\"#ud-smart-actions\").getByText(\"Fix failing cart tests\", { exact: true });\n  154 |     const card = title.locator('xpath=ancestor::*[.//*[normalize-space()=\"HIGH\"]][1]');\n> 155 |     await expect(card.getByText(\"HIGH\", { exact: true })).toBeVisible(timeout);\n      |                                                           ^\n  156 |   });\n  157 | });\n  158 |\n    at run (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:155:59)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:133:11\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at overview (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:126:3)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs:149:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:34:17.988Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-25d77--on-the-cart-recommendation\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-25d77--on-the-cart-recommendation\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-run-25d77--on-the-cart-recommendation\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\ai-analysis-runners.spec.mjs",
+                    "column": 59,
+                    "line": 155
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "fbbbbf88d236fb37ec77-23b0ab57b5a12ecfa3fa",
+          "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+          "line": 148,
+          "column": 1
+        },
+        {
+          "title": "TC_AW_15 opens the Unit Test Version History drawer",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 18,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 40136,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:35:08.128Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "fbbbbf88d236fb37ec77-ef671e5eeffd5e03c3a6",
+          "file": "sprint3/ui/ai-analysis-runners.spec.mjs",
+          "line": 159,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint3\\ui\\ai-suggestions.spec.mjs",
+      "file": "sprint3/ui/ai-suggestions.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_AIP_16 displays the apply control for one selected draft",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 18,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 33071,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:35:48.545Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5684cce0d72ec3471b7-a2b51d0c86bc5fd887d1",
+          "file": "sprint3/ui/ai-suggestions.spec.mjs",
+          "line": 10,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint3\\ui\\test-runners.spec.mjs",
+      "file": "sprint3/ui/test-runners.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_RUN_11 Run Coverage admits an integration run with an existing Supertest suite",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 18,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 49264,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('button[data-guide=\"int-run\"]').filter({ hasText: 'Run Coverage' })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('button[data-guide=\"int-run\"]').filter({ hasText: 'Run Coverage' }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"int-run\"]').filter({ hasText: 'Run Coverage' })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('button[data-guide=\"int-run\"]').filter({ hasText: 'Run Coverage' })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('button[data-guide=\"int-run\"]').filter({ hasText: 'Run Coverage' }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"int-run\"]').filter({ hasText: 'Run Coverage' })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs:16:23\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs:10:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs",
+                      "column": 23,
+                      "line": 16
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 14 |\u001b[39m     \u001b[36mawait\u001b[39m \u001b[33mPromise\u001b[39m\u001b[33m.\u001b[39mall([detection\u001b[33m,\u001b[39m openTestWorkspace(page\u001b[33m,\u001b[39m fixture\u001b[33m,\u001b[39m \u001b[32m\"Integration Test\"\u001b[39m)])\u001b[33m;\u001b[39m\n \u001b[90m 15 |\u001b[39m     \u001b[36mconst\u001b[39m run \u001b[33m=\u001b[39m page\u001b[33m.\u001b[39mlocator(\u001b[32m'button[data-guide=\"int-run\"]'\u001b[39m)\u001b[33m.\u001b[39mfilter({ hasText\u001b[33m:\u001b[39m \u001b[32m\"Run Coverage\"\u001b[39m })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 16 |\u001b[39m     \u001b[36mawait\u001b[39m expect(run)\u001b[33m.\u001b[39mtoBeEnabled({ timeout\u001b[33m:\u001b[39m \u001b[35m20\u001b[39m_000 })\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                       \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 17 |\u001b[39m     \u001b[36mlet\u001b[39m response\u001b[33m;\u001b[39m\n \u001b[90m 18 |\u001b[39m     \u001b[36mtry\u001b[39m {\n \u001b[90m 19 |\u001b[39m       [response] \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m \u001b[33mPromise\u001b[39m\u001b[33m.\u001b[39mall([\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs",
+                        "column": 23,
+                        "line": 16
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('button[data-guide=\"int-run\"]').filter({ hasText: 'Run Coverage' })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('button[data-guide=\"int-run\"]').filter({ hasText: 'Run Coverage' }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('button[data-guide=\"int-run\"]').filter({ hasText: 'Run Coverage' })\u001b[22m\n\n\n  14 |     await Promise.all([detection, openTestWorkspace(page, fixture, \"Integration Test\")]);\n  15 |     const run = page.locator('button[data-guide=\"int-run\"]').filter({ hasText: \"Run Coverage\" });\n> 16 |     await expect(run).toBeEnabled({ timeout: 20_000 });\n     |                       ^\n  17 |     let response;\n  18 |     try {\n  19 |       [response] = await Promise.all([\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs:16:23\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs:10:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:36:21.643Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-test-runners-TC-f86a0-an-existing-Supertest-suite\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-test-runners-TC-f86a0-an-existing-Supertest-suite\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-test-runners-TC-f86a0-an-existing-Supertest-suite\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs",
+                    "column": 23,
+                    "line": 16
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "96aa62958cea819e0b0c-4eaf5e8b8801766b1bf8",
+          "file": "sprint3/ui/test-runners.spec.mjs",
+          "line": 9,
+          "column": 1
+        },
+        {
+          "title": "TC_RUN_22 switches to Live run after running the selected Full Stack scenario",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 19,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 51773,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('button').filter({ has: getByText('Scenarios', { exact: true }) })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" getByRole('button').filter({ has: getByText('Scenarios', { exact: true }) }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('button').filter({ has: getByText('Scenarios', { exact: true }) })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('button').filter({ has: getByText('Scenarios', { exact: true }) })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" getByRole('button').filter({ has: getByText('Scenarios', { exact: true }) }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('button').filter({ has: getByText('Scenarios', { exact: true }) })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs:67:29\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs:32:3",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs",
+                      "column": 29,
+                      "line": 67
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 65 |\u001b[39m       has\u001b[33m:\u001b[39m page\u001b[33m.\u001b[39mgetByText(\u001b[32m\"Scenarios\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m,\u001b[39m\n \u001b[90m 66 |\u001b[39m     })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 67 |\u001b[39m     \u001b[36mawait\u001b[39m expect(scenarios)\u001b[33m.\u001b[39mtoBeEnabled({ timeout\u001b[33m:\u001b[39m \u001b[35m20\u001b[39m_000 })\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                             \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 68 |\u001b[39m     \u001b[36mawait\u001b[39m scenarios\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 69 |\u001b[39m     \u001b[36mconst\u001b[39m navigation \u001b[33m=\u001b[39m scenarios\u001b[33m.\u001b[39mlocator(\u001b[32m\"..\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 70 |\u001b[39m     \u001b[36mconst\u001b[39m row \u001b[33m=\u001b[39m page\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"table\"\u001b[39m)\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"row\"\u001b[39m)\u001b[33m.\u001b[39mfilter({ hasText\u001b[33m:\u001b[39m \u001b[32m\"Health page opens\"\u001b[39m })\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs",
+                        "column": 29,
+                        "line": 67
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('button').filter({ has: getByText('Scenarios', { exact: true }) })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" getByRole('button').filter({ has: getByText('Scenarios', { exact: true }) }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('button').filter({ has: getByText('Scenarios', { exact: true }) })\u001b[22m\n\n\n  65 |       has: page.getByText(\"Scenarios\", { exact: true }),\n  66 |     });\n> 67 |     await expect(scenarios).toBeEnabled({ timeout: 20_000 });\n     |                             ^\n  68 |     await scenarios.click();\n  69 |     const navigation = scenarios.locator(\"..\");\n  70 |     const row = page.getByRole(\"table\").getByRole(\"row\").filter({ hasText: \"Health page opens\" });\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs:67:29\n    at withProject (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs:32:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T13:37:11.948Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-test-runners-TC-c4369-elected-Full-Stack-scenario\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-test-runners-TC-c4369-elected-Full-Stack-scenario\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts\\sprint3-ui-test-runners-TC-c4369-elected-Full-Stack-scenario\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint3\\ui\\test-runners.spec.mjs",
+                    "column": 29,
+                    "line": 67
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "96aa62958cea819e0b0c-1b044fe469378705ca7a",
+          "file": "sprint3/ui/test-runners.spec.mjs",
+          "line": 31,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T13:11:49.134Z",
+    "duration": 1575589.629,
+    "expected": 10,
+    "skipped": 0,
+    "unexpected": 20,
+    "flaky": 0
+  }
+}

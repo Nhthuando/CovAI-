@@ -1,0 +1,20 @@
+TC_WH_02 enables webhook tracking on main | TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event "response"
+TC_WH_03 displays the editor's enable error | TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event "response"
+TC_WH_06 shows the stale tab's branch update error | TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event "response"
+TC_WH_07 persists a disabled webhook across reload | TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event "response"
+TC_WH_10 copies the returned webhook secret | TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event "response"
+TC_NT_05 displays the unread badge at its boundaries | TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event "response"
+TC_NT_06 marks one unread notification as read | Error: expect(locator).toHaveText(expected) failed  Locator:  getByRole('button', { name: 'Notifications', exact: true }).locator('span')
+TC_NT_07 clears the badge after marking all notifications  | Error: expect(locator).toHaveText(expected) failed  Locator:  getByRole('button', { name: 'Notifications', exact: true }).locator('span')
+TC_WH_12 appends all remaining notification rows on Load m | TimeoutError: page.waitForResponse: Timeout 20000ms exceeded while waiting for event "response"
+TC_HT_05 searches checkpoint notes case-insensitively | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="activity-bar"]').getByRole('button', { name: 'Version Control', exact: true })
+TC_HT_07 rolls back to the checkpoint's addition implement | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="activity-bar"]').getByRole('button', { name: 'Version Control', exact: true })
+TC_HT_06 puts the captured checkpoint at the top of the gr | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="activity-bar"]').getByRole('button', { name: 'Version Control', exact: true })
+TC_WH_15 shows the changed checkpoint line as an addition | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="activity-bar"]').getByRole('button', { name: 'Version Control', exact: true })
+TC_WH_16 rejects a whitespace-only checkpoint label | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="activity-bar"]').getByRole('button', { name: 'Version Control', exact: true })
+TC_WH_17 disables checkpoint capture for the viewer | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="activity-bar"]').getByRole('button', { name: 'Version Control', exact: true })
+TC_SL_04 displays exactly the expected job badges for each | Error: expect(received).toEqual(expected) // deep equality  - Expected  - 0
+TC_PR_01 opens the remediation preview for PR #42 | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="activity-bar"]').getByRole('button', { name: 'Version Control', exact: true })
+TC_PR_02 shows the proposed Vitest assertion in an added d | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="activity-bar"]').getByRole('button', { name: 'Version Control', exact: true })
+TC_WH_18 applies the proposed test to the workspace and op | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="activity-bar"]').getByRole('button', { name: 'Version Control', exact: true })
+TC_WH_19 denies remediation preview to a viewer | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="activity-bar"]').getByRole('button', { name: 'Version Control', exact: true })

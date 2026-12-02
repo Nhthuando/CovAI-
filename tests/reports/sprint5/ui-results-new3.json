@@ -1,0 +1,299 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint5/ui/trustworthiness-ui.spec.mjs",
+      "-g",
+      "TC_BSG_19 |TC_BSG_20 |TC_SCR_20 ",
+      "--output",
+      "reports/ui-artifacts-s5b"
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts-s5b",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint5\\ui\\trustworthiness-ui.spec.mjs",
+      "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_BSG_19 warns when the writer and grader use the same model",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 26236,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:92:25)\n    at openDraftGeneralSettings (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:657:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:664:20",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                      "column": 25,
+                      "line": 92
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 90 |\u001b[39m\n \u001b[90m 91 |\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 92 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 93 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 94 |\u001b[39m }\n \u001b[90m 95 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                        "column": 25,
+                        "line": 92
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\u001b[22m\n\n\n  90 |\n  91 | async function click(locator) {\n> 92 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  93 |   await locator.click();\n  94 | }\n  95 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:92:25)\n    at openDraftGeneralSettings (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:657:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:664:20"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:21:53.234Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5b\\sprint5-ui-trustworthiness-5063a-d-grader-use-the-same-model\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5b\\sprint5-ui-trustworthiness-5063a-d-grader-use-the-same-model\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5b\\sprint5-ui-trustworthiness-5063a-d-grader-use-the-same-model\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5b\\sprint5-ui-trustworthiness-5063a-d-grader-use-the-same-model\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                    "column": 25,
+                    "line": 92
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-9d75fa94d7acd98139cb",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 663,
+          "column": 1
+        },
+        {
+          "title": "TC_BSG_20 shows the minimum and maximum question counts",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 26123,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:92:25)\n    at openDraftGeneralSettings (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:657:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:674:20",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                      "column": 25,
+                      "line": 92
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 90 |\u001b[39m\n \u001b[90m 91 |\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 92 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 93 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 94 |\u001b[39m }\n \u001b[90m 95 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                        "column": 25,
+                        "line": 92
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Settings', exact: true })\u001b[22m\n\n\n  90 |\n  91 | async function click(locator) {\n> 92 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  93 |   await locator.click();\n  94 | }\n  95 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:92:25)\n    at openDraftGeneralSettings (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:657:9)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:674:20"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4ujat20hrjkc7ksjya1dab: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:22:58.503Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5b\\sprint5-ui-trustworthiness-b3fb2-and-maximum-question-counts\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5b\\sprint5-ui-trustworthiness-b3fb2-and-maximum-question-counts\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5b\\sprint5-ui-trustworthiness-b3fb2-and-maximum-question-counts\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5b\\sprint5-ui-trustworthiness-b3fb2-and-maximum-question-counts\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                    "column": 25,
+                    "line": 92
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-7dff2d95c36503f02ecd",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 673,
+          "column": 1
+        },
+        {
+          "title": "TC_SCR_20 opens Run and report from the empty grading review",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6114,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4ukl2u0hs4kc7kiq6y0ark: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:23:58.526Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-44785f8131dfd821ca8e",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 680,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T15:21:52.379Z",
+    "duration": 166565.949,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}
