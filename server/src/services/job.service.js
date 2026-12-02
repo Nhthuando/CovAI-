@@ -425,6 +425,85 @@ export const createAnalysisJob = async ({ projectId, snapshotId, userId, request
   return {...admitted.job,reused:admitted.reused,operationId:admitted.operationId};
 };
 
+const createWorkspaceScanJob = async ({ projectId, snapshotId, userId, mode }) => {
+  assertStringField(projectId, "projectId");
+  assertStringField(snapshotId, "snapshotId");
+  assertStringField(userId, "userId");
+  assertStringField(mode, "mode");
+
+  await resolveProjectAccess({ projectId, userId, capability: "project.read" });
+
+  const [snapshot, user] = await Promise.all([
+    prisma.projectSnapshot.findUnique({
+      where: { id: snapshotId },
+      select: { id: true, projectId: true },
+    }),
+    prisma.user.findUnique({ where: { id: userId }, select: { id: true } }),
+  ]);
+  if (!snapshot) throw new ServiceError("Snapshot not found", 404);
+  if (snapshot.projectId !== projectId) {
+    throw new ServiceError("Snapshot does not belong to project", 400);
+  }
+  if (!user) throw new ServiceError("User not found", 404);
+
+  const activeCandidates = await prisma.job.findMany({
+    where: {
+      projectId,
+      snapshotId,
+      type: "PARSE_COVERAGE",
+      status: { in: ["QUEUED", "RUNNING"] },
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      projectId: true,
+      snapshotId: true,
+      userId: true,
+      type: true,
+      status: true,
+      progress: true,
+      payloadJson: true,
+      createdAt: true,
+    },
+  });
+
+  const existingSameMode = activeCandidates.find((candidate) => {
+    try {
+      const parsed = candidate.payloadJson ? JSON.parse(candidate.payloadJson) : {};
+      return String(parsed?.mode || "").toUpperCase() === mode;
+    } catch {
+      return false;
+    }
+  });
+  if (existingSameMode) {
+    return { ...existingSameMode, mode, reused: true };
+  }
+
+  const job = await prisma.$transaction(async (tx) => {
+    const created = await tx.job.create({
+      data: {
+        projectId,
+        snapshotId,
+        userId,
+        type: "PARSE_COVERAGE",
+        status: "QUEUED",
+        progress: 0,
+        payloadJson: JSON.stringify({ snapshotId, mode }),
+      },
+    });
+    await addJobLog(created.id, "INFO", `Job created (PARSE_COVERAGE:${mode})`, tx);
+    return created;
+  });
+
+  return { ...job, mode, reused: false };
+};
+
+export const createUnitScanJob = ({ projectId, snapshotId, userId }) =>
+  createWorkspaceScanJob({ projectId, snapshotId, userId, mode: "UNIT_SCAN_FUNCTIONS" });
+
+export const createIntegrationScanJob = ({ projectId, snapshotId, userId }) =>
+  createWorkspaceScanJob({ projectId, snapshotId, userId, mode: "INTEGRATION_SCAN_APIS" });
+
 // ---------------------------------------------------------------------------
 // Create jobs
 // ---------------------------------------------------------------------------
@@ -1014,6 +1093,12 @@ export const pauseJob = async (jobId) => {
     await addJobLog(jobId, "INFO", "Job paused. Resume will continue from the next safe checkpoint.", tx);
     return updated;
   });
+  try {
+    const { removeQueuedJob } = await import('./queue.service.js');
+    await removeQueuedJob(currentJob.type, jobId);
+  } catch (error) {
+    console.error(`[Job ${jobId}] Could not remove paused BullMQ delivery:`, error);
+  }
   abortJob(jobId);
   return job;
 };
@@ -1038,6 +1123,14 @@ export const resumeJob = async (jobId) => {
     } catch (error) {
       console.warn(`[Job ${jobId}] Could not parse paused job payload before resume:`, error?.message || error);
     }
+  }
+
+  try {
+    const { waitForJobDeliveryToFinish } = await import('./queue.service.js');
+    await waitForJobDeliveryToFinish(currentJob.type, jobId);
+  } catch (error) {
+    console.error(`[Job ${jobId}] Paused worker has not finished yet:`, error);
+    throw error;
   }
 
   resetJobCancellation(jobId);

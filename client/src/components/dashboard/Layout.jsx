@@ -103,7 +103,7 @@ import {
 
 const INITIAL_TABS = [];
 const DEFAULT_SIDEBAR_WIDTH = 260;
-const DEFAULT_AI_PANEL_WIDTH = 340;
+const DEFAULT_AI_PANEL_WIDTH = 380;
 
 const COVERAGE_TEST_TABS = [
   { key: "unit", label: "Unit Test", shortLabel: "Unit", icon: FlaskConical },

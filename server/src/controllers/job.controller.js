@@ -26,7 +26,23 @@ const DEFAULT_JOB_ESTIMATES_MS = Object.freeze({
   SYSTEM_TEST_ASSESSMENT: 240_000,
   SYSTEM_TEST_IMPROVEMENT: 300_000,
   AI_EVALUATION: 240_000,
+  PARSE_COVERAGE: 20_000,
 });
+
+const attachJobMode = (rows = []) =>
+  rows.map(({ payloadJson, ...rest }) => {
+    let mode = null;
+    if (payloadJson) {
+      try {
+        const parsed =
+          typeof payloadJson === "string"
+            ? JSON.parse(payloadJson)
+            : payloadJson;
+        if (parsed?.mode) mode = String(parsed.mode);
+      } catch (_) {}
+    }
+    return mode ? { ...rest, mode } : rest;
+  });
 
 const toMs = (value) => {
   const result = value ? new Date(value).getTime() : 0;
@@ -133,6 +149,7 @@ export const listProjectJobs = async (req, res) => {
       type: true,
       status: true,
       progress: true,
+      payloadJson: true,
       errorMessage: true,
       startedAt: true,
       finishedAt: true,
@@ -152,7 +169,7 @@ export const listProjectJobs = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Job retrieved successfully!",
-      jobs: decorateJobsWithEta(jobs),
+      jobs: decorateJobsWithEta(attachJobMode(jobs)),
     });
   } catch (error) {
     console.error("[listProjectJobs] Error:", error.message || error);
@@ -179,6 +196,7 @@ export const listUserJobs = async (req, res) => {
           type: true,
           status: true,
           progress: true,
+          payloadJson: true,
           errorMessage: true,
           startedAt: true,
           finishedAt: true,
@@ -192,7 +210,7 @@ export const listUserJobs = async (req, res) => {
     );
     return res
       .status(200)
-      .json({ message: "All jobs retrieved successfully!", jobs: decorateJobsWithEta(jobs) });
+      .json({ message: "All jobs retrieved successfully!", jobs: decorateJobsWithEta(attachJobMode(jobs)) });
   } catch (error) {
     console.error("[listUserJobs] Error:", error.message || error);
     return res.status(500).json({ message: "Internal server error!" });

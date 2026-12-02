@@ -205,7 +205,7 @@ export default function JobTaskList({
     let paused = 0;
 
     for (const job of jobs) {
-      const meta = getJobTypeMeta(job.type);
+      const meta = getJobTypeMeta(job.type, job);
       if (domainCounts[meta.domain] !== undefined) {
         domainCounts[meta.domain] += 1;
       }
@@ -222,7 +222,7 @@ export default function JobTaskList({
   const filteredJobs = useMemo(() => {
     const needle = searchQuery.trim().toLowerCase();
     return jobs.filter((job) => {
-      const meta = getJobTypeMeta(job.type);
+      const meta = getJobTypeMeta(job.type, job);
       if (domainFilter !== "all" && meta.domain !== domainFilter) return false;
       if (statusFilter === "ACTIVE" && !VISIBLE_ACTIVE_STATUSES.has(job.status)) return false;
       if (statusFilter === "COMPLETED" && job.status !== "SUCCESS") return false;
@@ -358,7 +358,7 @@ export default function JobTaskList({
       </div>
     ) : (
       filteredJobs.map((job) => {
-        const meta = getJobTypeMeta(job.type);
+        const meta = getJobTypeMeta(job.type, job);
         const domainBadge = JOB_DOMAIN_BADGES[meta.domain] || JOB_DOMAIN_BADGES.import;
         const statusCfg = STATUS_BADGE[job.status] || STATUS_BADGE.QUEUED;
         const StatusIcon = statusCfg.icon;

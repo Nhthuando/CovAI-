@@ -65,6 +65,11 @@ export const resolveOperationTestDomain = (type, input = {}) => {
     return 'UNIT';
   }
 
+  if (type === 'PARSE_COVERAGE') {
+    if (mode === 'INTEGRATION_SCAN_APIS') return 'INTEGRATION';
+    return 'UNIT';
+  }
+
   if (
     [
       'RUN_TESTS',
@@ -124,7 +129,7 @@ export const resolveOperationTestDomain = (type, input = {}) => {
  * SYSTEM modes, so distinct domains can safely run in parallel.
  */
 export const areSameTypeOperationsIncompatible = (type, activeInput, incomingInput) => {
-  if (type === 'AI_TESTS') {
+  if (type === 'AI_TESTS' || type === 'PARSE_COVERAGE') {
     return (
       resolveOperationTestDomain(type, activeInput) ===
       resolveOperationTestDomain(type, incomingInput)

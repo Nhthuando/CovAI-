@@ -9,6 +9,7 @@ import { parseCoverageFunctionsForSnapshot } from "../services/coverageFunctionP
 import { GitHubCloneService } from "../services/githubClone.service.js";
 import { detectJest } from "../utils/jestDetector.js";
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
+import { toPortableSnapshotPath } from "../utils/snapshotWorkspace.js";
 import { createAiSuggestJob, createPlaywrightSystemCoverageJob } from "../services/job.service.js";
 import { detectAndSaveProject } from "../services/playwrightDetection.service.js";
 import { processAiSuggestJob } from "../services/aiSuggestJob.service.js";
@@ -692,10 +693,6 @@ class ProjectController {
         projectId,
         file,
         userId: req.user.id,
-      });
-
-      result._uploadPromise.catch((err) => {
-        console.error("[UploadZip] Background pipeline error:", err);
       });
 
       return res.status(201).json({
@@ -1409,8 +1406,8 @@ class ProjectController {
           projectId,
           source: "GITHUB",
           commitSha,
-          storagePath: localPath,
-          rootDir: resolvedRootDir,
+          storagePath: toPortableSnapshotPath(localPath),
+          rootDir: toPortableSnapshotPath(resolvedRootDir),
           hasJest: detection.hasJest,
           jestConfigPath: detection.configPath,
           jestCommand: detection.jestCommand,

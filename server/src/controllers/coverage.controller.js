@@ -29,6 +29,8 @@ import {
   createSupertestCoverageJob,
   createVitestCoverageJob,
   createSystemTestAnalysisJob,
+  createUnitScanJob,
+  createIntegrationScanJob,
 } from "../services/job.service.js";
 
 async function enqueueUnitTestJob({
@@ -2155,6 +2157,8 @@ export const getCoverageFiles = async (req, res) => {
 
     let files = [];
     let total = 0;
+    let hasScannedUnit = false;
+    const skipAutoScan = req.query?.skipAutoScan === "true";
 
     if (typeFilter === "unit") {
       const cachedUnitFiles = unitFilesCache.get(snapshotId);
@@ -2165,6 +2169,7 @@ export const getCoverageFiles = async (req, res) => {
         now - cachedUnitFiles.timestamp < UNIT_FILES_CACHE_TTL_MS
       ) {
         // Cache hit: zero database queries and zero disk scan
+        hasScannedUnit = true;
         let allFiles = cachedUnitFiles.allFiles;
 
         allFiles.sort((a, b) => {
@@ -2187,7 +2192,7 @@ export const getCoverageFiles = async (req, res) => {
         files = allFiles.slice(skip, skip + limit);
       } else {
         // Cold build: load all DB files once, merge with logic files, and cache
-        const [dbFiles, snapshotWithRoot] = await Promise.all([
+        const [dbFiles, snapshotWithRoot, hasScannedUnitJob, dbUnitFuncCount] = await Promise.all([
           prisma.coverageFile.findMany({
             where,
             select: {
@@ -2203,6 +2208,16 @@ export const getCoverageFiles = async (req, res) => {
             where: { id: snapshotId },
             select: { rootDir: true },
           }),
+          prisma.job.findFirst({
+            where: {
+              snapshotId,
+              type: "PARSE_COVERAGE",
+              status: "SUCCESS",
+              payloadJson: { contains: "UNIT_SCAN_FUNCTIONS" },
+            },
+            select: { id: true },
+          }).catch(() => null),
+          prisma.coverageFunction.count({ where: { snapshotId } }).catch(() => 0),
         ]);
 
         const effectiveRoot = snapshotWithRoot?.rootDir
@@ -2216,6 +2231,25 @@ export const getCoverageFiles = async (req, res) => {
           snapshotId,
           effectiveRoot,
         );
+        hasScannedUnit = Boolean(hasUnitRun || hasScannedUnitJob || dbUnitFuncCount > 0);
+
+        if (skipAutoScan && !hasScannedUnit) {
+          return res.status(200).json({
+            success: true,
+            data: {
+              snapshotId: snapshot.id,
+              projectId: snapshot.projectId,
+              projectName: snapshot.project.name,
+              source: snapshot.source,
+              commitSha: snapshot.commitSha ?? null,
+              snapshotCreatedAt: snapshot.createdAt,
+              sorting: { sortBy, order },
+              pagination: { page, limit, total: 0, totalPages: 0 },
+              hasScannedUnit: false,
+              files: [],
+            },
+          });
+        }
         const unitSummaryMetricsByPath = new Map();
         const unitSummaryMetricsByMatchKey = new Map();
         if (unitArtifacts.summaryPath) {
@@ -2461,6 +2495,7 @@ export const getCoverageFiles = async (req, res) => {
         commitSha: snapshot.commitSha ?? null,
         snapshotCreatedAt: snapshot.createdAt,
         sorting: { sortBy, order },
+        ...(typeFilter === "unit" ? { hasScannedUnit } : {}),
         pagination: {
           page,
           limit,
@@ -7891,3 +7926,71 @@ export const getIntegrationSimulationTraceController = async (req, res) => {
       });
   }
 };
+
+async function handleTriggerWorkspaceScan(req, res, { mode, createJobFn }) {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: "Unauthorized." });
+    }
+    const { snapshotId } = req.params;
+    if (!snapshotId || typeof snapshotId !== "string" || !snapshotId.trim()) {
+      return res.status(400).json({ success: false, message: "snapshotId is required." });
+    }
+
+    const snapshot = await prisma.projectSnapshot.findUnique({
+      where: { id: snapshotId },
+      select: { id: true, projectId: true },
+    });
+    if (!snapshot) {
+      return res.status(404).json({ success: false, message: "Snapshot not found." });
+    }
+
+    const job = await createJobFn({
+      projectId: snapshot.projectId,
+      snapshotId: snapshot.id,
+      userId,
+    });
+
+    if (!job.reused) {
+      const { addJobToQueue } = await import("../services/queue.service.js");
+      await addJobToQueue("PARSE_COVERAGE", job.id);
+    }
+
+    return res.status(202).json({
+      success: true,
+      data: {
+        jobId: job.id,
+        reused: Boolean(job.reused),
+        mode,
+        job,
+      },
+    });
+  } catch (error) {
+    console.error(`[triggerScan:${mode}] Error:`, error);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to queue scan job.",
+    });
+  }
+}
+
+/**
+ * POST /api/coverage/:snapshotId/unit/scan
+ * Queues a background PARSE_COVERAGE (UNIT_SCAN_FUNCTIONS) job in BullMQ.
+ */
+export const triggerUnitScan = (req, res) =>
+  handleTriggerWorkspaceScan(req, res, {
+    mode: "UNIT_SCAN_FUNCTIONS",
+    createJobFn: createUnitScanJob,
+  });
+
+/**
+ * POST /api/coverage/:snapshotId/integration/scan
+ * Queues a background PARSE_COVERAGE (INTEGRATION_SCAN_APIS) job in BullMQ.
+ */
+export const triggerIntegrationScan = (req, res) =>
+  handleTriggerWorkspaceScan(req, res, {
+    mode: "INTEGRATION_SCAN_APIS",
+    createJobFn: createIntegrationScanJob,
+  });

@@ -25,7 +25,7 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
   const fetchFiles = () => {
     if (fetchAll && type === 'unit') {
       return loadSuggestionSourceFiles(page =>
-        getCoverageFiles(snapshotId, { page, sortBy: 'linesPct', order: 'asc', limit: 200, type })
+        getCoverageFiles(snapshotId, { page, sortBy: 'linesPct', order: 'asc', limit: 200, type, skipAutoScan: true })
       ).then(files => ({ data: { files } }));
     }
     return getCoverageFiles(snapshotId, {
@@ -33,6 +33,7 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
       order: "asc",
       limit: 200,
       type,
+      skipAutoScan: type === "unit",
     });
   };
 
@@ -84,6 +85,7 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
   return {
     summary: summaryRes?.data || null,
     files: mergedFiles,
+    hasScannedUnit: Boolean(filesRes?.data?.hasScannedUnit),
     executions: execRes?.data || {},
     frameworks: frameworksRes?.data || null,
     functionsList: funcsRes?.data?.functions || [],

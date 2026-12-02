@@ -7,6 +7,7 @@ import { detectJest } from "../utils/jestDetector.js";
 import { buildCfgForSnapshot } from "../services/buildCfg.service.js";
 import { detectLanguageFromDirectory } from "../utils/languageDetector.js";
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
+import { normalizeDiskPath, toPortableSnapshotPath } from "../utils/snapshotWorkspace.js";
 import { clearProjectTreeCache } from "../services/project.service.js";
 import * as projectAccessModule from "../services/projectAccess.service.js";
 import { clearPortfolioCache } from "../services/portfolioDashboard.service.js";
@@ -22,7 +23,8 @@ async function finalizeGitHubImportSnapshot({ projectId, ownerId, cloneResult, r
     },
   });
 
-  if (existing && existing.rootDir && fs.existsSync(existing.rootDir)) {
+  const existingLocalRoot = existing?.rootDir ? normalizeDiskPath(existing.rootDir) : null;
+  if (existing && existingLocalRoot && fs.existsSync(existingLocalRoot)) {
     try {
       fs.rmSync(path.dirname(cloneResult.localPath), { recursive: true, force: true });
     } catch (_) {}
@@ -51,13 +53,15 @@ async function finalizeGitHubImportSnapshot({ projectId, ownerId, cloneResult, r
 
   const resolvedRootDir = resolveProjectRoot(cloneResult.localPath) || cloneResult.localPath;
   const detection = detectJest(resolvedRootDir);
+  const portableStoragePath = toPortableSnapshotPath(cloneResult.localPath);
+  const portableRootDir = toPortableSnapshotPath(resolvedRootDir);
 
   const snapshot = existing
     ? await prisma.projectSnapshot.update({
         where: { id: existing.id },
         data: {
-          storagePath: cloneResult.localPath,
-          rootDir: resolvedRootDir,
+          storagePath: portableStoragePath,
+          rootDir: portableRootDir,
           hasJest: detection.hasJest,
           jestConfigPath: detection.configPath,
           jestCommand: detection.jestCommand,
@@ -69,8 +73,8 @@ async function finalizeGitHubImportSnapshot({ projectId, ownerId, cloneResult, r
           projectId,
           source: "GITHUB",
           commitSha: cloneResult.commitSha,
-          storagePath: cloneResult.localPath,
-          rootDir: resolvedRootDir,
+          storagePath: portableStoragePath,
+          rootDir: portableRootDir,
           hasJest: detection.hasJest,
           jestConfigPath: detection.configPath,
           jestCommand: detection.jestCommand,

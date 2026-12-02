@@ -11,11 +11,12 @@ import {
   markJobFailed,
   getJobById,
   createAnalysisJob,
-  createBuildCfgJob,
 } from "./job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
+import { toPortableSnapshotPath } from "../utils/snapshotWorkspace.js";
 import { detectLanguageFromDirectory } from "../utils/languageDetector.js";
+import { detectJest } from "../utils/jestDetector.js";
 import { registerJobAbortController, unregisterJobAbortController, isJobCanceled } from "./jobCancellation.service.js";
 
 const assertStringField = (value, fieldName) => {
@@ -26,12 +27,7 @@ const assertStringField = (value, fieldName) => {
 
 const enqueuePostIngestJobs = async ({ projectId, snapshotId, userId }) => {
   const { addJobToQueue } = await import("./queue.service.js");
-  try {
-    const cfgJob = await createBuildCfgJob({ projectId, snapshotId, userId });
-    await addJobToQueue("BUILD_CFG", cfgJob.id);
-  } catch (error) {
-    console.error("[Ingest] Could not enqueue automatic CFG analysis:", error);
-  }
+  // Only analyze repository structure after upload; CFG & test suites are triggered on demand by their own actions.
   try {
     const analysisJob = await createAnalysisJob({ projectId, snapshotId, userId });
     if (!analysisJob?.reused) {
@@ -148,7 +144,29 @@ export const processIngestJob = async (jobId) => {
 
     await prisma.projectSnapshot.update({
       where: { id: job.snapshotId },
-      data: { rootDir: resolvedRootDir },
+      data: { rootDir: toPortableSnapshotPath(resolvedRootDir) },
+    });
+
+    const detection = detectJest(resolvedRootDir);
+    await prisma.projectSnapshot.update({
+      where: { id: job.snapshotId },
+      data: {
+        hasJest: detection.hasJest,
+        jestConfigPath: detection.configPath,
+        testingFrameworksJson: detection.testingFrameworks
+          ? JSON.stringify(detection.testingFrameworks)
+          : null,
+        jestCommand: detection.jestCommand,
+      },
+    });
+    await prisma.project.update({
+      where: { id: job.projectId },
+      data: {
+        activeSnapshotId: job.snapshotId,
+        hasJest: detection.hasJest,
+        jestConfigPath: detection.configPath,
+        jestCommand: detection.jestCommand,
+      },
     });
 
     await prisma.project.updateMany({
@@ -192,9 +210,10 @@ export const processIngestJob = async (jobId) => {
 
 export const processUploadAndIngestJob = async (
   jobId,
-  fileBuffer,
+  fileBufferOrPath,
   mimeType,
   storagePath,
+  options = {},
 ) => {
   assertStringField(jobId, "jobId");
   const abortController = new AbortController();
@@ -216,6 +235,8 @@ export const processUploadAndIngestJob = async (
   }
 
   let job;
+  let fileBuffer;
+  const tempFilePath = options.tempFile ? fileBufferOrPath : null;
   try {
     job = await getJobById(jobId);
   } catch (error) {
@@ -225,6 +246,9 @@ export const processUploadAndIngestJob = async (
   }
 
   try {
+    fileBuffer = options.tempFile
+      ? await fs.promises.readFile(tempFilePath)
+      : fileBufferOrPath;
     if (isJobCanceled(jobId, abortController.signal)) return;
     // Upload to Firebase with progress tracking (0% -> 50%)
     const bucket = getBucket();
@@ -291,7 +315,29 @@ export const processUploadAndIngestJob = async (
 
     await prisma.projectSnapshot.update({
       where: { id: job.snapshotId },
-      data: { rootDir: resolvedRootDir },
+      data: { rootDir: toPortableSnapshotPath(resolvedRootDir) },
+    });
+
+    const detection = detectJest(resolvedRootDir);
+    await prisma.projectSnapshot.update({
+      where: { id: job.snapshotId },
+      data: {
+        hasJest: detection.hasJest,
+        jestConfigPath: detection.configPath,
+        testingFrameworksJson: detection.testingFrameworks
+          ? JSON.stringify(detection.testingFrameworks)
+          : null,
+        jestCommand: detection.jestCommand,
+      },
+    });
+    await prisma.project.update({
+      where: { id: job.projectId },
+      data: {
+        activeSnapshotId: job.snapshotId,
+        hasJest: detection.hasJest,
+        jestConfigPath: detection.configPath,
+        jestCommand: detection.jestCommand,
+      },
     });
 
     await prisma.project.updateMany({
@@ -329,5 +375,16 @@ export const processUploadAndIngestJob = async (
     }
   } finally {
     unregisterJobAbortController(jobId);
+    if (tempFilePath) {
+      const current = await prisma.job.findUnique({ where: { id: jobId }, select: { status: true } }).catch((error) => {
+        console.error(`[Job ${jobId}] Could not read status for temp archive cleanup:`, error);
+        return null;
+      });
+      if (current?.status !== "PAUSED") {
+        await fs.promises.rm(tempFilePath, { force: true }).catch((error) => {
+          console.error(`[Job ${jobId}] Temp archive cleanup failed:`, error);
+        });
+      }
+    }
   }
 };

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ServiceError } from "../utils/serviceError.js";
 import { purgeDisallowedSecretFiles } from "../middlewares/upload.middleware.js";
+import { resolveServerStoragePath } from "../utils/snapshotWorkspace.js";
 import {
   ensureCovaiGitExcludes,
   execGit,
@@ -43,8 +44,7 @@ export class GitHubCloneService {
     }
 
     const timestamp = Date.now();
-    const baseDir = path.join(
-      process.cwd(),
+    const baseDir = resolveServerStoragePath(
       "storage",
       "projects",
       projectId,

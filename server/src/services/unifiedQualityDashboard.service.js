@@ -2138,9 +2138,9 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
   });
   const projectSize = buildProjectSizeMetrics(structureAnalysis, integrationWs);
   const resourceUsage = aggregateLayerResourceUsage(projectTerminalJobs, {
-    unit: unitDurationMs,
-    integration: intDurationMs,
-    system: sysDurationMs,
+    unit: unitPillar?.durationMs ?? unitDurationMs ?? 0,
+    integration: integrationPillar?.durationMs ?? 0,
+    system: systemPillar?.durationMs ?? 0,
   });
   const evaluationTokenUsage = aiEvaluationRuns?.[0]?.summary?.aiTokenUsage;
   if (evaluationTokenUsage) {

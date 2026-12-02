@@ -1413,7 +1413,21 @@ const executeBuildIntegrationWorkspace = async (
       return false;
     }
   };
-  const analyzeJob = (jobs || []).find((j) => j.type === "ANALYSIS");
+  const analyzeJob =
+    (jobs || []).find((j) => {
+      if (j.type === "PARSE_COVERAGE") {
+        try {
+          const payload =
+            typeof j.payloadJson === "string"
+              ? JSON.parse(j.payloadJson)
+              : j.payloadJson;
+          return payload?.mode === "INTEGRATION_SCAN_APIS";
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    }) || (jobs || []).find((j) => j.type === "ANALYSIS");
   const generateJob = (jobs || []).find(isIntegrationAiTestsJob);
   // Strictly match Integration test execution jobs only — never Unit (RUN_TESTS) or System (SYSTEM_TEST_*) jobs.
   const executeJob = (jobs || []).find(

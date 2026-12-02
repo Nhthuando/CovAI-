@@ -27,11 +27,14 @@ export default function GlobalProcessIndicator() {
   const location = useLocation();
   const [minimized, setMinimized] = useState(false);
 
-  // Extract current projectId from query params or route path
+  // Extract current projectId and active tab from query params or route path
   const searchParams = new URLSearchParams(location.search);
   const queryProjectId = searchParams.get("projectId");
   const pathMatch = location.pathname.match(/^\/project\/([^/]+)/);
   const currentProjectId = queryProjectId || (pathMatch ? pathMatch[1] : null);
+  const currentTab = searchParams.get("tab") || "explorer";
+  const currentCoverageType =
+    searchParams.get("coverageType") || searchParams.get("type") || "unit";
 
   const isOutsideProject =
     location.pathname === "/projects" ||
@@ -94,6 +97,7 @@ export default function GlobalProcessIndicator() {
 
     content = {
       type: "suggestion",
+      targetType: suggestion.type || "unit",
       processKey: "suggestion",
       badgeColor: "#38bdf8",
       borderColor: "rgba(56, 189, 248, 0.4)",
@@ -110,6 +114,7 @@ export default function GlobalProcessIndicator() {
   } else if (analysis.isRunning && isMatchingProject(analysis)) {
     content = {
       type: "analysis",
+      targetType: analysis.type || "unit",
       processKey: "analysis",
       badgeColor: "#a855f7",
       borderColor: "rgba(168, 85, 247, 0.4)",
@@ -155,6 +160,7 @@ export default function GlobalProcessIndicator() {
 
     content = {
       type: "bulkApply",
+      targetType: bulkApply.type || "unit",
       processKey: "bulkApply",
       badgeColor: "#22c55e",
       borderColor: "rgba(34, 197, 94, 0.4)",
@@ -171,6 +177,7 @@ export default function GlobalProcessIndicator() {
   } else if (bulkApply.completedAt && isMatchingProject(bulkApply) && Date.now() - bulkApply.completedAt < 4000) {
     content = {
       type: "completed_bulkApply",
+      targetType: bulkApply.type || "unit",
       processKey: "bulkApply",
       badgeColor: "#22c55e",
       borderColor: "rgba(34, 197, 94, 0.5)",
@@ -190,6 +197,7 @@ export default function GlobalProcessIndicator() {
   } else if (suggestion.completedMessage && suggestion.completedAt && isMatchingProject(suggestion) && Date.now() - suggestion.completedAt < 4000) {
     content = {
       type: "completed_suggestion",
+      targetType: suggestion.type || "unit",
       processKey: "suggestion",
       badgeColor: "#22c55e",
       borderColor: "rgba(34, 197, 94, 0.5)",
@@ -209,6 +217,7 @@ export default function GlobalProcessIndicator() {
   } else if (analysis.error && analysis.completedAt && isMatchingProject(analysis) && Date.now() - analysis.completedAt < 5000) {
     content = {
       type: "error_analysis",
+      targetType: analysis.type || "unit",
       processKey: "analysis",
       badgeColor: "#ef4444",
       borderColor: "rgba(239, 68, 68, 0.5)",
@@ -228,6 +237,7 @@ export default function GlobalProcessIndicator() {
   } else if (analysis.completedAt && !analysis.error && isMatchingProject(analysis) && Date.now() - analysis.completedAt < 4000) {
     content = {
       type: "completed_analysis",
+      targetType: analysis.type || "unit",
       processKey: "analysis",
       badgeColor: "#22c55e",
       borderColor: "rgba(34, 197, 94, 0.5)",
@@ -247,6 +257,16 @@ export default function GlobalProcessIndicator() {
   }
 
   if (!content) return null;
+
+  // Hide the floating indicator when already viewing the Unit Test workspace,
+  // which renders its own inline progress bar, logs, and cancel controls.
+  if (
+    currentTab === "coverage" &&
+    currentCoverageType === "unit" &&
+    content.targetType === "unit"
+  ) {
+    return null;
+  }
 
   return (
     <div

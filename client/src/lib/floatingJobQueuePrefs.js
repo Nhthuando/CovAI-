@@ -172,6 +172,11 @@ export const JOB_TYPE_META = Object.freeze({
     label: "Playwright Coverage",
     description: "Collecting Playwright system test coverage",
   },
+  GIT_PUSH: { domain: "import", label: "Git Push", description: "Publishing workspace changes to the remote repository" },
+  GIT_PULL: { domain: "import", label: "Git Pull", description: "Fetching and applying remote repository changes" },
+  GIT_FETCH: { domain: "import", label: "Git Fetch", description: "Refreshing remote repository references" },
+  GIT_PUBLISH_REPO: { domain: "import", label: "Publish Repository", description: "Publishing the project repository" },
+  SNAPSHOT_CAS_GC: { domain: "import", label: "Snapshot Cleanup", description: "Cleaning unused snapshot content" },
   AI_EVALUATION: {
     domain: "ai_eval",
     label: "AI Chatbot Evaluation",
@@ -184,7 +189,35 @@ export const JOB_TYPE_META = Object.freeze({
   },
 });
 
-export function getJobTypeMeta(type) {
+export function getJobTypeMeta(type, job = null) {
+  if (type === "PARSE_COVERAGE") {
+    let mode = job?.mode || null;
+    if (!mode && job?.payloadJson) {
+      try {
+        const parsed =
+          typeof job.payloadJson === "string"
+            ? JSON.parse(job.payloadJson)
+            : job.payloadJson;
+        mode = parsed?.mode || null;
+      } catch (err) {
+        console.warn("[floatingJobQueuePrefs] Failed parsing job payloadJson:", err);
+      }
+    }
+    if (String(mode || "").toUpperCase() === "INTEGRATION_SCAN_APIS") {
+      return {
+        domain: "integration",
+        label: "Scan API Endpoints",
+        description: "Scanning Express/Node AST for API routes and controllers",
+      };
+    }
+    if (String(mode || "").toUpperCase() === "UNIT_SCAN_FUNCTIONS") {
+      return {
+        domain: "unit",
+        label: "Scan Unit Functions",
+        description: "Scanning source files and extracting business logic functions",
+      };
+    }
+  }
   return (
     JOB_TYPE_META[type] || {
       domain: "import",
@@ -243,10 +276,32 @@ export function clampFloatingPos(
   };
 }
 
-export function getDefaultFloatingPos() {
+export function getDefaultFloatingPos(widgetWidth = 180, widgetHeight = 38) {
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
   const vh = typeof window !== "undefined" ? window.innerHeight : 720;
-  return clampFloatingPos({ x: vw - 220, y: vh - 68 }, 196, 42, vw, vh, 16);
+  return clampFloatingPos(
+    {
+      x: Math.round((vw - widgetWidth) / 2),
+      y: vh - widgetHeight - 16,
+    },
+    widgetWidth,
+    widgetHeight,
+    vw,
+    vh,
+    12,
+  );
+}
+
+export function hasSavedFloatingJobQueuePos() {
+  try {
+    const raw = localStorage.getItem(FLOATING_QUEUE_POS_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return typeof parsed?.x === "number" && typeof parsed?.y === "number";
+  } catch (err) {
+    console.warn("[floatingJobQueuePrefs] Failed checking saved position:", err);
+    return false;
+  }
 }
 
 export function loadFloatingJobQueuePos() {
