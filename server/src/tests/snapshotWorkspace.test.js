@@ -11,13 +11,60 @@ const prisma = { $transaction:jest.fn(),$executeRaw:jest.fn(),
     projectEvent:{create:jest.fn()},
     projectSnapshot: { findFirst: jest.fn(), create: jest.fn(), findMany: jest.fn(), update: jest.fn(async ({ data }) => ({ ...snapshot, ...data })), aggregate: jest.fn(async () => ({ _max: { versionNumber: 1 } })) } };
 jest.unstable_mockModule("../config/prisma.js", () => ({ default: prisma }));
-jest.unstable_mockModule("../config/firebase.js", () => ({ getBucket: jest.fn() }));
-jest.unstable_mockModule("../services/job.service.js", () => ({ createAnalysisJob: jest.fn(), createSnapshotIngestJob: jest.fn(), createRunTestsJob: jest.fn(), addJobLog: jest.fn() }));
-jest.unstable_mockModule("../services/jestDetection.service.js", () => ({ detectAndSaveProject: jest.fn() }));
-jest.unstable_mockModule("../services/vitestDetection.service.js", () => ({ detectAndSaveProject: jest.fn() }));
+jest.unstable_mockModule("../config/firebase.js", () => ({ getBucket: jest.fn(), admin: {} }));
+jest.unstable_mockModule("../services/job.service.js", () => ({
+  STALE_JOB_TIMEOUT_MS: 25 * 60 * 1000,
+  addJobLog: jest.fn(),
+  cleanupStaleJobsForProject: jest.fn(),
+  cleanupAllStaleJobs: jest.fn(),
+  createInstallDepsJob: jest.fn(),
+  createRunTestsJob: jest.fn(),
+  createVitestJob: jest.fn(),
+  createSystemTestAnalysisJob: jest.fn(),
+  createVitestCoverageJob: jest.fn(),
+  createSupertestCoverageJob: jest.fn(),
+  createCypressSystemCoverageJob: jest.fn(),
+  createCypressSystemTestJob: jest.fn(),
+  createBuildCfgJob: jest.fn(),
+  createPerformanceAnalysisJob: jest.fn(),
+  createAiSuggestJob: jest.fn(),
+  createCodeHygieneJob: jest.fn(),
+  createAiTestsJob: jest.fn(),
+  createAnalysisJob: jest.fn(),
+  createUnitScanJob: jest.fn(),
+  createIntegrationScanJob: jest.fn(),
+  createSnapshotIngestJob: jest.fn(),
+  createIngestJobForSnapshot: jest.fn(),
+  autoTransitionProjectToDoingIfNeeded: jest.fn(),
+  createSnapshotJob: jest.fn(),
+  updateJobProgress: jest.fn(),
+  invalidateAllDashboardCaches: jest.fn(),
+  markJobRunning: jest.fn(),
+  markJobSuccess: jest.fn(),
+  markJobFailed: jest.fn(),
+  markQueuedJobFailed: jest.fn(),
+  cancelJob: jest.fn(),
+  pauseJob: jest.fn(),
+  resumeJob: jest.fn(),
+  retryJob: jest.fn(),
+  getJobById: jest.fn(),
+  getProjectJobs: jest.fn(),
+  getRunningJobs: jest.fn(),
+  getJobStats: jest.fn(),
+  createPlaywrightJob: jest.fn(),
+  createPlaywrightSystemCoverageJob: jest.fn(),
+}));
+jest.unstable_mockModule("../services/jestDetection.service.js", () => ({ detectJestMetadata: jest.fn(), detectAndSaveProject: jest.fn() }));
+jest.unstable_mockModule("../services/vitestDetection.service.js", () => ({ detectVitestMetadata: jest.fn(), detectAndSaveProject: jest.fn() }));
 jest.unstable_mockModule("../services/testDetection.service.js", () => ({ detectFrameworks: jest.fn() }));
 jest.unstable_mockModule("../services/cypressDetection.service.js", () => ({ detectCypressMetadata: jest.fn() }));
-jest.unstable_mockModule("../middlewares/upload.middleware.js", () => ({ scanArchiveBomb: jest.fn() }));
+jest.unstable_mockModule("../middlewares/upload.middleware.js", () => ({
+  default: {},
+  uploadSingleArchive: jest.fn(),
+  isDisallowedSecretFile: jest.fn(() => false),
+  purgeDisallowedSecretFiles: jest.fn(),
+  scanArchiveBomb: jest.fn(),
+}));
 jest.unstable_mockModule("../services/github.service.js", () => ({ GitHubRepositoryAccessService: {} }));
 const service = await import("../services/project.service.js");
 const { GitService } = await import("../services/git.service.js");
@@ -90,14 +137,14 @@ it("checkpoints both packages while retaining the backend analysis root", async 
     await service.createProjectCheckpoint({ projectId: "workspace-test-project", userId: "owner", label: "Both packages" });
     const data = prisma.projectSnapshot.create.mock.calls[0][0].data;
     expect(fs.existsSync(path.join(data.storagePath, "client", "App.jsx"))).toBe(true);
-    expect(data.rootDir).toBe(path.join(data.storagePath, "server"));
+    expect(data.rootDir).toBe(path.posix.join(data.storagePath, "server"));
     expect(fs.existsSync(path.join(data.rootDir, "index.js"))).toBe(true);
 });
 it("restores the active monorepo without losing either package", async () => {
     snapshot.createdAt = new Date();
     await service.restoreProjectCheckpoint({ projectId: "workspace-test-project", snapshotId: snapshot.id, userId: "owner" });
     const data = prisma.projectSnapshot.create.mock.calls[0][0].data;
-    expect(data.rootDir).toBe(path.join(data.storagePath, "server"));
+    expect(data.rootDir).toBe(path.posix.join(data.storagePath, "server"));
     for (const relative of ["client/App.jsx", "server/index.js"]) {
         expect(fs.existsSync(path.join(data.storagePath, relative))).toBe(true);
         expect(fs.existsSync(path.join(root, relative))).toBe(true);
@@ -116,9 +163,9 @@ it('restores absolute runner configurations inside the new workspace', async () 
     fs.writeFileSync(snapshot.playwrightConfigPath, 'export default {};');
     await service.restoreProjectCheckpoint({ projectId: 'workspace-test-project', snapshotId: snapshot.id, userId: 'owner' });
     const restored = prisma.projectSnapshot.create.mock.calls[0][0].data;
-    expect(restored.jestConfigPath).toBe(path.join(restored.rootDir, 'jest.config.cjs'));
-    expect(restored.playwrightConfigPath).toBe(path.join(restored.storagePath, 'client', 'playwright.config.js'));
-    expect(restored.playwrightTestDir).toBe(path.join(restored.storagePath, 'client', 'tests'));
+    expect(restored.jestConfigPath).toBe(path.posix.join(restored.rootDir, 'jest.config.cjs'));
+    expect(restored.playwrightConfigPath).toBe(path.posix.join(restored.storagePath, 'client', 'playwright.config.js'));
+    expect(restored.playwrightTestDir).toBe(path.posix.join(restored.storagePath, 'client', 'tests'));
     expect(fs.readFileSync(restored.jestConfigPath, 'utf8')).toBe('module.exports = {};');
     expect(fs.readFileSync(snapshot.jestConfigPath, 'utf8')).toBe('module.exports = {};');
 });

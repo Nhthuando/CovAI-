@@ -822,7 +822,7 @@ export const rebaseSnapshotConfigPath = (value, originalRoot, targetRoot) => {
       422,
     );
   }
-  return path.join(targetRoot, relative);
+  return toPortableSnapshotPath(path.join(targetRoot, relative));
 };
 
 export const createProjectCheckpoint = async ({
