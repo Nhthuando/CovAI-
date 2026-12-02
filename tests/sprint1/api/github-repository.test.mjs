@@ -46,14 +46,32 @@ async function githubFixtureHeaders({ userId, email, name }) {
   return authHeader(accessToken);
 }
 
-test("TC_GH_01 importing a public GitHub URL returns a snapshot", async () => {
+test("TC_GH_01 importing a public GitHub URL queues an INGEST job that produces a snapshot", async () => {
   const user = await createTestUser("gh01");
   const project = await createTestProject(user, "gh01");
   const response = await api().post(urlImport(project.id)).set(authHeader(user.accessToken))
     .send({ url: expressUrl });
 
-  expect(response.status).toBe(200);
-  expect(response.body.snapshotId).toMatch(/\S/);
+  expect([200, 202]).toContain(response.status);
+  if (response.status === 200) {
+    expect(response.body.snapshotId).toMatch(/\S/);
+    return;
+  }
+
+  const jobId = response.body?.jobId || response.body?.data?.job?.id;
+  expect(jobId).toMatch(/\S/);
+
+  let finalJob = null;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const jobRes = await api().get(`/jobs/${jobId}`).set(authHeader(user.accessToken));
+    expect(jobRes.status).toBe(200);
+    finalJob = jobRes.body?.data?.job || jobRes.body?.job || jobRes.body;
+    if (["SUCCESS", "FAILED", "CANCELED"].includes(finalJob?.status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+
+  expect(finalJob?.status).toBe("SUCCESS");
+  expect(finalJob?.snapshotId).toMatch(/\S/);
 });
 
 // MANUAL: Authorize a GitHub fixture account whose linked token can read its private repository, then import its URL.

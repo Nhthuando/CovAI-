@@ -28,7 +28,7 @@ export class GitHubCloneService {
    * @param {boolean} useAuth - Whether to inject transient GitHub OAuth credentials.
    * @returns {Promise<{localPath: string, commitSha: string, defaultBranch: string, repoUrl: string}>}
    */
-  static async cloneRepository(userId, projectId, owner, repo, useAuth = true) {
+  static async cloneRepository(userId, projectId, owner, repo, useAuth = true, options = {}) {
     const cleanOwner = sanitizeGitRef(owner, "repository owner");
     const cleanRepo = sanitizeGitRef(String(repo || "").replace(/\.git$/i, ""), "repository name");
     const { cleanUrl, webUrl } = normalizeCleanGithubUrl(
@@ -55,12 +55,23 @@ export class GitHubCloneService {
     fs.mkdirSync(repoDir, { recursive: true });
 
     try {
+      const cloneArgs = [
+        "clone",
+        ...(options?.shallow ? ["--depth", "1", "--single-branch"] : []),
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.eol=lf",
+        cleanUrl,
+        ".",
+      ];
       await execGit(
         repoDir,
-        ["clone", "-c", "core.autocrlf=false", "-c", "core.eol=lf", cleanUrl, "."],
+        cloneArgs,
         {
           githubToken: accessToken,
           isNetwork: true,
+          ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
         },
       );
 

@@ -83,6 +83,38 @@ export const processIngestJob = async (jobId) => {
     return;
   }
 
+  let parsedPayload = null;
+  if (job.payloadJson) {
+    try {
+      parsedPayload = JSON.parse(job.payloadJson);
+    } catch {
+      parsedPayload = null;
+    }
+  }
+
+  if (parsedPayload?.source === "GITHUB") {
+    try {
+      const { processGitHubIngestJob } = await import("./githubImport.service.js");
+      await processGitHubIngestJob({
+        job,
+        signal: abortController.signal,
+        onPostIngest: enqueuePostIngestJobs,
+      });
+    } catch (error) {
+      if (!isJobCanceled(jobId, abortController.signal)) {
+        console.error(`[Job ${jobId}] GitHub ingest pipeline error:`, error);
+        try {
+          await markJobFailed(jobId, error);
+        } catch (markError) {
+          console.error(`[Job ${jobId}] Unable to mark FAILED:`, markError);
+        }
+      }
+    } finally {
+      unregisterJobAbortController(jobId);
+    }
+    return;
+  }
+
   if (!job.snapshot) {
     console.error(
       `[Job ${jobId}] Data error: Associated Snapshot not found.`,

@@ -1,104 +1,26 @@
-import fs from "fs";
-import path from "path";
-import { GitHubCloneService } from "../services/githubClone.service.js";
 import { GitHubRepositoryAccessService } from "../services/github.service.js";
 import prisma from "../config/prisma.js";
-import { detectJest } from "../utils/jestDetector.js";
-import { buildCfgForSnapshot } from "../services/buildCfg.service.js";
-import { detectLanguageFromDirectory } from "../utils/languageDetector.js";
-import { resolveProjectRoot } from "../utils/projectRootResolver.js";
-import { normalizeDiskPath, toPortableSnapshotPath } from "../utils/snapshotWorkspace.js";
-import { clearProjectTreeCache } from "../services/project.service.js";
-import * as projectAccessModule from "../services/projectAccess.service.js";
-import { clearPortfolioCache } from "../services/portfolioDashboard.service.js";
+import { enqueueGitHubImportJob } from "../services/githubImport.service.js";
+import { ServiceError } from "../utils/serviceError.js";
 
-async function finalizeGitHubImportSnapshot({ projectId, ownerId, cloneResult, repoUrl }) {
-  const existing = await prisma.projectSnapshot.findFirst({
-    where: { projectId, commitSha: cloneResult.commitSha },
-    select: {
-      id: true,
-      testingFrameworksJson: true,
-      rootDir: true,
-      storagePath: true,
+function formatQueuedJobResponse(job) {
+  return {
+    success: true,
+    message: "Repository import queued",
+    jobId: job.id,
+    data: {
+      job: {
+        id: job.id,
+        type: job.type,
+        projectId: job.projectId,
+        snapshotId: job.snapshotId,
+        status: job.status,
+        progress: job.progress,
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+      },
     },
-  });
-
-  const existingLocalRoot = existing?.rootDir ? normalizeDiskPath(existing.rootDir) : null;
-  if (existing && existingLocalRoot && fs.existsSync(existingLocalRoot)) {
-    try {
-      fs.rmSync(path.dirname(cloneResult.localPath), { recursive: true, force: true });
-    } catch (_) {}
-
-    await prisma.project.update({
-      where: { id: projectId },
-      data: {
-        repoUrl,
-        defaultBranch: cloneResult.defaultBranch || "main",
-        activeSnapshotId: existing.id,
-        workspaceRevision: { increment: 1 },
-      },
-    }).catch((err) => console.error("Error activating existing GitHub snapshot:", err));
-
-    projectAccessModule.invalidateProjectAccessCache?.(projectId);
-    clearProjectTreeCache();
-    if (ownerId) clearPortfolioCache(ownerId);
-
-    let testingFrameworks = [];
-    try {
-      testingFrameworks = JSON.parse(existing.testingFrameworksJson || "[]");
-    } catch (_) {}
-
-    return { snapshot: existing, testingFrameworks, reused: true };
-  }
-
-  const resolvedRootDir = resolveProjectRoot(cloneResult.localPath) || cloneResult.localPath;
-  const detection = detectJest(resolvedRootDir);
-  const portableStoragePath = toPortableSnapshotPath(cloneResult.localPath);
-  const portableRootDir = toPortableSnapshotPath(resolvedRootDir);
-
-  const snapshot = existing
-    ? await prisma.projectSnapshot.update({
-        where: { id: existing.id },
-        data: {
-          storagePath: portableStoragePath,
-          rootDir: portableRootDir,
-          hasJest: detection.hasJest,
-          jestConfigPath: detection.configPath,
-          jestCommand: detection.jestCommand,
-          testingFrameworksJson: JSON.stringify(detection.testingFrameworks),
-        },
-      })
-    : await prisma.projectSnapshot.create({
-        data: {
-          projectId,
-          source: "GITHUB",
-          commitSha: cloneResult.commitSha,
-          storagePath: portableStoragePath,
-          rootDir: portableRootDir,
-          hasJest: detection.hasJest,
-          jestConfigPath: detection.configPath,
-          jestCommand: detection.jestCommand,
-          testingFrameworksJson: JSON.stringify(detection.testingFrameworks),
-        },
-      });
-
-  await prisma.project
-    .update({
-      where: { id: projectId },
-      data: {
-        ...(repoUrl ? { repoUrl } : {}),
-        defaultBranch: cloneResult.defaultBranch || "main",
-        activeSnapshotId: snapshot.id,
-        workspaceRevision: { increment: 1 },
-      },
-    })
-    .catch((err) => console.error("Error updating project repoUrl:", err));
-
-  projectAccessModule.invalidateProjectAccessCache?.(projectId);
-  clearProjectTreeCache();
-  if (ownerId) clearPortfolioCache(ownerId);
-
-  return { snapshot, testingFrameworks: detection.testingFrameworks, reused: false };
+  };
 }
 
 export const cloneGitHubRepositoryByUrl = async (req, res) => {
@@ -149,85 +71,29 @@ export const cloneGitHubRepositoryByUrl = async (req, res) => {
       } catch (_) {}
     }
 
-    // Cloning by URL is public
-    const cloneResult = await GitHubCloneService.cloneRepository(
-      null,
+    const isEmailSession = req.user?.authProvider === "email";
+    const job = await enqueueGitHubImportJob({
       projectId,
+      userId: req.user.id,
       owner,
       repo,
-      false,
-    );
-
-    // Validate project language (must be JavaScript or TypeScript)
-    const langCheck = detectLanguageFromDirectory(cloneResult.localPath);
-    if (!langCheck.isSupported) {
-      console.warn(
-        `[GitHub Import URL] Rejected non-JS/TS repo: ${langCheck.reason}`,
-      );
-      try {
-        fs.rmSync(cloneResult.localPath, { recursive: true, force: true });
-      } catch (_) {}
-      return res.status(400).json({
-        message: langCheck.reason,
-        detectedLanguage: langCheck.primaryLanguage,
-      });
-    }
-
-    const isEmailSession = req.user?.authProvider === "email";
-    if (isEmailSession) {
-      for (const candidateDir of new Set([
-        cloneResult.localPath,
-        resolveProjectRoot(cloneResult.localPath),
-      ].filter(Boolean))) {
-        const gitDir = path.join(candidateDir, ".git");
-        if (fs.existsSync(gitDir)) {
-          try {
-            fs.rmSync(gitDir, { recursive: true, force: true });
-          } catch (cleanupErr) {
-            console.warn(
-              "[GitHub Import URL] Failed removing .git from email snapshot workspace:",
-              cleanupErr?.message || cleanupErr,
-            );
-          }
-        }
-      }
-    }
-
-    const { snapshot, testingFrameworks, reused } = await finalizeGitHubImportSnapshot({
-      projectId,
-      ownerId: req.user?.id,
-      cloneResult,
-      repoUrl: isEmailSession ? null : url,
+      url,
+      useAuth: false,
+      isEmailSession,
+      shallow: isEmailSession,
     });
 
-    if (!reused && isEmailSession) {
-      try {
-        const { ensureProjectCasBaseline } = await import("../services/snapshotCas.service.js");
-        await ensureProjectCasBaseline({
-          projectId,
-          snapshotId: snapshot.id,
-          userId: req.user?.id,
-          rootDir: snapshot.rootDir || cloneResult.localPath,
-        });
-      } catch (casErr) {
-        console.warn("[GitHub Import URL] CAS baseline warning:", casErr?.message || casErr);
-      }
-    }
-
-    if (!reused) {
-      // Build CFG in background
-      buildCfgForSnapshot(snapshot.id).catch((err) => {
-        console.error("Error building CFG for GitHub URL import:", err);
-      });
-    }
-
-    res.status(200).json({
-      ...cloneResult,
-      snapshotId: snapshot.id,
-      testingFrameworks,
-    });
+    return res.status(202).json(formatQueuedJobResponse(job));
   } catch (error) {
-    console.error("Error cloning GitHub repository by URL:", error);
+    console.error("Error queuing GitHub repository URL import:", error);
+    if (error instanceof ServiceError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code,
+        details: error.details,
+      });
+    }
     const errMsg = error.message || "";
     if (
       errMsg.includes("This Repository is private") ||
@@ -235,16 +101,11 @@ export const cloneGitHubRepositoryByUrl = async (req, res) => {
       errMsg.includes("could not read Username") ||
       errMsg.includes("terminal prompts disabled") ||
       errMsg.includes("Access denied") ||
-      errMsg.includes("Repository not found") ||
-      error.statusCode === 400 ||
-      error.statusCode === 403 ||
-      error.statusCode === 404
+      errMsg.includes("Repository not found")
     ) {
       return res.status(400).json({ message: "This Repository is private" });
     }
-    const statusCode = error.statusCode || 500;
-    const message = error.message || "Error during repository cloning.";
-    res.status(statusCode).json({ message });
+    return res.status(500).json({ message: "Error during repository cloning." });
   }
 };
 
@@ -263,6 +124,7 @@ export const importGitHubRepository = async (req, res) => {
 
     const project = await prisma.project.findUnique({
       where: { id: projectId, ownerId: userId },
+      select: { id: true },
     });
 
     if (!project) {
@@ -271,78 +133,30 @@ export const importGitHubRepository = async (req, res) => {
         .json({ message: "Project not found or not accessible." });
     }
 
-    const cloneResult = await GitHubCloneService.cloneRepository(
-      userId,
+    const job = await enqueueGitHubImportJob({
       projectId,
+      userId,
       owner,
       repo,
-      true,
-    );
-
-    // Validate project language (must be JavaScript or TypeScript)
-    const langCheck = detectLanguageFromDirectory(cloneResult.localPath);
-    if (!langCheck.isSupported) {
-      console.warn(
-        `[GitHub Import Repo] Rejected non-JS/TS repo: ${langCheck.reason}`,
-      );
-      try {
-        fs.rmSync(cloneResult.localPath, { recursive: true, force: true });
-      } catch (_) {}
-      return res.status(400).json({
-        message: langCheck.reason,
-        detectedLanguage: langCheck.primaryLanguage,
-      });
-    }
-
-    const repoUrl = `https://github.com/${owner}/${repo}`;
-    const { snapshot, testingFrameworks, reused } = await finalizeGitHubImportSnapshot({
-      projectId,
-      ownerId: userId,
-      cloneResult,
-      repoUrl,
+      url: `https://github.com/${owner}/${repo}`,
+      useAuth: true,
+      isEmailSession: false,
+      shallow: false,
     });
 
-    if (!reused) {
-      // Build CFG in background
-      buildCfgForSnapshot(snapshot.id).catch((err) => {
-        console.error("Error building CFG for GitHub Repo import:", err);
-      });
-    }
-
-    res.status(200).json({
-      ...cloneResult,
-      snapshotId: snapshot.id,
-      testingFrameworks,
-    });
+    return res.status(202).json(formatQueuedJobResponse(job));
   } catch (error) {
-    console.error("Error importing GitHub repository:", error);
-
-    if (error.message === "Repository not found") {
-      return res.status(404).json({ message: "Repository not found." });
-    } else if (error.message === "Access denied") {
-      return res.status(403).json({
-        message:
-          "Access denied. Invalid credentials or insufficient permissions.",
-      });
-    } else if (error.message === "Invalid repository") {
-      return res.status(400).json({ message: "Invalid repository format." });
-    } else if (error.message === "Missing GitHub token") {
-      return res.status(400).json({
-        message:
-          "GitHub authentication token is missing. Please connect your GitHub account.",
-      });
-    } else if (error.message.includes("clone failure")) {
-      return res.status(500).json({
-        message: "Failed to clone repository due to an internal error.",
-      });
-    } else if (error.message.includes("Network failure")) {
-      return res
-        .status(503)
-        .json({ message: "Network error during clone operation." });
-    } else {
-      return res.status(500).json({
-        message: "An unexpected error occurred during repository cloning.",
+    console.error("Error queuing GitHub repository import:", error);
+    if (error instanceof ServiceError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code,
+        details: error.details,
       });
     }
+    return res.status(500).json({
+      message: "An unexpected error occurred while queuing repository import.",
+    });
   }
 };
