@@ -1,0 +1,168 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "E:\\Express\\CovAI-\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint3",
+      "--grep",
+      "TC_AW_04",
+      "--workers=1",
+      "--trace=off"
+    ],
+    "configFile": "E:\\Express\\CovAI-\\tests\\playwright.config.mjs",
+    "rootDir": "E:/Express/CovAI-/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "E:/Express/CovAI-/tests/reports/ui-artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "E:/Express/CovAI-/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint3\\ui\\ai-analysis-chat.spec.mjs",
+      "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_AW_04 attaches the project file selected by mention",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 61682,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#covai-chatbot').getByTitle('Remove', { exact: true }).locator('..').getByText('utils.js', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('#covai-chatbot').getByTitle('Remove', { exact: true }).locator('..').getByText('utils.js', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('#covai-chatbot').getByTitle('Remove', { exact: true }).locator('..').getByText('utils.js', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#covai-chatbot').getByTitle('Remove', { exact: true }).locator('..').getByText('utils.js', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('#covai-chatbot').getByTitle('Remove', { exact: true }).locator('..').getByText('utils.js', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('#covai-chatbot').getByTitle('Remove', { exact: true }).locator('..').getByText('utils.js', { exact: true })\u001b[22m\n\n    at E:\\Express\\CovAI-\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:37:69\n    at withProject (E:\\Express\\CovAI-\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at E:\\Express\\CovAI-\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:31:3",
+                    "location": {
+                      "file": "E:\\Express\\CovAI-\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                      "column": 69,
+                      "line": 37
+                    },
+                    "snippet": "  35 |     const attachment = panel.getByTitle(\"Remove\", { exact: true }).locator(\"..\");\n  36 |     await page.screenshot({ path: \"tests/reports/defect-evidence/TC_AW_04/before-defect.png\", fullPage: true });\n> 37 |     await expect(attachment.getByText(\"utils.js\", { exact: true })).toBeVisible(timeout);\n     |                                                                     ^\n  38 |   });\n  39 | });\n  40 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "E:\\Express\\CovAI-\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                        "column": 69,
+                        "line": 37
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#covai-chatbot').getByTitle('Remove', { exact: true }).locator('..').getByText('utils.js', { exact: true })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('#covai-chatbot').getByTitle('Remove', { exact: true }).locator('..').getByText('utils.js', { exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('#covai-chatbot').getByTitle('Remove', { exact: true }).locator('..').getByText('utils.js', { exact: true })\u001b[22m\n\n\n  35 |     const attachment = panel.getByTitle(\"Remove\", { exact: true }).locator(\"..\");\n  36 |     await page.screenshot({ path: \"tests/reports/defect-evidence/TC_AW_04/before-defect.png\", fullPage: true });\n> 37 |     await expect(attachment.getByText(\"utils.js\", { exact: true })).toBeVisible(timeout);\n     |                                                                     ^\n  38 |   });\n  39 | });\n  40 |\n    at E:\\Express\\CovAI-\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:37:69\n    at withProject (E:\\Express\\CovAI-\\tests\\helpers\\project-fixtures.mjs:27:12)\n    at E:\\Express\\CovAI-\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs:31:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-02T08:11:48.474Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "E:\\Express\\CovAI-\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-50df3-ct-file-selected-by-mention\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "E:\\Express\\CovAI-\\tests\\reports\\ui-artifacts\\sprint3-ui-ai-analysis-cha-50df3-ct-file-selected-by-mention\\error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "E:\\Express\\CovAI-\\tests\\sprint3\\ui\\ai-analysis-chat.spec.mjs",
+                    "column": 69,
+                    "line": 37
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "2156cad3986eeae5765f-395edfc444e68a04abb0",
+          "file": "sprint3/ui/ai-analysis-chat.spec.mjs",
+          "line": 30,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-02T08:11:46.583Z",
+    "duration": 64797.645,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}

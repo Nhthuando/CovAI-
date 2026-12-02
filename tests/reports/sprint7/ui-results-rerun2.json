@@ -1,0 +1,135 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint7",
+      "-g",
+      "TC_DVT_03 ",
+      "--timeout",
+      "240000",
+      "--output",
+      "reports/ui-artifacts-s7d"
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts-s7d",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 240000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint7\\ui\\live.spec.mjs",
+      "file": "sprint7/ui/live.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_DVT_03 serves scripts, styles, images, fonts and the favicon on both routes",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 106399,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T17:22:38.969Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "08ae611f3d4b6440b724-3be73c8a89f180b650c9",
+          "file": "sprint7/ui/live.spec.mjs",
+          "line": 25,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T17:22:37.278Z",
+    "duration": 109340.90599999999,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

@@ -15,8 +15,8 @@ Dự án CovAI được tổ chức theo mô hình Monorepo tinh gọn với ran
 
 ### ⛔ Quy Tắc Khóa Cứng Root (Strict Whitelist Lockdown)
 Thư mục root của dự án áp dụng cơ chế **Whitelist tuyệt đối** (`/*` và `!`). 
-- **Chỉ DUY NHẤT 5 thư mục sau được phép tồn tại ở root**:
-  `/.agents/`, `/client/`, `/docs/`, `/server/`, `/shared/`
+- **Chỉ DUY NHẤT 6 thư mục sau được phép tồn tại ở root**:
+  `/.agents/`, `/client/`, `/docs/`, `/server/`, `/shared/`, `/tests/` (bộ test tự động theo sprint)
 - **Chỉ DUY NHẤT 7 file sau được phép tồn tại ở root**:
   `.gitignore`, `AGENTS.md`, `api.http`, `docker-compose.yml`, `package.json`, `package-lock.json`, `README.md`
 - 🚫 **CẤM TỰ Ý TẠO FILE/FOLDER MỚI Ở ROOT**: 

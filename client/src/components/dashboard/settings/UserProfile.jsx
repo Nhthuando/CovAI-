@@ -74,14 +74,20 @@ export default function UserProfile() {
     setIsSaving(true);
     setErrors({});
     try {
-      await updateUserProfileApi({
+      const response = await updateUserProfileApi({
         ...profile,
         name: profile.name.trim(),
       });
-      setInitialProfile({
+      // Use the persisted response as the new baseline so null avatar values
+      // are reflected immediately and remain consistent after a reload.
+      const savedUser = response?.user || response || {};
+      const savedProfile = {
         ...profile,
         name: profile.name.trim(),
-      });
+        avatarUrl: savedUser.avatarUrl || "",
+      };
+      setProfile(savedProfile);
+      setInitialProfile(savedProfile);
       setAvatarFile(null);
       showToast({
         type: "success",

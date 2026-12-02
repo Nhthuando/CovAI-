@@ -1,0 +1,774 @@
+{
+"TC_PM_04": [
+"passed",
+""
+],
+"TC_PM_05": [
+"passed",
+""
+],
+"TC_PM_20": [
+"passed",
+""
+],
+"TC_PM_21": [
+"passed",
+""
+],
+"TC_PM_22": [
+"passed",
+""
+],
+"TC_PM_23": [
+"passed",
+""
+],
+"TC_PM_24": [
+"passed",
+""
+],
+"TC_PM_25": [
+"passed",
+""
+],
+"TC_PM_26": [
+"passed",
+""
+],
+"TC_PM_27": [
+"passed",
+""
+],
+"TC_PM_28": [
+"passed",
+""
+],
+"TC_PM_29": [
+"passed",
+""
+],
+"TC_SNP_01": [
+"passed",
+""
+],
+"TC_SNP_02": [
+"passed",
+""
+],
+"TC_SNP_03": [
+"passed",
+""
+],
+"TC_SNP_05": [
+"passed",
+""
+],
+"TC_SNP_06": [
+"passed",
+""
+],
+"TC_SNP_07": [
+"passed",
+""
+],
+"TC_SNP_08": [
+"passed",
+""
+],
+"TC_SNP_10": [
+"passed",
+""
+],
+"TC_SNP_11": [
+"passed",
+""
+],
+"TC_SNP_12": [
+"passed",
+""
+],
+"TC_SNP_13": [
+"passed",
+""
+],
+"TC_SNP_14": [
+"passed",
+""
+],
+"TC_SNP_15": [
+"passed",
+""
+],
+"TC_SNP_16": [
+"passed",
+""
+],
+"TC_SNP_18": [
+"passed",
+""
+],
+"TC_SNP_19": [
+"passed",
+""
+],
+"TC_SNP_20": [
+"passed",
+""
+],
+"TC_SNP_21": [
+"failed",
+"Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 201\nReceived: 403\n    at Object.toBe (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint1\\api\\snapshot.test.mjs:221:27)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)"
+],
+"TC_SNP_22": [
+"passed",
+""
+],
+"TC_SNP_23": [
+"passed",
+""
+],
+"TC_SNP_24": [
+"passed",
+""
+],
+"TC_SNP_25": [
+"passed",
+""
+],
+"TC_SNP_26": [
+"passed",
+""
+],
+"TC_SNP_27": [
+"passed",
+""
+],
+"TC_GH_01": [
+"passed",
+""
+],
+"TC_GH_07": [
+"pending",
+""
+],
+"TC_GH_08": [
+"passed",
+""
+],
+"TC_GH_09": [
+"passed",
+""
+],
+"TC_GH_10": [
+"passed",
+""
+],
+"TC_GH_11": [
+"passed",
+""
+],
+"TC_GH_12": [
+"pending",
+""
+],
+"TC_GH_13": [
+"passed",
+""
+],
+"TC_GH_14": [
+"passed",
+""
+],
+"TC_GH_15": [
+"passed",
+""
+],
+"TC_GH_16": [
+"pending",
+""
+],
+"TC_GH_17": [
+"pending",
+""
+],
+"TC_LOG_06": [
+"passed",
+""
+],
+"TC_LOG_08": [
+"passed",
+""
+],
+"TC_LOG_09": [
+"passed",
+""
+],
+"TC_LOG_11": [
+"passed",
+""
+],
+"TC_LOG_15": [
+"passed",
+""
+],
+"TC_LOG_16": [
+"passed",
+""
+],
+"TC_LOG_17": [
+"passed",
+""
+],
+"TC_LOG_19": [
+"passed",
+""
+],
+"TC_LOG_26": [
+"passed",
+""
+],
+"TC_LOG_27": [
+"passed",
+""
+],
+"TC_LOG_28": [
+"passed",
+""
+],
+"TC_LOG_30": [
+"passed",
+""
+],
+"TC_LOG_31": [
+"passed",
+""
+],
+"TC_LOG_32": [
+"passed",
+""
+],
+"TC_LOG_33": [
+"passed",
+""
+],
+"TC_RP_04": [
+"passed",
+""
+],
+"TC_RP_06": [
+"passed",
+""
+],
+"TC_RP_07": [
+"passed",
+""
+],
+"TC_RP_10": [
+"passed",
+""
+],
+"TC_RP_11": [
+"passed",
+""
+],
+"TC_RP_12": [
+"passed",
+""
+],
+"TC_RP_14": [
+"passed",
+""
+],
+"TC_RP_17": [
+"passed",
+""
+],
+"TC_RP_19": [
+"passed",
+""
+],
+"TC_PROF_07": [
+"passed",
+""
+],
+"TC_PROF_10": [
+"passed",
+""
+],
+"TC_PROF_11": [
+"passed",
+""
+],
+"TC_PROF_12": [
+"passed",
+""
+],
+"TC_PROF_13": [
+"passed",
+""
+],
+"TC_REG_06": [
+"passed",
+""
+],
+"TC_REG_13": [
+"passed",
+""
+],
+"TC_REG_14": [
+"passed",
+""
+],
+"TC_REG_15": [
+"passed",
+""
+],
+"TC_FP_02": [
+"passed",
+""
+],
+"TC_FP_10": [
+"passed",
+""
+],
+"TC_FP_12": [
+"passed",
+""
+],
+"TC_SNP_04": [
+"passed",
+""
+],
+"TC_SNP_17": [
+"passed",
+""
+],
+"TC_LOG_10": [
+"passed",
+""
+],
+"TC_LOG_13": [
+"passed",
+""
+],
+"TC_LOG_21": [
+"passed",
+""
+],
+"TC_LOG_22": [
+"passed",
+""
+],
+"TC_LOG_25": [
+"passed",
+""
+],
+"TC_FP_01": [
+"passed",
+""
+],
+"TC_FP_05": [
+"passed",
+""
+],
+"TC_FP_06": [
+"passed",
+""
+],
+"TC_FP_07": [
+"passed",
+""
+],
+"TC_FP_08": [
+"passed",
+""
+],
+"TC_FP_09": [
+"passed",
+""
+],
+"TC_FP_15": [
+"passed",
+""
+],
+"TC_RP_15": [
+"passed",
+""
+],
+"TC_FP_03": [
+"passed",
+""
+],
+"TC_FP_04": [
+"passed",
+""
+],
+"TC_FP_11": [
+"passed",
+""
+],
+"TC_FP_13": [
+"passed",
+""
+],
+"TC_FP_14": [
+"passed",
+""
+],
+"TC_GH_02": [
+"passed",
+""
+],
+"TC_GH_03": [
+"passed",
+""
+],
+"TC_GH_04": [
+"pending",
+""
+],
+"TC_GH_05": [
+"pending",
+""
+],
+"TC_GH_06": [
+"pending",
+""
+],
+"TC_HP_01": [
+"passed",
+""
+],
+"TC_HP_02": [
+"passed",
+""
+],
+"TC_HP_03": [
+"passed",
+""
+],
+"TC_HP_04": [
+"passed",
+""
+],
+"TC_HP_05": [
+"passed",
+""
+],
+"TC_HP_06": [
+"passed",
+""
+],
+"TC_HP_07": [
+"passed",
+""
+],
+"TC_HP_08": [
+"passed",
+""
+],
+"TC_HP_09": [
+"passed",
+""
+],
+"TC_HP_10": [
+"passed",
+""
+],
+"TC_HP_11": [
+"passed",
+""
+],
+"TC_HP_12": [
+"passed",
+""
+],
+"TC_HP_13": [
+"passed",
+""
+],
+"TC_LS_01": [
+"passed",
+""
+],
+"TC_LS_02": [
+"passed",
+""
+],
+"TC_LS_03": [
+"passed",
+""
+],
+"TC_LS_04": [
+"passed",
+""
+],
+"TC_LS_05": [
+"passed",
+""
+],
+"TC_LS_06": [
+"passed",
+""
+],
+"TC_LS_07": [
+"passed",
+""
+],
+"TC_LS_08": [
+"passed",
+""
+],
+"TC_LS_09": [
+"passed",
+""
+],
+"TC_LS_10": [
+"passed",
+""
+],
+"TC_LS_11": [
+"passed",
+""
+],
+"TC_LS_12": [
+"passed",
+""
+],
+"TC_LOG_01": [
+"passed",
+""
+],
+"TC_LOG_02": [
+"passed",
+""
+],
+"TC_LOG_03": [
+"passed",
+""
+],
+"TC_LOG_04": [
+"passed",
+""
+],
+"TC_LOG_05": [
+"passed",
+""
+],
+"TC_LOG_07": [
+"passed",
+""
+],
+"TC_LOG_12": [
+"pending",
+""
+],
+"TC_LOG_14": [
+"pending",
+""
+],
+"TC_LOG_18": [
+"passed",
+""
+],
+"TC_LOG_20": [
+"passed",
+""
+],
+"TC_LOG_23": [
+"passed",
+""
+],
+"TC_LOG_24": [
+"passed",
+""
+],
+"TC_LOG_29": [
+"passed",
+""
+],
+"TC_PM_01": [
+"passed",
+""
+],
+"TC_PM_02": [
+"passed",
+""
+],
+"TC_PM_03": [
+"passed",
+""
+],
+"TC_PM_06": [
+"passed",
+""
+],
+"TC_PM_07": [
+"passed",
+""
+],
+"TC_PM_08": [
+"passed",
+""
+],
+"TC_PM_09": [
+"passed",
+""
+],
+"TC_PM_10": [
+"passed",
+""
+],
+"TC_PM_11": [
+"passed",
+""
+],
+"TC_PM_12": [
+"passed",
+""
+],
+"TC_PM_13": [
+"passed",
+""
+],
+"TC_PM_14": [
+"passed",
+""
+],
+"TC_PM_15": [
+"passed",
+""
+],
+"TC_PM_16": [
+"passed",
+""
+],
+"TC_PM_17": [
+"pending",
+""
+],
+"TC_PM_18": [
+"passed",
+""
+],
+"TC_PM_19": [
+"passed",
+""
+],
+"TC_REG_01": [
+"passed",
+""
+],
+"TC_REG_02": [
+"passed",
+""
+],
+"TC_REG_03": [
+"passed",
+""
+],
+"TC_REG_04": [
+"passed",
+""
+],
+"TC_REG_05": [
+"passed",
+""
+],
+"TC_REG_07": [
+"passed",
+""
+],
+"TC_REG_08": [
+"passed",
+""
+],
+"TC_REG_09": [
+"passed",
+""
+],
+"TC_REG_10": [
+"passed",
+""
+],
+"TC_REG_11": [
+"pending",
+""
+],
+"TC_REG_12": [
+"passed",
+""
+],
+"TC_RP_01": [
+"passed",
+""
+],
+"TC_RP_02": [
+"passed",
+""
+],
+"TC_RP_03": [
+"passed",
+""
+],
+"TC_RP_05": [
+"passed",
+""
+],
+"TC_RP_08": [
+"passed",
+""
+],
+"TC_RP_09": [
+"passed",
+""
+],
+"TC_RP_13": [
+"passed",
+""
+],
+"TC_RP_16": [
+"passed",
+""
+],
+"TC_RP_18": [
+"passed",
+""
+],
+"TC_SNP_09": [
+"failed",
+"Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('combobox', { name: 'Select Snapshot', exact: true })\nExpected: \u001b[32m\"cmx4g9qu70bd1kc7kcfl26od1\"\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect "
+],
+"TC_PROF_01": [
+"passed",
+""
+],
+"TC_PROF_02": [
+"passed",
+""
+],
+"TC_PROF_03": [
+"failed",
+"Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveAttribute\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#avatar-upload').locator('..').getByRole('img', { name: 'Avatar', exact: true })\nExpected: \u001b[32m\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAzk"
+],
+"TC_PROF_04": [
+"failed",
+"Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#avatar-upload').locator('..').getByText('DN', { exact: true })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('#avatar-upload')"
+],
+"TC_PROF_05": [
+"passed",
+""
+],
+"TC_PROF_06": [
+"passed",
+""
+],
+"TC_PROF_08": [
+"passed",
+""
+],
+"TC_PROF_09": [
+"passed",
+""
+]
+}

@@ -360,9 +360,14 @@ export const listProjects = async (userId) => {
       updatedAt: true,
       snapshots: {
         orderBy: { createdAt: "desc" },
-        take: 1,
+        take: 25,
         select: {
           id: true,
+          versionNumber: true,
+          label: true,
+          commitSha: true,
+          contentHash: true,
+          createdAt: true,
           coverageSummaries: { select: { id: true } },
           _count: {
             select: {

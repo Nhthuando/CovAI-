@@ -1,0 +1,5 @@
+TC_DEMO_08 downloads unit reports in HTML, Markdown and JS | Error: expect(locator).toBeEnabled() failed  Locator: getByRole('dialog', { name: 'Export Unit Test Report', exact: true }).getByRole('button').filter({ has: getByRole('dialog', { name: 'Export Unit T
+TC_DEMO_14 downloads portfolio reports in PDF, CSV and JSO | Error: expect(locator).toBeEnabled() failed  Locator: getByRole('dialog', { name: 'Export Portfolio Quality Report', exact: true }).getByRole('button').filter({ has: getByRole('dialog', { name: 'Expor
+TC_DVT_03 serves scripts, styles, images, fonts and the fa | Error: https://covai.tech/assets/three.module-DYC1_QK_.js  expect(received).toContain(expected) // indexOf
+TC_DEMO_02 opens the IDE preview in Chromium, Firefox and  | Error: browserType.launch: Unsupported firefox channel "msedge"
+TC_DEMO_20 serves the declared favicon as SVG | Test timeout of 60000ms exceeded.

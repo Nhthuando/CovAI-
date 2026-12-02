@@ -113,8 +113,14 @@ export function SlideOverInspectorDrawer({
           ? "warn"
           : "pass");
 
+  const runProjectName =
+    effectiveItem.projectName || effectiveItem.rawItem?.projectName || "";
+  const runEventType =
+    effectiveItem.type || effectiveItem.rawItem?.type || "TEST_EXECUTION";
   const title = isRun
-    ? `Execution Run ${String(effectiveItem.id || "").slice(0, 10)}`
+    ? runProjectName
+      ? `${runProjectName} • ${runEventType}`
+      : `Execution Run ${String(effectiveItem.id || "").slice(0, 10)}`
     : effectiveItem.title || effectiveItem.moduleName || "Diagnostic Inspector";
 
   const subtitle = isRun
