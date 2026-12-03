@@ -1,0 +1,47 @@
+@startuml CovAI_Database_CC_View_v2
+title CovAI Database Component and Connector (C&C) View
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam roundCorner 8
+left to right direction
+
+package "Runtime Consumers (Backend)" {
+  component "Express API\n(Routes / Controllers / Services)" as Api
+  component "BullMQ In-Process Workers\n(Test, AST/CFG, AI, Chatbot Eval)" as Workers
+  component "Socket.IO & Yjs\nRealtime Gateway" as Realtime
+}
+
+package "Data Access & Storage Connectors" {
+  component "Prisma ORM Client\n(prisma.js · Connection Pool)" as Prisma
+  component "Transaction Coordinator\n(projectTransactions.js · $transaction)" as TxCoord
+  component "Redis / BullMQ Client\n(Queue, Locks, Cache)" as RedisClient
+  component "Artifact Storage Adapter\n(firebase.js / localProjectStorage.js)" as StorageAdapter
+}
+
+package "Persistence Layer (Data Stores)" {
+  database "PostgreSQL (System of Record)\n- Identity & RBAC (User, Member)\n- Core (Project, ProjectSnapshot)\n- Testing & AST (TestRun, Coverage*, Cfg, CC)\n- Quality & AI (QualityReport, AiTest*, Rag/Eval*)" as PG
+  database "Redis\n(BullMQ Queues, Snapshot Locks,\nAI Context Cache)" as Redis
+  database "Project Artifact Storage\n(Firebase Cloud / Local Disk)\n- Source ZIP/Git Snapshots\n- Exported PDF/ZIP Reports" as BlobStorage
+}
+
+' Consumer -> Data Access Connectors
+Api --> Prisma : Sync Read/Write (select projections)
+Api --> RedisClient : Enqueue Jobs / Read Cache
+Api --> StorageAdapter : Upload ZIP / Stream Exports
+
+Workers --> TxCoord : Atomic Multi-Table Writes
+Workers --> Prisma : Read Snapshot & Config
+Workers --> RedisClient : Consume Jobs / Acquire Snapshot Lock
+Workers --> StorageAdapter : Fetch Snapshot Source (storagePath)
+
+Realtime --> Prisma : Persist Notifications / Collab State
+Realtime --> RedisClient : Pub/Sub & Job Status Sync
+
+' Data Access Connectors -> Persistence Stores
+TxCoord --> Prisma : Managed ACID Scope
+Prisma --> PG : TCP / TLS (PostgreSQL Wire Protocol)
+RedisClient --> Redis : RESP Protocol (TCP)
+StorageAdapter --> BlobStorage : HTTPS (Firebase API) / Local FS I/O
+@enduml

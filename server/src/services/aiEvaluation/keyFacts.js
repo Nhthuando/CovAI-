@@ -39,7 +39,7 @@ export function parseNumber(raw) {
     } else if (hasDot || hasComma) {
         const separator = hasDot ? '.' : ',';
         const groups = text.split(separator);
-        const thousands = groups.slice(1).every(group => group.length === 3);
+        const thousands = groups[0] !== '0' && groups.slice(1).every(group => group.length === 3);
         normalized = thousands ? groups.join('') : groups.join('.');
     }
     const value = Number(normalized);
@@ -54,7 +54,7 @@ const UNIT_PATTERN = [
 ].join('|');
 
 const QUANTITY = new RegExp(`(\\d+(?:[.,]\\d+)*)\\s*(${UNIT_PATTERN})?(?![a-z])`, 'g');
-const COMPACT_MILLIONS = /(\d+)\s*tr\s*(\d{1,3})(?![\d.,a-z])/g;
+const COMPACT_MILLIONS = /(\d+)\s*tr\s*(\d{1,3})(?![\da-z]|[.,]\d)/g;
 const PHONE = /(?:\+84|(?<![\d.,])0|(?<![\d.,])1[89]00)[\d\s.-]{3,16}\d/g;
 
 function classify(value, unit) {

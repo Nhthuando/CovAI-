@@ -64,13 +64,13 @@ const ALIAS_MAP = {
   chat: "CHATBOX",
 };
 
-export const normalizeChannelId = (channelOrTask) => {
-  if (!channelOrTask) return "INTEGRATION_TEST";
+export const normalizeChannelId = (channelOrTask, { strict = false } = {}) => {
+  if (!channelOrTask) return strict ? null : "INTEGRATION_TEST";
   const str = String(channelOrTask).trim().toLowerCase();
   if (ALIAS_MAP[str]) return ALIAS_MAP[str];
   const upper = String(channelOrTask).trim().toUpperCase();
   if (GEMINI_CHANNELS.some((c) => c.channelId === upper)) return upper;
-  return "INTEGRATION_TEST";
+  return strict ? null : "INTEGRATION_TEST";
 };
 
 export const withGeminiChannel = (channelId, callback) => {
@@ -528,10 +528,18 @@ export const resetAiQuotas = (targetChannelId = null, resetLimits = false) => {
     for (const descriptor of GEMINI_CHANNELS) {
       state.limits[descriptor.channelId] = defaultLimit;
     }
+    for (const keyFp of Object.keys(state.keys)) {
+      if (state.keys[keyFp]) {
+        state.keys[keyFp].quotaLimit = defaultLimit;
+      }
+    }
   }
 
   if (targetChannelId && targetChannelId !== "ALL") {
-    const chId = normalizeChannelId(targetChannelId);
+    const chId = normalizeChannelId(targetChannelId, { strict: true });
+    if (!chId) {
+      throw new Error(`Unknown AI quota channel: ${targetChannelId}`);
+    }
     const keyInfo = resolveChannelKeyInfo(chId);
     const keyFp = keyInfo.keyFingerprint;
     const oldChannelTokens = state.channels[chId]?.totalTokens || 0;
@@ -561,7 +569,7 @@ export const resetAiQuotas = (targetChannelId = null, resetLimits = false) => {
     for (const keyFp of Object.keys(state.keys)) {
       state.keys[keyFp] = {
         ...createDefaultUsage(),
-        quotaLimit: state.keys[keyFp]?.quotaLimit || defaultLimit,
+        quotaLimit: resetLimits ? defaultLimit : (state.keys[keyFp]?.quotaLimit || defaultLimit),
       };
     }
   }
@@ -572,10 +580,13 @@ export const resetAiQuotas = (targetChannelId = null, resetLimits = false) => {
 };
 
 export const updateQuotaLimit = (channelId, rawLimit) => {
-  const chId = normalizeChannelId(channelId);
+  const chId = normalizeChannelId(channelId, { strict: true });
+  if (!chId) {
+    throw new Error(`Unknown AI quota channel: ${channelId}`);
+  }
   const quotaLimit = Number(rawLimit);
-  if (!Number.isFinite(quotaLimit) || quotaLimit < 10_000 || quotaLimit > 100_000_000) {
-    throw new Error("Quota limit must be a number between 10,000 and 100,000,000 tokens.");
+  if (!Number.isFinite(quotaLimit) || !Number.isInteger(quotaLimit) || quotaLimit < 10_000 || quotaLimit > 100_000_000) {
+    throw new Error("Quota limit must be an integer between 10,000 and 100,000,000 tokens.");
   }
 
   const state = getOrInitState();

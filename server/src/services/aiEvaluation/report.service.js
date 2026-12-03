@@ -192,6 +192,7 @@ export async function calibration(db, projectId, profileId) {
     must(await db.aiEvaluationProfile.findFirst({ where: { id: profileId, projectId }, select: { id: true } }));
     const criteria = await db.aiEvaluationCriterionResult.findMany({
         where: {
+            method: 'semantic',
             caseResult: {
                 run: { projectId, profileVersion: { profileId }, executionStatus: { in: TERMINAL } },
             },
@@ -259,6 +260,7 @@ export async function getBlindReviewQueue(db, projectId, profileId, { limit = 50
     const boundedLimit = Math.min(100, Math.max(1, Number.parseInt(String(limit), 10) || 50));
     const rows = await db.aiEvaluationCriterionResult.findMany({
         where: {
+            method: 'semantic',
             status: { in: ['PASSED', 'FAILED'] },
             reviews: { none: {} },
             caseResult: {

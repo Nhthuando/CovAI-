@@ -1,5 +1,6 @@
 import {
   getAiQuotasSnapshot,
+  normalizeChannelId,
   resetAiQuotas,
   updateQuotaLimit,
 } from "../services/geminiTokenTracker.service.js";
@@ -23,17 +24,32 @@ export const getAiQuotas = async (req, res) => {
 export const resetAiQuotasEndpoint = async (req, res) => {
   try {
     const { channelId } = req.body || {};
-    const snapshot = resetAiQuotas(channelId || null);
+    let resolvedChannel = null;
+    if (channelId !== undefined && channelId !== null && String(channelId).trim() !== "") {
+      if (String(channelId).trim().toUpperCase() === "ALL") {
+        resolvedChannel = "ALL";
+      } else {
+        resolvedChannel = normalizeChannelId(channelId, { strict: true });
+        if (!resolvedChannel) {
+          return res.status(400).json({
+            success: false,
+            message: `Unknown AI quota channel: ${channelId}`,
+          });
+        }
+      }
+    }
+    const snapshot = resetAiQuotas(resolvedChannel);
     return res.status(200).json({
       success: true,
-      message: channelId
-        ? `Token usage counters reset for channel ${channelId}.`
+      message: resolvedChannel && resolvedChannel !== "ALL"
+        ? `Token usage counters reset for channel ${resolvedChannel}.`
         : "Token usage counters reset for all Gemini channels.",
       data: snapshot,
     });
   } catch (error) {
     console.error("[aiQuotaSettings] Error resetting AI quotas:", error);
-    return res.status(500).json({
+    const statusCode = /Unknown AI quota channel/i.test(error?.message || "") ? 400 : 500;
+    return res.status(statusCode).json({
       success: false,
       message: error.message || "Failed to reset AI quota counters.",
     });
@@ -49,18 +65,25 @@ export const updateAiQuotaLimitEndpoint = async (req, res) => {
         message: "channelId is required.",
       });
     }
-    const limitNum = Number(quotaLimit);
-    if (!Number.isFinite(limitNum) || limitNum < 10_000 || limitNum > 100_000_000) {
+    const resolvedChannel = normalizeChannelId(channelId, { strict: true });
+    if (!resolvedChannel) {
       return res.status(400).json({
         success: false,
-        message: "quotaLimit must be a number between 10,000 and 100,000,000 tokens.",
+        message: `Unknown AI quota channel: ${channelId}`,
+      });
+    }
+    const limitNum = Number(quotaLimit);
+    if (!Number.isFinite(limitNum) || !Number.isInteger(limitNum) || limitNum < 10_000 || limitNum > 100_000_000) {
+      return res.status(400).json({
+        success: false,
+        message: "quotaLimit must be an integer between 10,000 and 100,000,000 tokens.",
       });
     }
 
-    const snapshot = updateQuotaLimit(channelId, limitNum);
+    const snapshot = updateQuotaLimit(resolvedChannel, limitNum);
     return res.status(200).json({
       success: true,
-      message: `Quota limit updated for channel ${channelId}.`,
+      message: `Quota limit updated for channel ${resolvedChannel}.`,
       data: snapshot,
     });
   } catch (error) {

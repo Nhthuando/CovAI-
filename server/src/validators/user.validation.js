@@ -14,6 +14,23 @@ export const meValid = z.object({
     .url("Must be a valid URL!")
     .refine(
       (val) => {
+        if (!val) return true;
+        if (/^data:image\/(png|jpe?g|gif|webp|avif|bmp|ico);base64,/i.test(val)) {
+          return true;
+        }
+        try {
+          const parsed = new URL(val);
+          return parsed.protocol === "http:" || parsed.protocol === "https:";
+        } catch {
+          return false;
+        }
+      },
+      {
+        message: "Avatar URL must use http(s):// or data:image/*;base64,!",
+      },
+    )
+    .refine(
+      (val) => {
         if (!val || !val.startsWith("data:")) return true;
         const base64Part = val.split(",")[1] || "";
         const sizeInBytes = Math.round((base64Part.length * 3) / 4);

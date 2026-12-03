@@ -775,8 +775,14 @@ async function proposalReferenceFlags(db, projectId, profileVersionId) {
     });
     const flags = new Map();
     for (const preparation of preparations) {
-        const proposal = JSON.parse(preparation.resultJson);
-        if (proposal.profileVersionId !== profileVersionId) continue;
+        let proposal;
+        try {
+            proposal = JSON.parse(preparation.resultJson);
+        } catch (err) {
+            console.warn('[aiEvaluation] Skipping corrupted preparation resultJson:', err?.message || err);
+            continue;
+        }
+        if (!proposal || proposal.profileVersionId !== profileVersionId) continue;
         for (const caseDef of proposal.cases || []) {
             if (caseDef.referenceUnverified === true) flags.set(caseDef.caseKey, true);
         }

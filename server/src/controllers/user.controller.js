@@ -69,6 +69,9 @@ export const getQuota = async (req, res) => {
     });
   } catch (error) {
     console.error("Quota error:", error);
+    if (error.message === "User not found") {
+      return res.status(404).json({ message: "User not found" });
+    }
     return res.status(500).json({ message: "Failed to fetch AI quota", error: error.message });
   }
 };

@@ -696,11 +696,17 @@ export async function generateChatbotScenarios(
 
     const sourceIds = sources.map(s => s.id);
     let unverifiedReferenceCount = 0;
+    const usedCaseKeys = new Set();
     const normalizedCases = pass2.result.scenarios.map((item, idx) => {
         const slug = item.taskType.toLowerCase().replace(/_/g, '-');
-        const caseKey = item.caseKey && !pass2.result.scenarios.slice(0, idx).some(prev => prev.caseKey === item.caseKey)
-            ? item.caseKey
-            : `${slug}-${idx + 1}`;
+        const rawKey = typeof item.caseKey === 'string' ? item.caseKey.trim() : '';
+        let caseKey = rawKey && !usedCaseKeys.has(rawKey) ? rawKey : `${slug}-${idx + 1}`;
+        let suffix = 2;
+        while (usedCaseKeys.has(caseKey)) {
+            caseKey = `${slug}-${idx + 1}-${suffix}`;
+            suffix += 1;
+        }
+        usedCaseKeys.add(caseKey);
         const quoteCheck = verifySourceQuoteAgainstSources(item.sourceQuote, sources);
         const requiresDocumentQuote = ['HAPPY_PATH', 'MULTI_TURN'].includes(item.taskType);
         const referenceUnverified = !behaviorOnly && (quoteCheck.empty ? requiresDocumentQuote : !quoteCheck.verified);

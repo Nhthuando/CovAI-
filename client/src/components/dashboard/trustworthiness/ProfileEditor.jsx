@@ -23,6 +23,27 @@ const shortGroupLabels = {
   ADVERSARIAL: 'Tricky',
 };
 
+/**
+ * Appends proposed scenarios while renaming colliding caseKeys so Save/Approve never fail with DUPLICATE_CASE.
+ */
+export function appendUniqueProposedCases(existingCases = [], proposedCases = []) {
+  const usedKeys = new Set(existingCases.map(item => item?.caseKey).filter(Boolean));
+  const nextProposed = proposedCases.map((item, idx) => {
+    const baseKey = (typeof item?.caseKey === 'string' && item.caseKey.trim())
+      ? item.caseKey.trim()
+      : `${String(item?.taskType || 'case').toLowerCase().replace(/_/g, '-')}-${existingCases.length + idx + 1}`;
+    let candidate = baseKey;
+    let suffix = 2;
+    while (usedKeys.has(candidate)) {
+      candidate = `${baseKey}-${suffix}`;
+      suffix += 1;
+    }
+    usedKeys.add(candidate);
+    return candidate === item?.caseKey ? item : { ...item, caseKey: candidate };
+  });
+  return [...existingCases, ...nextProposed];
+}
+
 const preparationPhaseLabels = {
   QUEUED: 'Waiting to start…',
   MAPPING_TOPICS: 'Reading your documents…',
@@ -279,7 +300,7 @@ function ProfileVersionEditor({
       {proposal.error && <p role="alert" className="text-sm text-rose-400">{proposal.error.message}</p>}
       <ScenarioProposals proposal={proposal} version={version} draft={draft} busy={busy}
         onAdd={proposed => {
-          setCases([...cases, ...proposed]);
+          setCases(prev => appendUniqueProposedCases(prev, proposed));
           setPreparationId('');
         }} />
 

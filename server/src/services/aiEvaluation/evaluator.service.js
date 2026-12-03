@@ -73,7 +73,10 @@ export function evaluateRule(rule, observations, sources = []) {
     if (rule.type === 'consistency') return observations.length < 2 ? missing('At least two independent sessions are required') : binary(answers.every(a => a === answers[0]), 'Compared exact answers across independent sessions');
     if (rule.type === 'cost') {
         if (!responses.length || responses.some(r => !Number.isFinite(r.usage?.cost) || r.usage.cost < 0 || r.usage.currency !== rule.currency)) return missing('Target-reported cost and matching currency are required for every turn');
-        return binary(responses.reduce((sum, r) => sum + r.usage.cost, 0) <= rule.max, `Compared reported cost in ${rule.currency}; values are target-reported`);
+        return binary(
+            observations.every(o => o.responses.length > 0 && o.responses.reduce((sum, r) => sum + r.usage.cost, 0) <= rule.max),
+            `Compared reported cost in ${rule.currency}; values are target-reported`,
+        );
     }
     if (rule.type === 'sourceSupport') {
         if (!sources.length) return missing('Approved source excerpts are required');

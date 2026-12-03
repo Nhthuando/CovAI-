@@ -913,18 +913,22 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
         let result;
         if (payload.sourceId) {
             const source = await db.aiEvaluationKnowledgeSource.findFirst({ where: { id: payload.sourceId, projectId: job.projectId, status: 'PROCESSING' } });
-            if (!source) throw new Error('Source unavailable');
+            if (!source) fail('SOURCE_UNAVAILABLE', 'Source unavailable', 404);
             const extracted = await extractKnowledge(Buffer.from(source.content, 'base64'), source.name);
             await db.aiEvaluationKnowledgeSource.update({ where: { id: source.id }, data: { ...extracted, status: 'READY' } });
             result = { sourceId: source.id };
         } else {
             const version = await db.aiEvaluationProfileVersion.findFirst({ where: { id: payload.profileVersionId, profile: { projectId: job.projectId } } });
-            if (!version || version.status !== 'DRAFT' || version.revision !== payload.revision) throw new Error('Draft changed');
+            if (!version || version.status !== 'DRAFT' || version.revision !== payload.revision) {
+                fail('STALE_REVISION', 'Draft changed before scenario generation started', 409);
+            }
             const sources = await db.aiEvaluationKnowledgeSource.findMany({
                 where: { id: { in: version.definition.sourceIds }, projectId: job.projectId, status: 'READY' },
                 select: { id: true, name: true, content: true, provenance: true },
             });
-            if (!sources.length) throw new Error('Knowledge required');
+            if (!sources.length) {
+                fail('SOURCE_REQUIRED', 'At least one READY business document is required to generate scenarios', 422);
+            }
             if (Array.isArray(version.definition.tools) && version.definition.tools.length > 0) {
                 const proposed = await providerJson(
                     version.definition.judge,

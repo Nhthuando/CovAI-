@@ -68,7 +68,7 @@ export const getUserById = async (userId, { authProvider = null } = {}) => {
       usedToday: currentDayUsage,
       remainingRequests: Math.max(0, maxQuota - currentDayUsage),
       totalTokens: user.aiTokenUsage || 0,
-      usageDate: user.aiUsageDate || today,
+      usageDate: today,
     },
   };
 };
