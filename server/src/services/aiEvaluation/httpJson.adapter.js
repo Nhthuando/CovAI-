@@ -16,6 +16,9 @@ export function targetErrorSnippet(text) {
                 .filter(value => typeof value === 'string' && value.trim()).join(' — ');
         }
     } catch { /* Plain text responses are useful too. */ }
+    snippet = String(snippet)
+        .replace(/\[GoogleGenerativeAI Error\]:?\s*/g, '')
+        .replace(/Error fetching from https?:\/\/\S+?:\s+/g, '');
     snippet = snippet.replace(/\s+/g, ' ').trim();
     return snippet.length > 200 ? `${snippet.slice(0, 200)}…` : snippet;
 }

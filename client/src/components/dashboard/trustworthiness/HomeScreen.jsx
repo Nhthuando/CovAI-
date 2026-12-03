@@ -29,7 +29,7 @@ function ToolCard({ icon: Icon, title, description, meta, action, onClick }) {
   );
 }
 
-export default function HomeScreen({ data, capabilities, navigateView }) {
+export default function HomeScreen({ data, navigateView }) {
   const audit = data.designAudit;
   if (audit?.status === 'READY' && audit.detected === false) {
     return (
@@ -60,11 +60,6 @@ export default function HomeScreen({ data, capabilities, navigateView }) {
 
   const status = getStepStatus(data);
   const next = nextStep(status);
-  const quota = capabilities?.quota;
-  const estimate = quota?.bestCaseRunEstimate;
-  const quotaSummary = quota && estimate?.min != null && estimate?.max != null
-    && quota.remaining != null && quota.limit != null
-    ? `Uses about ${estimate.min}–${estimate.max} AI requests · ${quota.remaining} of ${quota.limit} left today` : null;
   const result = [...(data.runs || [])]
     // An interrupted run whose questions were all graded still has a real verdict worth showing.
     .filter(run => ['COMPLETED', 'ERROR', 'FAILED'].includes(run.executionStatus)
@@ -107,7 +102,7 @@ export default function HomeScreen({ data, capabilities, navigateView }) {
                     <div className="min-w-0 flex-1">
                       <h3 className={cn('text-sm font-medium', !done && !current && 'text-[var(--color-text-secondary)]')}>{step.title}</h3>
                       <p className="mt-0.5 text-sm text-[var(--color-text-muted)]">
-                        {step.key === 'run' && quotaSummary && !done ? quotaSummary : status[step.key].summary}
+                        {status[step.key].summary}
                       </p>
                     </div>
                     <Button size="sm" variant={current ? 'default' : 'ghost'} onClick={() => navigateView(step.key)}>

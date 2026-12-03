@@ -12,6 +12,8 @@ import { CRITERION_LABELS, criterionLabel } from './criterionLabels';
 import { questionGroup, questionResult, verdictChecks } from './reportHelpers';
 import { ResultCell, ResultChip } from './reportUi';
 import { GroupIcon } from './questionUi';
+import ErrorNotice from './ErrorNotice';
+import { explainError } from './errorExplain';
 
 const columnOrder = ['faithfulness', 'completeness', 'contextRetention', 'appropriateRefusal', 'keyFacts'];
 const shortLabels = {
@@ -194,7 +196,7 @@ function ResultDetail({ entry, run, api, act, busy }) {
                   <ChatLine who="bot"><AnswerText>{response.answer}</AnswerText></ChatLine>
                 </div>
               ))}
-              {record.payload?.errorMessage && <p className="rounded-md border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-sm text-rose-400">{record.payload.errorMessage}</p>}
+              {record.payload?.errorMessage && <ErrorNotice compact error={explainError({ message: record.payload.errorMessage, code: record.payload.errorCode }, { fallbackTitle: "This attempt didn't get an answer" })} />}
             </div>
           ))}
         </section>

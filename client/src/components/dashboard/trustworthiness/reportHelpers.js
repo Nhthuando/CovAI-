@@ -1,5 +1,7 @@
 ﻿import { groupLabel } from './criterionLabels';
 
+import { explainError } from './errorExplain';
+
 export function questionGroup(key) {
   return groupLabel(String(key || '').trim().replace(/([a-z])([A-Z])/g, '$1_$2').replace(/[ -]+/g, '_').toUpperCase());
 }
@@ -59,14 +61,12 @@ export function rateLimited(run) {
     (run.evidence || []).some(record => /\b429\b|quota|rate.?limit|RESOURCE_EXHAUSTED/i.test(record.payload?.errorMessage)));
 }
 
-// Why a run stopped, in plain words; the runner's raw message carries chatbot log lines.
+// Why a run stopped, in plain words; the raw runner message (with chatbot log lines) goes to `detail`.
 function stopReason(run) {
   const summary = run.summary || {};
-  if ((run.errorCode || summary.errorCode) === 'KNOWLEDGE_NOT_READY' || /Knowledge readiness probe failed/i.test(summary.failureMessage || run.errorMessage || '')) {
-    return "Your chatbot couldn't answer sample questions from your business documents, so the run stopped before grading.";
-  }
-  const message = run.errorMessage || summary.failureMessage;
-  return message ? String(message).split(/\.\s+Chatbot log:/)[0] : 'No error details are available.';
+  const error = explainError({ code: run.errorCode || summary.errorCode, message: run.errorMessage || summary.failureMessage },
+    { fallbackTitle: 'The evaluation stopped early' });
+  return { body: error.title === 'The evaluation stopped early' ? error.hint : `${error.title}. ${error.hint}`, detail: error.detail };
 }
 
 export function reportVerdict(run) {
@@ -81,9 +81,10 @@ export function reportVerdict(run) {
   const limited = rateLimited(run);
   const blockingReason = Array.isArray(summary.blockingReasons) ? summary.blockingReasons.find(reason => typeof reason === 'string' || reason?.reason) : null;
   const reason = typeof blockingReason === 'string' ? blockingReason : blockingReason?.reason;
-  if (['ERROR', 'FAILED', 'CANCELED', 'CANCELLED'].includes(run.executionStatus)) return {
-    title: 'The evaluation stopped early', body: stopReason(run), tone: 'rose', passMark, errors,
-  };
+  if (['ERROR', 'FAILED', 'CANCELED', 'CANCELLED'].includes(run.executionStatus)) {
+    const stop = stopReason(run);
+    return { title: 'The evaluation stopped early', body: stop.body, detail: stop.detail, tone: 'rose', passMark, errors };
+  }
   if ((summary.verdict || run.verdict) === 'PASSED') return {
     title: 'Your chatbot passed', body: `It met the pass mark of ${passMark ?? '—'}/100 across ${cases.length} questions.`, tone: 'emerald', passMark, errors,
   };

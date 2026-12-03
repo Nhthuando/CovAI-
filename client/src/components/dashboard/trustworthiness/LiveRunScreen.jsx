@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { ArrowLeftRight, DatabaseZap, FileDown, FileJson, History, Play, Plus, RefreshCcw, RotateCw, Trash2 } from 'lucide-react';
+import { DatabaseZap, FileDown, FileJson, History, Play, Plus, RefreshCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Button } from '../../ui/button';
-import { Badge } from '../../ui/badge';
 import { Hint } from '../../ui/tooltip';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../../ui/sheet';
 import { Skeleton } from '../../common/Skeleton';
@@ -33,7 +32,6 @@ export default function LiveRunScreen({
   const run = report.data;
   const live = progressByRun[runId];
   const active = run && isEvaluationActive(effectiveStatus(run, live));
-  const completedRuns = data.runs.filter(item => item.executionStatus === 'COMPLETED');
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[17rem_minmax(0,1fr)]">
       <aside className="min-w-0 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] xl:sticky xl:top-4">
@@ -96,7 +94,6 @@ export default function LiveRunScreen({
             actions={<RunToolbar run={run} data={data} projectId={projectId} api={api} act={act} busy={busy} navigateView={navigateView} />}
             notices={<RunNotices run={run} data={data} api={api} act={act} busy={busy} navigateView={navigateView} live={live} />} />
         ))}
-        {completedRuns.length >= 2 && <RunComparison runs={completedRuns} api={api} act={act} busy={busy} />}
       </div>
 
       <StartRunSheet open={startOpen} onOpenChange={setStartOpen} data={data} api={api} act={act} busy={busy} navigateView={navigateView} />
@@ -339,47 +336,3 @@ function RunScore({ summary, className, outOf100 = false }) {
   );
 }
 
-function RunComparison({ runs, api, act, busy }) {
-  const [ids, setIds] = useState([]);
-  const [comparison, setComparison] = useState(null);
-  return (
-    <details className="group rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4">
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)]">
-        <ArrowLeftRight className="size-4" aria-hidden="true" />Compare runs
-      </summary>
-      <div className="mt-4 space-y-3">
-        <div className="grid gap-2 sm:grid-cols-2">
-          {runs.map(run => (
-            <label key={run.id} className="flex cursor-pointer items-center gap-3 rounded-md border border-[var(--color-border)] px-3 py-2 text-sm hover:bg-[var(--color-surface-secondary)]/60">
-              <input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={ids.includes(run.id)}
-                onChange={event => {
-                  setComparison(null);
-                  setIds(event.target.checked ? [...ids, run.id].slice(-4) : ids.filter(id => id !== run.id));
-                }} />
-              <span className="font-mono text-xs tabular-nums text-[var(--color-text-secondary)]">{runDate(run.createdAt)}</span>
-              <Badge variant="outline" className="ml-auto font-mono tabular-nums"><RunScore summary={run.summary} /></Badge>
-            </label>
-          ))}
-        </div>
-        <Button variant="secondary" size="sm" disabled={busy || ids.length < 2}
-          onClick={() => act(async () => setComparison(await api('/comparisons', 'POST', { runIds: ids })))}>
-          Compare selected
-        </Button>
-        {comparison && (
-          <div className="space-y-2 text-sm">
-            <p className={comparison.warning ? 'text-amber-400' : 'text-[var(--color-text-muted)]'}>
-              {comparison.warning ? 'These runs used different settings, so compare with care.' : 'These runs used the same settings.'}
-            </p>
-            {comparison.runs.map(run => (
-              <p key={run.id} className="flex gap-3 font-mono tabular-nums">
-                <span className="text-[var(--color-text-muted)]">{run.id.slice(-6)}</span>
-                <RunScore summary={run.summary} outOf100 />
-                <span className="text-[var(--color-text-muted)]">{runStatus(run).label}</span>
-              </p>
-            ))}
-          </div>
-        )}
-      </div>
-    </details>
-  );
-}
