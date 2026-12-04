@@ -787,6 +787,29 @@ function detectDirectExpressRoutes(jsFiles, aiCallingFiles, routeContracts) {
     return [...routes, ...nextRoutes];
 }
 
+const MODEL_ID_RE = /["'`]((?:gpt-[0-9][\w.:-]*|chatgpt-[\w.:-]+|o[1-9](?:-(?:mini|pro|preview))?|gemini-[0-9][\w.:-]*|gemini-(?:pro|flash)[\w.:-]*|claude-[0-9a-z][\w.:-]*|(?:meta-)?llama[\w.:/-]*|mistral[\w.:-]*|mixtral[\w.:-]*|codestral[\w.:-]*|deepseek[\w.:-]*|qwen[\w.:-]*|grok-[\w.:-]+|command-r[\w.:-]*))["'`]/gi;
+const NON_CHAT_MODEL_RE = /embed|whisper|tts|dall-e|imagen|moderation|^(?:mistralai|llamaindex|llama-index|llama_index|claude-code)$/i;
+
+export function detectChatbotModels(files = [], { limit = 3 } = {}) {
+    const found = new Map();
+    for (const file of files) {
+        const content = typeof file?.content === 'string' ? file.content : '';
+        if (!content) continue;
+        for (const match of content.matchAll(MODEL_ID_RE)) {
+            const id = match[1];
+            if (id.length > 64 || NON_CHAT_MODEL_RE.test(id)) continue;
+            const key = id.toLowerCase();
+            const entry = found.get(key) || { id, count: 0, origin: file.path };
+            entry.count += 1;
+            found.set(key, entry);
+        }
+    }
+    return [...found.values()]
+        .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id))
+        .slice(0, limit)
+        .map(({ id, origin }) => ({ id, origin }));
+}
+
 export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
     const { jsFiles, packageManifests, pythonManifests, pythonSourceFiles, candidateDocs, scanBudget } = await scanWorkspaceTree(workspaceRoot, options);
     const sdks = new Map();
@@ -1272,6 +1295,7 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
         }
     }
 
+    const models = detectChatbotModels([...jsFiles, ...pythonSourceFiles]);
     const detected = sdks.size > 0 || aiCallingFiles.size > 0;
     if (!detected) {
         return {
@@ -1282,6 +1306,7 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
                 analyzerVersion: ANALYZER_VERSION,
                 ecosystem: pythonSourceFiles.length && !jsFiles.length ? 'python' : 'node',
                 sdks: [],
+                models: [],
                 endpoints: [],
                 systemPrompts: [],
                 candidateDocs,
@@ -1626,6 +1651,7 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
                 ? 'apiEndpointParser currently parses Express/Node.js JS/TS routes; full Python FastAPI/Flask AST route parsing is scheduled for Phase 2.'
                 : null,
             sdks: [...sdks.values()],
+            models,
             endpoints: allChatEndpoints.map(endpoint => ({
                 ...endpoint,
                 requestFormat: endpoint === primaryEndpoint ? Object.keys(bindings).map(pointer => pointer.slice(1)).join(' + ') : null,
@@ -1710,7 +1736,7 @@ export async function runChatbotDesignAudit(db, projectId, { snapshotId } = {}) 
             status: 'NO_SNAPSHOT',
             detected: false,
             designScore: null,
-            summary: { sdks: [], endpoints: [], systemPrompts: [], candidateDocs: [], launchability: { mode: 'EXTERNAL_URL', ready: false, reason: 'Import a project repository or ZIP snapshot first.' } },
+            summary: { sdks: [], models: [], endpoints: [], systemPrompts: [], candidateDocs: [], launchability: { mode: 'EXTERNAL_URL', ready: false, reason: 'Import a project repository or ZIP snapshot first.' } },
             findings: [],
             autoFillConfig: null,
         };
@@ -1822,7 +1848,7 @@ export async function getChatbotDesignAudit(db, projectId, { snapshotId, autoSca
                 status: 'WORKSPACE_UNAVAILABLE',
                 detected: false,
                 designScore: null,
-                summary: { sdks: [], endpoints: [], systemPrompts: [], candidateDocs: [] },
+                summary: { sdks: [], models: [], endpoints: [], systemPrompts: [], candidateDocs: [] },
                 findings: [],
                 autoFillConfig: null,
             };

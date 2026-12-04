@@ -1,36 +1,12 @@
 import { useState } from 'react';
-import { CopyPlus, FolderPlus, Gauge, ListChecks } from 'lucide-react';
+import { CopyPlus, FolderPlus, ListChecks } from 'lucide-react';
 import { Button } from '../../ui/button';
 import { Badge } from '../../ui/badge';
-import { Hint } from '../../ui/tooltip';
 import { Skeleton } from '../../common/Skeleton';
 import { useTrustworthinessQuery } from '../../../hooks/useTrustworthinessQuery';
 import { Field, EmptyState } from './ui';
 import { inputClass } from './evaluationTheme';
 import ProfileEditor from './ProfileEditor';
-
-function QuotaMeter({ quota, estimate }) {
-  const { remaining, limit } = quota;
-  if (remaining == null || !limit) return null;
-  const worst = estimate.worstCase ?? estimate.max;
-  const tight = worst != null && remaining < worst;
-  const low = estimate.max != null && remaining < estimate.max;
-  const tone = low ? 'bg-rose-400' : tight ? 'bg-amber-400' : 'bg-emerald-400';
-  const text = `${remaining} of ${limit} AI requests left today. One run uses about ${estimate.min ?? '—'}–${estimate.max ?? '—'}` +
-    `${estimate.worstCase != null ? `, up to ${estimate.worstCase} if grading is retried` : ''}.` +
-    `${tight ? ' Some checks may end up not graded.' : ''}`;
-  return (
-    <Hint text={text}>
-      <div tabIndex={0} className="flex cursor-default items-center gap-2.5 rounded-md px-2 py-1 text-xs text-[var(--color-text-muted)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50">
-        <Gauge className="size-4" aria-hidden="true" />
-        <span className="h-1.5 w-20 overflow-hidden rounded-md bg-[var(--color-surface-muted)]" aria-hidden="true">
-          <span className={`block h-full ${tone}`} style={{ width: `${Math.min(100, (remaining / limit) * 100)}%` }} />
-        </span>
-        <span><span className="font-mono tabular-nums text-[var(--color-text-secondary)]">{remaining}/{limit}</span> AI requests</span>
-      </div>
-    </Hint>
-  );
-}
 
 export default function BenchmarkEditor({
   projectId, data, capabilities, api, act, busy, selectedVersion, navigateView, prepareByVersion, actionEnabled,
@@ -46,8 +22,6 @@ export default function BenchmarkEditor({
     poll: true,
     stopWhenDone: true,
   });
-  const quota = capabilities.quota || {};
-  const estimate = quota.bestCaseRunEstimate || {};
   const profiles = data.profiles.filter(profile => !profile.archivedAt);
   const selectedProfile = profiles.find(profile => profile.versions.some(item => item.id === versionId));
   const versions = profiles.flatMap(profile => profile.versions.map(item => ({ profile, item })));
@@ -73,7 +47,6 @@ export default function BenchmarkEditor({
           </>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <QuotaMeter quota={quota} estimate={estimate} />
           {version.data?.status === 'APPROVED' && <Button variant="secondary" size="sm" disabled={busy}
             onClick={() => act(async () => {
               const next = await api(`/profiles/${version.data.profileId}/versions`, 'POST', {});
