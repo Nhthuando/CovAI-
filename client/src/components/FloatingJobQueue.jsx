@@ -23,7 +23,7 @@ import {
   getUserJobsApi,
 } from "../services/job.service.js";
 import { useToast } from "./dashboard/ToastContext.jsx";
-import JobTaskList from "./common/JobTaskList.jsx";
+import JobTaskList, { formatDurationMs } from "./common/JobTaskList.jsx";
 
 // Paused jobs still count as active work in the pill badge
 const ACTIVE_STATUSES = new Set(["QUEUED", "RUNNING", "PAUSED"]);
@@ -167,6 +167,22 @@ export default function FloatingJobQueue() {
     [jobs],
   );
 
+  const primaryEtaLabel = useMemo(() => {
+    const primary =
+      jobs.find((job) => job.status === "RUNNING") ||
+      jobs.find((job) => ACTIVE_STATUSES.has(job.status));
+    if (!primary) return null;
+    let remainingMs = null;
+    if (typeof primary.estimatedRemainingMs === "number" && Number.isFinite(primary.estimatedRemainingMs)) {
+      remainingMs = Math.max(0, primary.estimatedRemainingMs);
+    } else if (primary.estimatedFinishAt) {
+      const ts = new Date(primary.estimatedFinishAt).getTime();
+      if (!Number.isNaN(ts)) remainingMs = Math.max(0, ts - Date.now());
+    }
+    if (remainingMs === null) return null;
+    return remainingMs < 1000 ? "~1s" : `~${formatDurationMs(remainingMs, { roundSeconds: true })}`;
+  }, [jobs]);
+
   // Keep default bottom-center alignment accurate across label/badge width changes until user drags it
   useLayoutEffect(() => {
     if (hasCustomPosRef.current || hiddenRoute || !visible || !buttonRef.current) return;
@@ -176,7 +192,7 @@ export default function FloatingJobQueue() {
     setPosition((prev) =>
       prev.x === centered.x && prev.y === centered.y ? prev : centered,
     );
-  }, [hiddenRoute, visible, activeCount, jobs.length]);
+  }, [hiddenRoute, visible, activeCount, jobs.length, primaryEtaLabel]);
 
   useEffect(() => {
     if (hiddenRoute || (!visible && !isOpen)) return undefined;
@@ -310,6 +326,15 @@ export default function FloatingJobQueue() {
           >
             {activeCount > 0 ? activeCount : jobs.length}
           </span>
+
+          {activeCount > 0 && primaryEtaLabel && (
+            <span
+              className="text-[11px] font-mono tabular-nums text-[var(--color-text-muted)] whitespace-nowrap"
+              title="Estimated time remaining for current job"
+            >
+              {primaryEtaLabel}
+            </span>
+          )}
 
           <button
             type="button"

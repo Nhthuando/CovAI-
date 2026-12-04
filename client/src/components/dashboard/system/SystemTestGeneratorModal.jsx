@@ -28,6 +28,8 @@ export default function SystemTestGeneratorModal({
   initialFramework = "playwright",
   frameworksData = null,
   initialView = "latest",
+  initialRoutes = [],
+  discoveredRoutes = [],
   onStarted,
   onSuccess,
   onOpenSetup,
@@ -37,7 +39,9 @@ export default function SystemTestGeneratorModal({
   const [setupApproved, setSetupApproved] = useState(true);
   const [applying, setApplying] = useState(false);
   const [framework, setFramework] = useState(initialFramework);
-  const [routes, setRoutes] = useState([]);
+  const [routes, setRoutes] = useState(() =>
+    Array.isArray(initialRoutes) && initialRoutes.length > 0 ? [...new Set(initialRoutes)] : [],
+  );
   const [newRoute, setNewRoute] = useState("");
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState(null);
@@ -464,7 +468,7 @@ export default function SystemTestGeneratorModal({
                 </div>
 
                 <div className="flex flex-wrap gap-2 mb-3">
-                  {DEFAULT_ROUTES.map((route) => {
+                  {Array.from(new Set([...DEFAULT_ROUTES, ...(discoveredRoutes || []), ...(initialRoutes || [])])).map((route) => {
                     const isSelected = routes.includes(route);
                     return (
                       <button

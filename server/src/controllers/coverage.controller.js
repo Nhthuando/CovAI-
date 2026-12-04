@@ -141,8 +141,37 @@ import {
 } from "../utils/pathSanitizer.js";
 import {
   isBusinessLogicSourceFile,
+  isUnitScanSourceFile,
   extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
+
+const UNIT_ARTIFACT_FILE_EXCLUSIONS = [
+  { NOT: { filePath: { contains: "/specs/" } } },
+  { NOT: { filePath: { contains: "\\specs\\" } } },
+  { NOT: { filePath: { contains: "/tests/" } } },
+  { NOT: { filePath: { contains: "\\tests\\" } } },
+  { NOT: { filePath: { contains: "/__tests__/" } } },
+  { NOT: { filePath: { contains: "\\__tests__\\" } } },
+  { NOT: { filePath: { contains: ".test." } } },
+  { NOT: { filePath: { contains: ".spec." } } },
+  { NOT: { filePath: { contains: ".steps." } } },
+  { NOT: { filePath: { contains: "step-definitions" } } },
+  { NOT: { filePath: { contains: "examples/" } } },
+  { NOT: { filePath: { contains: "examples\\" } } },
+  { NOT: { filePath: { contains: "demo/" } } },
+  { NOT: { filePath: { contains: "demo\\" } } },
+  { NOT: { filePath: { contains: "sample/" } } },
+  { NOT: { filePath: { contains: "sample\\" } } },
+  { NOT: { filePath: { contains: ".config." } } },
+  { NOT: { filePath: { endsWith: "types.ts" } } },
+  { NOT: { filePath: { endsWith: "types.js" } } },
+  { NOT: { filePath: { contains: "/types/" } } },
+  { NOT: { filePath: { contains: "\\types\\" } } },
+  { NOT: { filePath: { contains: "fixtures/" } } },
+  { NOT: { filePath: { contains: "mocks/" } } },
+  { NOT: { filePath: { contains: "presets/tier" } } },
+  { NOT: { filePath: { contains: "presets\\tier" } } },
+];
 import { detectSystemTestFrameworksForSnapshot } from "../services/systemTestFrameworkDetection.service.js";
 import { optimizeSystemTest } from "../services/systemTestBooster.service.js";
 import { createSystemGenerationDraft } from "../services/systemGenerationProposal.service.js";
@@ -2107,51 +2136,7 @@ export const getCoverageFiles = async (req, res) => {
       snapshotId,
       AND: [
         ...baseExclusions,
-        ...(typeFilter === "unit"
-          ? [
-              { NOT: { filePath: { contains: "/specs/" } } },
-              { NOT: { filePath: { contains: "\\specs\\" } } },
-              { NOT: { filePath: { contains: "/tests/" } } },
-              { NOT: { filePath: { contains: "\\tests\\" } } },
-              { NOT: { filePath: { contains: "/__tests__/" } } },
-              { NOT: { filePath: { contains: "\\__tests__\\" } } },
-              { NOT: { filePath: { contains: ".test." } } },
-              { NOT: { filePath: { contains: ".spec." } } },
-              { NOT: { filePath: { contains: ".steps." } } },
-              { NOT: { filePath: { contains: "step-definitions" } } },
-              { NOT: { filePath: { contains: "client/" } } },
-              { NOT: { filePath: { contains: "frontend/" } } },
-              { NOT: { filePath: { contains: "examples/" } } },
-              { NOT: { filePath: { contains: "examples\\" } } },
-              { NOT: { filePath: { contains: "demo/" } } },
-              { NOT: { filePath: { contains: "demo\\" } } },
-              { NOT: { filePath: { contains: "sample/" } } },
-              { NOT: { filePath: { contains: "sample\\" } } },
-              { NOT: { filePath: { contains: ".config." } } },
-              { NOT: { filePath: { endsWith: "types.ts" } } },
-              { NOT: { filePath: { endsWith: "types.js" } } },
-              { NOT: { filePath: { contains: "/types/" } } },
-              { NOT: { filePath: { contains: "\\types\\" } } },
-              { NOT: { filePath: { contains: "/hooks/" } } },
-              { NOT: { filePath: { contains: "\\hooks\\" } } },
-              { NOT: { filePath: { contains: "/i18n/" } } },
-              { NOT: { filePath: { contains: "\\i18n\\" } } },
-              { NOT: { filePath: { contains: "/context/" } } },
-              { NOT: { filePath: { contains: "\\context\\" } } },
-              { NOT: { filePath: { contains: "/components/" } } },
-              { NOT: { filePath: { contains: "\\components\\" } } },
-              { NOT: { filePath: { endsWith: ".jsx" } } },
-              { NOT: { filePath: { endsWith: ".tsx" } } },
-              { NOT: { filePath: { contains: "routes/" } } },
-              { NOT: { filePath: { contains: "endpoints/" } } },
-              { NOT: { filePath: { endsWith: "app.js" } } },
-              { NOT: { filePath: { endsWith: "app.ts" } } },
-              { NOT: { filePath: { endsWith: "server.js" } } },
-              { NOT: { filePath: { endsWith: "server.ts" } } },
-              { NOT: { filePath: { contains: "presets/tier" } } },
-              { NOT: { filePath: { contains: "presets\\tier" } } },
-            ]
-          : []),
+        ...(typeFilter === "unit" ? UNIT_ARTIFACT_FILE_EXCLUSIONS : []),
       ],
     };
 
@@ -2319,7 +2304,7 @@ export const getCoverageFiles = async (req, res) => {
         for (const f of dbFiles) {
           const can =
             resolveProjectRelativePath(f.filePath, effectiveRoot) || f.filePath;
-          if (!isBusinessLogicSourceFile(can, configExclusions)) continue;
+          if (!isUnitScanSourceFile(can, configExclusions)) continue;
           const sanitizedFile = applyUnitMetrics(can, f);
 
           const matchKey = getNormalizedMatchKey(can);
@@ -2361,14 +2346,16 @@ export const getCoverageFiles = async (req, res) => {
         }
 
         if (effectiveRoot) {
-          const logicFiles = findLogicSourceFiles(effectiveRoot);
+          const logicFiles = findLogicSourceFiles(effectiveRoot, {
+            includeAllAppDirs: true,
+          });
           for (let idx = 0; idx < logicFiles.length; idx++) {
             const lf = logicFiles[idx];
             const can = resolveProjectRelativePath(
               lf.relativePath,
               effectiveRoot,
             );
-            if (!isBusinessLogicSourceFile(can, configExclusions)) continue;
+            if (!isUnitScanSourceFile(can, configExclusions)) continue;
 
             const matchKey = getNormalizedMatchKey(can);
             const existingKey = seen.has(can)
@@ -3597,33 +3584,12 @@ export const getCoverageFunctions = async (req, res) => {
       ...(typeFilter === "unit" && {
         AND: [
           { NOT: { filePath: { contains: "coverage/" } } },
-          { NOT: { filePath: { contains: "client/" } } },
-          { NOT: { filePath: { contains: "frontend/" } } },
-          { NOT: { filePath: { contains: "examples/" } } },
-          { NOT: { filePath: { contains: "demo/" } } },
-          { NOT: { filePath: { contains: "sample/" } } },
-          { NOT: { filePath: { contains: ".config." } } },
-          { NOT: { filePath: { endsWith: "types.ts" } } },
-          { NOT: { filePath: { endsWith: "types.js" } } },
-          { NOT: { filePath: { contains: "/types/" } } },
-          { NOT: { filePath: { contains: "/hooks/" } } },
-          { NOT: { filePath: { contains: "/i18n/" } } },
-          { NOT: { filePath: { contains: "/context/" } } },
-          { NOT: { filePath: { contains: "/components/" } } },
-          { NOT: { filePath: { contains: "tests/" } } },
-          { NOT: { filePath: { contains: "specs/" } } },
-          { NOT: { filePath: { contains: "fixtures/" } } },
-          { NOT: { filePath: { contains: "mocks/" } } },
-          { NOT: { filePath: { endsWith: ".jsx" } } },
-          { NOT: { filePath: { endsWith: ".tsx" } } },
-          { NOT: { filePath: { contains: "routes/" } } },
-          { NOT: { filePath: { contains: "endpoints/" } } },
-          { NOT: { filePath: { endsWith: "app.js" } } },
-          { NOT: { filePath: { endsWith: "app.ts" } } },
-          { NOT: { filePath: { endsWith: "server.js" } } },
-          { NOT: { filePath: { endsWith: "server.ts" } } },
-          { NOT: { filePath: { contains: "presets/tier" } } },
-          { NOT: { filePath: { contains: "presets\\tier" } } },
+          { NOT: { filePath: { contains: "coverage\\" } } },
+          { NOT: { filePath: { contains: "lcov-report" } } },
+          { NOT: { filePath: { contains: ".covai-temp" } } },
+          { NOT: { filePath: { contains: "node_modules/" } } },
+          { NOT: { filePath: { contains: ".git/" } } },
+          ...UNIT_ARTIFACT_FILE_EXCLUSIONS,
         ],
       }),
     };
@@ -4279,9 +4245,12 @@ export const getIntegrationWorkspace = async (req, res) => {
       });
     }
 
-    const skipAutoScan =
-      req.query?.skipAutoScan === "true" || req.query?.skipAutoScan === "1";
     const scanNow = req.query?.scan === "true" || req.query?.scan === "1";
+    const skipAutoScan = scanNow
+      ? false
+      : req.query?.skipAutoScan === "false" || req.query?.skipAutoScan === "0"
+        ? false
+        : true;
 
     const workspaceData = await buildIntegrationWorkspace(targetSnapshotId, {
       skipAutoScan,

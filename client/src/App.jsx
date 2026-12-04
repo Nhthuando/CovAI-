@@ -24,7 +24,6 @@ import { NotificationProvider } from "./contexts/NotificationContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { RunningProcessProvider } from "./contexts/RunningProcessContext";
 import { ToastProvider } from "./components/dashboard/ToastContext";
-import GlobalProcessIndicator from "./components/GlobalProcessIndicator";
 import FloatingJobQueue from "./components/FloatingJobQueue";
 import { useAuth } from "./hooks/useAuth";
 import { getAccessToken } from "./lib/authSession";
@@ -169,7 +168,6 @@ function AppContent() {
           }
         />
       </Routes>
-      <GlobalProcessIndicator />
       <FloatingJobQueue />
     </>
   );

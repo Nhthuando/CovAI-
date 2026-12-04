@@ -20,6 +20,56 @@ const invalidateAfterCommit = (snapshotId) =>
   currentProjectOperation()
     ? deferPreparedCommit(() => invalidateEndpointCache(snapshotId))
     : invalidateEndpointCache(snapshotId);
+const isIntegrationAiRow = (row) => {
+  try {
+    const meta = row?.metaJson ? JSON.parse(row.metaJson) : {};
+    if (meta.framework === "SUPERTEST" || meta.framework === "PLAYWRIGHT_API") {
+      return true;
+    }
+  } catch (_) {}
+  const normPath = String(row?.filePath || "").replace(/\\/g, "/");
+  return /(?:^|\/)tests\/(?:integration|api)\//i.test(normPath);
+};
+
+const findMatchingEndpoint = (endpoints = [], req = {}) => {
+  const reqMethod = String(req.method || "").toUpperCase();
+  const cleanReq =
+    String(req.path || "/")
+      .split("?")[0]
+      .replace(/\/+$/, "") || "/";
+  return endpoints.find((ep) => {
+    const epMethod = String(ep.method || "GET").toUpperCase();
+    if (reqMethod !== epMethod) return false;
+    const epPath = (ep.fullPath || ep.path || "/").replace(/\/+$/, "") || "/";
+    return new RegExp("^" + epPath.replace(/:[^/]+/g, "[^/]+") + "$").test(
+      cleanReq,
+    );
+  });
+};
+
+const pickNonCollidingTargetFilePath = (defaultFilePath, usedFilePaths) => {
+  const normalize = (p) =>
+    String(p || "")
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "")
+      .toLowerCase();
+  if (!usedFilePaths.has(normalize(defaultFilePath))) {
+    return defaultFilePath;
+  }
+  const extMatch = defaultFilePath.match(/(\.(?:test|spec)\.[jt]s|\.[jt]s)$/i);
+  const ext = extMatch ? extMatch[1] : ".test.js";
+  const stem = extMatch
+    ? defaultFilePath.slice(0, -ext.length)
+    : defaultFilePath;
+  for (let idx = 2; idx <= 200; idx++) {
+    const candidate = `${stem}-${idx}${ext}`;
+    if (!usedFilePaths.has(normalize(candidate))) {
+      return candidate;
+    }
+  }
+  return `${stem}-${Date.now()}${ext}`;
+};
+
 const stageArtifact = async (run, placeholder) =>
   stagePreparedValue(async (tx) => {
     const value = await run(tx);
@@ -483,6 +533,8 @@ export const runIntegrationGenerationPipeline = async ({
     return { path: s.filePath, content };
   });
 
+  const isTargetedBatch =
+    Array.isArray(targetEndpoints) && targetEndpoints.length > 0;
   const backendSubdir =
     resolvedSnapshotRoot && fs.existsSync(resolvedSnapshotRoot)
       ? ["server", "backend", "api"].find(
@@ -496,9 +548,94 @@ export const runIntegrationGenerationPipeline = async ({
     normFramework === "PLAYWRIGHT_API"
       ? "tests/api/api-integration.spec.js"
       : "tests/integration/api-integration.test.js";
-  const targetFilePath = backendSubdir
+  const defaultTargetFilePath = backendSubdir
     ? `${backendSubdir}/${baseTargetFilePath}`
     : baseTargetFilePath;
+
+  const previousIntegrationRows = await prisma.aiTest
+    .findMany({
+      where: { snapshotId },
+      select: { id: true, metaJson: true, filePath: true, content: true },
+    })
+    .catch(() => []);
+  const previousIntegrationAiTests =
+    previousIntegrationRows.filter(isIntegrationAiRow);
+  const previousIdsToDelete = [];
+  const previousRowsToPrune = [];
+  const keptFilePaths = new Set();
+  const staleTitleSet = new Set();
+  const normalizeRelPath = (p) =>
+    String(p || "")
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "")
+      .toLowerCase();
+
+  for (const row of previousIntegrationAiTests) {
+    let parsedMeta = {};
+    try {
+      parsedMeta = row?.metaJson ? JSON.parse(row.metaJson) : {};
+    } catch (_) {}
+    const rowReqs = Array.isArray(parsedMeta.requests)
+      ? parsedMeta.requests
+      : [];
+
+    if (!isTargetedBatch) {
+      previousIdsToDelete.push(row.id);
+      for (const r of rowReqs) {
+        const title = String(r.testName || r.title || "").trim();
+        if (title) staleTitleSet.add(title);
+      }
+      continue;
+    }
+
+    const matchingReqs = rowReqs.filter((r) =>
+      Boolean(findMatchingEndpoint(endpointsToGenerate, r)),
+    );
+    const nonMatchingReqs = rowReqs.filter(
+      (r) => !findMatchingEndpoint(endpointsToGenerate, r),
+    );
+
+    if (rowReqs.length === 0 || nonMatchingReqs.length === 0) {
+      if (rowReqs.length > 0) {
+        previousIdsToDelete.push(row.id);
+        for (const r of matchingReqs) {
+          const title = String(r.testName || r.title || "").trim();
+          if (title) staleTitleSet.add(title);
+        }
+      } else if (row.filePath) {
+        keptFilePaths.add(normalizeRelPath(row.filePath));
+      }
+      continue;
+    }
+
+    if (matchingReqs.length > 0) {
+      let updatedContent = String(row.content || "");
+      try {
+        updatedContent = pruneScenariosFromCode(
+          updatedContent,
+          rowReqs,
+          matchingReqs,
+        );
+      } catch (_) {}
+      const updatedMeta = { ...parsedMeta, requests: nonMatchingReqs };
+      previousRowsToPrune.push({
+        id: row.id,
+        content: updatedContent,
+        metaJson: JSON.stringify(updatedMeta),
+      });
+      for (const r of matchingReqs) {
+        const title = String(r.testName || r.title || "").trim();
+        if (title) staleTitleSet.add(title);
+      }
+    }
+    if (row.filePath) {
+      keptFilePaths.add(normalizeRelPath(row.filePath));
+    }
+  }
+
+  const targetFilePath = isTargetedBatch
+    ? pickNonCollidingTargetFilePath(defaultTargetFilePath, keptFilePaths)
+    : defaultTargetFilePath;
 
   const prompt = buildIntegrationTestPrompt({
     endpoints: endpointsToGenerate,
@@ -727,26 +864,12 @@ export const runIntegrationGenerationPipeline = async ({
     endpointsToGenerate = [],
   ) => {
     const parsedRequests = extractTestRequests(code, filePath);
-    const matchEndpoint = (r) =>
-      endpointsToGenerate.find((ep) => {
-        const epMethod = String(ep.method || "GET").toUpperCase();
-        if (String(r.method || "").toUpperCase() !== epMethod) return false;
-        const epPath =
-          (ep.fullPath || ep.path || "/").replace(/\/+$/, "") || "/";
-        const cleanReq =
-          String(r.path || "/")
-            .split("?")[0]
-            .replace(/\/+$/, "") || "/";
-        return new RegExp("^" + epPath.replace(/:[^/]+/g, "[^/]+") + "$").test(
-          cleanReq,
-        );
-      });
 
     const coveredByEpKey = new Map();
     const unexpectedRequests = [];
 
     for (const r of parsedRequests) {
-      const matchedEp = matchEndpoint(r);
+      const matchedEp = findMatchingEndpoint(endpointsToGenerate, r);
       if (!matchedEp) {
         unexpectedRequests.push({
           method: String(r.method || "GET").toUpperCase(),
@@ -1168,18 +1291,7 @@ export const runIntegrationGenerationPipeline = async ({
   const keptRequests = [];
   const prunedRequests = [];
   for (const r of originalTestRequests) {
-    const matchedEp = endpointsToGenerate.find((ep) => {
-      const epMethod = String(ep.method || "GET").toUpperCase();
-      if (String(r.method || "").toUpperCase() !== epMethod) return false;
-      const epPath = (ep.fullPath || ep.path || "/").replace(/\/+$/, "") || "/";
-      const cleanReq =
-        String(r.path || "/")
-          .split("?")[0]
-          .replace(/\/+$/, "") || "/";
-      return new RegExp("^" + epPath.replace(/:[^\/]+/g, "[^/]+") + "$").test(
-        cleanReq,
-      );
-    });
+    const matchedEp = findMatchingEndpoint(endpointsToGenerate, r);
     if (!matchedEp) {
       prunedRequests.push(r);
       continue;
@@ -1240,66 +1352,44 @@ export const runIntegrationGenerationPipeline = async ({
     },
   }));
 
-  const previousIntegrationRows = await prisma.aiTest
-    .findMany({
-      where: { snapshotId },
-      select: { id: true, metaJson: true, filePath: true },
-    })
-    .catch(() => []);
-  const previousIntegrationAiTests = previousIntegrationRows.filter((row) => {
-    try {
-      const meta = row?.metaJson ? JSON.parse(row.metaJson) : {};
-      if (
-        meta.framework === "SUPERTEST" ||
-        meta.framework === "PLAYWRIGHT_API"
-      ) {
-        return true;
-      }
-    } catch (_) {}
-    const normPath = String(row?.filePath || "").replace(/\\/g, "/");
-    return /(?:^|\/)tests\/(?:integration|api)\//i.test(normPath);
-  });
-  const previousIntegrationAiTestIds = previousIntegrationAiTests.map(
-    (r) => r.id,
-  );
   const existingProjectTitles = new Set(
     existingReqs
       .map((r) => String(r.testName || r.title || "").trim())
       .filter(Boolean),
   );
-  const staleAiTitles = Array.from(
-    new Set(
-      previousIntegrationAiTests
-        .flatMap((row) => {
-          try {
-            const meta = row?.metaJson ? JSON.parse(row.metaJson) : {};
-            return Array.isArray(meta.requests)
-              ? meta.requests.map((r) =>
-                  String(r.testName || r.title || "").trim(),
-                )
-              : [];
-          } catch (_) {
-            return [];
-          }
-        })
-        .filter((t) => t && !existingProjectTitles.has(t)),
-    ),
+  const staleAiTitles = Array.from(staleTitleSet).filter(
+    (t) => t && !existingProjectTitles.has(t),
   );
 
-  if (previousIntegrationAiTestIds.length > 0) {
+  if (isTargetedBatch && keptFilePaths.size > 0) {
     await addJobLog(
       jobId,
       "INFO",
-      `[Integration AI] Đã xóa ${previousIntegrationAiTestIds.length} bộ test AI sinh trước đó, chỉ giữ lại test có sẵn của project để sinh bộ mới.`,
+      `[Integration AI] Đang sinh theo cụm (${endpointsToGenerate.length} API): giữ nguyên ${keptFilePaths.size} bộ test AI của các cụm trước đó.`,
+    ).catch(() => {});
+  } else if (previousIdsToDelete.length > 0) {
+    await addJobLog(
+      jobId,
+      "INFO",
+      `[Integration AI] Đã xóa ${previousIdsToDelete.length} bộ test AI sinh trước đó, chỉ giữ lại test có sẵn của project để sinh bộ mới.`,
     ).catch(() => {});
   }
 
   const plannedId = crypto.randomUUID();
   const createdAiTest = await stageArtifact(
     async (tx) => {
-      if (previousIntegrationAiTestIds.length > 0) {
+      if (previousIdsToDelete.length > 0) {
         await tx.aiTest.deleteMany({
-          where: { id: { in: previousIntegrationAiTestIds } },
+          where: { id: { in: previousIdsToDelete } },
+        });
+      }
+      for (const pruneUpdate of previousRowsToPrune) {
+        await tx.aiTest.update({
+          where: { id: pruneUpdate.id },
+          data: {
+            content: pruneUpdate.content,
+            metaJson: pruneUpdate.metaJson,
+          },
         });
       }
       if (tx.testScenario?.deleteMany) {
