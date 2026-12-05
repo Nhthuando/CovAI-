@@ -95,6 +95,14 @@ it("safely normalizes empty or undefined snapshotId strings without throwing Inv
     const getCfgValid = projectEndpointRule("projects", "GET", "/p1/cfg", { snapshotId: "snap-123" });
     expect(getCfgValid.projectId).toBe("p1");
     expect(getCfgValid.snapshotId).toBe("snap-123");
+
+    const numericSnapshotRule = projectEndpointRule("projects", "POST", "/p1/coverage/parse", {
+        snapshotId: 17,
+        coverageReport: {},
+    });
+    expect(numericSnapshotRule.projectId).toBe("p1");
+    expect(numericSnapshotRule.snapshotId).toBeUndefined();
+    expect(numericSnapshotRule.capability).toBe("tests.run");
 });
 it("rejects cross-project snapshots before passing to a controller", async () => {
     const next = jest.fn();

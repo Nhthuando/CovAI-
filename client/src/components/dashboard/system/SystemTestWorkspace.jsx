@@ -40,6 +40,11 @@ import {
 } from "../../../lib/stagedScenarioOps.js";
 import { getJobDetailApi, getProjectJobsApi } from "../../../services/job.service.js";
 import { openFloatingJobQueue } from "../../../lib/floatingJobQueuePrefs.js";
+import {
+  SYSTEM_TEST_RUN_BUTTON_TITLE,
+  formatSystemTestRunButtonLabel,
+  extractPolledJobPayload,
+} from "./systemTestRunButton.js";
 import SystemSpecMatrixTable from "./SystemSpecMatrixTable.jsx";
 import SystemTestLiveRun from "./SystemTestLiveRun.jsx";
 import SystemReportEmbed from "./SystemReportEmbed.jsx";
@@ -474,14 +479,15 @@ export default function SystemTestWorkspace({
     const poll = async () => {
       try {
         const response = await getJobDetailApi(activeJobId);
-        if (!ignore && response?.job) {
-          const stageLog = (response.job.logs || [])
+        const polledJob = extractPolledJobPayload(response, activeJobId);
+        if (!ignore && polledJob) {
+          const stageLog = (polledJob.logs || [])
             .filter((log) => log.message?.startsWith("Assessment stage: "))
             .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
 
           applyJobUpdateRef.current?.({
-            ...response.job,
-            jobId: response.job.id,
+            ...polledJob,
+            jobId: polledJob.jobId || activeJobId,
             ...(stageLog
               ? {
                   stage: "Measuring system tests",
@@ -1210,9 +1216,9 @@ export default function SystemTestWorkspace({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" data-guide="sys-run" onClick={() => handleRunTests()} disabled={!projectAccess.can("tests.run") || runningTests || (!frameworksData && workspaceLoading)}>
+            <Button size="sm" data-guide="sys-run" title={SYSTEM_TEST_RUN_BUTTON_TITLE} onClick={() => handleRunTests()} disabled={!projectAccess.can("tests.run") || runningTests || (!frameworksData && workspaceLoading)}>
               {runningTests ? <Loader2 className="animate-spin" /> : <Play />}
-              {runningTests ? "Running…" : "Run tests"}
+              {formatSystemTestRunButtonLabel({ runningTests, progress: jobProgress?.progress })}
             </Button>
             {projectAccess.can("ai.use") && (
               <Button size="sm" variant="outline" onClick={openGenerator}>

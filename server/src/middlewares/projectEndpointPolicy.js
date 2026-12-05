@@ -21,9 +21,10 @@ const cleanId = (id) => {
     if (id === undefined || id === null) return undefined;
     if (typeof id === "object") {
         id = id.id || id.snapshotId || id.projectId || undefined;
-        if (!id) return undefined;
+        if (typeof id !== "string") return undefined;
     }
-    const str = String(id).trim();
+    if (typeof id !== "string") return undefined;
+    const str = id.trim();
     if (!str || str === "undefined" || str === "null" || str === "[object Object]") return undefined;
     return str;
 };
