@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useRef, useEffect } from "react";
 import { AnimatePresence } from "framer-motion";
 import Toast from "./Toast.jsx";
+import { appendToastToStack, removeToastFromStack } from "./toastStack.js";
 
 const ToastContext = createContext(null);
 
@@ -16,7 +17,7 @@ export function ToastProvider({ children }) {
       clearTimeout(timersRef.current[id]);
       delete timersRef.current[id];
     }
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToasts((prev) => removeToastFromStack(prev, id));
   }, []);
 
   const showToast = useCallback(
@@ -24,12 +25,7 @@ export function ToastProvider({ children }) {
       const id = ++toastIdCounter;
       const toast = { id, type, title, message, duration };
 
-      setToasts((prev) => {
-        // Keep max 5 toasts
-        const next = [...prev, toast];
-        if (next.length > 5) next.shift();
-        return next;
-      });
+      setToasts((prev) => appendToastToStack(prev, toast));
 
       if (duration > 0) {
         timersRef.current[id] = setTimeout(() => removeToast(id), duration);

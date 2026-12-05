@@ -1,8 +1,11 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useUnifiedDashboard } from "../../../hooks/useUnifiedDashboard.js";
 import { useRunAllSuites } from "../../../hooks/useRunAllSuites.js";
 import { useDashboardSocket } from "../../../hooks/useDashboardSocket.js";
+import { getProjectSnapshotsApi } from "../../../services/project.service.js";
+import { resolveEffectiveSnapshots } from "../../../services/unifiedDashboard/unifiedDashboard.adapter.js";
 import { buildWorkspaceUrl, buildTrustworthinessUrl } from "../../../services/unifiedDashboard/workspaceNavigation.js";
 
 import { ZoneErrorBoundary } from "./primitives/ZoneErrorBoundary.jsx";
@@ -34,13 +37,33 @@ export function UnifiedDashboard({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const requestedProjectId = projectId || project?.id || "";
+  const { data: snapshotsResponse } = useQuery({
+    queryKey: ["projectSnapshots", requestedProjectId],
+    queryFn: () => getProjectSnapshotsApi(requestedProjectId),
+    enabled: Boolean(requestedProjectId),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  });
+  const fetchedSnapshots = Array.isArray(snapshotsResponse?.data)
+    ? snapshotsResponse.data
+    : EMPTY_SNAPSHOTS;
+
+  const projectName = project?.name || "CovAI Project";
+  const projectBranch = project?.defaultBranch || "";
+  const snapshots = resolveEffectiveSnapshots(
+    fetchedSnapshots,
+    project?.snapshots || EMPTY_SNAPSHOTS,
+  );
 
   // Resolved effective snapshot ID derived directly from props without lagging state sync
   const effectiveSnapshotId =
     snapshotId ||
     project?.activeSnapshotId ||
     project?.latestSnapshotId ||
-    project?.snapshots?.[0]?.id ||
+    snapshots[0]?.id ||
     "";
 
   // Cross-filtering state (triggered from Zone 3 Pyramid or Pillar Failure Breakdowns)
@@ -48,10 +71,6 @@ export function UnifiedDashboard({
 
   // Slide-over inspector drawer state (triggered from Zone 4 Matrix/Actions or Zone 5 Recent Runs)
   const [inspectedItem, setInspectedItem] = useState(null);
-
-  const projectName = project?.name || "CovAI Project";
-  const projectBranch = project?.defaultBranch || "";
-  const snapshots = project?.snapshots || EMPTY_SNAPSHOTS;
 
   // 1. Fetch & Adapt Real Multi-Tier Data
   const { vm, isLoading, isFetching, isError, error, refetch, forceRefresh } = useUnifiedDashboard({
@@ -157,11 +176,16 @@ export function UnifiedDashboard({
     (newSnapshotId) => {
       if (!newSnapshotId) return;
       setActiveCrossFilter(null);
+      if (effectiveProjectId) {
+        queryClient.invalidateQueries({
+          queryKey: ["projectSnapshots", effectiveProjectId],
+        });
+      }
       const params = new URLSearchParams(location.search);
       params.set("snapshotId", newSnapshotId);
       navigate(`${location.pathname}?${params.toString()}`, { replace: true });
     },
-    [location, navigate]
+    [effectiveProjectId, location.pathname, location.search, navigate, queryClient]
   );
 
   // 4. Workspace Navigation Handler with deep-link focus
@@ -261,7 +285,9 @@ export function UnifiedDashboard({
             vm={vm}
             loading={isDashboardLoading}
             fallbackProject={project}
+            fallbackProjectId={requestedProjectId}
             fallbackSnapshotId={effectiveSnapshotId}
+            fallbackSnapshots={snapshots}
             projects={projects}
             onSelectProject={onSelectProject}
             onSelectSnapshot={handleSelectSnapshot}

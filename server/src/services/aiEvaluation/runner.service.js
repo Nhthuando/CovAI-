@@ -939,7 +939,6 @@ export async function processEvaluation(jobId, {
 }
 
 export async function processEvaluationPrepare(jobId, { db = prisma, provider } = {}) {
-    requireEnabled();
     const prepareStartedAt = new Date();
     const claim = await db.job.updateMany({ where: { id: jobId, type: 'AI_EVALUATION_PREPARE', status: 'QUEUED' }, data: { status: 'RUNNING', startedAt: prepareStartedAt } });
     if (!claim.count) return;
@@ -947,8 +946,10 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
         where: { id: jobId },
         select: { id: true, projectId: true, userId: true, payloadJson: true },
     });
-    const payload = JSON.parse(job.payloadJson);
+    let payload = {};
     try {
+        payload = JSON.parse(job?.payloadJson || '{}');
+        requireEnabled();
         let result;
         if (payload.sourceId) {
             const source = await db.aiEvaluationKnowledgeSource.findFirst({ where: { id: payload.sourceId, projectId: job.projectId, status: 'PROCESSING' } });
