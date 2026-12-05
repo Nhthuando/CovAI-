@@ -151,7 +151,6 @@ export function ProjectsPortfolioDashboard({
       projectId: runEvent.projectId,
       projectName: runEvent.projectName,
       inspectorType: "run",
-      projectName: runEvent.projectName,
       title: `${runEvent.projectName} • ${runEvent.type}`,
       pillar: runEvent.pillar,
       type: runEvent.type,
