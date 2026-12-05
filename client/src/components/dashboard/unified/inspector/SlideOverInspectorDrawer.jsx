@@ -23,6 +23,7 @@ import {
   fmtRelativeTime,
 } from "../../../../services/unifiedDashboard/format.js";
 import { getUnifiedTestRunInspection } from "../../../../services/coverage.service.js";
+import { resolveInspectorDisplayModel } from "./inspectorItemModel.js";
 import { useToast } from "../../ToastContext.jsx";
 
 export function SlideOverInspectorDrawer({
@@ -97,25 +98,8 @@ export function SlideOverInspectorDrawer({
     ? { ...item, ...fetchedRunDetails }
     : item;
 
-  // Normalize whether `item` is an Action Item, Matrix Module, or Recent Execution Run
-  const isRun =
-    effectiveItem.inspectorType === "run" ||
-    Boolean(effectiveItem.startedAt && effectiveItem.type);
-  const pillar = isRun
-    ? effectiveItem.type
-    : effectiveItem.pillar || effectiveItem.diagnostics?.suspectLayer || "unit";
-  const status = isRun
-    ? effectiveItem.status
-    : effectiveItem.status ||
-      (effectiveItem.priority === "CRITICAL" || effectiveItem.priority === "HIGH"
-        ? "fail"
-        : effectiveItem.priority === "MEDIUM"
-          ? "warn"
-          : "pass");
-
-  const title = isRun
-    ? `Execution Run ${String(effectiveItem.id || "").slice(0, 10)}`
-    : effectiveItem.title || effectiveItem.moduleName || "Diagnostic Inspector";
+  const { isRun, pillar, status, title } =
+    resolveInspectorDisplayModel(effectiveItem);
 
   const subtitle = isRun
     ? `Commit ${effectiveItem.commitSha || "HEAD"} • Executed ${fmtRelativeTime(effectiveItem.startedAt)}`

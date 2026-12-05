@@ -70,6 +70,7 @@ export const getUserById = async (userId, { authProvider = null } = {}) => {
 export const updateUserService = async (userId, updates = {}) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
+    select: { id: true },
   });
 
   if (!user) {
@@ -81,7 +82,7 @@ export const updateUserService = async (userId, updates = {}) => {
     allowedUpdates.name = updates.name;
   }
   if (updates.avatarUrl !== undefined) {
-    allowedUpdates.avatarUrl = updates.avatarUrl;
+    allowedUpdates.avatarUrl = updates.avatarUrl === "" ? null : updates.avatarUrl;
   }
   if (updates.jobTitle !== undefined) {
     allowedUpdates.jobTitle = updates.jobTitle;
@@ -93,6 +94,16 @@ export const updateUserService = async (userId, updates = {}) => {
   const updatedUser = await prisma.user.update({
     where: { id: userId },
     data: allowedUpdates,
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      avatarUrl: true,
+      jobTitle: true,
+      bio: true,
+      createdAt: true,
+      updatedAt: true,
+    },
   });
 
   return {

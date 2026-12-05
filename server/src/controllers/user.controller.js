@@ -7,6 +7,7 @@ export const me = async (req, res) => {
     const { id } = req.user;
     const authProvider = await resolveRequestAuthProvider(req);
     const user = await getUserById(id, { authProvider });
+    res.set("Cache-Control", "no-store");
     return res.status(200).json(user);
   } catch (error) {
     console.error("Update error:", error);
