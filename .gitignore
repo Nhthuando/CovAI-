@@ -21,6 +21,7 @@
 !docs/
 !server/
 !shared/
+!tests/
 !.github/
 !.agents/
 

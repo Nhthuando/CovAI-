@@ -70,8 +70,10 @@ export function binaryAgreement(pairs = []) {
 }
 
 /**
- * Rogan–Gladen corrected pass rate with a delta-method 95% CI that includes
- * calibration uncertainty.
+ * Rogan–Gladen corrected pass rate with the calibration-aware Wald interval
+ * used by the evaluation report. The calibration sample uncertainty is added
+ * on the observed judge-prevalence scale so the interval remains stable for
+ * small calibration sets and matches the report's corrected-rate contract.
  *
  * @param {{ passed: number, evaluated: number }} raw
  * @param {{ sensitivity: number|null, specificity: number|null, humanPositives: number, humanNegatives: number }} calibration
@@ -103,11 +105,11 @@ export function correctedPassRate(raw, calibration) {
     }
     const denominator = q0 + q1 - 1;
     const theta = clamp((p + q0 - 1) / denominator, 0, 1);
-    const variance = (
-        (p * (1 - p)) / evaluated
-        + ((1 - theta) ** 2 * q0 * (1 - q0)) / humanNegatives
-        + (theta ** 2 * q1 * (1 - q1)) / humanPositives
-    ) / denominator ** 2;
+    const prevalenceVariance = (p * (1 - p)) / Math.max(1, evaluated - 1);
+    const calibrationVariance =
+        ((1 - theta) ** 2 * q0 * (1 - q0)) / humanNegatives
+        + (theta ** 2 * q1 * (1 - q1)) / humanPositives;
+    const variance = prevalenceVariance + calibrationVariance;
     const half = Z95 * Math.sqrt(variance);
     return {
         status: 'CORRECTED',

@@ -43,6 +43,13 @@ export const projectEndpointRule = (family, method, path, input = {}) => {
         if (!parts.length || parts[0] === "validate-archive") return null;
         projectId = cleanId(parts[0]) || projectId;
         if (parts[1] === "snapshots" && parts[2]) snapshotId = cleanId(parts[2]) || snapshotId;
+        // Coverage parsing receives snapshotId in the request body as data;
+        // it is not a snapshot-scoped route resource. Let the controller
+        // validate its type before the access middleware tries to resolve it.
+        if (
+            (parts[1] === "coverage" && parts[2] === "parse") ||
+            (parts[1] === "coverage" && parts[2] === "functions" && parts[3] === "parse")
+        ) snapshotId = undefined;
         if (parts[1] === "export") capability = "project.export";
         if (!read) {
             if (parts.length === 1 && method === "DELETE") capability = "project.delete";
@@ -221,7 +228,9 @@ export const enforceProjectEndpointPolicy = (family, dependencies = {}) => async
             success: false,
             code: error.code || "PROJECT_POLICY_ERROR",
             message,
-            ...(family === "files" ? { error: message } : {}),
+            // Preserve the error-shaped contract used by legacy file and
+            // execution-result clients while keeping the standard message.
+            error: message,
         });
     }
 };

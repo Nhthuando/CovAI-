@@ -149,6 +149,7 @@ export function ProjectsPortfolioDashboard({
       runId: runEvent.runId || runEvent.id,
       snapshotId: runEvent.snapshotId,
       projectId: runEvent.projectId,
+      projectName: runEvent.projectName,
       inspectorType: "run",
       projectName: runEvent.projectName,
       title: `${runEvent.projectName} • ${runEvent.type}`,

@@ -1,8 +1,13 @@
 export const normalizeModel = model => String(model || '').trim().toLowerCase().replace(/^models\//, '');
+export const questionTitle = (text = '') => {
+  const line = String(text).split(/\r?\n/).find(part => part.trim()) || '';
+  const clean = line.replace(/\s+/g, ' ').trim();
+  return clean.length > 80 ? `${clean.slice(0, 79)}…` : clean;
+};
 export const freshCase = () => ({
   caseKey: `case-${crypto.randomUUID().slice(0, 8)}`,
   title: 'New question',
-  taskType: 'KNOWLEDGE_QA',
+  taskType: 'HAPPY_PATH',
   turns: [{ content: '' }],
   context: '',
   expectedBehavior: '',

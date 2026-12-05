@@ -96,14 +96,7 @@ function ProfileCalibration({ projectId, profileId, api, act, busy, navigateView
             </div>
             <div className="space-y-6 p-5">
               <BlindTranscript item={item} />
-              {item.expected != null && (
-                <figure className="space-y-2">
-                  <figcaption className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]"><FileText className="size-3.5" aria-hidden="true" />From your documents</figcaption>
-                  <blockquote className="whitespace-pre-wrap break-words border-l-2 border-[var(--color-border-strong)] pl-4 text-sm leading-relaxed text-[var(--color-text-secondary)]">
-                    {typeof item.expected === 'string' ? item.expected : JSON.stringify(item.expected, null, 2)}
-                  </blockquote>
-                </figure>
-              )}
+              {item.expected != null && <ExpectedAnswer expected={item.expected} />}
             </div>
             <div className="space-y-4 border-t border-[var(--color-border)] bg-[var(--color-surface-secondary)]/40 p-5">
               <div className="space-y-1">
@@ -131,6 +124,51 @@ function ProfileCalibration({ projectId, profileId, api, act, busy, navigateView
         {stats.data && <CalibrationStats stats={stats.data} />}
       </div>
     </div>
+  );
+}
+
+const humanKey = key => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/^./, char => char.toUpperCase());
+const shortValue = value => (typeof value === 'string' ? value : JSON.stringify(value));
+
+function ExpectedField({ label, children }) {
+  return (
+    <div className="space-y-1">
+      <dt className="text-xs font-medium text-[var(--color-text-secondary)]">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function ExpectedAnswer({ expected }) {
+  const data = typeof expected === 'string' ? { groundTruth: expected } : expected;
+  const facts = Array.isArray(data.expectedFacts) ? data.expectedFacts.filter(fact => typeof fact === 'string' && fact.trim()) : [];
+  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.trim().toLowerCase() === b.trim().toLowerCase();
+  const shownFacts = facts.filter(fact => !same(fact, data.groundTruth));
+  const showQuote = data.sourceQuote && !same(data.sourceQuote, data.groundTruth);
+  const known = ['groundTruth', 'rubric', 'threshold', 'expectedFacts', 'sourceQuote'];
+  const extra = Object.entries(data).filter(([key, value]) => !known.includes(key) && value != null && value !== '' && !(Array.isArray(value) && !value.length));
+  return (
+    <figure className="space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/40 p-4">
+      <figcaption className="flex items-center justify-between gap-3 text-xs text-[var(--color-text-muted)]">
+        <span className="flex items-center gap-2"><FileText className="size-3.5" aria-hidden="true" />What a good answer should contain</span>
+        {Number.isFinite(data.threshold) && <span>Pass mark <span className="font-mono tabular-nums text-[var(--color-text-secondary)]">{data.threshold}</span>/100</span>}
+      </figcaption>
+      <dl className="space-y-3">
+        {data.groundTruth && <ExpectedField label="Correct answer"><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--color-text)]">{shortValue(data.groundTruth)}</p></ExpectedField>}
+        {shownFacts.length > 0 && (
+          <ExpectedField label="Key facts">
+            <div className="flex flex-wrap gap-1.5">
+              {shownFacts.map(fact => <span key={fact} className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-xs text-[var(--color-text)]">{fact}</span>)}
+            </div>
+          </ExpectedField>
+        )}
+        {showQuote && <ExpectedField label="Quote from your documents"><blockquote className="whitespace-pre-wrap break-words border-l-2 border-[var(--color-border-strong)] pl-3 text-sm italic leading-relaxed text-[var(--color-text-secondary)]">{shortValue(data.sourceQuote)}</blockquote></ExpectedField>}
+        {data.rubric && <ExpectedField label="How it is graded"><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--color-text-muted)]">{shortValue(data.rubric)}</p></ExpectedField>}
+        {extra.map(([key, value]) => (
+          <ExpectedField key={key} label={humanKey(key)}><p className="break-words font-mono text-xs leading-relaxed text-[var(--color-text-secondary)]">{shortValue(value)}</p></ExpectedField>
+        ))}
+      </dl>
+    </figure>
   );
 }
 

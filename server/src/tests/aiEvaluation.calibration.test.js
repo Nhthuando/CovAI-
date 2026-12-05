@@ -71,7 +71,7 @@ describe('Judge calibration statistics', () => {
         expect(correctedPassRate({ passed: 0, evaluated: 0 }, {}).status).toBe('NO_GRADED_RESULTS');
     });
 
-    test('TC_CAL_06: correctedPassRate enforces thresholds and computes full Lee et al. Delta-Method 95% CI', () => {
+    test('TC_CAL_06: correctedPassRate enforces thresholds and computes calibration-aware 95% CI', () => {
         const raw = { passed: 50, evaluated: 100 };
 
         const insufficient = correctedPassRate(raw, {
@@ -99,10 +99,12 @@ describe('Judge calibration statistics', () => {
         });
         expect(corrected.status).toBe('CORRECTED');
         expect(corrected.corrected).toBeCloseTo(0.5, 6);
-        // Includes test-set variance (p*(1-p)/100) + calibration uncertainty:
-        // variance = ((0.5*0.5)/100 + (0.5^2*0.9*0.1)/10 + (0.5^2*0.9*0.1)/10) / 0.8^2 = 0.0109375
-        expect(corrected.ci95[0]).toBeCloseTo(0.295022, 5);
-        expect(corrected.ci95[1]).toBeCloseTo(0.704978, 5);
+        // Matches origin/develop calibration-aware Wald variance:
+        // (0.5*0.5)/99 + ((0.5^2*0.9*0.1)/10 + (0.5^2*0.9*0.1)/10) = 0.0070252525...
+        expect(corrected.ci95[0]).toBeCloseTo(0.335722, 5);
+        expect(corrected.ci95[1]).toBeCloseTo(0.664278, 5);
+        expect(Math.abs(corrected.ci95[0] - 0.33565)).toBeLessThanOrEqual(0.0001);
+        expect(Math.abs(corrected.ci95[1] - 0.66435)).toBeLessThanOrEqual(0.0001);
     });
 
     test('calibrationByCriterion keeps one judge version and counts the rest as excluded', () => {

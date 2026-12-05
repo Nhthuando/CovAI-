@@ -9,6 +9,7 @@ import { parseCoverageFunctionsForSnapshot } from "../services/coverageFunctionP
 import { GitHubCloneService } from "../services/githubClone.service.js";
 import { detectJest } from "../utils/jestDetector.js";
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
+import { toPortableSnapshotPath } from "../utils/snapshotWorkspace.js";
 import { createAiSuggestJob, createPlaywrightSystemCoverageJob } from "../services/job.service.js";
 import { detectAndSaveProject } from "../services/playwrightDetection.service.js";
 import { processAiSuggestJob } from "../services/aiSuggestJob.service.js";
@@ -200,6 +201,14 @@ class ProjectController {
           createdAt: p.createdAt,
           updatedAt: p.updatedAt,
           snapshotCount: p._count.snapshots,
+          snapshots: (p.snapshots || []).map((snapshot) => ({
+            id: snapshot.id,
+            versionNumber: snapshot.versionNumber,
+            label: snapshot.label,
+            commitSha: snapshot.commitSha,
+            contentHash: snapshot.contentHash,
+            createdAt: snapshot.createdAt,
+          })),
           latestSnapshotId: p.snapshots?.[0]?.id || null,
           activeSnapshotId: p.activeSnapshotId || p.snapshots?.[0]?.id || null,
         })),
@@ -692,10 +701,6 @@ class ProjectController {
         projectId,
         file,
         userId: req.user.id,
-      });
-
-      result._uploadPromise.catch((err) => {
-        console.error("[UploadZip] Background pipeline error:", err);
       });
 
       return res.status(201).json({
@@ -1377,6 +1382,7 @@ class ProjectController {
 
       const project = await prisma.project.findFirst({
         where: { id: projectId, ...membershipWhere(req.user.id) },
+        select: { id: true },
       });
 
       if (!project) {
@@ -1385,63 +1391,35 @@ class ProjectController {
           .json({ success: false, message: "Project not found" });
       }
 
-      const { localPath, commitSha } = await GitHubCloneService.cloneRepository(
-        req.user.id,
+      const { enqueueGitHubImportJob } = await import(
+        "../services/githubImport.service.js"
+      );
+      const job = await enqueueGitHubImportJob({
         projectId,
+        userId: req.user.id,
         owner,
         repo,
-      );
-
-      const duplicate = await prisma.projectSnapshot.findFirst({
-        where: { projectId, commitSha },
+        url: `https://github.com/${owner}/${repo}`,
+        useAuth: true,
+        isEmailSession: false,
+        shallow: false,
       });
 
-      if (duplicate) {
-        return res
-          .status(409)
-          .json({ success: false, message: "Duplicate snapshot" });
-      }
-
-      const resolvedRootDir = resolveProjectRoot(localPath) || localPath;
-      const detection = detectJest(resolvedRootDir);
-      const snapshot = await prisma.projectSnapshot.create({
+      return res.status(202).json({
+        success: true,
+        message: "Repository import queued",
+        jobId: job.id,
         data: {
-          projectId,
-          source: "GITHUB",
-          commitSha,
-          storagePath: localPath,
-          rootDir: resolvedRootDir,
-          hasJest: detection.hasJest,
-          jestConfigPath: detection.configPath,
-          jestCommand: detection.jestCommand,
-          testingFrameworksJson: JSON.stringify(detection.testingFrameworks),
-        },
-      });
-
-      // Update project with repoUrl & activate newly imported snapshot
-      const repoUrl = `https://github.com/${owner}/${repo}`;
-      await prisma.project
-        .update({
-          where: { id: projectId },
-          data: {
-            repoUrl,
-            activeSnapshotId: snapshot.id,
-            workspaceRevision: { increment: 1 },
+          job: {
+            id: job.id,
+            type: job.type,
+            projectId: job.projectId,
+            snapshotId: job.snapshotId,
+            status: job.status,
+            progress: job.progress,
+            createdAt: job.createdAt,
+            updatedAt: job.updatedAt,
           },
-        })
-        .catch((err) => console.error("Error updating project repoUrl:", err));
-      projectAccessModule.invalidateProjectAccessCache?.(projectId);
-
-      return res.status(201).json({
-        message: "Repository imported successfully",
-        snapshot: {
-          id: snapshot.id,
-          projectId: snapshot.projectId,
-          source: snapshot.source,
-          commitSha: snapshot.commitSha,
-          storagePath: snapshot.storagePath,
-          createdAt: snapshot.createdAt,
-          testingFrameworks: JSON.parse(snapshot.testingFrameworksJson),
         },
       });
     } catch (error) {

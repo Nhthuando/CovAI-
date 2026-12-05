@@ -68,6 +68,8 @@ jest.unstable_mockModule('../services/job.service.js', () => ({
     createSupertestCoverageJob: jest.fn(),
     createVitestCoverageJob: jest.fn(),
     createSystemTestAnalysisJob: mockCreateSystemTestAnalysisJob,
+    createUnitScanJob: jest.fn(),
+    createIntegrationScanJob: jest.fn(),
     addJobLog: jest.fn(),
     getJobById: jest.fn(),
     markJobRunning: jest.fn(),

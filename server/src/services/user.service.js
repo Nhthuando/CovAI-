@@ -82,7 +82,9 @@ export const updateUserService = async (userId, updates = {}) => {
     allowedUpdates.name = updates.name;
   }
   if (updates.avatarUrl !== undefined) {
-    allowedUpdates.avatarUrl = updates.avatarUrl === "" ? null : updates.avatarUrl;
+    // Persist an explicit removal as SQL NULL so profile hydration cannot
+    // distinguish it from a stale empty-string value.
+    allowedUpdates.avatarUrl = updates.avatarUrl?.trim() || null;
   }
   if (updates.jobTitle !== undefined) {
     allowedUpdates.jobTitle = updates.jobTitle;

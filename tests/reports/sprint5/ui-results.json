@@ -1,0 +1,1378 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Users\\thuan\\AppData\\Local\\Programs\\nodejs\\node.exe",
+      "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint5",
+      "--output",
+      "reports/ui-artifacts-s5"
+    ],
+    "configFile": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\playwright.config.mjs",
+    "rootDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/HuuThuan - Project/NCKH/CovAI/tests/reports/ui-artifacts-s5",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/HuuThuan - Project/NCKH/CovAI/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint5\\ui\\trustworthiness-ui.spec.mjs",
+      "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_TUI_01 navigates evaluation tabs with the keyboard",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 43132,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T14:59:53.940Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-971f40aa2315c7f12eeb",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 181,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_02 shows the notice after turning evaluation off",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 17090,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:01:10.184Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-f186d99779046905f924",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 195,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_03 recovers from a failed capabilities request",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12427,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:01:27.337Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-eb5172c360bbe61381f9",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 208,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_04 shows three checklist steps complete before the first run",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10923,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:01:39.799Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-868a48798a38a361aded",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 223,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_05 opens the latest completed run from Home",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11526,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:01:50.747Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-934f05011792d2950af6",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 232,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_06 opens external setup when code review found no chatbot",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11799,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:02:02.304Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-e80793a8f89f6b9580f5",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 243,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_07 shows an alert when the requested run does not exist",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15157,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:02:14.128Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-f1bf92f5a1285f7970a2",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 251,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_08 queues the preselected chatbot and approved test set",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 14548,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:02:29.314Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-5b2d3d63c2d9b9fbdd98",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 258,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_09 updates the answered count while the report stays open",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10363,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:02:43.895Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-f27bac5c5eeaf9d32e80",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 276,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_10 shows the selected run as Cancelled after stopping it",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12213,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:02:54.284Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-89a58bd97a2e5eeddbe5",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 303,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_11 explains why a critical safety failure overrides the score",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12700,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:03:06.537Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-c2c8cb912dd009b550e6",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 317,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_12 displays the score only at the 80 percent grading threshold",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13906,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:03:19.288Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-95daa3acf7ab101f80d3",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 336,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_13 counts only graded questions in Questions passed",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10798,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:03:33.238Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-9873a2b9b6f738b38b1a",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 359,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_14 shows the key facts pass rate",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12676,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:03:44.065Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-54b48367d2bad619ae5a",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 369,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_15 displays the regrading state after Grade again",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13556,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:03:56.770Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-301cf12a8ad38c73ca39",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 379,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_16 selects the newly queued rerun",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12771,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:04:10.361Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-c7e2c6973b5a1c2418ea",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 387,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_17 flags comparisons between different test-set versions",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13761,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:04:23.163Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-e7b6576d48df0ef9a526",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 404,
+          "column": 1
+        },
+        {
+          "title": "TC_TRV_01 shows Passed overall when only Key facts failed",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13166,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:04:36.959Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-48f049e63297a82cf1b2",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 428,
+          "column": 1
+        },
+        {
+          "title": "TC_TRV_02 filters question results by their grading verdict",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12808,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:04:50.153Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-6a1b29a8819b8ea3b6e8",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 436,
+          "column": 1
+        },
+        {
+          "title": "TC_TRV_03 opens the same trace by click, Enter, and Space",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15053,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:05:02.996Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-58c578cb426ef71eace1",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 453,
+          "column": 1
+        },
+        {
+          "title": "TC_TRV_04 shows the recorded grading error in Technical details",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12056,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:05:18.098Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-a5a45a3adc4c31343d1c",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 470,
+          "column": 1
+        },
+        {
+          "title": "TC_TRV_05 shows each stored conversation as a separate attempt",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12683,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:05:30.207Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-0778251279769eb4376a",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 482,
+          "column": 1
+        },
+        {
+          "title": "TC_TRV_06 displays the saved human review beneath its check",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13622,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:05:42.925Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-47c8dfdb9f58b7842b8d",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 509,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_18 shows pasted business text as Ready",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 22684,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:05:56.576Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-860904f70a8858771ba3",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 543,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_19 shows an uploaded TXT document as Ready",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 13991,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ })\nExpected: enabled\nError: strict mode violation: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ }) resolved to 2 elements:\n    1) <input type=\"file\" class=\"sr-only\" accept=\".pdf,.docx,.txt,.md,.json,.yaml,.yml\"/> aka getByRole('button', { name: 'Upload a document Choose a' })\n    2) <button type=\"button\" class=\"flex w-full cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface-secondary)]/40 px-6 py-8 text-center transition-colors duration-150 outline-none hover:border-[var(--color-primary)]/50 hover:bg-[var(--color-primary)]/5 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50\">…</button> aka getByRole('button', { name: 'Choose a file or drop it here', exact: true })\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ })\nExpected: enabled\nError: strict mode violation: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ }) resolved to 2 elements:\n    1) <input type=\"file\" class=\"sr-only\" accept=\".pdf,.docx,.txt,.md,.json,.yaml,.yml\"/> aka getByRole('button', { name: 'Upload a document Choose a' })\n    2) <button type=\"button\" class=\"flex w-full cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface-secondary)]/40 px-6 py-8 text-center transition-colors duration-150 outline-none hover:border-[var(--color-primary)]/50 hover:bg-[var(--color-primary)]/5 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50\">…</button> aka getByRole('button', { name: 'Choose a file or drop it here', exact: true })\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:92:25)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:564:9",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                      "column": 25,
+                      "line": 92
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 90 |\u001b[39m\n \u001b[90m 91 |\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 92 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 93 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 94 |\u001b[39m }\n \u001b[90m 95 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                        "column": 25,
+                        "line": 92
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ })\nExpected: enabled\nError: strict mode violation: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ }) resolved to 2 elements:\n    1) <input type=\"file\" class=\"sr-only\" accept=\".pdf,.docx,.txt,.md,.json,.yaml,.yml\"/> aka getByRole('button', { name: 'Upload a document Choose a' })\n    2) <button type=\"button\" class=\"flex w-full cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface-secondary)]/40 px-6 py-8 text-center transition-colors duration-150 outline-none hover:border-[var(--color-primary)]/50 hover:bg-[var(--color-primary)]/5 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50\">…</button> aka getByRole('button', { name: 'Choose a file or drop it here', exact: true })\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ })\u001b[22m\n\n\n  90 |\n  91 | async function click(locator) {\n> 92 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  93 |   await locator.click();\n  94 | }\n  95 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:92:25)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:564:9"
+                    },
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                        "column": 24,
+                        "line": 563
+                      },
+                      "message": "Error: page.waitForEvent: Test ended.\n=========================== logs ===========================\nwaiting for event \"filechooser\"\n============================================================\n\n  561 |   const documents = await addDocument(page, \"Upload file\");\n  562 |   const form = documents.locator(\"form\");\n> 563 |   const chooser = page.waitForEvent(\"filechooser\", timeout);\n      |                        ^\n  564 |   await click(form.getByRole(\"button\", { name: /Choose a file/ }));\n  565 |   await (await chooser).setFiles({ name: \"refund-policy.txt\", mimeType: \"text/plain\", buffer: Buffer.from(content) });\n  566 |   await click(button(form, \"Upload\"));\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:563:24"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4tpmvu0hh4kc7kazpnuxus: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:06:19.288Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-155fe-oaded-TXT-document-as-Ready\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-155fe-oaded-TXT-document-as-Ready\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-155fe-oaded-TXT-document-as-Ready\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-155fe-oaded-TXT-document-as-Ready\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                    "column": 25,
+                    "line": 92
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-7c7229fcdedc6cf5dd28",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 560,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_20 shows a dropped unsupported CSV document as Failed",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 18606,
+                  "error": {
+                    "message": "Error: locator.dispatchEvent: Error: strict mode violation: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ }) resolved to 2 elements:\n    1) <input type=\"file\" class=\"sr-only\" accept=\".pdf,.docx,.txt,.md,.json,.yaml,.yml\"/> aka getByRole('button', { name: 'Upload a document Choose a' })\n    2) <button type=\"button\" class=\"flex w-full cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface-secondary)]/40 px-6 py-8 text-center transition-colors duration-150 outline-none hover:border-[var(--color-primary)]/50 hover:bg-[var(--color-primary)]/5 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50\">…</button> aka getByRole('button', { name: 'Choose a file or drop it here', exact: true })\n\nCall log:\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ })\u001b[22m\n",
+                    "stack": "Error: locator.dispatchEvent: Error: strict mode violation: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ }) resolved to 2 elements:\n    1) <input type=\"file\" class=\"sr-only\" accept=\".pdf,.docx,.txt,.md,.json,.yaml,.yml\"/> aka getByRole('button', { name: 'Upload a document Choose a' })\n    2) <button type=\"button\" class=\"flex w-full cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface-secondary)]/40 px-6 py-8 text-center transition-colors duration-150 outline-none hover:border-[var(--color-primary)]/50 hover:bg-[var(--color-primary)]/5 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50\">…</button> aka getByRole('button', { name: 'Choose a file or drop it here', exact: true })\n\nCall log:\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ })\u001b[22m\n\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:579:61",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                      "column": 61,
+                      "line": 579
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 577 |\u001b[39m     \u001b[36mreturn\u001b[39m data\u001b[33m;\u001b[39m\n \u001b[90m 578 |\u001b[39m   })\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 579 |\u001b[39m   \u001b[36mawait\u001b[39m form\u001b[33m.\u001b[39mgetByRole(\u001b[32m\"button\"\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[35m/Choose a file/\u001b[39m })\u001b[33m.\u001b[39mdispatchEvent(\u001b[32m\"drop\"\u001b[39m\u001b[33m,\u001b[39m { dataTransfer\u001b[33m:\u001b[39m transfer })\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                             \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 580 |\u001b[39m   \u001b[36mawait\u001b[39m transfer\u001b[33m.\u001b[39mdispose()\u001b[33m;\u001b[39m\n \u001b[90m 581 |\u001b[39m   \u001b[36mawait\u001b[39m click(button(form\u001b[33m,\u001b[39m \u001b[32m\"Upload\"\u001b[39m))\u001b[33m;\u001b[39m\n \u001b[90m 582 |\u001b[39m   \u001b[36mconst\u001b[39m status \u001b[33m=\u001b[39m documentRow(documents\u001b[33m,\u001b[39m \u001b[32m\"refund-policy.csv\"\u001b[39m)\u001b[33m.\u001b[39mgetByText(\u001b[32m\"Failed\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m;\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                        "column": 61,
+                        "line": 579
+                      },
+                      "message": "Error: locator.dispatchEvent: Error: strict mode violation: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ }) resolved to 2 elements:\n    1) <input type=\"file\" class=\"sr-only\" accept=\".pdf,.docx,.txt,.md,.json,.yaml,.yml\"/> aka getByRole('button', { name: 'Upload a document Choose a' })\n    2) <button type=\"button\" class=\"flex w-full cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface-secondary)]/40 px-6 py-8 text-center transition-colors duration-150 outline-none hover:border-[var(--color-primary)]/50 hover:bg-[var(--color-primary)]/5 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50\">…</button> aka getByRole('button', { name: 'Choose a file or drop it here', exact: true })\n\nCall log:\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ })\u001b[22m\n\n\n  577 |     return data;\n  578 |   });\n> 579 |   await form.getByRole(\"button\", { name: /Choose a file/ }).dispatchEvent(\"drop\", { dataTransfer: transfer });\n      |                                                             ^\n  580 |   await transfer.dispose();\n  581 |   await click(button(form, \"Upload\"));\n  582 |   const status = documentRow(documents, \"refund-policy.csv\").getByText(\"Failed\", { exact: true });\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:579:61"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4tydtj0hhrkc7k8hac66an: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:06:42.192Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-6b3ea-rted-CSV-document-as-Failed\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-6b3ea-rted-CSV-document-as-Failed\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-6b3ea-rted-CSV-document-as-Failed\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-6b3ea-rted-CSV-document-as-Failed\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                    "column": 61,
+                    "line": 579
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-a720c237d78574ff9faa",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 571,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_22 removes a ready document from Business documents",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 27450,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:07:40.276Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-6ef4af37a784fb386dfb",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 586,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_23 shows a test set as Approved after confirming approval",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 32483,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Approve', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Approve', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Approve', exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Approve', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Approve', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Approve', exact: true })\u001b[22m\n\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:92:25)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:629:9",
+                    "location": {
+                      "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                      "column": 25,
+                      "line": 92
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 90 |\u001b[39m\n \u001b[90m 91 |\u001b[39m \u001b[36masync\u001b[39m \u001b[36mfunction\u001b[39m click(locator) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 92 |\u001b[39m   \u001b[36mawait\u001b[39m expect(locator)\u001b[33m.\u001b[39mtoBeEnabled(timeout)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 93 |\u001b[39m   \u001b[36mawait\u001b[39m locator\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 94 |\u001b[39m }\n \u001b[90m 95 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                        "column": 25,
+                        "line": 92
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeEnabled\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Approve', exact: true })\nExpected: enabled\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeEnabled\" locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Approve', exact: true }) with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-guide=\"eval-workspace\"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Approve', exact: true })\u001b[22m\n\n\n  90 |\n  91 | async function click(locator) {\n> 92 |   await expect(locator).toBeEnabled(timeout);\n     |                         ^\n  93 |   await locator.click();\n  94 | }\n  95 |\n    at click (D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:92:25)\n    at D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs:629:9"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4tzn3z0hidkc7kfwemyxo6: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:08:39.817Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-264f9-d-after-confirming-approval\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-264f9-d-after-confirming-approval\\error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-264f9-d-after-confirming-approval\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\reports\\ui-artifacts-s5\\sprint5-ui-trustworthiness-264f9-d-after-confirming-approval\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "D:\\HuuThuan - Project\\NCKH\\CovAI\\tests\\sprint5\\ui\\trustworthiness-ui.spec.mjs",
+                    "column": 25,
+                    "line": 92
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-def08dbccb0c8211b303",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 597,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_24 shows the first-evaluation prompt with no runs",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 24082,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:09:21.002Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-b1cf32848bfb3de4607d",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 634,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_25 suggests the selected run ID in both export filenames",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 26066,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:10:15.246Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-f1191ac3374f94b9bb83",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 640,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_26 keeps only the four most recently selected runs",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 21489,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:10:41.415Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-eed495fadbb8b66d84c3",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 656,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_27 flags an unverified source quote in the trace",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 18618,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:11:02.975Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-5012b517df305c91993f",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 676,
+          "column": 1
+        },
+        {
+          "title": "TC_TUI_28 shows the permission error when a viewer saves a review",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 23032,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "text": "Could not clean up QA project cmx4u1sns0hj0kc7k3ws0s656: Timeout of 5000ms exceeded\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-01T15:11:21.630Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "3be4f75da78f64f9adad-5bc39b87c736b52204b3",
+          "file": "sprint5/ui/trustworthiness-ui.spec.mjs",
+          "line": 686,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-01T14:59:51.600Z",
+    "duration": 719281.4199999999,
+    "expected": 30,
+    "skipped": 0,
+    "unexpected": 3,
+    "flaky": 0
+  }
+}

@@ -89,24 +89,55 @@ function formatTimeAgo(dateStr) {
   return new Date(ts).toLocaleDateString();
 }
 
+export function formatDurationMs(ms, { roundSeconds = false } = {}) {
+  const secs = Math.max(0, ms / 1000);
+  if (secs < 60) {
+    return roundSeconds ? `${Math.round(secs)}s` : `${secs.toFixed(1)}s`;
+  }
+  const mins = Math.floor(secs / 60);
+  const remSecs = Math.round(secs % 60);
+  if (mins < 60) return `${mins}m ${remSecs}s`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return `${hrs}h ${remMins}m`;
+}
+
 function formatDuration(job) {
   if (typeof job?.computeTimeMs === "number" && job.computeTimeMs > 0) {
-    const secs = job.computeTimeMs / 1000;
-    return secs < 60 ? `${secs.toFixed(1)}s` : `${Math.floor(secs / 60)}m ${Math.round(secs % 60)}s`;
+    return formatDurationMs(job.computeTimeMs);
   }
   const start = job?.startedAt ? new Date(job.startedAt).getTime() : null;
   const endRaw = job?.finishedAt || job?.completedAt;
   const end = endRaw ? new Date(endRaw).getTime() : ACTIVE_STATUSES.has(job?.status) ? Date.now() : null;
   if (!start || !end || Number.isNaN(start) || Number.isNaN(end)) return "—";
-  const secs = Math.max(0, (end - start) / 1000);
-  return secs < 60 ? `${secs.toFixed(1)}s` : `${Math.floor(secs / 60)}m ${Math.round(secs % 60)}s`;
+  return formatDurationMs(end - start);
 }
 
 function formatEta(job) {
-  if (!ACTIVE_STATUSES.has(job?.status) || !job?.estimatedFinishAt) return null;
-  const eta = new Date(job.estimatedFinishAt);
-  if (Number.isNaN(eta.getTime())) return null;
-  return `ETA ${eta.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  if (!ACTIVE_STATUSES.has(job?.status)) return null;
+  const etaDate = job?.estimatedFinishAt ? new Date(job.estimatedFinishAt) : null;
+  const hasValidEtaDate = Boolean(etaDate && !Number.isNaN(etaDate.getTime()));
+
+  let remainingMs = null;
+  if (typeof job?.estimatedRemainingMs === "number" && Number.isFinite(job.estimatedRemainingMs)) {
+    remainingMs = Math.max(0, job.estimatedRemainingMs);
+  } else if (hasValidEtaDate) {
+    remainingMs = Math.max(0, etaDate.getTime() - Date.now());
+  } else if (typeof job?.estimatedDurationMs === "number" && Number.isFinite(job.estimatedDurationMs)) {
+    remainingMs = Math.max(0, job.estimatedDurationMs);
+  }
+
+  const remainingLabel = remainingMs !== null
+    ? remainingMs < 1000
+      ? "Finishing..."
+      : `~${formatDurationMs(remainingMs, { roundSeconds: true })} left`
+    : null;
+  const clockLabel = hasValidEtaDate
+    ? `ETA ${etaDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+    : null;
+
+  if (remainingLabel && clockLabel) return `${remainingLabel} (${clockLabel})`;
+  return remainingLabel || clockLabel;
 }
 
 /**
@@ -205,7 +236,7 @@ export default function JobTaskList({
     let paused = 0;
 
     for (const job of jobs) {
-      const meta = getJobTypeMeta(job.type);
+      const meta = getJobTypeMeta(job.type, job);
       if (domainCounts[meta.domain] !== undefined) {
         domainCounts[meta.domain] += 1;
       }
@@ -222,7 +253,7 @@ export default function JobTaskList({
   const filteredJobs = useMemo(() => {
     const needle = searchQuery.trim().toLowerCase();
     return jobs.filter((job) => {
-      const meta = getJobTypeMeta(job.type);
+      const meta = getJobTypeMeta(job.type, job);
       if (domainFilter !== "all" && meta.domain !== domainFilter) return false;
       if (statusFilter === "ACTIVE" && !VISIBLE_ACTIVE_STATUSES.has(job.status)) return false;
       if (statusFilter === "COMPLETED" && job.status !== "SUCCESS") return false;
@@ -358,7 +389,7 @@ export default function JobTaskList({
       </div>
     ) : (
       filteredJobs.map((job) => {
-        const meta = getJobTypeMeta(job.type);
+        const meta = getJobTypeMeta(job.type, job);
         const domainBadge = JOB_DOMAIN_BADGES[meta.domain] || JOB_DOMAIN_BADGES.import;
         const statusCfg = STATUS_BADGE[job.status] || STATUS_BADGE.QUEUED;
         const StatusIcon = statusCfg.icon;

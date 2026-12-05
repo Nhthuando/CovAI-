@@ -8,6 +8,7 @@ import {
   createExtractorFromFile,
 } from "node-unrar-js";
 import { isDisallowedSecretFile } from "../middlewares/upload.middleware.js";
+import { resolveServerStoragePath } from "../utils/snapshotWorkspace.js";
 
 const assertStringField = (value, fieldName) => {
   if (!value || typeof value !== "string" || value.trim().length === 0) {
@@ -54,7 +55,7 @@ export const extractZipSnapshot = async (
   assertStringField(snapshotId, "snapshotId");
   assertStringField(storagePath, "storagePath");
 
-  const outputDir = path.resolve(`uploads/snapshots/${snapshotId}`);
+  const outputDir = resolveServerStoragePath("uploads", "snapshots", snapshotId);
   let dirCreatedByUs = false;
 
   try {

@@ -69,6 +69,7 @@ export async function getCoverageFiles(
     page = 1,
     limit = 200,
     type = null,
+    skipAutoScan = false,
   } = {},
 ) {
   const params = new URLSearchParams({
@@ -79,6 +80,9 @@ export async function getCoverageFiles(
   });
   if (type) {
     params.append("type", type);
+  }
+  if (skipAutoScan) {
+    params.append("skipAutoScan", "true");
   }
 
   const res = await editorAwareFetch(
@@ -857,6 +861,28 @@ export async function aiFixUnitTestCaseApi(snapshotId, payload = {}) {
       method: "POST",
       headers: getAuthHeaders(),
       body: JSON.stringify(payload),
+    },
+  );
+  return handleResponse(res);
+}
+
+export async function scanUnitFunctionsApi(snapshotId) {
+  const res = await editorAwareFetch(
+    `${BASE_URL}/coverage/${snapshotId}/unit/scan`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+    },
+  );
+  return handleResponse(res);
+}
+
+export async function scanIntegrationApisApi(snapshotId) {
+  const res = await editorAwareFetch(
+    `${BASE_URL}/coverage/${snapshotId}/integration/scan`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
     },
   );
   return handleResponse(res);

@@ -42,6 +42,7 @@ import path from "path";
 import { createHash, randomUUID } from "crypto";
 import { ServiceError } from "../utils/serviceError.js";
 import fs from "fs";
+import { fileURLToPath } from "url";
 import {
   validateNodeProject,
   validateArchiveContainsPackageJson,
@@ -51,8 +52,11 @@ import { resolveProjectRoot } from "../utils/projectRootResolver.js";
 import {
   snapshotWorkspaceRoot,
   resolveSnapshotFile,
+  resolveServerStoragePath,
+  toPortableSnapshotPath,
 } from "../utils/snapshotWorkspace.js";
 import { cleanupProjectStorageAsync } from "./projectStorageCleanup.service.js";
+import { addJobToQueue } from "./queue.service.js";
 import {
   LIFECYCLE_MANAGE_CAPABILITY,
   validateLifecycleTransition,
@@ -356,9 +360,14 @@ export const listProjects = async (userId) => {
       updatedAt: true,
       snapshots: {
         orderBy: { createdAt: "desc" },
-        take: 1,
+        take: 25,
         select: {
           id: true,
+          versionNumber: true,
+          label: true,
+          commitSha: true,
+          contentHash: true,
+          createdAt: true,
           coverageSummaries: { select: { id: true } },
           _count: {
             select: {
@@ -505,124 +514,25 @@ export const uploadProjectZip = async ({ projectId, file, userId }) => {
     storagePath,
   });
 
-  const uploadAndProcess = async () => {
-    const { markJobRunning, updateJobProgress, markJobSuccess, markJobFailed } =
-      await import("./job.service.js");
-    const { extractZipSnapshot } = await import("./zipExtraction.service.js");
+  const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  const uploadTempPath = path.join(serverRoot, ".covai-temp", `${job.id}.zip`);
+  fs.mkdirSync(path.dirname(uploadTempPath), { recursive: true });
+  if (filePath && fs.existsSync(filePath)) fs.copyFileSync(filePath, uploadTempPath);
+  else fs.writeFileSync(uploadTempPath, file.buffer);
+  if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath);
 
-    try {
-      await markJobRunning(job.id);
-      const blob = getBucket().file(storagePath);
-      const uploadPromise = new Promise((resolve, reject) => {
-        const blobStream = blob.createWriteStream({
-          metadata: { contentType: file.mimetype },
-          resumable: false,
-        });
-        blobStream.on("error", reject);
-        blobStream.on("finish", resolve);
-
-        if (filePath && fs.existsSync(filePath)) {
-          fs.createReadStream(filePath).pipe(blobStream);
-        } else {
-          blobStream.end(file.buffer);
-        }
-      }).then(() => updateJobProgress(job.id, 50).catch(() => {}));
-
-      const extractPromise = extractZipSnapshot(
-        snapshot.id,
-        storagePath,
-        fileSource,
-      ).then((path) => {
-        updateJobProgress(job.id, 90).catch(() => {});
-        return path;
-      });
-
-      const [_, sourcePath] = await Promise.all([
-        uploadPromise,
-        extractPromise,
-      ]);
-
-      // Clean up temporary disk upload file after extraction & Firebase upload
-      if (filePath && fs.existsSync(filePath)) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch (_) {}
-      }
-
-      if (!sourcePath || typeof sourcePath !== "string") {
-        throw new Error("Extracted source path is invalid");
-      }
-
-      const resolvedRootDir = resolveProjectRoot(sourcePath);
-      const validation = await validateNodeProject(resolvedRootDir, {
-        autoCreate: true,
-      });
-
-      await prisma.projectSnapshot.update({
-        where: { id: snapshot.id },
-        data: { rootDir: validation.rootDir },
-      });
-
-      const { detectJest } = await import("../utils/jestDetector.js");
-      const detection = detectJest(validation.rootDir);
-
-      await prisma.projectSnapshot.update({
-        where: { id: snapshot.id },
-        data: {
-          hasJest: detection.hasJest,
-          jestConfigPath: detection.configPath,
-          testingFrameworksJson: detection.testingFrameworks
-            ? JSON.stringify(detection.testingFrameworks)
-            : null,
-          jestCommand: detection.jestCommand,
-        },
-      });
-
-      await prisma.project.update({
-        where: { id: projectId },
-        data: {
-          activeSnapshotId: snapshot.id,
-          hasJest: detection.hasJest,
-          jestConfigPath: detection.configPath,
-          jestCommand: detection.jestCommand,
-        },
-      });
-      invalidateProjectTreeMetaCache(projectId);
-
-      try {
-        const { ensureProjectCasBaseline } = await import("./snapshotCas.service.js");
-        await ensureProjectCasBaseline({
-          projectId,
-          snapshotId: snapshot.id,
-          userId: userId || null,
-          rootDir: validation.rootDir,
-        });
-      } catch (casErr) {
-        console.warn("[UploadProjectZip] Initial CAS baseline warning:", casErr?.message || casErr);
-      }
-
-      await updateJobProgress(job.id, 100).catch(() => {});
-      await markJobSuccess(job.id, { rootDir: validation.rootDir });
-      console.log(
-        `[Job ${job.id}] Pipeline upload & ingest completed: ${validation.rootDir}`,
-      );
-    } catch (uploadErr) {
-      if (filePath && fs.existsSync(filePath)) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch (_) {}
-      }
-      console.error(
-        `[UploadProjectZip] Firebase upload or ingest failed for Job ${job.id}:`,
-        uploadErr,
-      );
-      const { markJobFailed } = await import("./job.service.js");
-      try {
-        await markJobFailed(job.id, uploadErr);
-      } catch (_) {}
-      throw uploadErr;
-    }
-  };
+  await prisma.job.update({
+    where: { id: job.id },
+    data: { payloadJson: JSON.stringify({ snapshotId: snapshot.id, checksum, storagePath, uploadTempPath, mimeType: file.mimetype }) },
+  });
+  try {
+    await addJobToQueue("INGEST", job.id, { uploadTempPath, mimeType: file.mimetype, storagePath });
+  } catch (error) {
+    await fs.promises.rm(uploadTempPath, { force: true }).catch((cleanupError) => {
+      console.error(`[UploadProjectZip] Temp archive cleanup failed for ${job.id}:`, cleanupError);
+    });
+    throw error;
+  }
 
   return {
     snapshot,
@@ -633,7 +543,6 @@ export const uploadProjectZip = async ({ projectId, file, userId }) => {
       size: file.size,
       storagePath,
     },
-    _uploadPromise: uploadAndProcess(),
   };
 };
 
@@ -918,7 +827,7 @@ export const rebaseSnapshotConfigPath = (value, originalRoot, targetRoot) => {
       422,
     );
   }
-  return path.join(targetRoot, relative);
+  return toPortableSnapshotPath(path.join(targetRoot, relative));
 };
 
 export const createProjectCheckpoint = async ({
@@ -1019,8 +928,9 @@ export const createProjectCheckpoint = async ({
   const snapshotLabel = label?.trim() || `#${newVersionNumber} Snapshot`;
 
   const newSnapshotId = `snap_${Date.now()}_${randomUUID().slice(0, 8)}`;
-  const baseStorage = path.resolve(
-    "storage/projects",
+  const baseStorage = resolveServerStoragePath(
+    "storage",
+    "projects",
     projectId,
     "snapshots",
     newSnapshotId,
@@ -1088,8 +998,8 @@ export const createProjectCheckpoint = async ({
           versionNumber: newVersionNumber,
           label: snapshotLabel,
           commitSha: null,
-          storagePath: baseStorage,
-          rootDir: checkpointAnalysisRoot,
+          storagePath: toPortableSnapshotPath(baseStorage),
+          rootDir: toPortableSnapshotPath(checkpointAnalysisRoot),
           hasJest: detection.hasJest,
           jestConfigPath: detection.configPath,
           jestCommand: detection.jestCommand,
@@ -1246,8 +1156,9 @@ export const restoreProjectCheckpoint = async ({
   // Stage the target before changing the working tree, including when restoring
   // the active snapshot itself.
   const restoreCheckpointId = `snap_${Date.now()}_${randomUUID().slice(0, 8)}`;
-  const restoreStorage = path.resolve(
-    "storage/projects",
+  const restoreStorage = resolveServerStoragePath(
+    "storage",
+    "projects",
     projectId,
     "snapshots",
     restoreCheckpointId,
@@ -1343,8 +1254,8 @@ export const restoreProjectCheckpoint = async ({
           restoredFromSnapshotId: targetSnapshot.id,
           authorId: userId,
           commitSha: null,
-          storagePath: restoreStorage,
-          rootDir: path.join(restoreStorage, targetAnalysisRelative),
+          storagePath: toPortableSnapshotPath(restoreStorage),
+          rootDir: toPortableSnapshotPath(path.join(restoreStorage, targetAnalysisRelative)),
           hasJest: targetSnapshot.hasJest,
           jestConfigPath: rebaseSnapshotConfigPath(
             targetSnapshot.jestConfigPath,

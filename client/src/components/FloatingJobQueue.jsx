@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import {
   ListOrdered,
@@ -11,6 +11,8 @@ import {
   FLOATING_QUEUE_OPEN_EVENT,
   FLOATING_QUEUE_VISIBILITY_EVENT,
   clampFloatingPos,
+  getDefaultFloatingPos,
+  hasSavedFloatingJobQueuePos,
   isFloatingJobQueueVisible,
   loadFloatingJobQueuePos,
   saveFloatingJobQueuePos,
@@ -21,7 +23,7 @@ import {
   getUserJobsApi,
 } from "../services/job.service.js";
 import { useToast } from "./dashboard/ToastContext.jsx";
-import JobTaskList from "./common/JobTaskList.jsx";
+import JobTaskList, { formatDurationMs } from "./common/JobTaskList.jsx";
 
 // Paused jobs still count as active work in the pill badge
 const ACTIVE_STATUSES = new Set(["QUEUED", "RUNNING", "PAUSED"]);
@@ -50,6 +52,7 @@ export default function FloatingJobQueue() {
   const [domainFilter, setDomainFilter] = useState("all");
 
   const buttonRef = useRef(null);
+  const hasCustomPosRef = useRef(hasSavedFloatingJobQueuePos());
   const dragStateRef = useRef({
     active: false,
     moved: false,
@@ -111,11 +114,17 @@ export default function FloatingJobQueue() {
     return () => clearTimeout(id);
   }, [location.pathname, location.search]);
 
-  // Keep button clamped inside viewport when window resizes
+  // Keep button clamped inside viewport (or bottom-centered if not dragged yet) when window resizes
   useEffect(() => {
     const handleResize = () => {
       const rect = buttonRef.current?.getBoundingClientRect();
-      setPosition((prev) => clampFloatingPos(prev, rect?.width || 196, rect?.height || 42));
+      const w = rect?.width || 180;
+      const h = rect?.height || 38;
+      if (!hasCustomPosRef.current) {
+        setPosition(getDefaultFloatingPos(w, h));
+      } else {
+        setPosition((prev) => clampFloatingPos(prev, w, h));
+      }
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
@@ -157,6 +166,33 @@ export default function FloatingJobQueue() {
     () => jobs.filter((job) => ACTIVE_STATUSES.has(job.status)).length,
     [jobs],
   );
+
+  const primaryEtaLabel = useMemo(() => {
+    const primary =
+      jobs.find((job) => job.status === "RUNNING") ||
+      jobs.find((job) => ACTIVE_STATUSES.has(job.status));
+    if (!primary) return null;
+    let remainingMs = null;
+    if (typeof primary.estimatedRemainingMs === "number" && Number.isFinite(primary.estimatedRemainingMs)) {
+      remainingMs = Math.max(0, primary.estimatedRemainingMs);
+    } else if (primary.estimatedFinishAt) {
+      const ts = new Date(primary.estimatedFinishAt).getTime();
+      if (!Number.isNaN(ts)) remainingMs = Math.max(0, ts - Date.now());
+    }
+    if (remainingMs === null) return null;
+    return remainingMs < 1000 ? "~1s" : `~${formatDurationMs(remainingMs, { roundSeconds: true })}`;
+  }, [jobs]);
+
+  // Keep default bottom-center alignment accurate across label/badge width changes until user drags it
+  useLayoutEffect(() => {
+    if (hasCustomPosRef.current || hiddenRoute || !visible || !buttonRef.current) return;
+    const rect = buttonRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const centered = getDefaultFloatingPos(rect.width, rect.height);
+    setPosition((prev) =>
+      prev.x === centered.x && prev.y === centered.y ? prev : centered,
+    );
+  }, [hiddenRoute, visible, activeCount, jobs.length, primaryEtaLabel]);
 
   useEffect(() => {
     if (hiddenRoute || (!visible && !isOpen)) return undefined;
@@ -216,6 +252,7 @@ export default function FloatingJobQueue() {
       setIsDragging(false);
 
       if (state.moved) {
+        hasCustomPosRef.current = true;
         setPosition((latest) => {
           saveFloatingJobQueuePos(latest);
           return latest;
@@ -289,6 +326,15 @@ export default function FloatingJobQueue() {
           >
             {activeCount > 0 ? activeCount : jobs.length}
           </span>
+
+          {activeCount > 0 && primaryEtaLabel && (
+            <span
+              className="text-[11px] font-mono tabular-nums text-[var(--color-text-muted)] whitespace-nowrap"
+              title="Estimated time remaining for current job"
+            >
+              {primaryEtaLabel}
+            </span>
+          )}
 
           <button
             type="button"

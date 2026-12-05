@@ -10,7 +10,6 @@ import {
   Settings,
   Users,
   SlidersHorizontal,
-  Webhook,
 } from "lucide-react";
 import { useAuth } from "../../../hooks/useAuth";
 import { useNavigate } from "react-router-dom";
@@ -83,7 +82,6 @@ export default function SettingsSidebar({
                   icon: SlidersHorizontal,
                 },
                 { id: "members", label: "Members & access", icon: Users },
-                { id: "webhook", label: "GitHub Webhook", icon: Webhook },
               ]
             : []),
         ].map((option) => {
@@ -179,10 +177,6 @@ export default function SettingsSidebar({
           <button type="button" onClick={() => onSelectSetting("members")} className={`flex items-center gap-3 p-2.5 rounded-[var(--radius-md)] text-xs transition-colors cursor-pointer text-left w-full border ${activeSetting === "members" ? "bg-[var(--color-primary)]/10 text-[var(--color-text)] border-[var(--color-primary)]/30 font-semibold" : "border-transparent text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)] hover:text-[var(--color-text)]"}`}>
             <div className={`w-7 h-7 rounded-[var(--radius-md)] flex items-center justify-center shrink-0 ${activeSetting === "members" ? "bg-[var(--color-primary)]/20 text-[var(--color-primary)]" : "bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)]"}`}><Users size={15} /></div>
             <div><div className="text-xs font-semibold">Members &amp; access</div><div className="text-[11px] text-[var(--color-text-muted)] mt-0.5 font-normal">Invitations, roles &amp; access</div></div>
-          </button>
-          <button type="button" onClick={() => onSelectSetting("webhook")} className={`flex items-center gap-3 p-2.5 rounded-[var(--radius-md)] text-xs transition-colors cursor-pointer text-left w-full border mt-1 ${activeSetting === "webhook" ? "bg-[var(--color-primary)]/10 text-[var(--color-text)] border-[var(--color-primary)]/30 font-semibold" : "border-transparent text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)] hover:text-[var(--color-text)]"}`}>
-            <div className={`w-7 h-7 rounded-[var(--radius-md)] flex items-center justify-center shrink-0 ${activeSetting === "webhook" ? "bg-[var(--color-primary)]/20 text-[var(--color-primary)]" : "bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)]"}`}><Webhook size={15} /></div>
-            <div><div className="text-xs font-semibold">GitHub Webhook</div><div className="text-[11px] text-[var(--color-text-muted)] mt-0.5 font-normal">Auto-analysis on push</div></div>
           </button>
         </div>}
       </div>

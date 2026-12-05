@@ -1,0 +1,3 @@
+TC_TUI_19 shows an uploaded TXT document as Ready | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="eval-workspace"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ })
+TC_TUI_20 shows a dropped unsupported CSV document as Fail | Error: locator.dispatchEvent: Error: strict mode violation: locator('[data-guide="eval-workspace"]').locator('#evaluation-panel-documents').locator('form').getByRole('button', { name: /Choose a file/ 
+TC_TUI_23 shows a test set as Approved after confirming ap | Error: expect(locator).toBeEnabled() failed  Locator: locator('[data-guide="eval-workspace"]').locator('#evaluation-panel-questions').getByRole('button', { name: 'Approve', exact: true })

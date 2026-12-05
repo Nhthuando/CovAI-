@@ -11,7 +11,7 @@ import { processAnalysisJob } from './analysisJob.service.js';
 import { processAiTestsJob } from './aiTestsJob.service.js';
 import { processAiSuggestJob } from './aiSuggestJob.service.js';
 import { processBuildCfgJob } from './buildCfgJob.service.js';
-import { processIngestJob } from './ingestJob.service.js';
+import { processIngestJob, processUploadAndIngestJob } from './ingestJob.service.js';
 import { processInstallDepsJob } from './installDeps.service.js';
 import { processCoverageJob } from './coverageRunner.service.js';
 import { processCodeHygieneJob } from './codeHygieneJob.service.js';
@@ -23,6 +23,7 @@ import { processRunVitestJob } from "./runVitestJob.service.js";
 import { processSystemTestAnalysisJob } from "./systemTestAnalysisJob.service.js";
 import { processVitestCoverageJob } from './vitestCoverageJob.service.js';
 import { processUnitTestSuggestJob, processUnitTestApplyJob } from './unitTestQueueJob.service.js';
+import { processParseCoverageJob } from './scanWorkspaceJob.service.js';
 import {
   getJobById,
   markJobRunning,
@@ -40,8 +41,9 @@ let isRedisConnected = false;
 export const QUEUE_NAME = process.env.QUEUE_NAME || 'covai-jobs-main';
 const activeExecutionJobIds = new Set();
 export const isJobActivelyExecuting = (jobId) => Boolean(jobId && activeExecutionJobIds.has(jobId));
-const durableOperationTypes = new Set(['RUN_TESTS', 'ANALYSIS', 'AI_TESTS', 'AI_SUGGEST',
-  'SUPERTEST_COVERAGE', 'INSTALL_DEPS', 'RUN_VITEST_TESTS', 'VITEST_COVERAGE', 'BUILD_CFG', 'PERFORMANCE_ANALYSIS', 'CODE_HYGIENE', 'QUALITY_ANALYSIS', 'SECURITY_ANALYSIS', 'COVERAGE', 'SYSTEM_TEST_ANALYSIS', 'SYSTEM_TEST_ASSESSMENT',
+const durableOperationTypes = new Set(['INGEST', 'RUN_TESTS', 'ANALYSIS', 'AI_TESTS', 'AI_SUGGEST',
+  'UNIT_TEST_SUGGEST', 'UNIT_TEST_APPLY',
+  'SUPERTEST_COVERAGE', 'INSTALL_DEPS', 'RUN_VITEST_TESTS', 'VITEST_COVERAGE', 'PARSE_COVERAGE', 'BUILD_CFG', 'PERFORMANCE_ANALYSIS', 'CODE_HYGIENE', 'QUALITY_ANALYSIS', 'SECURITY_ANALYSIS', 'COVERAGE', 'SYSTEM_TEST_ANALYSIS', 'SYSTEM_TEST_ASSESSMENT',
   'SYSTEM_TEST_IMPROVEMENT', 'SYSTEM_TEST_MUTATION', 'AI_EVALUATION', 'AI_EVALUATION_PREPARE']);
 
 const redisOptions = {
@@ -236,11 +238,18 @@ const executeUnscopedJob = async (type, jobId, customData = {}) => {
         if (dbJob) await processBuildCfgJob(dbJob);
         break;
       }
+      case 'PARSE_COVERAGE':
+        await processParseCoverageJob(jobId);
+        break;
       case 'PERFORMANCE_ANALYSIS':
         await processPerformanceAnalysisJob(jobId);
         break;
       case 'INGEST':
-        await processIngestJob(jobId);
+        if (customData.uploadTempPath) {
+          await processUploadAndIngestJob(jobId, customData.uploadTempPath, customData.mimeType, customData.storagePath, { tempFile: true });
+        } else {
+          await processIngestJob(jobId);
+        }
         break;
       case 'INSTALL_DEPS':
         await processInstallDepsJob(jobId);
@@ -338,17 +347,30 @@ const worker = workerConfig.enabled ? new Worker(
         }
       }
 
-      // Worker Affinity Guard: If the snapshot files do not exist on this machine, do NOT fail the job.
+      // Worker Affinity Guard: If the snapshot files do not exist on this machine,
+      // try restoring ZIP snapshots from remote storage to the current server root first.
       if (jobId && !['SUPERTEST_COVERAGE_PIPELINE', 'COVERAGE_PIPELINE'].includes(type)) {
         try {
           const dbJob = await prisma.job.findUnique({
             where: { id: jobId },
-            select: { snapshotId: true, snapshot: { select: { rootDir: true, storagePath: true } } }
+            select: {
+              snapshotId: true,
+              snapshot: { select: { rootDir: true, storagePath: true, source: true } },
+            },
           });
           if (dbJob?.snapshot?.rootDir) {
-            const localRoot = normalizeDiskPath(dbJob.snapshot.rootDir);
+            let localRoot = normalizeDiskPath(dbJob.snapshot.rootDir);
+            if ((!localRoot || !fs.existsSync(localRoot)) && dbJob.snapshot.source === 'ZIP' && dbJob.snapshot.storagePath && dbJob.snapshotId) {
+              try {
+                const { extractZipSnapshot } = await import('./zipExtraction.service.js');
+                await extractZipSnapshot(dbJob.snapshotId, dbJob.snapshot.storagePath);
+                localRoot = normalizeDiskPath(dbJob.snapshot.rootDir);
+              } catch (restoreErr) {
+                console.warn(`[Queue Worker] Unable to restore ZIP snapshot ${dbJob.snapshotId} from storage:`, restoreErr?.message || restoreErr);
+              }
+            }
             if (!localRoot || !fs.existsSync(localRoot)) {
-              console.warn(`[Queue Worker] Worker does not have local files for snapshot ${dbJob.snapshotId} (rootDir: ${dbJob.snapshot.rootDir}), skipping job ${jobId}`);
+              console.warn(`[Queue Worker] Worker does not have local files for snapshot ${dbJob.snapshotId} (rootDir: ${dbJob.snapshot.rootDir}, resolved: ${localRoot}), skipping job ${jobId}`);
               return;
             }
           }
@@ -447,6 +469,32 @@ export const addJobToQueue = async (type, jobId, customData = {}, jobOptions = {
       throw redisErr;
     }
   }
+};
+
+/** Remove a waiting/delayed BullMQ delivery when its persisted job is paused. */
+export const removeQueuedJob = async (type, jobId) => {
+  const dedupeKey = `${type}-${jobId}`.replace(/[^A-Za-z0-9_-]/g, '-');
+  const queuedJob = await jobQueue.getJob(dedupeKey);
+  if (!queuedJob) return false;
+  const state = await queuedJob.getState();
+  if (!['waiting', 'delayed', 'prioritized', 'waiting-children'].includes(state)) return false;
+  await queuedJob.remove();
+  console.log(`[Queue] Removed paused waiting delivery ${dedupeKey}.`);
+  return true;
+};
+
+/** Wait until an already-active delivery has observed Pause and left the worker. */
+export const waitForJobDeliveryToFinish = async (type, jobId, timeoutMs = 10_000) => {
+  const dedupeKey = `${type}-${jobId}`.replace(/[^A-Za-z0-9_-]/g, '-');
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const queuedJob = await jobQueue.getJob(dedupeKey);
+    if (!queuedJob) return;
+    const state = await queuedJob.getState();
+    if (!['active', 'waiting', 'delayed', 'prioritized', 'waiting-children'].includes(state)) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new ServiceError('The paused worker is still shutting down; try Resume again in a moment', 409, 'JOB_STILL_ACTIVE');
 };
 
 /**

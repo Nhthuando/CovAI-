@@ -1,0 +1,636 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1040" viewBox="0 0 1680 1040" role="img" aria-labelledby="title desc">
+  <title id="title">CovAI System Design (C4 Level 2 — Container View)</title>
+  <desc id="desc">Container architecture of CovAI showing the React/Nginx Web Workspace, Node.js Application Runtime (Express REST API, Socket.IO Realtime/Yjs Gateway, BullMQ Job Orchestration, and Domain Services), PostgreSQL, Redis, Project Storage, External Adapters, and Shared Contracts.</desc>
+
+  <defs>
+    <!-- Elevation shadows -->
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <filter id="pill-shadow" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+
+    <!-- Clip paths so accent strips hug rounded corners cleanly -->
+    <clipPath id="clip-web"><rect width="272" height="436" rx="14"/></clipPath>
+    <clipPath id="clip-entry-top"><rect width="292" height="270" rx="13"/></clipPath>
+    <clipPath id="clip-entry-bot"><rect width="292" height="314" rx="13"/></clipPath>
+    <clipPath id="clip-orch"><rect width="298" height="270" rx="13"/></clipPath>
+    <clipPath id="clip-domain"><rect width="298" height="314" rx="13"/></clipPath>
+    <clipPath id="clip-right-152"><rect width="326" height="152" rx="13"/></clipPath>
+    <clipPath id="clip-right-162"><rect width="326" height="162" rx="13"/></clipPath>
+
+    <!-- Arrowhead markers -->
+    <marker id="arr-blue-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-blue-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#2563EB"/>
+    </marker>
+
+    <marker id="arr-teal-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-teal-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#0D9488"/>
+    </marker>
+
+    <marker id="arr-amber-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-amber-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#D97706"/>
+    </marker>
+
+    <marker id="arr-purple-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-purple-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#7C3AED"/>
+    </marker>
+
+    <marker id="arr-emerald-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#059669"/>
+    </marker>
+    <marker id="arr-emerald-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#059669"/>
+    </marker>
+
+    <marker id="arr-rose-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-rose-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#E11D48"/>
+    </marker>
+
+    <marker id="arr-slate-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#475569"/>
+    </marker>
+    <marker id="arr-slate-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#475569"/>
+    </marker>
+
+    <!-- Subtle background dot pattern -->
+    <pattern id="dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#CBD5E1" opacity="0.45"/>
+    </pattern>
+  </defs>
+
+  <style>
+    text { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Inter', Arial, sans-serif; }
+    .doc-title { font-size: 26px; font-weight: 700; fill: #0F172A; letter-spacing: -0.3px; }
+    .doc-subtitle { font-size: 13.5px; font-weight: 400; fill: #475569; }
+    .boundary-label { font-size: 12px; font-weight: 700; fill: #334155; letter-spacing: 0.9px; }
+    .sub-boundary-label { font-size: 11.5px; font-weight: 700; fill: #1D4ED8; letter-spacing: 0.7px; }
+    .card-title { font-size: 16px; font-weight: 700; fill: #0F172A; }
+    .card-desc { font-size: 12px; font-weight: 400; fill: #475569; }
+    .card-item-bold { font-size: 11.5px; font-weight: 700; fill: #1E293B; }
+    .card-item { font-size: 11.5px; font-weight: 400; fill: #475569; }
+    .badge-text { font-size: 9.8px; font-weight: 700; letter-spacing: 0.55px; }
+    .edge-main { font-size: 11px; font-weight: 700; fill: #1E293B; }
+    .edge-sub { font-size: 9.8px; font-weight: 500; fill: #64748B; }
+    .chip-text { font-size: 10.5px; font-weight: 600; fill: #334155; }
+    .rule-text { font-size: 11.5px; font-weight: 500; fill: #334155; }
+  </style>
+
+  <!-- Canvas Background -->
+  <rect width="1680" height="1040" fill="#F8FAFC"/>
+  <rect x="0" y="92" width="1680" height="948" fill="url(#dot-grid)"/>
+
+  <!-- Header Bar -->
+  <rect x="0" y="0" width="1680" height="92" fill="#FFFFFF"/>
+  <line x1="0" y1="92" x2="1680" y2="92" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Header Brand Icon -->
+  <rect x="36" y="23" width="46" height="46" rx="11" fill="#1D4ED8"/>
+  <path d="M59 33 L70 39.5 L70 52.5 L59 59 L48 52.5 L48 39.5 Z" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M54 46.5 L57.5 50 L64.5 42.5" fill="none" stroke="#93C5FD" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="96" y="45" class="doc-title">CovAI System Design</text>
+  <text x="96" y="68" class="doc-subtitle">C4 Level 2 (Container View) — Deployable Runtime Containers, Async Pipelines, Realtime Collaboration &amp; Persistence Architecture</text>
+
+  <!-- C4 Level 2 Badge -->
+  <rect x="1488" y="29" width="156" height="34" rx="8" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2"/>
+  <circle cx="1506" cy="46" r="4" fill="#2563EB"/>
+  <text x="1518" y="50.5" font-size="12" font-weight="700" fill="#1D4ED8">C4 · LEVEL 2</text>
+
+  <!-- ==================== OUTER COVAI SYSTEM BOUNDARY ==================== -->
+  <rect x="36" y="110" width="1608" height="848" rx="18" fill="#FFFFFF" fill-opacity="0.58" stroke="#94A3B8" stroke-width="1.8" stroke-dasharray="8 5"/>
+  <rect x="56" y="98" width="236" height="24" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="174" y="114" class="boundary-label" text-anchor="middle">COVAI SYSTEM BOUNDARY</text>
+
+  <!-- ==================== BACKEND RUNTIME GROUP BOX ==================== -->
+  <rect x="424" y="138" width="762" height="714" rx="16" fill="#EFF6FF" fill-opacity="0.48" stroke="#93C5FD" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <rect x="444" y="126" width="388" height="24" rx="6" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1"/>
+  <text x="456" y="142" class="sub-boundary-label">NODE.JS APPLICATION RUNTIME (covai_server_prod · ESM)</text>
+
+  <!-- ==================== CONNECTIONS LAYER ==================== -->
+
+  <!-- 1. Web Workspace <-> REST API (HTTPS / REST) -->
+  <path d="M 332 326 L 444 326" fill="none" stroke="#2563EB" stroke-width="2" marker-start="url(#arr-blue-start)" marker-end="url(#arr-blue-end)"/>
+  <g transform="translate(344, 286)" filter="url(#pill-shadow)">
+    <rect width="88" height="34" rx="6" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <text x="44" y="14.5" class="edge-main" text-anchor="middle">HTTPS / API</text>
+    <text x="44" y="27" class="edge-sub" text-anchor="middle">/api/* JSON</text>
+  </g>
+
+  <!-- 2. Web Workspace <-> Realtime Gateway (WSS / Socket.IO) -->
+  <path d="M 332 544 C 386 544, 390 644, 444 644" fill="none" stroke="#0D9488" stroke-width="2" marker-start="url(#arr-teal-start)" marker-end="url(#arr-teal-end)"/>
+  <g transform="translate(339, 578)" filter="url(#pill-shadow)">
+    <rect width="98" height="34" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.2"/>
+    <text x="49" y="14.5" class="edge-main" text-anchor="middle">WSS / Socket.IO</text>
+    <text x="49" y="27" class="edge-sub" text-anchor="middle">Live &amp; Yjs Sync</text>
+  </g>
+
+  <!-- 3. REST API -> Job Orchestration (Enqueue) -->
+  <path d="M 736 286 L 868 286" fill="none" stroke="#D97706" stroke-width="2" marker-end="url(#arr-amber-end)"/>
+  <g transform="translate(747, 246)" filter="url(#pill-shadow)">
+    <rect width="110" height="34" rx="6" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1.2"/>
+    <text x="55" y="14.5" class="edge-main" text-anchor="middle">Enqueue Jobs</text>
+    <text x="55" y="27" class="edge-sub" text-anchor="middle">202 + Flow DAG</text>
+  </g>
+
+  <!-- 4. REST API <-> Domain Services (Sync calls) -->
+  <path d="M 736 396 C 796 396, 808 552, 868 552" fill="none" stroke="#7C3AED" stroke-width="2" marker-start="url(#arr-purple-start)" marker-end="url(#arr-purple-end)"/>
+  <g transform="translate(746, 456)" filter="url(#pill-shadow)">
+    <rect width="112" height="34" rx="6" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.2"/>
+    <text x="56" y="14.5" class="edge-main" text-anchor="middle">Service Calls</text>
+    <text x="56" y="27" class="edge-sub" text-anchor="middle">Reads &amp; Commands</text>
+  </g>
+
+  <!-- 5. Job Orchestration -> Domain Services (Worker dispatch, vertical) -->
+  <path d="M 1017 444 L 1017 516" fill="none" stroke="#D97706" stroke-width="2" marker-end="url(#arr-amber-end)"/>
+  <g transform="translate(948, 464)" filter="url(#pill-shadow)">
+    <rect width="138" height="30" rx="6" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1.2"/>
+    <text x="69" y="19" class="edge-main" text-anchor="middle">Worker Job Dispatch</text>
+  </g>
+
+  <!-- 6. Domain Services <-> Realtime Gateway (Events & Yjs) -->
+  <path d="M 868 688 L 736 688" fill="none" stroke="#0D9488" stroke-width="2" marker-start="url(#arr-teal-start)" marker-end="url(#arr-teal-end)"/>
+  <g transform="translate(746, 648)" filter="url(#pill-shadow)">
+    <rect width="112" height="34" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.2"/>
+    <text x="56" y="14.5" class="edge-main" text-anchor="middle">Events &amp; Yjs</text>
+    <text x="56" y="27" class="edge-sub" text-anchor="middle">Progress · CRDT</text>
+  </g>
+
+  <!-- 7. Job Orchestration <-> Redis 7 -->
+  <path d="M 1166 238 C 1222 238, 1236 226, 1296 226" fill="none" stroke="#D97706" stroke-width="2" marker-start="url(#arr-amber-start)" marker-end="url(#arr-amber-end)"/>
+  <g transform="translate(1176, 194)" filter="url(#pill-shadow)">
+    <rect width="110" height="34" rx="6" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1.2"/>
+    <text x="55" y="14.5" class="edge-main" text-anchor="middle">IORedis</text>
+    <text x="55" y="27" class="edge-sub" text-anchor="middle">Queues &amp; Locks</text>
+  </g>
+
+  <!-- 8. Job Orchestration <-> PostgreSQL 16 -->
+  <path d="M 1166 374 C 1228 374, 1236 392, 1296 392" fill="none" stroke="#059669" stroke-width="2" marker-start="url(#arr-emerald-start)" marker-end="url(#arr-emerald-end)"/>
+  <g transform="translate(1176, 344)" filter="url(#pill-shadow)">
+    <rect width="110" height="34" rx="6" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="1.2"/>
+    <text x="55" y="14.5" class="edge-main" text-anchor="middle">Prisma ORM</text>
+    <text x="55" y="27" class="edge-sub" text-anchor="middle">Job Lifecycle</text>
+  </g>
+
+  <!-- 9. Domain Services <-> PostgreSQL 16 -->
+  <path d="M 1166 556 C 1232 556, 1230 456, 1296 456" fill="none" stroke="#059669" stroke-width="2" marker-start="url(#arr-emerald-start)" marker-end="url(#arr-emerald-end)"/>
+  <g transform="translate(1176, 488)" filter="url(#pill-shadow)">
+    <rect width="110" height="34" rx="6" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="1.2"/>
+    <text x="55" y="14.5" class="edge-main" text-anchor="middle">Prisma 7 ORM</text>
+    <text x="55" y="27" class="edge-sub" text-anchor="middle">70+ Tables · Tx</text>
+  </g>
+
+  <!-- 10. Domain Services <-> Project Storage -->
+  <path d="M 1166 632 C 1228 632, 1236 602, 1296 602" fill="none" stroke="#0D9488" stroke-width="2" marker-start="url(#arr-teal-start)" marker-end="url(#arr-teal-end)"/>
+  <g transform="translate(1176, 598)" filter="url(#pill-shadow)">
+    <rect width="110" height="34" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.2"/>
+    <text x="55" y="14.5" class="edge-main" text-anchor="middle">Storage Driver</text>
+    <text x="55" y="27" class="edge-sub" text-anchor="middle">Firebase / Local</text>
+  </g>
+
+  <!-- 11. Domain Services <-> Execution & AI Adapters -->
+  <path d="M 1166 762 C 1228 762, 1236 774, 1296 774" fill="none" stroke="#E11D48" stroke-width="2" marker-start="url(#arr-rose-start)" marker-end="url(#arr-rose-end)"/>
+  <g transform="translate(1176, 732)" filter="url(#pill-shadow)">
+    <rect width="110" height="34" rx="6" fill="#FFFFFF" stroke="#FECDD3" stroke-width="1.2"/>
+    <text x="55" y="14.5" class="edge-main" text-anchor="middle">Adapters</text>
+    <text x="55" y="27" class="edge-sub" text-anchor="middle">CLI · REST · SMTP</text>
+  </g>
+
+  <!-- Shared Contracts upward dashed connectors -->
+  <line x1="196" y1="648" x2="196" y2="876" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="805" y1="852" x2="805" y2="876" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+  <!-- ==================== ZONE 1: WEB WORKSPACE ==================== -->
+  <g transform="translate(60, 212)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-web)">
+      <rect width="272" height="436" fill="#FFFFFF"/>
+      <rect width="272" height="6" fill="#2563EB"/>
+    </g>
+    <rect width="272" height="436" rx="14" fill="none" stroke="#2563EB" stroke-width="1.8"/>
+
+    <!-- Icon Badge -->
+    <rect x="18" y="24" width="46" height="46" rx="12" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+    <!-- Browser Window + Code Icon -->
+    <g transform="translate(27, 34)" fill="none" stroke="#1D4ED8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="2.5" width="24" height="19" rx="3" fill="#FFFFFF"/>
+      <line x1="2" y1="8" x2="26" y2="8"/>
+      <circle cx="5.5" cy="5.2" r="0.9" fill="#1D4ED8" stroke="none"/>
+      <circle cx="8.5" cy="5.2" r="0.9" fill="#1D4ED8" stroke="none"/>
+      <polyline points="11 12.2 8.5 14.8 11 17.4"/>
+      <polyline points="17 12.2 19.5 14.8 17 17.4"/>
+      <line x1="15" y1="11.5" x2="13" y2="18"/>
+    </g>
+
+    <rect x="76" y="24" width="134" height="20" rx="5" fill="#DBEAFE"/>
+    <text x="84" y="37.5" class="badge-text" fill="#1D4ED8">CLIENT · NGINX + SPA</text>
+    <text x="76" y="63" class="card-title">Web Workspace</text>
+
+    <line x1="18" y1="86" x2="254" y2="86" stroke="#E2E8F0" stroke-width="1"/>
+
+    <text x="18" y="108" class="card-desc">
+      <tspan x="18" dy="0">Containerized SPA (covai_client_prod)</tspan>
+      <tspan x="18" dy="18">served via Nginx with reverse proxy</tspan>
+      <tspan x="18" dy="18">for /api/* and /socket.io/*.</tspan>
+    </text>
+
+    <!-- Feature Mini-Blocks -->
+    <g transform="translate(18, 174)">
+      <rect width="236" height="52" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="12" y="20" class="card-item-bold">IDE &amp; Collaborative Editor</text>
+      <text x="12" y="38" class="card-item">Monaco Editor, Yjs CRDT, Git &amp; VCS</text>
+    </g>
+
+    <g transform="translate(18, 236)">
+      <rect width="236" height="52" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="12" y="20" class="card-item-bold">Test &amp; Quality Dashboards</text>
+      <text x="12" y="38" class="card-item">Unit/Integration/E2E, CFG, Coverage</text>
+    </g>
+
+    <g transform="translate(18, 298)">
+      <rect width="236" height="52" rx="8" fill="#FAF5FF" stroke="#DDD6FE" stroke-width="1"/>
+      <text x="12" y="20" class="card-item-bold">Chatbot Evaluation Studio</text>
+      <text x="12" y="38" class="card-item">Profiles, 0/0.5/1 Rubric, Comparisons</text>
+    </g>
+
+    <!-- Tech Chips -->
+    <g transform="translate(18, 368)">
+      <rect width="70" height="22" rx="5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+      <text x="35" y="14.5" class="chip-text" text-anchor="middle">React 19</text>
+      <rect x="78" width="60" height="22" rx="5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+      <text x="108" y="14.5" class="chip-text" text-anchor="middle">Vite 8</text>
+      <rect x="146" width="90" height="22" rx="5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+      <text x="191" y="14.5" class="chip-text" text-anchor="middle">Tailwind v4</text>
+    </g>
+    <g transform="translate(18, 398)">
+      <rect width="106" height="22" rx="5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+      <text x="53" y="14.5" class="chip-text" text-anchor="middle">React Query</text>
+      <rect x="114" width="122" height="22" rx="5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+      <text x="175" y="14.5" class="chip-text" text-anchor="middle">Monaco · Yjs</text>
+    </g>
+  </g>
+
+  <!-- ==================== ZONE 2: REST API & REALTIME GATEWAY ==================== -->
+
+  <!-- Card 2A: REST API (Express 5) -->
+  <g transform="translate(444, 174)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-entry-top)">
+      <rect width="292" height="270" fill="#FFFFFF"/>
+      <rect width="292" height="6" fill="#2563EB"/>
+    </g>
+    <rect width="292" height="270" rx="13" fill="none" stroke="#2563EB" stroke-width="1.8"/>
+
+    <!-- Icon Badge -->
+    <rect x="18" y="22" width="44" height="44" rx="11" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+    <!-- API Server / Route Icon -->
+    <g transform="translate(28, 32)" fill="none" stroke="#1D4ED8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="2.5" width="20" height="7" rx="2" fill="#DBEAFE"/>
+      <rect x="2" y="13.5" width="20" height="7" rx="2" fill="#FFFFFF"/>
+      <circle cx="6" cy="6" r="1" fill="#1D4ED8" stroke="none"/>
+      <circle cx="6" cy="17" r="1" fill="#1D4ED8" stroke="none"/>
+      <line x1="10.5" y1="6" x2="18" y2="6"/>
+      <line x1="10.5" y1="17" x2="18" y2="17"/>
+    </g>
+
+    <rect x="74" y="22" width="128" height="19" rx="5" fill="#DBEAFE"/>
+    <text x="82" y="35" class="badge-text" fill="#1D4ED8">HTTP API · EXPRESS 5</text>
+    <text x="74" y="59" class="card-title">REST API &amp; Auth</text>
+
+    <line x1="18" y1="80" x2="274" y2="80" stroke="#E2E8F0" stroke-width="1"/>
+
+    <text x="18" y="102" class="card-desc">
+      <tspan x="18" dy="0">3-layer pipeline: Routes → Middlewares</tspan>
+      <tspan x="18" dy="18">→ Controllers with standard JSON DTOs</tspan>
+      <tspan x="18" dy="18">and centralized error handling.</tspan>
+    </text>
+
+    <g transform="translate(18, 156)">
+      <circle cx="5" cy="6" r="2.6" fill="#2563EB"/>
+      <text x="15" y="10" class="card-item"><tspan font-weight="600" fill="#1E293B">Security:</tspan> JWT (15m) + HttpOnly Refresh</text>
+      <circle cx="5" cy="28" r="2.6" fill="#2563EB"/>
+      <text x="15" y="32" class="card-item"><tspan font-weight="600" fill="#1E293B">Guards:</tspan> RBAC, Rate Limit, Zod Validation</text>
+      <circle cx="5" cy="50" r="2.6" fill="#2563EB"/>
+      <text x="15" y="54" class="card-item"><tspan font-weight="600" fill="#1E293B">Endpoints:</tspan> 30+ modules + /webhook &amp;</text>
+      <text x="15" y="70" class="card-item">/api/ai-evaluation-gateway</text>
+    </g>
+  </g>
+
+  <!-- Card 2B: Realtime Gateway (Socket.IO) -->
+  <g transform="translate(444, 516)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-entry-bot)">
+      <rect width="292" height="314" fill="#FFFFFF"/>
+      <rect width="292" height="6" fill="#0D9488"/>
+    </g>
+    <rect width="292" height="314" rx="13" fill="none" stroke="#0D9488" stroke-width="1.8"/>
+
+    <!-- Icon Badge -->
+    <rect x="18" y="22" width="44" height="44" rx="11" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+    <!-- Broadcast / Realtime Socket Icon -->
+    <g transform="translate(28, 32)" fill="none" stroke="#0F766E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="2.5" fill="#CCFBF1"/>
+      <path d="M7.5 7.5 A6.5 6.5 0 0 0 7.5 16.5"/>
+      <path d="M16.5 7.5 A6.5 6.5 0 0 1 16.5 16.5"/>
+      <path d="M4.2 4.2 A11 11 0 0 0 4.2 19.8"/>
+      <path d="M19.8 4.2 A11 11 0 0 1 19.8 19.8"/>
+    </g>
+
+    <rect x="74" y="22" width="144" height="19" rx="5" fill="#CCFBF1"/>
+    <text x="82" y="35" class="badge-text" fill="#0F766E">WEBSOCKET · SOCKET.IO</text>
+    <text x="74" y="59" class="card-title">Realtime Gateway</text>
+
+    <line x1="18" y1="80" x2="274" y2="80" stroke="#E2E8F0" stroke-width="1"/>
+
+    <text x="18" y="102" class="card-desc">
+      <tspan x="18" dy="0">Bi-directional Socket.IO server sharing</tspan>
+      <tspan x="18" dy="18">the HTTP server for live telemetry and</tspan>
+      <tspan x="18" dy="18">multi-user collaborative editing.</tspan>
+    </text>
+
+    <g transform="translate(18, 158)">
+      <rect width="256" height="40" rx="8" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+      <text x="11" y="16.5" class="card-item-bold">Auth &amp; Scoped Rooms</text>
+      <text x="11" y="32" class="card-item">JWT auth:refresh, user:*, project &amp; portfolio</text>
+    </g>
+
+    <g transform="translate(18, 206)">
+      <rect width="256" height="40" rx="8" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+      <text x="11" y="16.5" class="card-item-bold">Live Progress &amp; Playwright Streams</text>
+      <text x="11" y="32" class="card-item">Job progress, logs, notifications &amp; E2E steps</text>
+    </g>
+
+    <g transform="translate(18, 254)">
+      <rect width="256" height="44" rx="8" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+      <text x="11" y="17" class="card-item-bold">Yjs Editor Gateway</text>
+      <text x="11" y="33" class="card-item">CRDT sync, awareness &amp; PG advisory locks</text>
+    </g>
+  </g>
+
+  <!-- ==================== ZONE 3: JOB ORCHESTRATION & DOMAIN SERVICES ==================== -->
+
+  <!-- Card 3A: Job Orchestration & Workers (BullMQ) -->
+  <g transform="translate(868, 174)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-orch)">
+      <rect width="298" height="270" fill="#FFFBEB"/>
+      <rect width="298" height="6" fill="#D97706"/>
+    </g>
+    <rect width="298" height="270" rx="13" fill="none" stroke="#D97706" stroke-width="1.8"/>
+
+    <!-- Icon Badge -->
+    <rect x="18" y="22" width="44" height="44" rx="11" fill="#FEF3C7" stroke="#FDE68A" stroke-width="1"/>
+    <!-- Queue / Pipeline Flow Icon -->
+    <g transform="translate(28, 32)" fill="none" stroke="#B45309" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="3" width="7" height="6" rx="1.5" fill="#FFFFFF"/>
+      <rect x="15" y="3" width="7" height="6" rx="1.5" fill="#FFFFFF"/>
+      <rect x="8.5" y="15" width="7" height="6" rx="1.5" fill="#FDE68A"/>
+      <path d="M9 6 L15 6"/>
+      <path d="M18.5 9 L18.5 12 L12 12 L12 15"/>
+    </g>
+
+    <rect x="74" y="22" width="136" height="19" rx="5" fill="#FEF3C7"/>
+    <text x="82" y="35" class="badge-text" fill="#B45309">ASYNC QUEUE · BULLMQ</text>
+    <text x="74" y="59" class="card-title">Job Orchestration</text>
+
+    <line x1="18" y1="80" x2="280" y2="80" stroke="#FDE68A" stroke-width="1"/>
+
+    <text x="18" y="102" class="card-desc">
+      <tspan x="18" dy="0">Decouples long-running analysis, test</tspan>
+      <tspan x="18" dy="18">runners &amp; AI jobs from the HTTP event</tspan>
+      <tspan x="18" dy="18">loop with durable Job records.</tspan>
+    </text>
+
+    <g transform="translate(18, 156)">
+      <circle cx="5" cy="6" r="2.6" fill="#D97706"/>
+      <text x="15" y="10" class="card-item"><tspan font-weight="600" fill="#1E293B">Queue &amp; DAGs:</tspan> covai-jobs-main + FlowProducer</text>
+      <circle cx="5" cy="28" r="2.6" fill="#D97706"/>
+      <text x="15" y="32" class="card-item"><tspan font-weight="600" fill="#1E293B">Worker Pool:</tspan> Configurable concurrency &amp;</text>
+      <text x="15" y="48" class="card-item">pause/cancel/dedupe (toggleable API-only)</text>
+      <circle cx="5" cy="69" r="2.6" fill="#D97706"/>
+      <text x="15" y="73" class="card-item"><tspan font-weight="600" fill="#1E293B">Recovery Loops:</tspan> 30s evaluation, operation</text>
+      <text x="15" y="89" class="card-item">&amp; orphan container reconciliation</text>
+    </g>
+  </g>
+
+  <!-- Card 3B: Domain Services & Engines -->
+  <g transform="translate(868, 516)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-domain)">
+      <rect width="298" height="314" fill="#FAF5FF"/>
+      <rect width="298" height="6" fill="#7C3AED"/>
+    </g>
+    <rect width="298" height="314" rx="13" fill="none" stroke="#7C3AED" stroke-width="1.8"/>
+
+    <!-- Icon Badge -->
+    <rect x="18" y="22" width="44" height="44" rx="11" fill="#EDE9FE" stroke="#C4B5FD" stroke-width="1"/>
+    <!-- Stacked Layers / Domain Engines Icon -->
+    <g transform="translate(28, 32)" fill="none" stroke="#6D28D9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="12 2.5 22 7.5 12 12.5 2 7.5" fill="#FFFFFF"/>
+      <polyline points="2 12.5 12 17.5 22 12.5"/>
+      <polyline points="2 17.5 12 22.5 22 17.5"/>
+    </g>
+
+    <rect x="74" y="22" width="142" height="19" rx="5" fill="#EDE9FE"/>
+    <text x="82" y="35" class="badge-text" fill="#6D28D9">CORE SERVICES · ENGINES</text>
+    <text x="74" y="59" class="card-title">Domain Services</text>
+
+    <line x1="18" y1="80" x2="280" y2="80" stroke="#DDD6FE" stroke-width="1"/>
+
+    <!-- 4 Domain Pillars inside -->
+    <g transform="translate(18, 94)">
+      <rect width="262" height="46" rx="8" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1"/>
+      <text x="12" y="18" class="card-item-bold">Static Analysis &amp; Quality</text>
+      <text x="12" y="35" class="card-item">Babel AST, CFG, McCabe CC, API scan, Hygiene</text>
+    </g>
+
+    <g transform="translate(18, 148)">
+      <rect width="262" height="46" rx="8" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1"/>
+      <text x="12" y="18" class="card-item-bold">Automated Test Execution</text>
+      <text x="12" y="35" class="card-item">Jest, Vitest, Supertest, Playwright + AUT lifecycle</text>
+    </g>
+
+    <g transform="translate(18, 202)">
+      <rect width="262" height="46" rx="8" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1"/>
+      <text x="12" y="18" class="card-item-bold">AI Testing &amp; Chatbot Evaluation</text>
+      <text x="12" y="35" class="card-item">Gemini quota/policy, 0/0.5/1 rubric, PDF reports</text>
+    </g>
+
+    <g transform="translate(18, 256)">
+      <rect width="262" height="44" rx="8" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1"/>
+      <text x="12" y="17.5" class="card-item-bold">Workspace, Git &amp; Snapshot VCS</text>
+      <text x="12" y="34" class="card-item">Multi-tenant RBAC, CAS snapshots, Yjs docs</text>
+    </g>
+  </g>
+
+  <!-- ==================== ZONE 4: DATA STORES & EXTERNAL ADAPTERS ==================== -->
+
+  <!-- Data 1: Redis 7 (y=150..302) -->
+  <g transform="translate(1296, 150)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-right-152)">
+      <rect width="326" height="152" fill="#FFFFFF"/>
+      <rect width="6" height="152" fill="#D97706"/>
+    </g>
+    <rect width="326" height="152" rx="13" fill="none" stroke="#D97706" stroke-width="1.6"/>
+
+    <!-- Icon Badge -->
+    <rect x="18" y="18" width="44" height="44" rx="11" fill="#FEF3C7" stroke="#FDE68A" stroke-width="1"/>
+    <!-- Redis In-Memory Lightning/Stack Icon -->
+    <g transform="translate(28, 28)" fill="none" stroke="#B45309" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="13 2 4.5 13 11.5 13 10.5 22 19.5 11 12.5 11" fill="#FDE68A"/>
+    </g>
+
+    <rect x="74" y="18" width="134" height="19" rx="5" fill="#FEF3C7"/>
+    <text x="82" y="31" class="badge-text" fill="#B45309">CACHE &amp; BROKER · v7</text>
+    <text x="74" y="55" class="card-title">Redis</text>
+
+    <line x1="18" y1="74" x2="308" y2="74" stroke="#FDE68A" stroke-width="1"/>
+    <text x="18" y="96" class="card-desc">
+      <tspan x="18" dy="0">BullMQ queue broker &amp; FlowProducer DAG</tspan>
+      <tspan x="18" dy="18">state, job dedupe keys, distributed leases,</tspan>
+      <tspan x="18" dy="18">system evidence &amp; AI context caching.</tspan>
+    </text>
+  </g>
+
+  <!-- Data 2: PostgreSQL 16 (y=328..498) -->
+  <g transform="translate(1296, 328)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-right-162)">
+      <rect width="326" height="162" fill="#ECFDF5"/>
+      <rect width="6" height="162" fill="#059669"/>
+    </g>
+    <rect width="326" height="162" rx="13" fill="none" stroke="#059669" stroke-width="1.8"/>
+
+    <!-- Icon Badge -->
+    <rect x="18" y="18" width="44" height="44" rx="11" fill="#D1FAE5" stroke="#A7F3D0" stroke-width="1"/>
+    <!-- Database Cylinder Icon -->
+    <g transform="translate(28, 28)" fill="none" stroke="#047857" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="12" cy="5.5" rx="8" ry="3" fill="#FFFFFF"/>
+      <path d="M4 5.5 L4 13 C4 14.7 7.6 16 12 16 C16.4 16 20 14.7 20 13 L20 5.5"/>
+      <path d="M4 13 L4 19.5 C4 21.2 7.6 22.5 12 22.5 C16.4 22.5 20 21.2 20 19.5 L20 13"/>
+    </g>
+
+    <rect x="74" y="18" width="150" height="19" rx="5" fill="#D1FAE5"/>
+    <text x="82" y="31" class="badge-text" fill="#047857">PRIMARY DB · POSTGRES 16</text>
+    <text x="74" y="55" class="card-title">PostgreSQL (Prisma 7)</text>
+
+    <line x1="18" y1="72" x2="308" y2="72" stroke="#A7F3D0" stroke-width="1"/>
+    <text x="18" y="92" class="card-desc">
+      <tspan x="18" dy="0">Durable source of truth (~70 models):</tspan>
+      <tspan x="18" dy="17.5">users, projects, snapshots, VCS refs, jobs,</tspan>
+      <tspan x="18" dy="17.5">coverage, CFG, system tests, Yjs docs &amp;</tspan>
+      <tspan x="18" dy="17.5">chatbot evaluation/human review records.</tspan>
+    </text>
+  </g>
+
+  <!-- Data 3: Project & Artifact Storage (y=516..668) -->
+  <g transform="translate(1296, 516)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-right-152)">
+      <rect width="326" height="152" fill="#F0FDFA"/>
+      <rect width="6" height="152" fill="#0D9488"/>
+    </g>
+    <rect width="326" height="152" rx="13" fill="none" stroke="#0D9488" stroke-width="1.6"/>
+
+    <!-- Icon Badge -->
+    <rect x="18" y="18" width="44" height="44" rx="11" fill="#CCFBF1" stroke="#99F6E4" stroke-width="1"/>
+    <!-- Cloud & Folder Storage Icon -->
+    <g transform="translate(28, 28)" fill="none" stroke="#0F766E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6.5 18.5 L19.5 18.5 C22 18.5 23.5 16.7 23.5 14.5 C23.5 12.3 21.9 10.6 19.8 10.4 C19.2 6.8 16.2 4.3 12.5 4.3 C9.1 4.3 6.2 6.6 5.4 9.8 C3.3 10.2 1.8 12 1.8 14.2 C1.8 16.6 3.8 18.5 6.5 18.5 Z" fill="#FFFFFF"/>
+      <path d="M12.6 10.4 L12.6 15.8"/>
+      <polyline points="10.2 12.6 12.6 10.2 15 12.6"/>
+    </g>
+
+    <rect x="74" y="18" width="144" height="19" rx="5" fill="#CCFBF1"/>
+    <text x="82" y="31" class="badge-text" fill="#0F766E">BLOB &amp; CAS STORAGE</text>
+    <text x="74" y="55" class="card-title">Project Storage</text>
+
+    <line x1="18" y1="74" x2="308" y2="74" stroke="#99F6E4" stroke-width="1"/>
+    <text x="18" y="96" class="card-desc">
+      <tspan x="18" dy="0">Firebase Cloud Storage (prod) or validated</tspan>
+      <tspan x="18" dy="18">local disk driver + Docker CAS volumes for</tspan>
+      <tspan x="18" dy="18">ZIPs, .git workspaces, .gz blobs &amp; reports.</tspan>
+    </text>
+  </g>
+
+  <!-- Data 4: Execution & External Adapters (y=694..856) -->
+  <g transform="translate(1296, 694)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-right-162)">
+      <rect width="326" height="162" fill="#FFF1F2"/>
+      <rect width="6" height="162" fill="#E11D48"/>
+    </g>
+    <rect width="326" height="162" rx="13" fill="none" stroke="#E11D48" stroke-width="1.6"/>
+
+    <!-- Icon Badge -->
+    <rect x="18" y="18" width="44" height="44" rx="11" fill="#FFE4E6" stroke="#FECDD3" stroke-width="1"/>
+    <!-- External Plug / Integration Icon -->
+    <g transform="translate(28, 28)" fill="none" stroke="#BE123C" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 22 L12 17"/>
+      <path d="M9 8 L9 3.5"/>
+      <path d="M15 8 L15 3.5"/>
+      <path d="M6.5 8 L17.5 8 L17.5 12 C17.5 14.8 15 17 12 17 C9 17 6.5 14.8 6.5 12 Z" fill="#FFFFFF"/>
+    </g>
+
+    <rect x="74" y="18" width="150" height="19" rx="5" fill="#FFE4E6"/>
+    <text x="82" y="31" class="badge-text" fill="#BE123C">EXTERNAL INTEGRATIONS</text>
+    <text x="74" y="55" class="card-title">Execution &amp; AI Adapters</text>
+
+    <line x1="18" y1="74" x2="308" y2="74" stroke="#FECDD3" stroke-width="1"/>
+    <text x="18" y="96" class="card-desc">
+      <tspan x="18" dy="0">• Docker / Host Runner (ephemeral tests)</tspan>
+      <tspan x="18" dy="18">• Google Gemini API (pooled LLM &amp; judge)</tspan>
+      <tspan x="18" dy="18">• GitHub OAuth/REST &amp; Target Chatbot</tspan>
+      <tspan x="18" dy="18">• Gmail SMTP (resets &amp; invitations)</tspan>
+    </text>
+  </g>
+
+  <!-- ==================== SHARED CONTRACTS & DEPLOYMENT FOOTER ==================== -->
+  <g transform="translate(60, 876)" filter="url(#pill-shadow)">
+    <rect width="1126" height="58" rx="11" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1.4"/>
+    <!-- Package / SSOT Icon -->
+    <rect x="14" y="11" width="36" height="36" rx="8" fill="#1E293B"/>
+    <g transform="translate(22, 19)" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 1.5 L18 5.8 L18 14.2 L10 18.5 L2 14.2 L2 5.8 Z"/>
+      <polyline points="2 5.8 10 10 18 5.8"/>
+      <line x1="10" y1="10" x2="10" y2="18.5"/>
+    </g>
+
+    <text x="64" y="27" font-size="13.5" font-weight="700" fill="#0F172A">Shared Monorepo Module (<tspan font-family="Consolas, monospace" fill="#1D4ED8">shared/</tspan> — Single Source of Truth)</text>
+    <text x="64" y="45" class="card-desc">Consumed by Client &amp; Server: <tspan font-weight="600" fill="#334155">aiModels</tspan>, <tspan font-weight="600" fill="#334155">projectRoles</tspan>, <tspan font-weight="600" fill="#334155">projectAccess</tspan>, <tspan font-weight="600" fill="#334155">editorProtocol</tspan>, <tspan font-weight="600" fill="#334155">snapshotVcsProtocol</tspan>, <tspan font-weight="600" fill="#334155">systemTestPlan</tspan></text>
+  </g>
+
+  <g transform="translate(1206, 876)" filter="url(#pill-shadow)">
+    <rect width="416" height="58" rx="11" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4"/>
+    <rect x="14" y="11" width="36" height="36" rx="8" fill="#1D4ED8"/>
+    <!-- Container Boxes Icon -->
+    <g transform="translate(22, 19)" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="1.5" y="1.5" width="7" height="7" rx="1.2"/>
+      <rect x="11.5" y="1.5" width="7" height="7" rx="1.2"/>
+      <rect x="1.5" y="11.5" width="7" height="7" rx="1.2"/>
+      <rect x="11.5" y="11.5" width="7" height="7" rx="1.2"/>
+    </g>
+    <text x="62" y="26.5" font-size="12.5" font-weight="700" fill="#1E3A8A">Docker Compose Runtime (4 Services)</text>
+    <text x="62" y="44.5" font-size="11" font-family="Consolas, monospace" fill="#334155">client · server · postgres:16 · redis:7</text>
+  </g>
+
+  <!-- ==================== FOOTER DESIGN RULE BAR ==================== -->
+  <g transform="translate(36, 976)">
+    <rect width="1608" height="44" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+    <rect x="14" y="11" width="102" height="22" rx="5" fill="#EFF6FF"/>
+    <text x="65" y="25.5" font-size="10.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">DESIGN RULE</text>
+    <text x="132" y="26.5" class="rule-text">
+      <tspan font-weight="700" fill="#0F172A">HTTP/REST</tspan> handles authenticated commands &amp; reads  ·  <tspan font-weight="700" fill="#0F766E">Socket.IO</tspan> streams live progress &amp; Yjs CRDT  ·  <tspan font-weight="700" fill="#B45309">BullMQ + Redis</tspan> orchestrates heavy async jobs  ·  <tspan font-weight="700" fill="#047857">PostgreSQL</tspan> remains the durable source of truth.
+    </text>
+  </g>
+</svg>

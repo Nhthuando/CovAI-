@@ -76,7 +76,6 @@ function formatDuration(ms) {
 }
 
 function getGroupStatus(group) {
-  if (group.fullStackCompatible === false) return "FRONTEND_ONLY";
   if (group.hasDraftOnly && !(group.scenarios || []).length) return "DRAFT";
   const scenarios = group.scenarios || [];
   if (scenarios.some((sc) => normalizeStatus(sc.status) === "FAIL")) return "FAIL";
@@ -94,17 +93,15 @@ const STATUS_BADGE = {
   FAIL: { label: "Failed", variant: "danger" },
   FLAKY: { label: "Flaky", variant: "warning" },
   DRAFT: { label: "Draft", variant: "info" },
-  FRONTEND_ONLY: { label: "Frontend only", variant: "secondary" },
   UNCOVERED: { label: "Uncovered", variant: "secondary" },
 };
 
-const MOCKED_API_HINT = "Frontend-only test: it mocks API calls, so it can't run in Full Stack mode. Generate Full Stack tests instead.";
-
-const rowLayout = "grid grid-cols-[1rem_minmax(0,1fr)_7rem_6rem_2.5rem_6rem] items-center gap-3 px-4";
+const rowLayout = "grid grid-cols-[1rem_minmax(0,1fr)_13rem_7rem_5.5rem_6.5rem] items-center gap-3 px-4";
 
 export default function SystemSpecMatrixTable({
   snapshotId = null,
   specGroups = [],
+  e2eDiscovery = null,
   loading = false,
   syncingCatalog = false,
   runningTarget = null,
@@ -115,6 +112,7 @@ export default function SystemSpecMatrixTable({
   canUseAi = true,
   onSyncCatalog,
   onGenerateSelected,
+  onGenerateForTarget,
   onRunSelectedFiles,
   onRunSelectedScenarios,
   onRunSpecFile,
@@ -225,7 +223,6 @@ export default function SystemSpecMatrixTable({
 
   const toggleSelectFile = (filePath) => {
     const targetGroup = enrichedGroups.find((g) => g.filePath === filePath);
-    if (targetGroup?.fullStackCompatible === false) return;
     const next = toggleParentSelection({
       parentKey: filePath,
       childKeys: (targetGroup?.annotatedScenarios || []).map((sc) =>
@@ -238,7 +235,7 @@ export default function SystemSpecMatrixTable({
     setSelectedScenarioKeys(next.children);
   };
 
-  const selectableGroups = filteredGroups.filter((group) => group.filePath && group.fullStackCompatible !== false);
+  const selectableGroups = filteredGroups.filter((group) => group.filePath);
   const allVisibleSelected = selectableGroups.length > 0 &&
     selectableGroups.every((group) => selectedFiles.has(group.filePath));
 
@@ -259,7 +256,6 @@ export default function SystemSpecMatrixTable({
   };
 
   const toggleSelectScenario = (sc, group) => {
-    if (group.fullStackCompatible === false) return;
     const next = toggleChildSelection({
       childKey: scenarioSelectionKey(sc, group),
       parentKey: group?.filePath || null,
@@ -273,14 +269,24 @@ export default function SystemSpecMatrixTable({
     setSelectedScenarioKeys(next.children);
   };
 
-  const selectedFileList = useMemo(() => enrichedGroups
-    .filter((group) => group.fullStackCompatible !== false && selectedFiles.has(group.filePath))
-    .map((group) => group.filePath), [enrichedGroups, selectedFiles]);
+  const selectedGroupObjects = useMemo(
+    () => enrichedGroups.filter((group) => selectedFiles.has(group.filePath)),
+    [enrichedGroups, selectedFiles],
+  );
+
+  const selectedRunnableGroups = useMemo(
+    () =>
+      selectedGroupObjects.filter((group) =>
+        group.isScreenRow
+          ? (group.annotatedScenarios || []).length > 0
+          : Boolean(group.filePath),
+      ),
+    [selectedGroupObjects],
+  );
 
   const selectedScenarioObjects = useMemo(() => {
     const out = [];
     for (const group of enrichedGroups) {
-      if (group.fullStackCompatible === false) continue;
       const parentSelected = Boolean(group.filePath && selectedFiles.has(group.filePath));
       for (const sc of group.annotatedScenarios || []) {
         if (parentSelected || selectedScenarioKeys.has(scenarioSelectionKey(sc, group))) {
@@ -291,7 +297,7 @@ export default function SystemSpecMatrixTable({
     return out;
   }, [enrichedGroups, selectedFiles, selectedScenarioKeys]);
 
-  const hasSelection = selectedFileList.length > 0 || selectedScenarioObjects.length > 0;
+  const hasSelection = selectedGroupObjects.length > 0 || selectedScenarioObjects.length > 0;
   const stagedActions = pendingOpsCount > 0 && onApplyPendingChanges && (
     <div className="flex flex-wrap items-center gap-2">
       <Button
@@ -350,10 +356,11 @@ export default function SystemSpecMatrixTable({
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {!hasSelection && stagedActions}
           {onSyncCatalog && (
-            <Hint text="Scan specs">
+            <Hint text="Scan screens, components & specs">
               <span className="inline-flex">
-                <Button size="icon-sm" variant="outline" onClick={onSyncCatalog} disabled={syncingCatalog} aria-label="Scan specs">
+                <Button size="sm" variant="outline" onClick={onSyncCatalog} disabled={syncingCatalog} aria-label="Scan E2E screens">
                   {syncingCatalog ? <RefreshCw className="animate-spin" /> : <ScanSearch />}
+                  <span>{syncingCatalog ? "Scanning..." : "Scan E2E"}</span>
                 </Button>
               </span>
             </Hint>
@@ -376,29 +383,29 @@ export default function SystemSpecMatrixTable({
       {hasSelection && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm">
           <span className="text-[var(--color-text-secondary)]">
-            {selectedFileList.length > 0
-              ? `${selectedFileList.length} ${selectedFileList.length === 1 ? "spec" : "specs"} selected`
+            {selectedGroupObjects.length > 0
+              ? `${selectedGroupObjects.length} ${selectedGroupObjects.length === 1 ? "item" : "items"} selected`
               : `${selectedScenarioObjects.length} ${selectedScenarioObjects.length === 1 ? "scenario" : "scenarios"} selected`}
           </span>
 
           <div className="flex flex-wrap items-center gap-2">
-            {canUseAi && selectedFileList.length > 0 && onGenerateSelected && (
-              <Button size="sm" variant="outline" onClick={() => onGenerateSelected(selectedFileList)}>
+            {canUseAi && selectedGroupObjects.length > 0 && onGenerateSelected && (
+              <Button size="sm" variant="outline" onClick={() => onGenerateSelected(selectedGroupObjects)}>
                 <FilePlus2 />
-                Generate selected ({selectedFileList.length})
+                Generate selected ({selectedGroupObjects.length})
               </Button>
             )}
             {stagedActions}
-            {canRunTests && selectedFileList.length > 0 && onRunSelectedFiles && (
-              <Button size="sm" onClick={() => onRunSelectedFiles(selectedFileList)}>
+            {canRunTests && selectedRunnableGroups.length > 0 && onRunSelectedFiles && (
+              <Button size="sm" onClick={() => onRunSelectedFiles(selectedRunnableGroups)}>
                 <Play />
-                Run selected specs ({selectedFileList.length})
+                Run selected ({selectedRunnableGroups.length})
               </Button>
             )}
-            {canRunTests && selectedScenarioObjects.length > 0 && onRunSelectedScenarios && (
+            {canRunTests && selectedRunnableGroups.length === 0 && selectedScenarioObjects.length > 0 && onRunSelectedScenarios && (
               <Button size="sm" onClick={() => onRunSelectedScenarios(selectedScenarioObjects)}>
                 <Play />
-                Run selected scenarios ({selectedScenarioObjects.length})
+                Run selected ({selectedScenarioObjects.length})
               </Button>
             )}
             <Button
@@ -416,70 +423,97 @@ export default function SystemSpecMatrixTable({
       )}
 
       <Card className="gap-0 overflow-x-auto py-0" aria-busy={loading}>
-        <div className={`${rowLayout} min-w-[600px] border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 py-2 text-xs font-medium text-[var(--color-text-muted)]`}>
+        <div className={`${rowLayout} min-w-[700px] border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 py-2 text-xs font-medium text-[var(--color-text-muted)]`}>
           <input
             type="checkbox"
             checked={allVisibleSelected}
             disabled={selectableGroups.length === 0}
             onChange={toggleSelectAllFiles}
             className="size-4 cursor-pointer rounded accent-[var(--color-primary)]"
-            aria-label="Select all visible spec files"
+            aria-label="Select all visible screens"
           />
-          <span>Spec file</span>
-          <span>Cases</span>
+          <span>Screen</span>
+          <span>Components &amp; Source</span>
           <span>Status</span>
-          <span className="text-right">Tests</span>
-          <span className="sr-only">Actions</span>
+          <span className="text-right">Scenarios</span>
+          <span className="text-right">Actions</span>
         </div>
 
         {loading && specGroups.length === 0 ? (
-          <div className="min-w-[600px] divide-y divide-[var(--color-border)]" aria-hidden="true">
+          <div className="min-w-[700px] divide-y divide-[var(--color-border)]" aria-hidden="true">
             {Array.from({ length: 4 }, (_, index) => (
               <div key={index} className={`${rowLayout} min-h-12`}>
                 <Skeleton className="size-4" />
                 <Skeleton className="h-4 w-3/4 max-w-56" />
-                <Skeleton className="h-2 w-16" />
+                <Skeleton className="h-4 w-32" />
                 <Skeleton className="h-5 w-16" />
-                <Skeleton className="ml-auto h-4 w-5" />
+                <Skeleton className="ml-auto h-4 w-10" />
                 <Skeleton className="ml-auto h-6 w-20" />
               </div>
             ))}
           </div>
         ) : filteredGroups.length === 0 ? (
           !loading && (
-            <p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">
-              {specGroups.length === 0 ? "No system test specs found." : "No specs match your search or filter."}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-8 text-sm text-[var(--color-text-muted)]">
+              <span>
+                {specGroups.length === 0
+                  ? e2eDiscovery?.counts
+                    ? "No screens or specs found in this snapshot."
+                    : "Click Scan E2E to discover screens and existing E2E specs."
+                  : "No screens match your search or filter."}
+              </span>
+              {specGroups.length === 0 && onSyncCatalog && (
+                <Button size="sm" variant="outline" onClick={onSyncCatalog} disabled={syncingCatalog}>
+                  {syncingCatalog ? <RefreshCw className="animate-spin" /> : <ScanSearch />}
+                  <span>{syncingCatalog ? "Scanning..." : "Scan E2E"}</span>
+                </Button>
+              )}
+            </div>
           )
         ) : (
-          <div className="min-w-[600px] divide-y divide-[var(--color-border)]">
+          <div className="min-w-[700px] divide-y divide-[var(--color-border)]">
             {filteredGroups.map((group) => {
               const isExpanded = expandedKeys.has(group.key);
-              const isFrontendOnly = group.fullStackCompatible === false;
-              const isFileSelected = !isFrontendOnly && group.filePath && selectedFiles.has(group.filePath);
+              const isFileSelected = Boolean(group.filePath && selectedFiles.has(group.filePath));
               const badge = STATUS_BADGE[group.groupStatus] || STATUS_BADGE.UNCOVERED;
               const isRunningGroup = runningTarget === group.filePath;
-              const { coveredCount, totalRequired, coverageRatio } = group.caseCov;
-              const coverageColor = coverageRatio >= 0.8
-                ? "bg-emerald-500"
-                : coverageRatio >= 0.4 ? "bg-amber-500" : "bg-[var(--color-danger)]";
               const featureName = group.featureName?.trim();
               const canAddScenario = canEditTests && onOpenAddTest;
+              const compList = Array.isArray(group.components) ? group.components : [];
+              const apiList = Array.isArray(group.apis) ? group.apis : [];
+              const modelList = Array.isArray(group.models) ? group.models : [];
+              const subtitleParts = [];
+              if (compList.length > 0) {
+                subtitleParts.push(
+                  `${compList.length} component${compList.length > 1 ? "s" : ""} (${compList.slice(0, 2).map((c) => c.name).join(", ")}${compList.length > 2 ? ", …" : ""})`,
+                );
+              }
+              if (apiList.length > 0) {
+                subtitleParts.push(
+                  apiList.slice(0, 2).map((a) => `${a.method} ${a.path}`).join(", ") + (apiList.length > 2 ? ", …" : ""),
+                );
+              }
+              if (modelList.length > 0) {
+                subtitleParts.push(`models: ${modelList.slice(0, 3).join(", ")}`);
+              }
+              const subtitle = subtitleParts.join(" · ") || (featureName && featureName !== "E2E Spec Flow" ? featureName : "");
+              const scenarioCount = group.annotatedScenarios.length;
+              const hasRunnable = scenarioCount > 0;
+              const sourceToOpen = group.screenFile || (!group.isScreenRow ? group.filePath : null);
 
               return (
                 <div key={group.key} className="bg-[var(--color-surface)]">
                   <div
                     onClick={() => toggleExpand(group.key)}
-                    className={`${rowLayout} min-h-12 cursor-pointer py-1.5 transition-colors hover:bg-[var(--color-surface-secondary)]/50`}
+                    className={`${rowLayout} min-h-14 cursor-pointer py-2 transition-colors hover:bg-[var(--color-surface-secondary)]/40`}
                   >
                     <input
                       type="checkbox"
-                      checked={Boolean(isFileSelected)}
-                      disabled={isFrontendOnly}
+                      checked={isFileSelected}
                       onClick={(e) => e.stopPropagation()}
                       onChange={() => group.filePath && toggleSelectFile(group.filePath)}
                       className="size-4 cursor-pointer rounded accent-[var(--color-primary)]"
-                      aria-label={`Select ${group.filePath}`}
+                      aria-label={`Select ${group.displayName || group.filePath}`}
                     />
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="shrink-0 text-[var(--color-text-muted)]" aria-hidden="true">
@@ -487,90 +521,158 @@ export default function SystemSpecMatrixTable({
                       </span>
                       <div className="min-w-0">
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="truncate font-mono text-sm" title={group.filePath}>{group.filePath}</span>
-                          {isFrontendOnly && (
-                            <Hint text={MOCKED_API_HINT}>
-                              <span className="shrink-0" tabIndex={0}><Badge variant="secondary">Mocked API</Badge></span>
-                            </Hint>
+                          <span className="inline-flex shrink-0 items-center rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--color-text-secondary)]">
+                            {group.isScreenRow ? "SCREEN" : "SPEC"}
+                          </span>
+                          <span className="truncate font-mono text-[13px] font-medium text-[var(--color-text)]" title={group.screenFile || group.filePath}>
+                            {group.screenName || group.displayName || group.filePath}
+                          </span>
+                          {group.isScreenRow && group.targetRoute && (
+                            <span className="truncate font-mono text-xs text-[var(--color-text-muted)]">
+                              {group.targetRoute}
+                            </span>
                           )}
                         </div>
-                        {featureName && featureName !== "E2E Spec Flow" && (
-                          <div className="truncate text-xs text-[var(--color-text-muted)]" title={featureName}>{featureName}</div>
+                        {subtitle && (
+                          <div className="mt-0.5 truncate text-[11px] text-[var(--color-text-muted)]" title={subtitle}>
+                            {subtitle}
+                          </div>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 text-xs tabular-nums text-[var(--color-text-secondary)]">
-                      <div className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-[var(--color-surface-secondary)]" aria-hidden="true">
-                        <div className={`h-full rounded-full ${coverageColor}`} style={{ width: `${Math.min(1, coverageRatio) * 100}%` }} />
+                    {/* Components & Source File column (like Handler in Integration Test) */}
+                    <div className="min-w-0">
+                      <div className="truncate font-mono text-[11px] text-[var(--color-text-secondary)]">
+                        {compList.length > 0
+                          ? compList.map((c) => c.name).join(", ")
+                          : modelList.length > 0
+                            ? modelList.join(", ")
+                            : "—"}
                       </div>
-                      <span>{coveredCount}/{totalRequired}</span>
-                    </div>
-                    <Badge variant={badge.variant} className="text-[var(--color-text)]">{badge.label}</Badge>
-                    <div className="text-right text-sm tabular-nums text-[var(--color-text-secondary)]">
-                      {group.annotatedScenarios.length}
+                      {sourceToOpen && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            if (onOpenSpecFile) {
+                              e.stopPropagation();
+                              onOpenSpecFile(sourceToOpen);
+                            }
+                          }}
+                          className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate font-mono text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-primary)] hover:underline cursor-pointer"
+                          title={sourceToOpen}
+                        >
+                          <Code2 size={10} className="shrink-0 opacity-70" />
+                          <span className="truncate">{sourceToOpen}</span>
+                        </button>
+                      )}
                     </div>
 
+                    {/* Clean Status dot matching Integration Test */}
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-secondary)]">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            group.groupStatus === "PASS"
+                              ? "bg-emerald-500/80"
+                              : group.groupStatus === "PARTIAL" || group.groupStatus === "FLAKY"
+                                ? "bg-amber-500/80"
+                                : group.groupStatus === "FAIL"
+                                  ? "bg-rose-400/85"
+                                  : group.groupStatus === "DRAFT"
+                                    ? "bg-sky-400/80"
+                                    : "bg-[var(--color-border-strong)]"
+                          }`}
+                        />
+                        <span>{badge.label}</span>
+                      </span>
+                    </div>
+
+                    {/* Scenarios Count */}
+                    <div className="text-right font-mono text-[11px] tabular-nums text-[var(--color-text-secondary)]">
+                      {scenarioCount === 0 ? (
+                        <span className="text-[var(--color-text-muted)]">—</span>
+                      ) : (
+                        <span>
+                          {scenarioCount} {scenarioCount === 1 ? "test" : "tests"}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Quiet Row Actions (NO Flow button!) */}
                     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                      {canRunTests && onRunSpecFile && (
-                        <Hint text={isFrontendOnly ? MOCKED_API_HINT : undefined}>
-                          <span className="inline-flex" tabIndex={isFrontendOnly ? 0 : undefined}>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="gap-1 px-2 [&_svg]:size-3"
-                              onClick={() => onRunSpecFile(group)}
-                              disabled={isFrontendOnly || isRunningGroup}
-                              title={isFrontendOnly ? undefined : "Run this spec file"}
-                            >
-                              {isRunningGroup ? <Loader2 className="animate-spin" /> : <Play />}
-                              Run
-                            </Button>
-                          </span>
-                        </Hint>
+                      {canAddScenario && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 gap-1 px-2 text-[11px] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                          onClick={() => onOpenAddTest(group)}
+                          title="Add test scenario to this screen"
+                        >
+                          <Plus size={12} />
+                          <span>Add</span>
+                        </Button>
                       )}
-                      {(canAddScenario || onOpenSpecFile) && (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button size="icon-sm" variant="ghost" aria-label={`Actions for ${group.filePath}`}>
-                              <Ellipsis />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            {canAddScenario && (
-                              <DropdownMenuItem onSelect={() => onOpenAddTest(group)}>Add scenario</DropdownMenuItem>
-                            )}
-                            {onOpenSpecFile && (
-                              <DropdownMenuItem onSelect={() => onOpenSpecFile(group.filePath)}>Open code</DropdownMenuItem>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      )}
+                      {hasRunnable && canRunTests && onRunSpecFile ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1 px-2 text-[11px] [&_svg]:size-3"
+                          onClick={() => onRunSpecFile(group)}
+                          disabled={isRunningGroup}
+                          title={group.hasDraftOnly ? "Apply draft and run this screen's tests" : "Run this screen's tests in Live Run"}
+                        >
+                          {isRunningGroup ? <Loader2 className="animate-spin" /> : <Play />}
+                          Run
+                        </Button>
+                      ) : group.isScreenRow && canUseAi && onGenerateForTarget ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1 px-2 text-[11px] [&_svg]:size-3"
+                          onClick={() => onGenerateForTarget(group)}
+                          title="Generate Full Stack E2E tests for this screen"
+                        >
+                          <FilePlus2 />
+                          Generate
+                        </Button>
+                      ) : null}
                     </div>
                   </div>
 
-                  {/* Expanded Spec Body: one quiet line per scenario, secondary actions in a menu */}
+                  {/* Expanded Screen/Spec Body: real scenarios only */}
                   {isExpanded && (
                     <div className="border-t border-[var(--color-border)] bg-[var(--color-bg)]/40 px-4 py-3">
                       {group.annotatedScenarios.length === 0 ? (
-                        <div className="rounded-md border border-dashed border-[var(--color-border)] px-4 py-5 text-center text-sm text-[var(--color-text-muted)]">
-                          No tests in this spec yet.{" "}
-                          {canAddScenario && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenAddTest?.(group)}
-                              className="cursor-pointer text-[var(--color-primary)] hover:underline"
-                            >
-                              Add a scenario
-                            </button>
-                          )}
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-[var(--color-border)] px-4 py-4 text-xs text-[var(--color-text-muted)]">
+                          <span>No test scenarios for this screen yet.</span>
+                          <div className="flex items-center gap-2">
+                            {group.isScreenRow && canUseAi && onGenerateForTarget && (
+                              <button
+                                type="button"
+                                onClick={() => onGenerateForTarget(group)}
+                                className="cursor-pointer text-[var(--color-primary)] hover:underline"
+                              >
+                                Generate tests
+                              </button>
+                            )}
+                            {canAddScenario && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenAddTest?.(group)}
+                                className="cursor-pointer text-[var(--color-primary)] hover:underline"
+                              >
+                                + Add scenario
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ) : (
                         <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-surface)]">
                           {group.annotatedScenarios.map((sc, idx) => {
                             const st = normalizeStatus(sc.status);
                             const selKey = scenarioSelectionKey(sc, group);
-                            const isChecked = !isFrontendOnly && (Boolean(isFileSelected) || selectedScenarioKeys.has(selKey));
+                            const isChecked = Boolean(isFileSelected) || selectedScenarioKeys.has(selKey);
                             const isFixingThis = fixingTarget === selKey || fixingTarget === sc.id;
                             const isDeletingThis = deletingTarget === selKey || deletingTarget === sc.id;
                             const failed = st === "FAIL" || st === "FLAKY";
@@ -601,7 +703,7 @@ export default function SystemSpecMatrixTable({
                                   <input
                                     type="checkbox"
                                     checked={isChecked}
-                                    disabled={isFrontendOnly}
+                                    disabled={Boolean(sc.isBlueprintOnly)}
                                     onChange={() => toggleSelectScenario(sc, group)}
                                     className="shrink-0 cursor-pointer rounded border-[var(--color-border)] bg-[var(--color-bg)]"
                                     aria-label={`Select scenario ${title}`}
@@ -631,65 +733,71 @@ export default function SystemSpecMatrixTable({
                                     </span>
                                   )}
                                   <div className="flex shrink-0 items-center gap-1">
-                                    {failed && canUseAi && onAIFixScenario && (
-                                      <Button
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-7 gap-1 px-2 text-xs [&_svg]:size-3"
-                                        onClick={() => onAIFixScenario(sc, group)}
-                                        disabled={isFixingThis}
-                                        title="Ask AI to diagnose and repair this failing scenario"
-                                      >
-                                        {isFixingThis ? <Loader2 className="animate-spin" /> : <Wrench />}
-                                        AI fix
-                                      </Button>
-                                    )}
-                                    {canRunTests && onRunScenario && !isFrontendOnly && (
-                                      <Hint text="Run this test">
-                                        <Button
-                                          size="icon-sm"
-                                          variant="ghost"
-                                          aria-label={`Run ${title}`}
-                                          onClick={() => onRunScenario(sc, group)}
-                                        >
-                                          <Play />
-                                        </Button>
-                                      </Hint>
-                                    )}
-                                    {hasMenu && (
-                                      <DropdownMenu>
-                                        <DropdownMenuTrigger asChild>
-                                          <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${title}`}>
-                                            {isDeletingThis ? <Loader2 className="animate-spin" /> : <Ellipsis />}
+                                    {sc.isBlueprintOnly ? (
+                                      <Badge variant="outline" className="text-[10px]">Planned</Badge>
+                                    ) : (
+                                      <>
+                                        {failed && canUseAi && onAIFixScenario && (
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 gap-1 px-2 text-xs [&_svg]:size-3"
+                                            onClick={() => onAIFixScenario(sc, group)}
+                                            disabled={isFixingThis}
+                                            title="Ask AI to diagnose and repair this failing scenario"
+                                          >
+                                            {isFixingThis ? <Loader2 className="animate-spin" /> : <Wrench />}
+                                            AI fix
                                           </Button>
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent align="end">
-                                          {hasEvidence && onInspectScenario && (
-                                            <DropdownMenuItem onSelect={() => onInspectScenario(sc)}>
-                                              <Camera size={14} /> View evidence
-                                            </DropdownMenuItem>
-                                          )}
-                                          {canEditTests && onOpenEditScenario && (
-                                            <DropdownMenuItem onSelect={() => onOpenEditScenario(sc, group)}>
-                                              <Edit3 size={14} /> Edit
-                                            </DropdownMenuItem>
-                                          )}
-                                          {onOpenSpecFile && (
-                                            <DropdownMenuItem onSelect={() => onOpenSpecFile(sc.testFile || group.filePath, sc)}>
-                                              <Code2 size={14} /> Open code
-                                            </DropdownMenuItem>
-                                          )}
-                                          {canEditTests && onDeleteScenario && (
-                                            <DropdownMenuItem
-                                              disabled={isDeletingThis}
-                                              onSelect={() => onDeleteScenario(sc, group)}
-                                              className="text-rose-500 focus:text-rose-500"
+                                        )}
+                                        {canRunTests && onRunScenario && (
+                                          <Hint text="Run this test">
+                                            <Button
+                                              size="icon-sm"
+                                              variant="ghost"
+                                              aria-label={`Run ${title}`}
+                                              onClick={() => onRunScenario(sc, group)}
                                             >
-                                              <Trash2 size={14} /> Delete
-                                            </DropdownMenuItem>
-                                          )}
-                                        </DropdownMenuContent>
-                                      </DropdownMenu>
+                                              <Play />
+                                            </Button>
+                                          </Hint>
+                                        )}
+                                        {hasMenu && (
+                                          <DropdownMenu>
+                                            <DropdownMenuTrigger asChild>
+                                              <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${title}`}>
+                                                {isDeletingThis ? <Loader2 className="animate-spin" /> : <Ellipsis />}
+                                              </Button>
+                                            </DropdownMenuTrigger>
+                                            <DropdownMenuContent align="end">
+                                              {hasEvidence && onInspectScenario && (
+                                                <DropdownMenuItem onSelect={() => onInspectScenario(sc)}>
+                                                  <Camera size={14} /> View evidence
+                                                </DropdownMenuItem>
+                                              )}
+                                              {canEditTests && onOpenEditScenario && (
+                                                <DropdownMenuItem onSelect={() => onOpenEditScenario(sc, group)}>
+                                                  <Edit3 size={14} /> Edit
+                                                </DropdownMenuItem>
+                                              )}
+                                              {onOpenSpecFile && (
+                                                <DropdownMenuItem onSelect={() => onOpenSpecFile(sc.testFile || group.filePath, sc)}>
+                                                  <Code2 size={14} /> Open code
+                                                </DropdownMenuItem>
+                                              )}
+                                              {canEditTests && onDeleteScenario && (
+                                                <DropdownMenuItem
+                                                  disabled={isDeletingThis}
+                                                  onSelect={() => onDeleteScenario(sc, group)}
+                                                  className="text-rose-500 focus:text-rose-500"
+                                                >
+                                                  <Trash2 size={14} /> Delete
+                                                </DropdownMenuItem>
+                                              )}
+                                            </DropdownMenuContent>
+                                          </DropdownMenu>
+                                        )}
+                                      </>
                                     )}
                                   </div>
                                 </div>

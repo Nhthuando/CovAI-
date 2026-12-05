@@ -4,8 +4,8 @@ import { getSelectedAIModel } from "../../services/aiModel.service.js";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Sparkles,
   ArrowUp,
+  ArrowUpRight,
   User,
   Copy,
   Check,
@@ -14,8 +14,8 @@ import {
   Undo2,
   Shield,
   FileCode,
-  Wand2,
-  Zap,
+  Terminal,
+  FlaskConical,
   ChevronDown,
   ChevronRight,
   TestTube2,
@@ -24,8 +24,6 @@ import {
   FileDiff,
   Eye,
   Play,
-  Paperclip,
-  Image as ImageIcon,
   X,
   FileText,
   AtSign,
@@ -99,41 +97,26 @@ function getIdeFileIcon(fileName = "") {
   const lower = fileName.toLowerCase();
   if (lower.endsWith(".jsx") || lower.endsWith(".tsx")) {
     return (
-      <span
-        className="font-bold text-xs select-none flex items-center justify-center w-4 h-4"
-        style={{ color: "var(--ps-cobalt)" }}
-      >
-        ⚛
+      <span className="text-[9px] font-mono font-semibold px-1 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] select-none shrink-0">
+        JSX
       </span>
     );
   }
   if (lower.endsWith(".ts")) {
     return (
-      <span
-        className="text-[9px] font-bold px-1 py-0.2 rounded ps-mono select-none"
-        style={{
-          background: "color-mix(in srgb, var(--ps-cobalt) 14%, transparent)",
-          color: "var(--ps-cobalt)",
-        }}
-      >
+      <span className="text-[9px] font-mono font-semibold px-1 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] select-none shrink-0">
         TS
       </span>
     );
   }
   if (lower.endsWith(".js") || lower.endsWith(".mjs")) {
     return (
-      <span
-        className="text-[9px] font-bold px-1 py-0.2 rounded ps-mono select-none"
-        style={{
-          background: "color-mix(in srgb, var(--ps-amber) 14%, transparent)",
-          color: "var(--ps-amber)",
-        }}
-      >
+      <span className="text-[9px] font-mono font-semibold px-1 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] select-none shrink-0">
         JS
       </span>
     );
   }
-  return <TestTube2 size={13} style={{ color: "var(--ps-ink-secondary)" }} className="flex-shrink-0" />;
+  return <TestTube2 size={13} className="text-[var(--color-text-muted)] shrink-0" />;
 }
 
 /* ── Flatten File Tree Utility ──────────────────────────── */
@@ -256,66 +239,31 @@ function CodeBlock({ code, language = "javascript" }) {
   };
 
   return (
-    <div
-      className="relative my-3 rounded-xl overflow-hidden group/code select-text"
-      style={{
-        background: "var(--color-bg)",
-        border: "1px solid var(--color-border)",
-        boxShadow: "none",
-      }}
-    >
+    <div className="relative my-2.5 rounded-lg overflow-hidden border border-[var(--color-border)] bg-[var(--color-bg)] select-text">
       {/* Code Header Bar */}
-      <div
-        className="flex items-center justify-between px-3.5 py-2"
-        style={{
-          background: "var(--color-surface)",
-          borderBottom: "1px solid var(--color-border)",
-        }}
-      >
+      <div className="flex items-center justify-between px-3 py-1.5 bg-[var(--color-surface)] border-b border-[var(--color-border)]">
         <div className="flex items-center gap-1.5">
-          <FileCode size={13} style={{ color: "var(--color-primary)" }} />
-          <span
-            style={{
-              color: "var(--color-text-secondary)",
-              fontFamily: "var(--font-mono)",
-              fontSize: 11,
-              fontWeight: 500,
-              textTransform: "lowercase",
-            }}
-          >
+          <FileCode size={12} className="text-[var(--color-text-muted)]" />
+          <span className="text-[11px] font-mono font-medium lowercase text-[var(--color-text-muted)]">
             {language}
           </span>
         </div>
 
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
+        <button
+          type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1 px-2 py-1 rounded-md text-xs cursor-pointer"
-          style={{
-            color: copied
-              ? "var(--color-success)"
-              : "var(--color-text-secondary)",
-            background: "var(--color-bg)",
-            border: "1px solid var(--color-border)",
-            fontSize: 11,
-            fontFamily: "var(--font-sans)",
-            transition: "all 0.15s ease",
-          }}
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border transition-colors duration-150 cursor-pointer ${
+            copied
+              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+              : "bg-[var(--color-bg)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
+          }`}
         >
-          {copied ? <Check size={12} /> : <Copy size={12} />}
+          {copied ? <Check size={11} /> : <Copy size={11} />}
           <span>{copied ? "Copied" : "Copy"}</span>
-        </motion.button>
+        </button>
       </div>
 
-      <pre
-        className="overflow-x-auto p-3.5 m-0 text-xs"
-        style={{
-          fontFamily: "var(--font-mono)",
-          lineHeight: 1.7,
-          color: "var(--color-text)",
-        }}
-      >
+      <pre className="overflow-x-auto p-3 m-0 text-[11.5px] font-mono leading-relaxed text-[var(--color-text)] custom-scrollbar">
         <code>{code}</code>
       </pre>
     </div>
@@ -347,27 +295,12 @@ function TestSuggestionCard({
   const anyApplying = suggestions.some((s) => s.isApplying);
 
   return (
-    <div
-      className="mt-3 rounded-xl overflow-hidden"
-      style={{
-        border: "1px solid var(--color-border)",
-        background: "var(--color-surface)",
-      }}
-    >
+    <div className="mt-3 rounded-lg overflow-hidden border border-[var(--color-border)] bg-[var(--color-surface)]">
       {/* Framework Tabs if multi-framework (Jest & Vitest) */}
       {isMulti && (
-        <div
-          className="flex items-center gap-1.5 px-3 py-2 flex-wrap"
-          style={{
-            background: "var(--color-bg)",
-            borderBottom: "1px solid var(--color-border)",
-          }}
-        >
-          <span
-            className="text-[11px] font-semibold mr-1"
-            style={{ color: "var(--color-text-secondary)" }}
-          >
-            Framework:
+        <div className="flex items-center gap-1.5 px-3 py-2 flex-wrap bg-[var(--color-bg)] border-b border-[var(--color-border)]">
+          <span className="text-[11px] font-medium text-[var(--color-text-muted)] mr-1">
+            Framework
           </span>
           {suggestions.map((sug) => {
             const isSelected = activeFw === sug.framework;
@@ -377,21 +310,14 @@ function TestSuggestionCard({
                 key={sug.framework}
                 type="button"
                 onClick={() => setActiveFw(sug.framework)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-all"
-                style={{
-                  background: isSelected
-                    ? "var(--color-surface)"
-                    : "transparent",
-                  color: isSelected
-                    ? "var(--color-primary)"
-                    : "var(--color-text-secondary)",
-                  border: isSelected
-                    ? "1px solid var(--color-primary)"
-                    : "1px solid transparent",
-                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors duration-150 border ${
+                  isSelected
+                    ? "bg-[var(--color-surface-secondary)] text-[var(--color-text)] border-[var(--color-border-strong)]"
+                    : "bg-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] border-transparent"
+                }`}
               >
                 <span>{isVitest ? "Vitest" : "Jest"}</span>
-                {sug.applied && <Check size={11} className="text-green-500" />}
+                {sug.applied && <Check size={11} className="text-emerald-400" />}
               </button>
             );
           })}
@@ -402,15 +328,10 @@ function TestSuggestionCard({
               type="button"
               disabled={anyApplying}
               onClick={() => onApplyAllSuggestions?.(msg.id, suggestions)}
-              className="ml-auto flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer"
-              style={{
-                background: "var(--color-surface)",
-                color: "var(--color-success)",
-                border: "1px solid var(--color-border)",
-              }}
+              className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
               title="Automatically apply test cases for both Jest and Vitest"
             >
-              <Sparkles size={11} />
+              <Check size={11} />
               <span>Apply Both</span>
             </button>
           )}
@@ -418,93 +339,50 @@ function TestSuggestionCard({
       )}
 
       {/* Target test file info bar */}
-      <div
-        className="flex items-center justify-between px-3 py-2 text-xs"
-        style={{
-          background: "var(--color-bg)",
-          borderBottom: "1px solid var(--color-border)",
-        }}
-      >
-        <div className="flex items-center gap-1.5 overflow-hidden">
-          <FileCode
-            size={13}
-            style={{
-              color: "var(--color-primary)",
-              flexShrink: 0,
-            }}
-          />
-          <span
-            style={{
-              color: "var(--color-primary)",
-              fontWeight: 600,
-            }}
-          >
-            {current.framework === "vitest" ? "VITEST" : "JEST"} Test:
+      <div className="flex items-center justify-between gap-2 px-3 py-2 text-xs bg-[var(--color-bg)] border-b border-[var(--color-border)]">
+        <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+          <FileCode size={13} className="text-[var(--color-text-muted)] shrink-0" />
+          <span className="text-[10.5px] font-mono font-semibold uppercase tracking-wide text-[var(--color-text-muted)] shrink-0">
+            {current.framework === "vitest" ? "VITEST" : "JEST"}
           </span>
-          <span
-            className="truncate font-mono"
-            style={{ color: "var(--color-text)", fontSize: 11 }}
-          >
+          <span className="truncate font-mono text-[11px] text-[var(--color-text)]">
             {current.targetTestFile}
           </span>
         </div>
-        <span
-          className="px-1.5 py-0.5 rounded text-[10px] font-medium"
-          style={{
-            background: "var(--color-surface)",
-            color: current.isExisting
-              ? "var(--color-info)"
-              : "var(--color-success)",
-            border: "1px solid var(--color-border)",
-          }}
-        >
+        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-[var(--color-surface)] text-[var(--color-text-secondary)] border border-[var(--color-border)] shrink-0">
           {current.isExisting ? "Existing file" : "New file"}
         </span>
       </div>
 
       {/* Code block */}
-      <CodeBlock code={current.suggestedTestCode} language="javascript" />
+      <div className="px-3">
+        <CodeBlock code={current.suggestedTestCode} language="javascript" />
+      </div>
 
       {/* Inline Apply Error & Source Defect Isolation Diagnostics */}
       {(current.testRunError || (Array.isArray(current.isolatedDefects) && current.isolatedDefects.length > 0)) && (
-        <div
-          className="px-3 py-2 space-y-2"
-          style={{
-            background: "var(--color-surface)",
-            borderTop: "1px solid var(--color-border)",
-          }}
-        >
+        <div className="px-3 py-2.5 space-y-2 bg-[var(--color-surface)] border-t border-[var(--color-border)]">
           {current.testRunError && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-md px-3 py-2 text-xs border"
-              style={{
-                background: "color-mix(in srgb, var(--ps-rose) 8%, transparent)",
-                color: "var(--ps-rose)",
-                borderColor: "color-mix(in srgb, var(--ps-rose) 25%, transparent)",
-              }}
+              className="flex items-start gap-2 rounded-md px-3 py-2 text-xs border bg-rose-500/10 text-rose-300 border-rose-500/20"
             >
-              <AlertCircle size={14} className="shrink-0 mt-0.5" />
-              <span className="ps-mono break-words">{current.testRunError}</span>
+              <AlertCircle size={14} className="shrink-0 mt-0.5 text-rose-400" />
+              <span className="font-mono break-words">{current.testRunError}</span>
             </div>
           )}
           {Array.isArray(current.isolatedDefects) && current.isolatedDefects.length > 0 && (
             <div
               role="status"
-              className="rounded-md px-3 py-2 text-xs border space-y-1 ps-mono"
-              style={{
-                background: "color-mix(in srgb, var(--ps-amber) 8%, transparent)",
-                color: "var(--ps-amber)",
-                borderColor: "color-mix(in srgb, var(--ps-amber) 25%, transparent)",
-              }}
+              className="rounded-md px-3 py-2 text-xs border space-y-1 font-mono bg-amber-500/10 text-amber-300 border-amber-500/20"
             >
               <div className="font-semibold flex items-center gap-1.5">
-                <AlertCircle size={13} className="shrink-0" />
+                <AlertCircle size={13} className="shrink-0 text-amber-400" />
                 <span>Isolated target source defect(s):</span>
               </div>
               {current.isolatedDefects.map((defect, idx) => (
-                <div key={`${defect.symbol || "defect"}-${defect.file || ""}-${defect.line || idx}`} className="pl-5 text-[11px] text-[var(--ps-ink-secondary)]">
-                  <span className="font-semibold text-[var(--ps-ink)]">{defect.symbol || "Source defect"}</span>
+                <div key={`${defect.symbol || "defect"}-${defect.file || ""}-${defect.line || idx}`} className="pl-5 text-[11px] text-[var(--color-text-secondary)]">
+                  <span className="font-semibold text-[var(--color-text)]">{defect.symbol || "Source defect"}</span>
                   {defect.file && (
                     <span> ({defect.file}{defect.line ? `:${defect.line}` : ""})</span>
                   )}
@@ -518,24 +396,15 @@ function TestSuggestionCard({
       )}
 
       {/* Actions footer */}
-      <div
-        className="p-3 flex items-center gap-2 flex-wrap"
-        style={{
-          background: "var(--color-surface)",
-          borderTop: "1px solid var(--color-border)",
-        }}
-      >
+      <div className="px-3 py-2.5 flex items-center gap-2 flex-wrap bg-[var(--color-surface)] border-t border-[var(--color-border)]">
         {!current.applied ? (
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.01 }}
-            whileTap={{ scale: 0.99 }}
             disabled={current.isApplying}
             onClick={() => onApplySuggestion?.(msg.id, current)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs ps-btn-contrast"
-            style={{
-              cursor: current.isApplying ? "wait" : "pointer",
-            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-all duration-150 active:scale-[0.98] disabled:opacity-50 ${
+              current.isApplying ? "cursor-wait" : "cursor-pointer"
+            }`}
             title={`Write ${current.framework?.toUpperCase()} test cases to ${current.targetTestFile}`}
           >
             {current.isApplying ? (
@@ -543,35 +412,22 @@ function TestSuggestionCard({
             ) : (
               <Check size={13} />
             )}
-            <span>Apply to {current.targetTestFile}</span>
-          </motion.button>
+            <span className="truncate max-w-[230px]">Apply to {current.targetTestFile}</span>
+          </button>
         ) : (
           <>
-            <div
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold"
-              style={{
-                background: "var(--color-surface)",
-                color: "var(--color-success)",
-                border: "1px solid var(--color-border)",
-              }}
-            >
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
               <Check size={13} />
               <span>Applied ({current.framework?.toUpperCase()})</span>
             </div>
 
-            <motion.button
+            <button
               type="button"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
               disabled={current.isUndoing}
               onClick={() => onUndoSuggestion?.(msg.id, current)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium"
-              style={{
-                background: "var(--color-surface)",
-                color: "var(--color-text)",
-                border: "1px solid var(--color-border)",
-                cursor: current.isUndoing ? "wait" : "pointer",
-              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] hover:border-[var(--color-border-strong)] transition-colors duration-150 ${
+                current.isUndoing ? "cursor-wait" : "cursor-pointer"
+              }`}
               title="Revert test file to previous state before Apply"
             >
               {current.isUndoing ? (
@@ -580,25 +436,18 @@ function TestSuggestionCard({
                 <RotateCcw size={13} />
               )}
               <span>Undo</span>
-            </motion.button>
+            </button>
 
             {onRunAnalysis && (
-              <motion.button
+              <button
                 type="button"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
                 onClick={onRunAnalysis}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold ml-auto"
-                style={{
-                  background: "var(--color-surface)",
-                  color: "var(--color-primary)",
-                  border: "1px solid var(--color-border)",
-                  cursor: "pointer",
-                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold ml-auto bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-all duration-150 active:scale-[0.98] cursor-pointer"
                 title="Re-run Unit Test Coverage to confirm coverage increase"
               >
-                <span>Run Analysis Unit ↵</span>
-              </motion.button>
+                <Play size={11} className="fill-current" />
+                <span>Run Analysis</span>
+              </button>
             )}
           </>
         )}
@@ -634,49 +483,41 @@ function IdeChangesWidget({
   const anyApplying = files.some((f) => f.isApplying);
 
   return (
-    <div
-      className="mt-3.5 rounded-xl overflow-hidden select-text"
-      style={{
-        background: "var(--ps-surface)",
-        border: "1px solid var(--ps-line-strong)",
-      }}
-    >
+    <div className="mt-3 rounded-lg overflow-hidden select-text border border-[var(--color-border)] bg-[var(--color-surface)]">
       {/* ── IDE Widget Top Header ── */}
       <div
-        className="flex items-center justify-between px-3.5 py-2.5 cursor-pointer select-none"
-        style={{
-          background: "var(--ps-inset)",
-          borderBottom: expanded ? "1px solid var(--ps-line)" : "none",
-        }}
+        className={`flex items-center justify-between px-3 py-2 cursor-pointer select-none bg-[var(--color-bg)] ${
+          expanded ? "border-b border-[var(--color-border)]" : ""
+        }`}
         onClick={() => setExpanded(!expanded)}
       >
         {/* Left: File count & additions/deletions stats */}
-        <div className="flex items-center gap-2">
-          <span className="text-[var(--ps-ink-muted)] text-xs flex items-center">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[var(--color-text-muted)] flex items-center shrink-0">
             {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </span>
-          <span className="text-xs font-semibold text-[var(--ps-ink)]">
+          <span className="text-xs font-semibold text-[var(--color-text)] truncate">
             {totalFiles} file{totalFiles > 1 ? "s" : ""} changed
           </span>
-          <div className="flex items-center gap-1 ps-mono text-[11px] font-medium">
-            <span style={{ color: "var(--ps-emerald)" }}>+{totalAdded}</span>
-            <span style={{ color: "var(--ps-rose)" }}>-{totalDeleted}</span>
+          <div className="flex items-center gap-1.5 font-mono tabular-nums text-[11px] font-medium shrink-0">
+            <span className="text-emerald-400">+{totalAdded}</span>
+            <span className="text-rose-400">-{totalDeleted}</span>
           </div>
         </div>
 
         {/* Right: Review & Apply All Buttons */}
         <div
-          className="flex items-center gap-2"
+          className="flex items-center gap-1.5 shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Review Button */}
           <button
             type="button"
             onClick={onReviewAll}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)] bg-[var(--ps-surface)] border border-[var(--ps-line)] hover:border-[var(--ps-line-strong)] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[var(--color-border-strong)] transition-colors duration-150 cursor-pointer"
             title="Open Review & Diff for comprehensive comparison"
           >
-            <FileDiff size={12} style={{ color: "var(--ps-cobalt)" }} />
+            <FileDiff size={12} className="text-[var(--color-text-muted)]" />
             <span>Review</span>
           </button>
 
@@ -686,26 +527,19 @@ function IdeChangesWidget({
               type="button"
               disabled={anyApplying}
               onClick={onApplyAll}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs ps-btn-contrast cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-50"
               title="Apply all suggested test files"
             >
               {anyApplying ? (
-                <Loader2 size={12} className="animate-spin" />
+                <Loader2 size={11} className="animate-spin" />
               ) : (
-                <Sparkles size={12} />
+                <Check size={11} />
               )}
               <span>Apply all</span>
             </button>
           ) : (
-            <div
-              className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border"
-              style={{
-                background: "color-mix(in srgb, var(--ps-emerald) 10%, transparent)",
-                color: "var(--ps-emerald)",
-                borderColor: "color-mix(in srgb, var(--ps-emerald) 28%, transparent)",
-              }}
-            >
-              <Check size={12} />
+            <div className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
+              <Check size={11} />
               <span>All Applied</span>
             </div>
           )}
@@ -714,7 +548,7 @@ function IdeChangesWidget({
 
       {/* ── File List (Collapsible) ── */}
       {expanded && (
-        <div className="divide-y divide-[var(--ps-line)]">
+        <div className="divide-y divide-[var(--color-border)]">
           {files.map((file, idx) => {
             const isApplied = file.applied;
             const isApplying = file.isApplying;
@@ -725,7 +559,7 @@ function IdeChangesWidget({
             return (
               <div
                 key={file.targetTestFile || idx}
-                className="flex items-center justify-between px-3.5 py-2 hover:bg-[var(--ps-surface-2)]/60 transition-colors group text-xs"
+                className="flex items-center justify-between px-3 py-2 hover:bg-[var(--color-surface-secondary)]/60 transition-colors group text-xs"
               >
                 {/* File info */}
                 <div
@@ -734,44 +568,31 @@ function IdeChangesWidget({
                   title={`Click to review diff of ${file.targetTestFile}`}
                 >
                   {getIdeFileIcon(fileName)}
-                  <span className="font-medium text-[var(--ps-ink)] truncate group-hover:text-[var(--ps-cobalt)] transition-colors">
+                  <span className="font-medium text-[var(--color-text)] truncate group-hover:underline">
                     {fileName}
                   </span>
                   {dirPath && (
-                    <span className="text-[11px] text-[var(--ps-ink-muted)] ps-mono truncate hidden sm:inline">
+                    <span className="text-[11px] text-[var(--color-text-muted)] font-mono truncate hidden sm:inline">
                       {dirPath}
                     </span>
                   )}
-                  <span
-                    className="text-[10px] ps-mono px-1 py-0.2 rounded font-medium ml-1 flex-shrink-0"
-                    style={{
-                      background: "color-mix(in srgb, var(--ps-emerald) 10%, transparent)",
-                      color: "var(--ps-emerald)",
-                    }}
-                  >
+                  <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded font-medium ml-0.5 shrink-0 bg-emerald-500/10 text-emerald-400">
                     +{file.linesAdded || 0}
                   </span>
                   {file.framework && (
-                    <span
-                      className="text-[9.5px] uppercase font-semibold ps-mono px-1.5 py-0.2 rounded flex-shrink-0 border"
-                      style={{
-                        background: "var(--ps-inset)",
-                        color: file.framework === "vitest" ? "var(--ps-amber)" : "var(--ps-cobalt)",
-                        borderColor: "var(--ps-line)",
-                      }}
-                    >
+                    <span className="text-[9.5px] uppercase font-semibold font-mono px-1.5 py-0.5 rounded shrink-0 bg-[var(--color-bg)] text-[var(--color-text-muted)] border border-[var(--color-border)]">
                       {file.framework}
                     </span>
                   )}
                 </div>
 
                 {/* File actions */}
-                <div className="flex items-center gap-1.5 flex-shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {/* Review individual file */}
                   <button
                     type="button"
                     onClick={() => onReviewFile?.(file, idx)}
-                    className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)] hover:bg-[var(--ps-surface-2)] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
                     title="View Diff details for this file"
                   >
                     <Eye size={12} />
@@ -784,7 +605,7 @@ function IdeChangesWidget({
                       type="button"
                       disabled={isApplying}
                       onClick={() => onApplyFile?.(file)}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded text-[11px] ps-btn-contrast cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
                       title={`Apply testcases to ${file.targetTestFile}`}
                     >
                       {isApplying ? (
@@ -796,13 +617,7 @@ function IdeChangesWidget({
                     </button>
                   ) : (
                     <div className="flex items-center gap-1">
-                      <span
-                        className="flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-medium"
-                        style={{
-                          background: "color-mix(in srgb, var(--ps-emerald) 10%, transparent)",
-                          color: "var(--ps-emerald)",
-                        }}
-                      >
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                         <Check size={11} />
                         <span>Applied</span>
                       </span>
@@ -810,7 +625,7 @@ function IdeChangesWidget({
                         type="button"
                         disabled={isUndoing}
                         onClick={() => onUndoFile?.(file)}
-                        className="p-1 rounded text-[var(--ps-ink-muted)] hover:text-[var(--ps-rose)] hover:bg-[var(--ps-surface-2)] transition-colors cursor-pointer"
+                        className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-rose-400 hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
                         title="Undo this file"
                       >
                         {isUndoing ? (
@@ -830,24 +645,18 @@ function IdeChangesWidget({
 
       {/* ── Bottom Bar: Run Analysis button if any applied ── */}
       {anyApplied && onRunAnalysis && (
-        <div
-          className="flex items-center justify-between px-3.5 py-2.5 flex-wrap gap-2"
-          style={{
-            background: "var(--ps-inset)",
-            borderTop: "1px solid var(--ps-line)",
-          }}
-        >
-          <div className="text-[11px] text-[var(--ps-ink-secondary)] font-medium">
-            Test files written. Re-run analysis to verify coverage gain:
+        <div className="flex items-center justify-between px-3 py-2 flex-wrap gap-2 bg-[var(--color-bg)] border-t border-[var(--color-border)]">
+          <div className="text-[11px] text-[var(--color-text-secondary)]">
+            Test files written. Re-run analysis to verify coverage gain.
           </div>
           <button
             type="button"
             onClick={onRunAnalysis}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs ps-btn-contrast ml-auto cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 ml-auto cursor-pointer transition-opacity"
             title="Re-run Analysis Unit"
           >
             <Play size={11} className="fill-current" />
-            <span>Run Analysis Unit ↵</span>
+            <span>Run Analysis</span>
           </button>
         </div>
       )}
@@ -892,10 +701,7 @@ function FormattedMessage({ content }) {
     return tokens.map((token, idx) => {
       if (token.startsWith("**") && token.endsWith("**")) {
         return (
-          <strong
-            key={idx}
-            style={{ color: "var(--color-text)", fontWeight: 600 }}
-          >
+          <strong key={idx} className="font-semibold text-[var(--color-text)]">
             {token.slice(2, -2)}
           </strong>
         );
@@ -904,15 +710,7 @@ function FormattedMessage({ content }) {
         return (
           <code
             key={idx}
-            style={{
-              fontFamily: "var(--font-mono)",
-              background: "var(--color-bg)",
-              color: "var(--color-primary)",
-              padding: "2px 6px",
-              borderRadius: 4,
-              fontSize: "0.9em",
-              border: "1px solid var(--color-border)",
-            }}
+            className="font-mono text-[0.88em] px-1.5 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text)] border border-[var(--color-border)]"
           >
             {token.slice(1, -1)}
           </code>
@@ -924,11 +722,10 @@ function FormattedMessage({ content }) {
 
   return (
     <div
-      className="space-y-2 text-sm leading-relaxed select-text min-w-0"
+      className="space-y-2 text-[13px] leading-relaxed text-[var(--color-text-secondary)] select-text min-w-0"
       style={{
         wordBreak: "break-word",
         overflowWrap: "anywhere",
-        wordWrap: "break-word",
       }}
     >
       {parts.map((part, pIdx) => {
@@ -951,11 +748,10 @@ function FormattedMessage({ content }) {
                 return (
                   <h4
                     key={lIdx}
-                    className="font-semibold pt-1 text-sm flex items-center gap-1.5"
-                    style={{ color: "var(--color-text)" }}
+                    className="font-semibold pt-1.5 text-[13px] text-[var(--color-text)] flex items-center gap-1.5"
                   >
-                    <span style={{ color: "var(--color-primary)" }}>#</span>
-                    {renderInline(trimmed.slice(4))}
+                    <span className="font-mono text-[var(--color-text-muted)]">#</span>
+                    <span>{renderInline(trimmed.slice(4))}</span>
                   </h4>
                 );
               }
@@ -964,8 +760,7 @@ function FormattedMessage({ content }) {
                 return (
                   <h3
                     key={lIdx}
-                    className="font-bold pt-2 text-base"
-                    style={{ color: "var(--color-text)" }}
+                    className="font-semibold pt-2 text-[14px] tracking-tight text-[var(--color-text)]"
                   >
                     {renderInline(trimmed.slice(3))}
                   </h3>
@@ -976,20 +771,10 @@ function FormattedMessage({ content }) {
                 return (
                   <div
                     key={lIdx}
-                    className="flex items-start gap-2 pl-1"
-                    style={{ color: "var(--color-text)" }}
+                    className="flex items-start gap-2 pl-1 text-[var(--color-text-secondary)]"
                   >
-                    <span
-                      style={{
-                        width: 4,
-                        height: 4,
-                        borderRadius: "50%",
-                        background: "var(--color-primary)",
-                        marginTop: 8,
-                        flexShrink: 0,
-                      }}
-                    />
-                    <span>{renderInline(trimmed.slice(2))}</span>
+                    <span className="w-1 h-1 rounded-full bg-[var(--color-text-muted)] mt-2 shrink-0" />
+                    <span className="min-w-0">{renderInline(trimmed.slice(2))}</span>
                   </div>
                 );
               }
@@ -999,22 +784,12 @@ function FormattedMessage({ content }) {
                 return (
                   <div
                     key={lIdx}
-                    className="flex items-start gap-2 pl-1"
-                    style={{ color: "var(--color-text)" }}
+                    className="flex items-start gap-2 pl-1 text-[var(--color-text-secondary)]"
                   >
-                    <span
-                      style={{
-                        color: "var(--color-primary)",
-                        fontFamily: "var(--font-mono)",
-                        fontSize: 11,
-                        fontWeight: 600,
-                        marginTop: 2,
-                        flexShrink: 0,
-                      }}
-                    >
+                    <span className="font-mono tabular-nums text-[11px] font-semibold text-[var(--color-text-muted)] mt-0.5 shrink-0">
                       {numMatch[1]}.
                     </span>
-                    <span>{renderInline(numMatch[2])}</span>
+                    <span className="min-w-0">{renderInline(numMatch[2])}</span>
                   </div>
                 );
               }
@@ -1022,12 +797,10 @@ function FormattedMessage({ content }) {
               return (
                 <p
                   key={lIdx}
-                  className="m-0"
+                  className="m-0 text-[var(--color-text-secondary)]"
                   style={{
-                    color: "var(--color-text)",
                     wordBreak: "break-word",
                     overflowWrap: "anywhere",
-                    wordWrap: "break-word",
                   }}
                 >
                   {renderInline(line)}
@@ -1070,78 +843,95 @@ function ChatMessage({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease: "easeOut" }}
+      transition={{ duration: 0.18, ease: "easeOut" }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="relative flex flex-col w-full min-w-0"
-      style={{
-        alignItems: isUser ? "flex-end" : "flex-start",
-      }}
+      className={`relative flex flex-col w-full min-w-0 ${isUser ? "items-end" : "items-start"}`}
     >
-      {/* Header Info */}
+      {/* Message Header */}
       <div
-        className="flex items-center gap-2 mb-1.5 px-0.5"
-        style={{
-          fontSize: 11,
-          flexDirection: isUser ? "row-reverse" : "row",
-        }}
+        className={`flex items-center justify-between w-full mb-1.5 px-0.5 ${
+          isUser ? "flex-row-reverse" : "flex-row"
+        }`}
       >
-        {isUser ? (
+        <div
+          className={`flex items-center gap-2 ${
+            isUser ? "flex-row-reverse" : "flex-row"
+          }`}
+        >
+          {isUser ? (
+            <div className="w-5 h-5 rounded-md flex items-center justify-center shrink-0 bg-[var(--color-surface-secondary)] border border-[var(--color-border-strong)]">
+              <User size={11} className="text-[var(--color-text-secondary)]" />
+            </div>
+          ) : (
+            <CovaiLogo size={18} />
+          )}
+
+          <span className="text-[11.5px] font-semibold text-[var(--color-text)]">
+            {isUser ? "You" : "COV"}
+          </span>
+
+          <span className="font-mono tabular-nums text-[10px] text-[var(--color-text-muted)]">
+            {msg.timestamp}
+          </span>
+        </div>
+
+        {/* Clean inline header actions for assistant replies (no overlapping bottom badge) */}
+        {!isUser && !msg.isRegenerating && msg.type !== "quota" && (
           <div
-            className="flex items-center justify-center rounded-md flex-shrink-0 border"
-            style={{
-              width: 20,
-              height: 20,
-              background: "var(--ps-surface-2)",
-              borderColor: "var(--ps-line-strong)",
-            }}
+            className={`flex items-center gap-1 transition-opacity duration-150 ${
+              hovered || msg.failed ? "opacity-100" : "opacity-0"
+            }`}
           >
-            <User size={11} style={{ color: "var(--ps-ink-secondary)" }} />
+            <button
+              type="button"
+              onClick={handleCopy}
+              title="Copy message"
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] border transition-colors cursor-pointer ${
+                copied
+                  ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                  : "bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] border-[var(--color-border)]"
+              }`}
+            >
+              {copied ? <Check size={10} /> : <Copy size={10} />}
+              <span>{copied ? "Copied" : "Copy"}</span>
+            </button>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                title="Regenerate response"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] border border-[var(--color-border)] transition-colors cursor-pointer"
+              >
+                <RotateCcw size={10} />
+                <span>Retry</span>
+              </button>
+            )}
           </div>
-        ) : (
-          <CovaiLogo size={18} />
         )}
-
-        <span
-          style={{
-            fontWeight: 600,
-            color: isUser ? "var(--ps-ink-secondary)" : "var(--ps-ink)",
-            fontFamily: "var(--font-sans)",
-            fontSize: 11.5,
-          }}
-        >
-          {isUser ? "You" : "COV"}
-        </span>
-
-        <span
-          className="ps-mono"
-          style={{
-            color: "var(--ps-ink-muted)",
-            fontSize: 10,
-          }}
-        >
-          {msg.timestamp}
-        </span>
       </div>
 
       {editText !== null && onEditMessage ? (
-        <form className="w-full space-y-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2" onSubmit={async event => {
-          event.preventDefault();
-          const text = editText.trim();
-          if (text && text !== msg.content && !messageActionsBusy && await onEditMessage(text)) setEditText(null);
-        }}>
+        <form
+          className="w-full space-y-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] p-2.5"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const text = editText.trim();
+            if (text && text !== msg.content && !messageActionsBusy && (await onEditMessage(text))) setEditText(null);
+          }}
+        >
           <textarea
             aria-label="Edit message"
             value={editText}
-            onChange={event => setEditText(event.target.value)}
+            onChange={(event) => setEditText(event.target.value)}
             disabled={messageActionsBusy}
             autoFocus
             rows={3}
             maxLength={16000}
-            className="w-full resize-y rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-2 text-sm text-[var(--color-text)]"
-            onKeyDown={event => {
+            className="w-full resize-y rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] p-2 text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-border-strong)]"
+            onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.preventDefault();
                 event.stopPropagation();
@@ -1150,259 +940,163 @@ function ChatMessage({
             }}
           />
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" disabled={messageActionsBusy} onClick={() => setEditText(null)}>Cancel</Button>
-            <Button size="sm" type="submit" disabled={messageActionsBusy || !editText.trim() || editText.trim() === msg.content}>Send</Button>
+            <Button size="sm" variant="ghost" disabled={messageActionsBusy} onClick={() => setEditText(null)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              type="submit"
+              disabled={messageActionsBusy || !editText.trim() || editText.trim() === msg.content}
+            >
+              Send
+            </Button>
           </div>
         </form>
       ) : (
-      <>
-      {/* Message Bubble */}
-      {msg.type === "quota" ? (
-        <div
-          className="relative rounded-xl overflow-hidden"
-          style={{
-            maxWidth: "100%",
-            background: "rgba(239, 68, 68, 0.05)",
-            border: "1px solid var(--color-danger)",
-          }}
-        >
-          <div
-            style={{
-              height: 3,
-              background: "var(--color-danger)",
-            }}
-          />
-          <div style={{ padding: "16px 20px" }}>
-            <h4
-              style={{
-                color: "var(--color-danger)",
-                fontSize: 14,
-                fontWeight: 600,
-                marginBottom: 6,
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-              }}
-            >
-              <span style={{ fontSize: 16 }}>🛑</span> Daily Limit Reached
-            </h4>
-            <p
-              style={{
-                color: "var(--color-text)",
-                fontSize: 13,
-                lineHeight: 1.6,
-              }}
-            >
-              You have reached today's free AI chat limit to ensure service stability.
-            </p>
-            <p
-              style={{
-                color: "var(--color-text-secondary)",
-                fontSize: 12,
-                marginTop: 10,
-                fontStyle: "italic",
-              }}
-            >
-              Please come back tomorrow! Thank you for using the system.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div
-          className="relative group min-w-0"
-          style={{
-            maxWidth: isUser ? "86%" : "100%",
-            padding: isUser ? "9px 13px" : "12px 15px",
-            background: isUser
-              ? "var(--ps-surface-2)"
-              : "var(--ps-surface)",
-            border: isUser
-              ? "1px solid var(--ps-line-strong)"
-              : "1px solid var(--ps-line)",
-            borderRadius: isUser ? "12px 4px 12px 12px" : "4px 12px 12px 12px",
-            boxShadow: "none",
-            wordBreak: "break-word",
-            overflowWrap: "anywhere",
-            wordWrap: "break-word",
-          }}
-        >
-          {/* Attached items (Images, Files, Project references) */}
-          {msg.attachments && msg.attachments.length > 0 && (
-            <div className="flex flex-wrap gap-2 mb-2.5">
-              {msg.attachments.map((att) => {
-                if (
-                  att.type === "image" ||
-                  att.mimeType?.startsWith("image/")
-                ) {
-                  return (
-                    <div
-                      key={att.id || att.name}
-                      className="relative rounded-lg overflow-hidden border border-[var(--ps-line)] bg-[var(--ps-inset)]"
-                      style={{ maxHeight: 180 }}
-                    >
-                      <img
-                        src={att.previewUrl || att.data}
-                        alt={att.name || "Attachment"}
-                        className="max-h-40 object-contain rounded-lg"
-                      />
-                    </div>
-                  );
-                }
-                if (att.type === "project_file") {
-                  return (
-                    <div
-                      key={att.id || att.path}
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] ps-mono border"
-                      style={{
-                        background: "var(--ps-inset)",
-                        borderColor: "var(--ps-line-strong)",
-                        color: "var(--ps-cobalt)",
-                      }}
-                    >
-                      <AtSign size={11} />
-                      <span className="truncate max-w-[200px]">{att.path}</span>
-                    </div>
-                  );
-                }
-                return (
-                  <div
-                    key={att.id || att.name}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono"
-                    style={{
-                      background: "var(--color-surface)",
-                      border: "1px solid var(--color-border)",
-                      color: "var(--color-text)",
-                    }}
-                  >
-                    <FileText
-                      size={11}
-                      className="text-[var(--color-primary)]"
-                    />
-                    <span className="truncate max-w-[200px]">{att.name}</span>
-                  </div>
-                );
-              })}
+        <>
+          {/* Message Body */}
+          {msg.type === "quota" ? (
+            <div className="w-full rounded-lg overflow-hidden border border-rose-500/25 bg-rose-500/5">
+              <div className="p-3.5 space-y-1.5">
+                <h4 className="text-[13px] font-semibold text-rose-400 flex items-center gap-1.5">
+                  <AlertCircle size={14} className="shrink-0" />
+                  <span>Daily Limit Reached</span>
+                </h4>
+                <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
+                  You have reached today&apos;s free AI chat limit to ensure service stability.
+                </p>
+                <p className="text-[11px] text-[var(--color-text-muted)]">
+                  Please come back tomorrow! Thank you for using the system.
+                </p>
+              </div>
             </div>
-          )}
-
-          {msg.isRegenerating ? <TypingIndicator /> : <FormattedMessage content={msg.content} />}
-
-          {/* Options / Action chips generated by AI */}
-          {msg.options && (
-            <div className="flex gap-2 mt-3 flex-wrap">
-              {msg.options.map((opt) => (
-                <button
-                  key={opt.label}
-                  onClick={() => opt.onClick && opt.onClick(opt.action)}
-                  className="flex items-center gap-1.5 rounded-lg text-xs font-medium cursor-pointer"
-                  style={{
-                    padding: "7px 12px",
-                    background: "var(--color-bg)",
-                    border: "1px solid var(--color-border)",
-                    color: "var(--color-primary)",
-                    transition: "all 0.15s ease",
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = "var(--color-surface)";
-                    e.currentTarget.style.borderColor = "var(--color-primary)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = "var(--color-bg)";
-                    e.currentTarget.style.borderColor = "var(--color-border)";
-                  }}
-                >
-                  <Sparkles size={11} />
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {msg.code && <CodeBlock code={msg.code} />}
-
-          {/* IDE Multi-File Changes Widget */}
-          {msg.ideChanges && (
-            <IdeChangesWidget
-              ideChanges={msg.ideChanges}
-              onReviewFile={(file, idx) =>
-                onOpenReviewModal?.(msg.ideChanges.files, idx)
-              }
-              onReviewAll={() => onOpenReviewModal?.(msg.ideChanges.files, 0)}
-              onApplyFile={onApplyIdeFile}
-              onUndoFile={onUndoIdeFile}
-              onApplyAll={() => onApplyAllIdeChanges?.(msg.ideChanges)}
-              onRunAnalysis={onRunAnalysis}
-            />
-          )}
-
-          {/* AI Unit Test Suggestion Card (supports Jest & Vitest fallback) */}
-          {!msg.ideChanges &&
-            (msg.testSuggestions?.length > 0 || msg.testSuggestion) && (
-              <TestSuggestionCard
-                msg={msg}
-                onApplySuggestion={onApplySuggestion}
-                onUndoSuggestion={onUndoSuggestion}
-                onApplyAllSuggestions={onApplyAllSuggestions}
-                onRunAnalysis={onRunAnalysis}
-              />
-            )}
-
-          {/* Hover Actions (Copy / Retry) */}
-          {!isUser && (hovered || msg.failed) && !msg.isRegenerating && (
+          ) : (
             <div
-              className="absolute -bottom-3 right-3 flex items-center gap-1 px-1.5 py-0.5 rounded-md"
+              className={`relative group min-w-0 rounded-lg border text-[13px] ${
+                isUser
+                  ? "max-w-[88%] px-3.5 py-2.5 bg-[var(--color-surface-secondary)] border-[var(--color-border-strong)] text-[var(--color-text)]"
+                  : `w-full px-3.5 py-3 bg-[var(--color-surface)] ${
+                      msg.failed ? "border-rose-500/30" : "border-[var(--color-border)]"
+                    }`
+              }`}
               style={{
-                background: "var(--color-surface)",
-                border: "1px solid var(--color-border)",
-                boxShadow: "var(--shadow-sm)",
-                zIndex: 10,
+                wordBreak: "break-word",
+                overflowWrap: "anywhere",
               }}
             >
-              <button
-                onClick={handleCopy}
-                title="Copy message"
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: copied
-                    ? "var(--color-success)"
-                    : "var(--color-text-secondary)",
-                  cursor: "pointer",
-                  padding: "3px",
-                  display: "flex",
-                  alignItems: "center",
-                }}
-              >
-                {copied ? <Check size={11} /> : <Copy size={11} />}
-              </button>
-              {onRetry && (
-                <button
-                  onClick={onRetry}
-                  title="Regenerate response"
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "var(--color-text-secondary)",
-                    cursor: "pointer",
-                    padding: "3px",
-                    display: "flex",
-                    alignItems: "center",
-                  }}
-                >
-                  <RotateCcw size={11} />
-                </button>
+              {/* Attached items (Images, Files, Project references) */}
+              {msg.attachments && msg.attachments.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mb-2.5">
+                  {msg.attachments.map((att) => {
+                    if (att.type === "image" || att.mimeType?.startsWith("image/")) {
+                      return (
+                        <div
+                          key={att.id || att.name}
+                          className="relative rounded-md overflow-hidden border border-[var(--color-border)] bg-[var(--color-bg)] max-h-[180px]"
+                        >
+                          <img
+                            src={att.previewUrl || att.data}
+                            alt={att.name || "Attachment"}
+                            className="max-h-40 object-contain rounded-md"
+                          />
+                        </div>
+                      );
+                    }
+                    if (att.type === "project_file") {
+                      return (
+                        <div
+                          key={att.id || att.path}
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-mono border bg-[var(--color-bg)] border-[var(--color-border)] text-[var(--color-text-secondary)]"
+                        >
+                          <AtSign size={11} className="text-[var(--color-text-muted)] shrink-0" />
+                          <span className="truncate max-w-[200px]">{att.path}</span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        key={att.id || att.name}
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-mono bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)]"
+                      >
+                        <FileText size={11} className="text-[var(--color-text-muted)] shrink-0" />
+                        <span className="truncate max-w-[200px]">{att.name}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {msg.isRegenerating ? <TypingIndicator /> : <FormattedMessage content={msg.content} />}
+
+              {/* Options / Action chips generated by AI */}
+              {msg.options && (
+                <div className="flex gap-2 mt-3 flex-wrap">
+                  {msg.options.map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => opt.onClick && opt.onClick(opt.action)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] border border-[var(--color-border-strong)] text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 cursor-pointer"
+                    >
+                      <Check size={12} className="text-emerald-400" />
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {msg.code && <CodeBlock code={msg.code} />}
+
+              {/* IDE Multi-File Changes Widget */}
+              {msg.ideChanges && (
+                <IdeChangesWidget
+                  ideChanges={msg.ideChanges}
+                  onReviewFile={(file, idx) => onOpenReviewModal?.(msg.ideChanges.files, idx)}
+                  onReviewAll={() => onOpenReviewModal?.(msg.ideChanges.files, 0)}
+                  onApplyFile={onApplyIdeFile}
+                  onUndoFile={onUndoIdeFile}
+                  onApplyAll={() => onApplyAllIdeChanges?.(msg.ideChanges)}
+                  onRunAnalysis={onRunAnalysis}
+                />
+              )}
+
+              {/* AI Unit Test Suggestion Card (supports Jest & Vitest fallback) */}
+              {!msg.ideChanges && (msg.testSuggestions?.length > 0 || msg.testSuggestion) && (
+                <TestSuggestionCard
+                  msg={msg}
+                  onApplySuggestion={onApplySuggestion}
+                  onUndoSuggestion={onUndoSuggestion}
+                  onApplyAllSuggestions={onApplyAllSuggestions}
+                  onRunAnalysis={onRunAnalysis}
+                />
               )}
             </div>
           )}
-        </div>
-      )}
-      {onEditMessage && (
-        <div className="mt-1 flex gap-1">
-          <Button size="sm" variant="ghost" icon={Edit2} disabled={messageActionsBusy} onClick={() => setEditText(msg.content)}>Edit</Button>
-          <Button size="sm" variant="ghost" icon={Undo2} disabled={messageActionsBusy || !onUndoMessage} onClick={onUndoMessage} title="Return this message to the composer">Undo</Button>
-        </div>
-      )}
-      </>
+
+          {onEditMessage && (
+            <div className="mt-1 flex items-center gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={Edit2}
+                disabled={messageActionsBusy}
+                onClick={() => setEditText(msg.content)}
+              >
+                Edit
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={Undo2}
+                disabled={messageActionsBusy || !onUndoMessage}
+                onClick={onUndoMessage}
+                title="Return this message to the composer"
+              >
+                Undo
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </motion.div>
   );
@@ -1421,49 +1115,21 @@ function TypingIndicator() {
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 6 }}
-      className="flex flex-col items-start"
+      className="flex flex-col items-start w-full"
     >
-      <div
-        className="flex items-center gap-2 mb-1.5 px-0.5"
-        style={{ fontSize: 11 }}
-      >
+      <div className="flex items-center gap-2 mb-1.5 px-0.5 text-[11px]">
         <CovaiLogo size={18} />
-        <span
-          style={{ fontWeight: 600, color: "var(--ps-ink)", fontSize: 11.5 }}
-        >
-          COV
-        </span>
-        <span role="status" className="ps-mono" style={{ color: "var(--ps-ink-muted)", fontSize: 10.5 }}>
-          {elapsed >= 8 ? 'Analyzing…' : 'Thinking…'} <span aria-hidden="true">{elapsed}s</span>
-        </span>
+        <span className="font-semibold text-[var(--color-text)] text-[11.5px]">COV</span>
       </div>
 
-      <div
-        className="flex items-center gap-1.5 px-3.5 py-2.5"
-        style={{
-          background: "var(--ps-surface)",
-          border: "1px solid var(--ps-line)",
-          borderRadius: "4px 12px 12px 12px",
-        }}
-      >
-        {[0, 1, 2].map((i) => (
-          <motion.div
-            key={i}
-            animate={{ scale: [1, 1.35, 1], opacity: [0.3, 0.9, 0.3] }}
-            transition={{
-              duration: 1.1,
-              repeat: Infinity,
-              delay: i * 0.2,
-              ease: "easeInOut",
-            }}
-            style={{
-              width: 4.5,
-              height: 4.5,
-              borderRadius: "50%",
-              background: "var(--ps-cobalt)",
-            }}
-          />
-        ))}
+      <div className="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)]">
+        <span className="relative flex h-2 w-2">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75" />
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-sky-500" />
+        </span>
+        <span role="status" className="font-mono tabular-nums text-[11.5px] text-[var(--color-text-secondary)]">
+          {elapsed >= 8 ? "Analyzing…" : "Thinking…"} <span aria-hidden="true" className="text-[var(--color-text-muted)]">{elapsed}s</span>
+        </span>
       </div>
     </motion.div>
   );
@@ -1745,8 +1411,7 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
 
   return (
     <div
-      className="flex-shrink-0 relative"
-      style={{ padding: "6px 14px 12px" }}
+      className="flex-shrink-0 relative px-3.5 pt-2.5 pb-3 border-t border-[var(--color-border)]/80 bg-[var(--color-bg)]"
       onPaste={handlePaste}
       inert={isRevising}
     >
@@ -1764,47 +1429,22 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
         {atMentionOpen && (
           <motion.div
             ref={atMenuRef}
-            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+            initial={{ opacity: 0, y: 6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.96 }}
-            transition={{ duration: 0.15, ease: "easeOut" }}
-            style={{
-              position: "absolute",
-              bottom: "calc(100% - 2px)",
-              left: 14,
-              width: 320,
-              maxHeight: 280,
-              background: "var(--color-surface)",
-              border: "1px solid var(--color-border)",
-              borderRadius: 12,
-              boxShadow: "var(--shadow-lg)",
-              padding: "6px",
-              zIndex: 60,
-              overflowY: "auto",
-            }}
-            className="custom-scrollbar"
+            exit={{ opacity: 0, y: 6, scale: 0.98 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
+            className="absolute bottom-[calc(100%-4px)] left-3.5 right-3.5 max-h-[260px] rounded-lg bg-[var(--color-surface)] border border-[var(--color-border-strong)] shadow-xl p-1.5 z-[60] overflow-y-auto custom-scrollbar"
           >
-            <div
-              className="px-2.5 py-1.5 text-[10px] font-semibold tracking-wider uppercase flex items-center justify-between"
-              style={{
-                color: "var(--color-text-secondary)",
-                borderBottom: "1px solid var(--color-border)",
-              }}
-            >
-              <span className="flex items-center gap-1.5">
-                <AtSign size={11} className="text-[var(--color-primary)]" />
+            <div className="px-2.5 py-1.5 text-[10px] font-semibold tracking-wider uppercase flex items-center justify-between text-[var(--color-text-muted)] border-b border-[var(--color-border)]">
+              <span className="flex items-center gap-1.5 text-[var(--color-text-secondary)]">
+                <AtSign size={11} />
                 <span>Reference Project File</span>
               </span>
-              <span
-                style={{
-                  color: "var(--color-text-muted)",
-                  fontFamily: "var(--font-mono)",
-                }}
-              >
+              <span className="font-mono tabular-nums">
                 {filteredMentionFiles.length}{" "}
                 {filteredMentionFiles.length === 1 ? "file" : "files"}
                 {allProjectFiles.length > filteredMentionFiles.length
-                  ? ` (of ${allProjectFiles.length})`
+                  ? ` of ${allProjectFiles.length}`
                   : ""}
               </span>
             </div>
@@ -1826,39 +1466,29 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
                       type="button"
                       onClick={() => handleSelectMentionFile(file)}
                       onMouseEnter={() => setAtMentionIndex(idx)}
-                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer w-full"
-                      style={{
-                        background: isSelected
-                          ? "var(--ps-surface-2)"
-                          : "transparent",
-                        border: isSelected
-                          ? "1px solid var(--ps-line-strong)"
-                          : "1px solid transparent",
-                      }}
+                      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md text-left transition-colors cursor-pointer w-full border ${
+                        isSelected
+                          ? "bg-[var(--color-surface-secondary)] border-[var(--color-border-strong)]"
+                          : "bg-transparent border-transparent hover:bg-[var(--color-surface-secondary)]/50"
+                      }`}
                     >
                       <FileCode
-                        size={14}
+                        size={13}
                         className={
                           isSelected
-                            ? "text-[var(--ps-cobalt)] shrink-0"
-                            : "text-[var(--ps-ink-muted)] shrink-0"
+                            ? "text-[var(--color-text)] shrink-0"
+                            : "text-[var(--color-text-muted)] shrink-0"
                         }
                       />
                       <div className="flex-1 min-w-0">
                         <div
-                          className="text-xs ps-mono font-medium truncate"
-                          style={{
-                            color: isSelected
-                              ? "var(--ps-ink)"
-                              : "var(--ps-ink-secondary)",
-                          }}
+                          className={`text-xs font-mono font-medium truncate ${
+                            isSelected ? "text-[var(--color-text)]" : "text-[var(--color-text-secondary)]"
+                          }`}
                         >
                           {file.name}
                         </div>
-                        <div
-                          className="text-[10px] ps-mono truncate"
-                          style={{ color: "var(--ps-ink-muted)" }}
-                        >
+                        <div className="text-[10px] font-mono truncate text-[var(--color-text-muted)]">
                           {file.path}
                         </div>
                       </div>
@@ -1873,33 +1503,22 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
 
       {/* ── Main Input Box ── */}
       <div
-        className="relative rounded-xl transition-colors duration-150"
-        style={{
-          background: "var(--ps-surface)",
-          border: focused
-            ? "1px solid var(--ps-cobalt)"
-            : "1px solid var(--ps-line-strong)",
-          padding: "10px 12px 8px",
-        }}
+        className={`relative rounded-lg transition-all duration-150 bg-[var(--color-surface)] border px-3 pt-2.5 pb-2 ${
+          focused
+            ? "border-[var(--color-border-strong)] ring-1 ring-[var(--color-border-strong)]/40"
+            : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
+        }`}
       >
         {/* Attachments chip row */}
         {attachments.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pb-2 mb-2 border-b border-[var(--ps-line)]">
+          <div className="flex flex-wrap items-center gap-1.5 pb-2 mb-2 border-b border-[var(--color-border)]">
             {attachments.map((att) => (
               <div
                 key={att.id}
-                className="group/att flex items-center gap-1.5 pl-1.5 pr-1 py-0.5 rounded-md text-xs border"
-                style={{
-                  background: "var(--ps-inset)",
-                  borderColor: "var(--ps-line-strong)",
-                  color:
-                    att.type === "project_file"
-                      ? "var(--ps-cobalt)"
-                      : "var(--ps-ink)",
-                }}
+                className="group/att inline-flex items-center gap-1.5 pl-1.5 pr-1 py-0.5 rounded-md text-xs border bg-[var(--color-bg)] border-[var(--color-border-strong)] text-[var(--color-text)]"
               >
                 {att.type === "image" ? (
-                  <div className="w-5 h-5 rounded overflow-hidden flex-shrink-0 border border-[var(--ps-line)] bg-[var(--ps-bg)]">
+                  <div className="w-5 h-5 rounded overflow-hidden shrink-0 border border-[var(--color-border)] bg-[var(--color-surface)]">
                     <img
                       src={att.previewUrl || att.data}
                       alt="Thumbnail"
@@ -1907,17 +1526,13 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
                     />
                   </div>
                 ) : att.type === "project_file" ? (
-                  <AtSign size={12} className="flex-shrink-0" />
+                  <AtSign size={11} className="text-[var(--color-text-muted)] shrink-0" />
                 ) : (
-                  <FileText
-                    size={12}
-                    className="flex-shrink-0"
-                    style={{ color: "var(--ps-cobalt)" }}
-                  />
+                  <FileText size={11} className="text-[var(--color-text-muted)] shrink-0" />
                 )}
 
                 <span
-                  className="ps-mono text-[11px] truncate max-w-[140px]"
+                  className="font-mono text-[11px] truncate max-w-[140px]"
                   title={att.path || att.name}
                 >
                   {formatComposerAttachmentLabel(att)}
@@ -1926,10 +1541,10 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
                 <button
                   type="button"
                   onClick={() => removeAttachment(att.id)}
-                  className="p-0.5 rounded hover:bg-[var(--ps-surface-2)] text-[var(--ps-ink-muted)] hover:text-[var(--ps-rose)] cursor-pointer transition-colors"
+                  className="p-0.5 rounded hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)] hover:text-rose-400 cursor-pointer transition-colors"
                   title="Remove"
                 >
-                  <X size={12} />
+                  <X size={11} />
                 </button>
               </div>
             ))}
@@ -1945,29 +1560,24 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
           onBlur={() => setFocused(false)}
           placeholder="Ask COV or type @ to reference a file..."
           rows={1}
-          className="w-full resize-none outline-none bg-transparent custom-scrollbar"
+          className="w-full resize-none outline-none bg-transparent custom-scrollbar text-[13px] leading-relaxed text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]"
           style={{
-            padding: "2px 2px 6px",
-            fontFamily: "var(--font-sans)",
-            color: "var(--ps-ink)",
-            fontSize: 13,
-            lineHeight: "20px",
-            height: "24px",
+            padding: "2px 0 6px",
+            height: "28px",
             maxHeight: 160,
-            caretColor: "var(--ps-cobalt)",
           }}
         />
 
         {/* Compact Single Footer Row */}
-        <div className="flex items-center justify-between pt-1.5 gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center justify-between pt-1.5 gap-2 border-t border-[var(--color-border)]/60">
+          <div className="flex items-center gap-1 min-w-0">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="h-7 px-2 rounded-md inline-flex items-center gap-1 text-[11px] font-medium border border-[var(--ps-line)] bg-[var(--ps-inset)] hover:bg-[var(--ps-surface-2)] text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)] transition-colors cursor-pointer shrink-0"
+              className="h-7 px-2 rounded-md inline-flex items-center gap-1 text-[11px] font-medium border border-[var(--color-border)] bg-[var(--color-bg)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors duration-150 cursor-pointer shrink-0"
               title="Attach file or image"
             >
-              <Plus size={13} />
+              <Plus size={12} />
               <span>Attach</span>
             </button>
 
@@ -1981,7 +1591,7 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
                 setAtMentionIndex(0);
                 textareaRef.current?.focus();
               }}
-              className="h-7 px-2 rounded-md inline-flex items-center gap-1 text-[11px] ps-mono text-[var(--ps-ink-muted)] hover:text-[var(--ps-ink-secondary)] hover:bg-[var(--ps-surface-2)] transition-colors cursor-pointer shrink-0"
+              className="h-7 px-2 rounded-md inline-flex items-center gap-1 text-[11px] font-mono text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 cursor-pointer shrink-0"
               title="Reference a repository file (@)"
             >
               <AtSign size={12} />
@@ -1989,23 +1599,28 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleSend}
-            disabled={!canSend}
-            aria-label="Send message"
-            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-all ${
-              canSend
-                ? "ps-btn-contrast cursor-pointer"
-                : "bg-[var(--ps-inset)] text-[var(--ps-ink-muted)] border border-[var(--ps-line)] cursor-not-allowed opacity-60"
-            }`}
-          >
-            {isTyping ? (
-              <Loader2 size={13} className="animate-spin" style={{ color: "var(--ps-cobalt)" }} />
-            ) : (
-              <ArrowUp size={14} strokeWidth={2.2} />
-            )}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden sm:inline font-mono text-[10px] text-[var(--color-text-muted)] select-none">
+              Enter ↵
+            </span>
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={!canSend}
+              aria-label="Send message"
+              className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-all duration-150 ${
+                canSend
+                  ? "bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 active:scale-[0.96] cursor-pointer"
+                  : "bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)] border border-[var(--color-border)] cursor-not-allowed opacity-50"
+              }`}
+            >
+              {isTyping ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <ArrowUp size={14} strokeWidth={2.2} />
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -3430,35 +3045,23 @@ export default function AIPanel({
 
   return (
     <motion.div
-      className="portfolio-studio flex flex-col h-full flex-shrink-0 relative overflow-hidden"
+      className="portfolio-studio flex flex-col h-full flex-shrink-0 relative overflow-hidden bg-[var(--color-bg)] border-l border-[var(--color-border)]"
       initial={{ opacity: 0, x: 16 }}
       animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.22, ease: "easeOut" }}
-      style={{
-        background: "var(--ps-bg)",
-        borderLeft: "1px solid var(--ps-line)",
-        fontFamily: "var(--font-sans)",
-      }}
+      transition={{ duration: 0.2, ease: "easeOut" }}
     >
       {/* ── Top Header ──────────────────────────────────── */}
-      <div
-        className="flex items-center justify-between gap-2 flex-shrink-0 px-3.5"
-        style={{
-          height: 48,
-          borderBottom: "1px solid var(--ps-line)",
-          background: "var(--ps-surface)",
-        }}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="h-12 flex items-center justify-between gap-2 shrink-0 px-3.5 bg-[var(--color-surface)] border-b border-[var(--color-border)]">
+        <div className="flex items-center gap-2 min-w-0">
           <CovaiLogo size={20} />
           <div className="flex items-center gap-2 min-w-0">
-            <span className="ps-display text-[13px] font-semibold text-[var(--ps-ink)]">
+            <span className="text-[13px] font-semibold tracking-tight text-[var(--color-text)] shrink-0">
               COV
             </span>
             {activeSessionTitle && (
               <span
                 title={activeSessionTitle}
-                className="truncate hidden sm:inline-block text-[11px] ps-mono text-[var(--ps-ink-muted)] bg-[var(--ps-inset)] px-1.5 py-0.5 rounded border border-[var(--ps-line)] max-w-[130px]"
+                className="truncate hidden sm:inline-block text-[11px] font-mono text-[var(--color-text-muted)] bg-[var(--color-bg)] px-1.5 py-0.5 rounded border border-[var(--color-border)] max-w-[125px]"
               >
                 {activeSessionTitle}
               </span>
@@ -3467,13 +3070,13 @@ export default function AIPanel({
         </div>
 
         {/* Header Actions */}
-        <div className="flex items-center gap-1 flex-shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             aria-label="What AI knows"
             disabled={isTyping || isRestoring || isLoadingSession}
             onClick={() => setContextDialog("context")}
-            className="h-7 px-2 rounded-md border border-[var(--ps-line)] bg-[var(--ps-surface)] hover:bg-[var(--ps-surface-2)] text-[11px] font-medium text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)] transition-colors cursor-pointer disabled:opacity-45"
+            className="h-7 px-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] hover:bg-[var(--color-surface-secondary)] hover:border-[var(--color-border-strong)] text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors duration-150 cursor-pointer disabled:opacity-45"
           >
             Context
           </button>
@@ -3485,17 +3088,17 @@ export default function AIPanel({
               setIsHistoryOpen((prev) => !prev);
             }}
             disabled={isTyping || isRestoring || isLoadingSession}
-            className={`h-7 px-2 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45 ${
+            className={`h-7 px-2 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 transition-colors duration-150 cursor-pointer disabled:opacity-45 ${
               isHistoryOpen
-                ? "border-[var(--ps-line-strong)] bg-[var(--ps-surface-2)] text-[var(--ps-ink)]"
-                : "border-[var(--ps-line)] bg-[var(--ps-surface)] hover:bg-[var(--ps-surface-2)] text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)]"
+                ? "border-[var(--color-border-strong)] bg-[var(--color-surface-secondary)] text-[var(--color-text)]"
+                : "border-[var(--color-border)] bg-[var(--color-bg)] hover:bg-[var(--color-surface-secondary)] hover:border-[var(--color-border-strong)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
             }`}
             title="View chat history"
           >
             <History size={12} />
             <span>History</span>
             {sessions.length > 0 && (
-              <span className="text-[10px] ps-mono px-1 rounded bg-[var(--ps-inset)] border border-[var(--ps-line)] text-[var(--ps-ink-muted)]">
+              <span className="text-[10px] font-mono tabular-nums px-1 rounded bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-muted)]">
                 {sessions.length}
               </span>
             )}
@@ -3505,7 +3108,7 @@ export default function AIPanel({
             type="button"
             onClick={() => handleNewChat()}
             disabled={isTyping || isRestoring || isLoadingSession}
-            className="h-7 px-2 rounded-md border border-[var(--ps-line)] bg-[var(--ps-surface)] hover:bg-[var(--ps-surface-2)] text-[11px] font-medium text-[var(--ps-ink)] inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45"
+            className="h-7 px-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] hover:bg-[var(--color-surface-secondary)] hover:border-[var(--color-border-strong)] text-[11px] font-medium text-[var(--color-text)] inline-flex items-center gap-1 transition-colors duration-150 cursor-pointer disabled:opacity-45"
             title="Start a new chat session"
           >
             <Plus size={12} />
@@ -3518,7 +3121,7 @@ export default function AIPanel({
               onClick={onClose}
               aria-label="Close AI Chatbot"
               title="Close AI Chatbot"
-              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--ps-ink-muted)] hover:text-[var(--ps-ink)] hover:bg-[var(--ps-surface-2)] transition-colors cursor-pointer"
+              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 cursor-pointer"
             >
               <X size={15} />
             </button>
@@ -3526,31 +3129,44 @@ export default function AIPanel({
         </div>
       </div>
 
+      {/* ── Active Scope Bar (subtle workspace telemetry strip) ── */}
+      {!integrationFixContext && (screenContext?.filePath || screenContext?.testType) && (
+        <div className="px-3.5 py-1.5 border-b border-[var(--color-border)]/70 bg-[var(--color-bg)] flex items-center justify-between gap-2 text-[11px] text-[var(--color-text-muted)]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/75 shrink-0" />
+            <span className="font-mono text-[10.5px] text-[var(--color-text-secondary)] truncate">
+              {chatScreenLabel(screenContext)}
+            </span>
+          </div>
+          {screenContext?.filePath && (
+            <span
+              title={screenContext.filePath}
+              className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-muted)] truncate max-w-[155px]"
+            >
+              {getFileName(screenContext.filePath)}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* ── Active Integration AI Fix Context Banner ── */}
       {integrationFixContext && (
-        <div className="px-3.5 py-2 border-b border-[var(--ps-line)] bg-[var(--ps-inset)] flex items-center justify-between gap-2 text-[11px]">
+        <div className="px-3.5 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface)] flex items-center justify-between gap-2 text-[11px]">
           <div className="min-w-0 flex items-center gap-1.5">
-            <span
-              className="px-1.5 py-0.5 rounded ps-mono font-medium shrink-0 border"
-              style={{
-                background: "color-mix(in srgb, var(--ps-amber) 10%, transparent)",
-                color: "var(--ps-amber)",
-                borderColor: "color-mix(in srgb, var(--ps-amber) 25%, transparent)",
-              }}
-            >
+            <span className="px-1.5 py-0.5 rounded font-mono font-medium shrink-0 border bg-amber-500/10 text-amber-300 border-amber-500/20">
               AI Fix
             </span>
-            <span className="ps-mono text-[var(--ps-ink)] truncate">
+            <span className="font-mono text-[var(--color-text)] truncate">
               {integrationFixContext.endpointLabel}
             </span>
-            <span className="text-[var(--ps-ink-muted)] truncate">
+            <span className="text-[var(--color-text-muted)] truncate">
               · {integrationFixContext.testName}
             </span>
           </div>
           <button
             type="button"
             onClick={() => setIntegrationFixContext(null)}
-            className="text-[var(--ps-ink-muted)] hover:text-[var(--ps-ink)] cursor-pointer shrink-0"
+            className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer shrink-0 p-0.5 rounded hover:bg-[var(--color-surface-secondary)] transition-colors"
             title="Clear AI Fix context"
           >
             <X size={13} />
@@ -3561,48 +3177,21 @@ export default function AIPanel({
       <AnimatePresence>
         {isHistoryOpen && (
           <motion.div
-            initial={{ opacity: 0, x: -280 }}
+            initial={{ opacity: 0, x: -24 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -280 }}
-            transition={{ duration: 0.22, ease: "easeOut" }}
-            className="absolute inset-0 z-30 flex flex-col"
-            style={{
-              background: "var(--color-surface)",
-              boxShadow: "4px 0 24px rgba(0,0,0,0.15)",
-            }}
+            exit={{ opacity: 0, x: -24 }}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            className="absolute inset-0 z-30 flex flex-col bg-[var(--color-surface)]"
           >
             {/* History Header */}
-            <div
-              className="flex items-center justify-between flex-shrink-0 px-3.5"
-              style={{
-                height: 48,
-                borderBottom: "1px solid var(--color-border)",
-                background: "var(--color-surface)",
-              }}
-            >
+            <div className="h-12 flex items-center justify-between shrink-0 px-3.5 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
               <div className="flex items-center gap-2">
-                <History size={15} style={{ color: "var(--color-primary)" }} />
-                <span
-                  style={{
-                    fontSize: 13,
-                    fontWeight: 600,
-                    color: "var(--color-text)",
-                  }}
-                >
+                <History size={14} className="text-[var(--color-text-secondary)]" />
+                <span className="text-[13px] font-semibold text-[var(--color-text)]">
                   Chat History
                 </span>
                 {sessions.length > 0 && (
-                  <span
-                    style={{
-                      fontSize: 10,
-                      fontWeight: 600,
-                      padding: "1px 6px",
-                      borderRadius: 10,
-                      background: "var(--color-bg)",
-                      color: "var(--color-text-secondary)",
-                      border: "1px solid var(--color-border)",
-                    }}
-                  >
+                  <span className="text-[10px] font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded bg-[var(--color-bg)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
                     {sessions.length}
                   </span>
                 )}
@@ -3613,20 +3202,16 @@ export default function AIPanel({
                   type="button"
                   onClick={() => handleNewChat()}
                   disabled={isTyping || isRestoring || isLoadingSession}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] ps-btn-contrast cursor-pointer disabled:opacity-45"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-45"
                   title="Start a new chat session"
                 >
                   <Plus size={12} />
                   <span>New Chat</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setIsHistoryOpen(false)}
-                  className="p-1.5 rounded-md cursor-pointer hover:opacity-80 transition-colors"
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "var(--color-text-muted)",
-                  }}
+                  className="w-7 h-7 rounded-md inline-flex items-center justify-center cursor-pointer text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
                   title="Close History"
                 >
                   <X size={15} />
@@ -3635,37 +3220,21 @@ export default function AIPanel({
             </div>
 
             {/* Search Bar */}
-            <div
-              className="p-3 border-b flex-shrink-0"
-              style={{ borderColor: "var(--color-border)" }}
-            >
-              <div
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg"
-                style={{
-                  background: "var(--color-bg)",
-                  border: "1px solid var(--color-border)",
-                }}
-              >
-                <Search
-                  size={13}
-                  style={{ color: "var(--color-text-muted)", flexShrink: 0 }}
-                />
+            <div className="p-3 border-b border-[var(--color-border)] shrink-0 bg-[var(--color-bg)]/40">
+              <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] focus-within:border-[var(--color-border-strong)] transition-colors">
+                <Search size={13} className="text-[var(--color-text-muted)] shrink-0" />
                 <input
                   type="text"
                   placeholder="Search conversations..."
                   value={historySearchQuery}
                   onChange={(e) => setHistorySearchQuery(e.target.value)}
-                  className="w-full bg-transparent outline-none"
-                  style={{
-                    fontSize: 12,
-                    color: "var(--color-text)",
-                  }}
+                  className="w-full bg-transparent outline-none text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-muted)]"
                 />
                 {historySearchQuery && (
                   <button
+                    type="button"
                     onClick={() => setHistorySearchQuery("")}
-                    className="p-0.5 cursor-pointer hover:opacity-80"
-                    style={{ color: "var(--color-text-muted)" }}
+                    className="p-0.5 cursor-pointer text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
                   >
                     <X size={12} />
                   </button>
@@ -3676,55 +3245,23 @@ export default function AIPanel({
             {/* Sessions List */}
             <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-4">
               {isFetchingSessions ? (
-                <div className="flex flex-col items-center justify-center py-12 gap-2 text-muted">
-                  <Loader2
-                    size={18}
-                    className="animate-spin"
-                    style={{ color: "var(--color-primary)" }}
-                  />
-                  <span
-                    style={{
-                      fontSize: 12,
-                      color: "var(--color-text-secondary)",
-                    }}
-                  >
+                <div className="flex flex-col items-center justify-center py-12 gap-2">
+                  <Loader2 size={18} className="animate-spin text-[var(--color-text-muted)]" />
+                  <span className="text-xs text-[var(--color-text-secondary)]">
                     Loading history...
                   </span>
                 </div>
               ) : filteredGroupedSessions.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 text-center px-4">
-                  <div
-                    className="w-10 h-10 rounded-full flex items-center justify-center mb-2"
-                    style={{
-                      background: "var(--color-bg)",
-                      border: "1px solid var(--color-border)",
-                    }}
-                  >
-                    <MessageSquare
-                      size={18}
-                      style={{ color: "var(--color-text-muted)" }}
-                    />
+                  <div className="w-10 h-10 rounded-lg flex items-center justify-center mb-2.5 bg-[var(--color-bg)] border border-[var(--color-border)]">
+                    <MessageSquare size={17} className="text-[var(--color-text-muted)]" />
                   </div>
-                  <p
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 600,
-                      margin: 0,
-                      color: "var(--color-text)",
-                    }}
-                  >
+                  <p className="text-xs font-semibold m-0 text-[var(--color-text)]">
                     {historySearchQuery
                       ? "No matching conversations"
                       : "No conversation history yet"}
                   </p>
-                  <p
-                    style={{
-                      fontSize: 11,
-                      color: "var(--color-text-muted)",
-                      marginTop: 4,
-                      maxWidth: 240,
-                    }}
-                  >
+                  <p className="text-[11px] text-[var(--color-text-muted)] mt-1 max-w-[240px]">
                     {historySearchQuery
                       ? "Try searching with a different term"
                       : "Chats you have with COV will automatically appear here"}
@@ -3733,16 +3270,7 @@ export default function AIPanel({
               ) : (
                 filteredGroupedSessions.map((group) => (
                   <div key={group.label} className="space-y-1">
-                    <div
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 700,
-                        color: "var(--color-text-muted)",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.06em",
-                        padding: "4px 8px",
-                      }}
-                    >
+                    <div className="text-[10px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wider px-2 py-1">
                       {group.label}
                     </div>
                     <div className="space-y-1">
@@ -3754,38 +3282,21 @@ export default function AIPanel({
                         return (
                           <div
                             key={session.id}
-                            onClick={() =>
-                              !isEditing && handleSelectSession(session.id)
-                            }
-                            className="group flex items-center justify-between p-2.5 rounded-lg cursor-pointer transition-all relative"
-                            style={{
-                              background: isActive
-                                ? "var(--color-bg)"
-                                : "transparent",
-                              border: `1px solid ${
-                                isActive ? "var(--color-border)" : "transparent"
-                              }`,
-                            }}
-                            onMouseEnter={(e) => {
-                              if (!isActive)
-                                e.currentTarget.style.background =
-                                  "var(--color-bg)";
-                            }}
-                            onMouseLeave={(e) => {
-                              if (!isActive)
-                                e.currentTarget.style.background =
-                                  "transparent";
-                            }}
+                            onClick={() => !isEditing && handleSelectSession(session.id)}
+                            className={`group flex items-center justify-between p-2.5 rounded-lg cursor-pointer transition-colors relative border ${
+                              isActive
+                                ? "bg-[var(--color-bg)] border-[var(--color-border-strong)]"
+                                : "bg-transparent border-transparent hover:bg-[var(--color-bg)]/70 hover:border-[var(--color-border)]"
+                            }`}
                           >
                             <div className="flex items-start gap-2.5 min-w-0 flex-1 mr-2">
                               <MessageSquare
-                                size={14}
-                                className="mt-0.5 flex-shrink-0"
-                                style={{
-                                  color: isActive
-                                    ? "var(--color-primary)"
-                                    : "var(--color-text-muted)",
-                                }}
+                                size={13}
+                                className={`mt-0.5 shrink-0 ${
+                                  isActive
+                                    ? "text-[var(--color-text)]"
+                                    : "text-[var(--color-text-muted)]"
+                                }`}
                               />
                               <div className="min-w-0 flex-1">
                                 {isEditing ? (
@@ -3801,25 +3312,15 @@ export default function AIPanel({
                                       autoFocus
                                       type="text"
                                       value={editingTitle}
-                                      onChange={(e) =>
-                                        setEditingTitle(e.target.value)
-                                      }
+                                      onChange={(e) => setEditingTitle(e.target.value)}
                                       onKeyDown={(e) => {
-                                        if (e.key === "Escape")
-                                          setEditingSessionId(null);
+                                        if (e.key === "Escape") setEditingSessionId(null);
                                       }}
-                                      className="w-full px-1.5 py-0.5 rounded text-xs outline-none"
-                                      style={{
-                                        background: "var(--color-surface)",
-                                        border:
-                                          "1px solid var(--color-primary)",
-                                        color: "var(--color-text)",
-                                      }}
+                                      className="w-full px-1.5 py-0.5 rounded text-xs outline-none bg-[var(--color-surface)] border border-[var(--color-border-strong)] text-[var(--color-text)]"
                                     />
                                     <button
                                       type="submit"
-                                      className="p-1 cursor-pointer hover:opacity-80"
-                                      style={{ color: "var(--color-success)" }}
+                                      className="p-1 cursor-pointer text-emerald-400 hover:opacity-80"
                                       title="Save"
                                     >
                                       <Check size={12} />
@@ -3827,10 +3328,7 @@ export default function AIPanel({
                                     <button
                                       type="button"
                                       onClick={() => setEditingSessionId(null)}
-                                      className="p-1 cursor-pointer hover:opacity-80"
-                                      style={{
-                                        color: "var(--color-text-muted)",
-                                      }}
+                                      className="p-1 cursor-pointer text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
                                       title="Cancel"
                                     >
                                       <X size={12} />
@@ -3840,39 +3338,20 @@ export default function AIPanel({
                                   <>
                                     <div className="flex items-center justify-between gap-1">
                                       <span
-                                        className="truncate"
-                                        style={{
-                                          fontSize: 12,
-                                          fontWeight: isActive ? 600 : 500,
-                                          color: isActive
-                                            ? "var(--color-text)"
-                                            : "var(--color-text-secondary)",
-                                        }}
+                                        className={`truncate text-xs ${
+                                          isActive
+                                            ? "font-semibold text-[var(--color-text)]"
+                                            : "font-medium text-[var(--color-text-secondary)]"
+                                        }`}
                                       >
                                         {session.title || "New Chat"}
                                       </span>
-                                      <span
-                                        style={{
-                                          fontSize: 10,
-                                          color: "var(--color-text-muted)",
-                                          flexShrink: 0,
-                                        }}
-                                      >
-                                        {formatSessionTime(
-                                          session.updatedAt ||
-                                            session.createdAt,
-                                        )}
+                                      <span className="text-[10px] font-mono tabular-nums text-[var(--color-text-muted)] shrink-0">
+                                        {formatSessionTime(session.updatedAt || session.createdAt)}
                                       </span>
                                     </div>
                                     {lastMsg && (
-                                      <div
-                                        className="truncate"
-                                        style={{
-                                          fontSize: 11,
-                                          color: "var(--color-text-muted)",
-                                          marginTop: 2,
-                                        }}
-                                      >
+                                      <div className="truncate text-[11px] text-[var(--color-text-muted)] mt-0.5">
                                         {lastMsg}
                                       </div>
                                     )}
@@ -3883,31 +3362,19 @@ export default function AIPanel({
 
                             {/* Actions on hover */}
                             {!isEditing && (
-                              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
+                              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
                                 <button
-                                  onClick={(e) =>
-                                    handleStartRenameSession(session, e)
-                                  }
-                                  className="p-1 rounded cursor-pointer hover:opacity-80"
-                                  style={{
-                                    background: "transparent",
-                                    border: "none",
-                                    color: "var(--color-text-muted)",
-                                  }}
+                                  type="button"
+                                  onClick={(e) => handleStartRenameSession(session, e)}
+                                  className="p-1 rounded cursor-pointer text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
                                   title="Rename conversation"
                                 >
                                   <Edit2 size={12} />
                                 </button>
                                 <button
-                                  onClick={(e) =>
-                                    handleDeleteSession(session.id, e)
-                                  }
-                                  className="p-1 rounded cursor-pointer hover:opacity-80"
-                                  style={{
-                                    background: "transparent",
-                                    border: "none",
-                                    color: "var(--color-danger, #ef4444)",
-                                  }}
+                                  type="button"
+                                  onClick={(e) => handleDeleteSession(session.id, e)}
+                                  className="p-1 rounded cursor-pointer text-[var(--color-text-muted)] hover:text-rose-400 hover:bg-[var(--color-surface-secondary)] transition-colors"
                                   title="Delete conversation"
                                 >
                                   <Trash2 size={12} />
@@ -3927,211 +3394,217 @@ export default function AIPanel({
       </AnimatePresence>
 
       {/* ── Messages Feed ────────────────────────────────── */}
-      <div
-        className="flex-1 overflow-y-auto overflow-x-hidden flex flex-col custom-scrollbar min-w-0 w-full"
-        style={{
-          gap: 20,
-          padding: "20px 18px",
-          width: "100%",
-          overflowX: "hidden",
-        }}
-      >
+      <div className="flex-1 overflow-y-auto overflow-x-hidden flex flex-col gap-4 px-4 py-4 custom-scrollbar min-w-0 w-full">
         {/* Welcome View when conversation has not started */}
         {messages.length === 1 && (
-          <div className="my-auto py-3 space-y-5">
-            {/* Airy Typography-led Greeting (shown once) */}
-            <div className="px-1 space-y-1.5">
-              <div className="flex items-center gap-2 text-[11px] ps-mono text-[var(--ps-ink-muted)]">
-                <CovaiLogo size={16} />
-                <span>{chatScreenLabel(screenContext)}</span>
+          <div className="my-auto py-2 space-y-4">
+            {/* Clean Editorial Greeting Card */}
+            <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-2 text-[11px] font-mono text-[var(--color-text-muted)]">
+                  <CovaiLogo size={16} />
+                  <span>{chatScreenLabel(screenContext)}</span>
+                </div>
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-muted)]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/75" />
+                  Ready
+                </span>
               </div>
-              <h3 className="ps-display text-[17px] font-semibold text-[var(--ps-ink)] tracking-tight leading-snug">
+              <h3 className="text-[15px] font-semibold text-[var(--color-text)] tracking-tight leading-snug">
                 {chatGreeting(screenContext)}
               </h3>
-              <p className="text-xs text-[var(--ps-ink-secondary)] leading-relaxed">
-                Pick a starting prompt or ask anything below. Type <span className="ps-mono text-[var(--ps-cobalt)]">@</span> to attach a source file.
+              <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+                Pick a workflow below or ask anything. Type{" "}
+                <span className="font-mono px-1 py-0.5 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text)]">
+                  @
+                </span>{" "}
+                to attach a repository file.
               </p>
             </div>
 
             {/* Screen-Specific Prompt Starters */}
-            <div className="rounded-[10px] border border-[var(--ps-line)] bg-[var(--ps-surface)] divide-y divide-[var(--ps-line)] overflow-hidden">
-              {(() => {
-                const activity = screenContext?.activity;
-                const testType = screenContext?.testType;
-                if (activity === "projects-portfolio" || testType === "portfolio") {
-                  return [
-                    {
-                      icon: Shield,
-                      title: "Highest risk repositories",
-                      desc: "Surface failing suites and thin testing layers across your portfolio",
-                      prompt: "Which project in my portfolio needs attention first based on current failures and coverage gaps?",
-                    },
-                    {
-                      icon: Zap,
-                      title: "Summarize portfolio coverage gaps",
-                      desc: "Compare Unit, API, and System E2E deficits across repositories",
-                      prompt: "Summarize coverage gaps across my imported repositories across Unit, API, and System testing.",
-                    },
-                    {
-                      icon: Sparkles,
-                      title: "Prioritize next test runs",
-                      desc: "Recommend which repository and layer to strengthen next",
-                      prompt: "Recommend where to focus test generation first across my portfolio.",
-                    },
-                  ];
-                }
-                if (activity === "overview" || testType === "overview") {
-                  const s = screenContext?.unifiedSummary;
-                  return [
-                    {
-                      icon: Shield,
-                      title: "Diagnose cross-layer failures",
-                      desc: "Root-cause breakdown across Unit, API, and System E2E",
-                      prompt: s
-                        ? `Analyze our Unified Quality Overview and diagnose current failures.\n- Health Score: ${s.healthScore ?? "N/A"} (${s.healthGrade || "-"})\n- Tests: ${s.passedTests || 0}/${s.totalExecutedTests || 0} passed (${s.failedTests || 0} failed)\n- Coverage: ${s.overallCoveragePct ?? 0}% overall (Unit ${s.unitLinesPct ?? 0}%, API ${s.apiCoveragePct ?? 0}%, E2E ${s.systemFlowPct ?? 0}%)`
-                        : "Analyze our Unified Quality Overview and diagnose current failures across Unit, Integration API, and System E2E suites.",
-                    },
-                    {
-                      icon: Zap,
-                      title: "Close API & branch coverage gaps",
-                      desc: "Target uncovered routes and low-branch-coverage files",
-                      prompt: `We have ${s?.uncoveredApis ?? 0} uncovered API endpoint(s) (API coverage ${s?.apiCoveragePct ?? 0}%) and Unit Line coverage at ${s?.unitLinesPct ?? 0}%. Recommend a prioritized test plan.`,
-                    },
-                    {
-                      icon: Sparkles,
-                      title: "Balance the Testing Pyramid",
-                      desc: "Review Unit, API, and E2E ratios in the current snapshot",
-                      prompt: `Evaluate our current Testing Pyramid distribution (${s?.pyramidShape || "current state"}) and suggest what to improve next.`,
-                    },
-                  ];
-                }
-                if (testType === "system") {
-                  return [
-                    {
-                      icon: Shield,
-                      title: "Diagnose failed E2E scenarios",
-                      desc: "Inspect selector, timeout, and assertion failures on this run",
-                      prompt: "Analyze the latest System Test results and explain the root causes of any failed or flaky E2E scenarios.",
-                    },
-                    {
-                      icon: Workflow,
-                      title: "Suggest missing user journeys",
-                      desc: "Identify unverified end-to-end flows in this application",
-                      prompt: "Review this project and suggest critical end-to-end Playwright user journeys we are still missing in System Test.",
-                    },
-                    {
-                      icon: Sparkles,
-                      title: "Explain System Test summary",
-                      desc: "Break down scenario pass rate, execution mode, and stability",
-                      prompt: "Summarize what the displayed System Test numbers and current snapshot evidence tell us.",
-                    },
-                  ];
-                }
-                if (testType === "integration") {
-                  return [
-                    {
-                      icon: Layers,
-                      title: "Find uncovered API endpoints",
-                      desc: "Locate routes and HTTP handlers missing Supertest checks",
-                      prompt: "Identify uncovered API endpoints in this project and suggest integration scenarios to cover them.",
-                    },
-                    {
-                      icon: Shield,
-                      title: "Debug failed endpoint assertions",
-                      desc: "Trace route, middleware, controller, or database errors",
-                      prompt: "Diagnose any failed API integration scenarios and explain which layer is causing them.",
-                    },
-                    {
-                      icon: Sparkles,
-                      title: "Strengthen error & auth paths",
-                      desc: "Add negative status codes (400/401/403/404) for endpoints",
-                      prompt: "Suggest negative and boundary-case Supertest integration tests (auth, validation, 404/409) for our endpoints.",
-                    },
-                  ];
-                }
-                if (testType === "unit") {
-                  return [
-                    {
-                      icon: Wand2,
-                      title: "Generate tests for uncovered files",
-                      desc: "Propose unit test suites for files in this snapshot",
-                      onClick: () => {
-                        if (snapshotId && internalTree.length) {
-                          const uncoveredFiles = flattenFiles(internalTree)
-                            .map((file) => file.path)
-                            .filter((path) => /\.[cm]?[jt]sx?$/.test(path) && !isTestFile(path));
-                          handleSuggestBulk({ uncoveredFiles });
-                        } else {
-                          handleSend("Identify uncovered source files and generate unit tests for them.");
-                        }
+            <div className="space-y-2">
+              <div className="px-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                Suggested actions
+              </div>
+              <div className="space-y-1.5">
+                {(() => {
+                  const activity = screenContext?.activity;
+                  const testType = screenContext?.testType;
+                  if (activity === "projects-portfolio" || testType === "portfolio") {
+                    return [
+                      {
+                        icon: Shield,
+                        title: "Highest risk repositories",
+                        desc: "Surface failing suites and thin testing layers across your portfolio",
+                        prompt: "Which project in my portfolio needs attention first based on current failures and coverage gaps?",
                       },
+                      {
+                        icon: Layers,
+                        title: "Summarize portfolio coverage gaps",
+                        desc: "Compare Unit, API, and System E2E deficits across repositories",
+                        prompt: "Summarize coverage gaps across my imported repositories across Unit, API, and System testing.",
+                      },
+                      {
+                        icon: Terminal,
+                        title: "Prioritize next test runs",
+                        desc: "Recommend which repository and layer to strengthen next",
+                        prompt: "Recommend where to focus test generation first across my portfolio.",
+                      },
+                    ];
+                  }
+                  if (activity === "overview" || testType === "overview") {
+                    const s = screenContext?.unifiedSummary;
+                    return [
+                      {
+                        icon: Shield,
+                        title: "Diagnose cross-layer failures",
+                        desc: "Root-cause breakdown across Unit, API, and System E2E",
+                        prompt: s
+                          ? `Analyze our Unified Quality Overview and diagnose current failures.\n- Health Score: ${s.healthScore ?? "N/A"} (${s.healthGrade || "-"})\n- Tests: ${s.passedTests || 0}/${s.totalExecutedTests || 0} passed (${s.failedTests || 0} failed)\n- Coverage: ${s.overallCoveragePct ?? 0}% overall (Unit ${s.unitLinesPct ?? 0}%, API ${s.apiCoveragePct ?? 0}%, E2E ${s.systemFlowPct ?? 0}%)`
+                          : "Analyze our Unified Quality Overview and diagnose current failures across Unit, Integration API, and System E2E suites.",
+                      },
+                      {
+                        icon: Layers,
+                        title: "Close API & branch coverage gaps",
+                        desc: "Target uncovered routes and low-branch-coverage files",
+                        prompt: `We have ${s?.uncoveredApis ?? 0} uncovered API endpoint(s) (API coverage ${s?.apiCoveragePct ?? 0}%) and Unit Line coverage at ${s?.unitLinesPct ?? 0}%. Recommend a prioritized test plan.`,
+                      },
+                      {
+                        icon: Workflow,
+                        title: "Balance the Testing Pyramid",
+                        desc: "Review Unit, API, and E2E ratios in the current snapshot",
+                        prompt: `Evaluate our current Testing Pyramid distribution (${s?.pyramidShape || "current state"}) and suggest what to improve next.`,
+                      },
+                    ];
+                  }
+                  if (testType === "system") {
+                    return [
+                      {
+                        icon: Shield,
+                        title: "Diagnose failed E2E scenarios",
+                        desc: "Inspect selector, timeout, and assertion failures on this run",
+                        prompt: "Analyze the latest System Test results and explain the root causes of any failed or flaky E2E scenarios.",
+                      },
+                      {
+                        icon: Workflow,
+                        title: "Suggest missing user journeys",
+                        desc: "Identify unverified end-to-end flows in this application",
+                        prompt: "Review this project and suggest critical end-to-end Playwright user journeys we are still missing in System Test.",
+                      },
+                      {
+                        icon: Terminal,
+                        title: "Explain System Test summary",
+                        desc: "Break down scenario pass rate, execution mode, and stability",
+                        prompt: "Summarize what the displayed System Test numbers and current snapshot evidence tell us.",
+                      },
+                    ];
+                  }
+                  if (testType === "integration") {
+                    return [
+                      {
+                        icon: Layers,
+                        title: "Find uncovered API endpoints",
+                        desc: "Locate routes and HTTP handlers missing Supertest checks",
+                        prompt: "Identify uncovered API endpoints in this project and suggest integration scenarios to cover them.",
+                      },
+                      {
+                        icon: Shield,
+                        title: "Debug failed endpoint assertions",
+                        desc: "Trace route, middleware, controller, or database errors",
+                        prompt: "Diagnose any failed API integration scenarios and explain which layer is causing them.",
+                      },
+                      {
+                        icon: Terminal,
+                        title: "Strengthen error & auth paths",
+                        desc: "Add negative status codes (400/401/403/404) for endpoints",
+                        prompt: "Suggest negative and boundary-case Supertest integration tests (auth, validation, 404/409) for our endpoints.",
+                      },
+                    ];
+                  }
+                  if (testType === "unit") {
+                    return [
+                      {
+                        icon: FlaskConical,
+                        title: "Generate tests for uncovered files",
+                        desc: "Propose unit test suites for files in this snapshot",
+                        onClick: () => {
+                          if (snapshotId && internalTree.length) {
+                            const uncoveredFiles = flattenFiles(internalTree)
+                              .map((file) => file.path)
+                              .filter((path) => /\.[cm]?[jt]sx?$/.test(path) && !isTestFile(path));
+                            handleSuggestBulk({ uncoveredFiles });
+                          } else {
+                            handleSend("Identify uncovered source files and generate unit tests for them.");
+                          }
+                        },
+                      },
+                      {
+                        icon: Terminal,
+                        title: "Explain low branch coverage",
+                        desc: "Spot untested conditional paths and edge cases",
+                        prompt: "Explain the unit coverage gaps and identify which branches or functions need unit tests most.",
+                      },
+                      {
+                        icon: Shield,
+                        title: "Analyze failing unit tests",
+                        desc: "Inspect assertion errors from the latest unit run",
+                        prompt: "Analyze any failing unit tests in the latest run and explain how to fix them.",
+                      },
+                    ];
+                  }
+                  return [
+                    {
+                      icon: FileCode,
+                      title: screenContext?.filePath ? `Review ${getFileName(screenContext.filePath)}` : "Review active source code",
+                      desc: "Check edge cases, error handling, and boundary inputs",
+                      prompt: screenContext?.filePath
+                        ? `Review ${screenContext.filePath} for edge cases, boundary conditions, and potential bugs.`
+                        : "Analyze the project source code for critical edge cases and potential runtime bugs.",
                     },
                     {
-                      icon: Zap,
-                      title: "Explain low branch coverage",
-                      desc: "Spot untested conditional paths and edge cases",
-                      prompt: "Explain the unit coverage gaps and identify which branches or functions need unit tests most.",
+                      icon: TestTube2,
+                      title: screenContext?.filePath ? `Suggest unit tests for ${getFileName(screenContext.filePath)}` : "Suggest unit tests",
+                      desc: "Generate focused test assertions for core logic",
+                      prompt: screenContext?.filePath
+                        ? `Suggest unit tests covering normal paths and edge cases for ${screenContext.filePath}.`
+                        : "Suggest unit tests for the core functions and services in this project.",
                     },
                     {
-                      icon: Shield,
-                      title: "Analyze failing unit tests",
-                      desc: "Inspect assertion errors from the latest unit run",
-                      prompt: "Analyze any failing unit tests in the latest run and explain how to fix them.",
+                      icon: Terminal,
+                      title: "Explain workspace test status",
+                      desc: "Summarize current structure and recommended next step",
+                      prompt: "Summarize this project's structure and what tests we should run or improve next.",
                     },
                   ];
-                }
-                return [
-                  {
-                    icon: FileCode,
-                    title: screenContext?.filePath ? `Review ${getFileName(screenContext.filePath)}` : "Review active source code",
-                    desc: "Check edge cases, error handling, and boundary inputs",
-                    prompt: screenContext?.filePath
-                      ? `Review ${screenContext.filePath} for edge cases, boundary conditions, and potential bugs.`
-                      : "Analyze the project source code for critical edge cases and potential runtime bugs.",
-                  },
-                  {
-                    icon: TestTube2,
-                    title: screenContext?.filePath ? `Suggest unit tests for ${getFileName(screenContext.filePath)}` : "Suggest unit tests",
-                    desc: "Generate focused test assertions for core logic",
-                    prompt: screenContext?.filePath
-                      ? `Suggest unit tests covering normal paths and edge cases for ${screenContext.filePath}.`
-                      : "Suggest unit tests for the core functions and services in this project.",
-                  },
-                  {
-                    icon: Zap,
-                    title: "Explain workspace test status",
-                    desc: "Summarize current structure and recommended next step",
-                    prompt: "Summarize this project's structure and what tests we should run or improve next.",
-                  },
-                ];
-              })().map((item) => {
-                const IconComp = item.icon;
-                return (
-                  <button
-                    key={item.title}
-                    type="button"
-                    onClick={item.onClick || (() => handleSend(item.prompt))}
-                    className="group w-full flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--ps-surface-2)]/70 transition-colors cursor-pointer"
-                  >
-                    <IconComp
-                      size={14}
-                      className="text-[var(--ps-ink-muted)] group-hover:text-[var(--ps-cobalt)] transition-colors shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs font-medium text-[var(--ps-ink)]">
-                        {item.title}
+                })().map((item) => {
+                  const IconComp = item.icon;
+                  return (
+                    <button
+                      key={item.title}
+                      type="button"
+                      onClick={item.onClick || (() => handleSend(item.prompt))}
+                      className="group w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left bg-[var(--color-surface)] border border-[var(--color-border)] hover:bg-[var(--color-surface-secondary)] hover:border-[var(--color-border-strong)] transition-colors duration-150 cursor-pointer"
+                    >
+                      <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-muted)] group-hover:text-[var(--color-text)] group-hover:border-[var(--color-border-strong)] transition-colors">
+                        <IconComp size={13} />
                       </div>
-                      <div className="text-[11px] text-[var(--ps-ink-muted)] truncate">
-                        {item.desc}
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs font-medium text-[var(--color-text)] truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-[11px] text-[var(--color-text-muted)] truncate">
+                          {item.desc}
+                        </div>
                       </div>
-                    </div>
-                    <ChevronRight
-                      size={13}
-                      className="text-[var(--ps-ink-muted)] group-hover:text-[var(--ps-ink)] transition-colors shrink-0"
-                    />
-                  </button>
-                );
-              })}
+                      <ArrowUpRight
+                        size={13}
+                        className="text-[var(--color-text-muted)] group-hover:text-[var(--color-text)] transition-colors shrink-0"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}

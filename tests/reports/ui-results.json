@@ -1,0 +1,3551 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "E:\\Express\\CovAI-\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "playwright.config.mjs",
+      "sprint1/ui"
+    ],
+    "configFile": "E:\\Express\\CovAI-\\tests\\playwright.config.mjs",
+    "rootDir": "E:/Express/CovAI-/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "E:/Express/CovAI-/tests/reports/ui-artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "E:/Express/CovAI-/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "sprint*/ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "reports/ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "reports/ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "sprint1\\ui\\forgot-password.spec.mjs",
+      "file": "sprint1/ui/forgot-password.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_FP_03 blank recovery email shows the required message",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13120,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:20:25.828Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b42bb03d6184c2fb21e5-3037fa176d7001326b32",
+          "file": "sprint1/ui/forgot-password.spec.mjs",
+          "line": 15,
+          "column": 1
+        },
+        {
+          "title": "TC_FP_04 malformed recovery email shows the format message",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13714,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:20:40.001Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b42bb03d6184c2fb21e5-ce85041c3acfc4f4bb58",
+          "file": "sprint1/ui/forgot-password.spec.mjs",
+          "line": 21,
+          "column": 1
+        },
+        {
+          "title": "TC_FP_11 Forgot password opens the recovery form on login",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6730,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:20:53.766Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b42bb03d6184c2fb21e5-53916f6ced70fdfb1da7",
+          "file": "sprint1/ui/forgot-password.spec.mjs",
+          "line": 29,
+          "column": 1
+        },
+        {
+          "title": "TC_FP_13 recovery confirmation displays the submitted email",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7898,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:21:00.540Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b42bb03d6184c2fb21e5-878fd0a2e83f4d8fc12d",
+          "file": "sprint1/ui/forgot-password.spec.mjs",
+          "line": 35,
+          "column": 1
+        },
+        {
+          "title": "TC_FP_14 both recovery return buttons reopen sign-in",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12650,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:21:08.480Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b42bb03d6184c2fb21e5-a7efd567a36a903f3799",
+          "file": "sprint1/ui/forgot-password.spec.mjs",
+          "line": 45,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint1\\ui\\github-repository.spec.mjs",
+      "file": "sprint1/ui/github-repository.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_GH_02 malformed GitHub URLs disable Import",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12287,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:21:21.581Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bf700e33a1e85501826b-fc924af628d5f547d53a",
+          "file": "sprint1/ui/github-repository.spec.mjs",
+          "line": 20,
+          "column": 1
+        },
+        {
+          "title": "TC_GH_03 a failed URL import deletes the project it just created",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 14729,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:21:33.964Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bf700e33a1e85501826b-ca8fca24da61d74d0bf9",
+          "file": "sprint1/ui/github-repository.spec.mjs",
+          "line": 28,
+          "column": 1
+        },
+        {
+          "title": "TC_GH_04 the connected repository filter matches names case-insensitively",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [
+                {
+                  "type": "skip",
+                  "location": {
+                    "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\github-repository.spec.mjs",
+                    "line": 62,
+                    "column": 6
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:21:48.769Z",
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "location": {
+                        "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\github-repository.spec.mjs",
+                        "line": 62,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "bf700e33a1e85501826b-5f457d38532295231f22",
+          "file": "sprint1/ui/github-repository.spec.mjs",
+          "line": 62,
+          "column": 6
+        },
+        {
+          "title": "TC_GH_05 a C++-only repository has a disabled Unsupported button",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [
+                {
+                  "type": "skip",
+                  "location": {
+                    "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\github-repository.spec.mjs",
+                    "line": 65,
+                    "column": 6
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:21:48.771Z",
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "location": {
+                        "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\github-repository.spec.mjs",
+                        "line": 65,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "bf700e33a1e85501826b-bfc8f5e8d63f3f6da301",
+          "file": "sprint1/ui/github-repository.spec.mjs",
+          "line": 65,
+          "column": 6
+        },
+        {
+          "title": "TC_GH_06 a supported connected repository shows the import notification",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [
+                {
+                  "type": "skip",
+                  "location": {
+                    "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\github-repository.spec.mjs",
+                    "line": 68,
+                    "column": 6
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:21:48.771Z",
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "location": {
+                        "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\github-repository.spec.mjs",
+                        "line": 68,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "bf700e33a1e85501826b-3f85810f973a5928c212",
+          "file": "sprint1/ui/github-repository.spec.mjs",
+          "line": 68,
+          "column": 6
+        }
+      ]
+    },
+    {
+      "title": "sprint1\\ui\\homepage.spec.mjs",
+      "file": "sprint1/ui/homepage.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_HP_01 pointer and keyboard copy the exact CLI command",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 20300,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:21:48.873Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-1f2f590597ec5da87b26",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 19,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_02 the first clipboard feedback timer restores the copy icon",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13987,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:22:09.220Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-69d1c1f61b234de8803a",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 42,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_03 the Unit Test Matrix card opens the unit coverage preview",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9001,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:22:23.269Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-c7da160e4c75e4307cb1",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 65,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_04 Platform footer links open their homepage anchors",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 31606,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:22:32.365Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-77353cfee597affe23ec",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 78,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_05 Governance legal links open the matching pages and headings",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15589,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:23:04.024Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-d280b56b3f556fa2d33c",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 93,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_06 footer copyright uses the current browser year",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6149,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:23:19.651Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-b2506133df613bdb7e9c",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 107,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_07 the homepage redirects an authenticated user to projects",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12160,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:23:25.835Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-32a38d221b60afcd451f",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 116,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_08 protected routes redirect signed-out visitors to the homepage",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15153,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:23:38.034Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-d97610e8cb0cc969e94e",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 128,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_09 an unknown URL displays the 404 heading",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5396,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:23:53.224Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-685ef9f1a2c0e89bf018",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 142,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_10 the homepage has the specified document title",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6797,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:23:58.658Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-6f7df126c96827d31e99",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 147,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_11 Explorer visibility follows the Studio breakpoint",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9133,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:24:05.493Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-66779fff4f37db3d1448",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 152,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_12 the footer subsystem links have the configured hrefs",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8242,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:24:14.660Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-816b95ffd828e0e96258",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 169,
+          "column": 1
+        },
+        {
+          "title": "TC_HP_13 Back to home opens the homepage from the 404 page",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5354,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:24:22.940Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f2146ed378cf1221aec1-8ed9a139fe62449f2ae2",
+          "file": "sprint1/ui/homepage.spec.mjs",
+          "line": 187,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint1\\ui\\landscape.spec.mjs",
+      "file": "sprint1/ui/landscape.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_LS_01 the landing page shows its hero headline",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6855,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:24:28.365Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-d5c3da0ca5408b77ec19",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 13,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_02 desktop navigation links target their landing sections",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 30559,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:24:35.259Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-de0a0b9cab3af61ee8c5",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 19,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_03 the light theme stays selected after reload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13803,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:25:05.856Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-2c7fd1c1cfc2f5606aae",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 35,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_04 guest navbar CTAs open their account pages",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12147,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:25:19.702Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-3decdccb4a0a015444b6",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 52,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_05 the mobile toggle opens and closes navigation",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7302,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:25:31.885Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-360a4c72b6a19672a462",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 61,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_06 Connect repository opens registration",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9285,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:25:39.225Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-c335b973e9789485d79a",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 74,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_07 Live sandbox targets the IDE preview",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8619,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:25:48.547Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-be4bd423a90ce24fcd25",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 80,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_08 Architecture contains the five specified capability cards",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7122,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:25:57.215Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-c1dc5a244cf16a024365",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 86,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_09 the pipeline stage headings appear in order",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7056,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:26:04.425Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-88a700d3217b46c50cc6",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 102,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_10 Run on your repo opens registration",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5983,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:26:11.518Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-46123c0a45af0807fc89",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 113,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_11 the Team plan shows the selected billing price",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7562,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:26:17.531Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-e93f74e36d30171d2924",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 119,
+          "column": 1
+        },
+        {
+          "title": "TC_LS_12 pricing CTAs open their configured account pages",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15753,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:26:25.138Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "753eb348b9e6a828b259-7dadd6b4d6a26a4c19b8",
+          "file": "sprint1/ui/landscape.spec.mjs",
+          "line": 129,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint1\\ui\\login.spec.mjs",
+      "file": "sprint1/ui/login.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_LOG_01 valid email sign-in opens the projects page",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8165,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:26:40.984Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-76b3802e67bb6959dfd9",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 17,
+          "column": 1
+        },
+        {
+          "title": "TC_LOG_02 a blank form sends no login request",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5808,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:26:49.179Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-7753b9b4a78429652884",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 24,
+          "column": 1
+        },
+        {
+          "title": "TC_LOG_03 a blank password shows its required error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5873,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:26:55.025Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-360f75259fee7ae3836c",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 38,
+          "column": 1
+        },
+        {
+          "title": "TC_LOG_04 a blank email shows its required error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6357,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:27:00.929Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-a9cf86ff525cc201bcd8",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 47,
+          "column": 1
+        },
+        {
+          "title": "TC_LOG_05 malformed emails show the email format error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10684,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:27:07.318Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-ea726754eb8446e7e477",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 56,
+          "column": 1
+        },
+        {
+          "title": "TC_LOG_07 wrong passwords show the generic credential error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 22489,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:27:18.053Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-92945fbd9ffd25580709",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 64,
+          "column": 1
+        },
+        {
+          "title": "TC_LOG_12 a linked GitHub account opens the projects page",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [
+                {
+                  "type": "skip",
+                  "location": {
+                    "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\login.spec.mjs",
+                    "line": 74,
+                    "column": 6
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:27:40.567Z",
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "location": {
+                        "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\login.spec.mjs",
+                        "line": 74,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-6c7f8d06526f86f75ac0",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 74,
+          "column": 6
+        },
+        {
+          "title": "TC_LOG_14 a matching GitHub email prompts for account linking",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [
+                {
+                  "type": "skip",
+                  "location": {
+                    "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\login.spec.mjs",
+                    "line": 77,
+                    "column": 6
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:27:40.569Z",
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "location": {
+                        "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\login.spec.mjs",
+                        "line": 77,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-0d621fa58203203d0e05",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 77,
+          "column": 6
+        },
+        {
+          "title": "TC_LOG_18 the login route redirects an authenticated user to projects",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12881,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:27:40.569Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-a83da0487fb5f6507da6",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 79,
+          "column": 1
+        },
+        {
+          "title": "TC_LOG_20 cancelled GitHub sign-in shows the login failure screen",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8262,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:27:53.486Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-f44ccc9bf676c687cd4e",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 89,
+          "column": 1
+        },
+        {
+          "title": "TC_LOG_23 the visibility control reveals the password",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7759,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:28:01.778Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-07bb70264971142d20f1",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 94,
+          "column": 1
+        },
+        {
+          "title": "TC_LOG_24 login links open their destinations",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11017,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:28:09.579Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-8eac4b3def4beb437d89",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 102,
+          "column": 1
+        },
+        {
+          "title": "TC_LOG_29 Continue with GitHub opens the authorization URL",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11093,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:28:20.632Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "850bb424cd69f51b584f-b29bbd5ff7ae317428d8",
+          "file": "sprint1/ui/login.spec.mjs",
+          "line": 110,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint1\\ui\\project-management.spec.mjs",
+      "file": "sprint1/ui/project-management.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_PM_01 the projects page displays its portfolio heading",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11542,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:28:32.133Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-aa29a609dc2dc6216250",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 76,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_02 importing express shows the processing notification",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 20045,
+                  "error": {
+                    "message": "Error: Could not delete test project cmx7nhg0t053d9obvky2wwafy (HTTP 409).",
+                    "stack": "Error: Could not delete test project cmx7nhg0t053d9obvky2wwafy (HTTP 409).\n    at deleteTestProject (E:\\Express\\CovAI-\\tests\\helpers\\fixtures.mjs:25:11)\n    at E:\\Express\\CovAI-\\tests\\sprint1\\ui\\project-management.spec.mjs:100:13",
+                    "location": {
+                      "file": "E:\\Express\\CovAI-\\tests\\helpers\\fixtures.mjs",
+                      "column": 11,
+                      "line": 25
+                    },
+                    "snippet": "\u001b[90m   at \u001b[39mhelpers\\fixtures.mjs:25\n\n\u001b[0m \u001b[90m 23 |\u001b[39m   \u001b[36mconst\u001b[39m response \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m api()\u001b[33m.\u001b[39m\u001b[36mdelete\u001b[39m(\u001b[32m`/projects/${projectId}`\u001b[39m)\u001b[33m.\u001b[39m\u001b[36mset\u001b[39m(authHeader(accessToken))\u001b[33m;\u001b[39m\n \u001b[90m 24 |\u001b[39m   \u001b[36mif\u001b[39m (\u001b[33m!\u001b[39m[\u001b[35m200\u001b[39m\u001b[33m,\u001b[39m \u001b[35m204\u001b[39m\u001b[33m,\u001b[39m \u001b[35m404\u001b[39m]\u001b[33m.\u001b[39mincludes(response\u001b[33m.\u001b[39mstatus)) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 25 |\u001b[39m     \u001b[36mthrow\u001b[39m \u001b[36mnew\u001b[39m \u001b[33mError\u001b[39m(\u001b[32m`Could not delete test project ${projectId} (HTTP ${response.status}).`\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m           \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 26 |\u001b[39m   }\n \u001b[90m 27 |\u001b[39m }\n \u001b[90m 28 |\u001b[39m\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "E:\\Express\\CovAI-\\tests\\helpers\\fixtures.mjs",
+                        "column": 11,
+                        "line": 25
+                      },
+                      "message": "Error: Could not delete test project cmx7nhg0t053d9obvky2wwafy (HTTP 409).\n\n\u001b[90m   at \u001b[39mhelpers\\fixtures.mjs:25\n\n\u001b[0m \u001b[90m 23 |\u001b[39m   \u001b[36mconst\u001b[39m response \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m api()\u001b[33m.\u001b[39m\u001b[36mdelete\u001b[39m(\u001b[32m`/projects/${projectId}`\u001b[39m)\u001b[33m.\u001b[39m\u001b[36mset\u001b[39m(authHeader(accessToken))\u001b[33m;\u001b[39m\n \u001b[90m 24 |\u001b[39m   \u001b[36mif\u001b[39m (\u001b[33m!\u001b[39m[\u001b[35m200\u001b[39m\u001b[33m,\u001b[39m \u001b[35m204\u001b[39m\u001b[33m,\u001b[39m \u001b[35m404\u001b[39m]\u001b[33m.\u001b[39mincludes(response\u001b[33m.\u001b[39mstatus)) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 25 |\u001b[39m     \u001b[36mthrow\u001b[39m \u001b[36mnew\u001b[39m \u001b[33mError\u001b[39m(\u001b[32m`Could not delete test project ${projectId} (HTTP ${response.status}).`\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m           \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 26 |\u001b[39m   }\n \u001b[90m 27 |\u001b[39m }\n \u001b[90m 28 |\u001b[39m\u001b[0m\n\u001b[2m    at deleteTestProject (E:\\Express\\CovAI-\\tests\\helpers\\fixtures.mjs:25:11)\u001b[22m\n\u001b[2m    at E:\\Express\\CovAI-\\tests\\sprint1\\ui\\project-management.spec.mjs:100:13\u001b[22m"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:28:43.706Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "E:\\Express\\CovAI-\\tests\\reports\\ui-artifacts\\sprint1-ui-project-managem-46ddf-the-processing-notification\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "E:\\Express\\CovAI-\\tests\\reports\\ui-artifacts\\sprint1-ui-project-managem-46ddf-the-processing-notification\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "E:\\Express\\CovAI-\\tests\\reports\\ui-artifacts\\sprint1-ui-project-managem-46ddf-the-processing-notification\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "E:\\Express\\CovAI-\\tests\\helpers\\fixtures.mjs",
+                    "column": 11,
+                    "line": 25
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-b1dc80b8caed14882de9",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 83,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_03 a non-GitHub URL disables Import",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15741,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:29:09.179Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-919738caf8206cd223e1",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 104,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_06 saving Doing displays the project badge",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 21519,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:29:25.969Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-72e815077f38933f26a4",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 112,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_07 pinning a project persists after reload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 30058,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:29:47.537Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-2d2aac1b63016ec41367",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 124,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_08 deleting a project removes the card from the directory",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 17320,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:30:17.641Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-46c8fbc528491141a318",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 139,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_09 cancelling deletion closes the confirmation dialog",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11361,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:30:35.011Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-5036c75dabb16b6f8644",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 149,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_10 directory search matches name, branch, snapshot ID, and framework",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 16807,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:30:46.420Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-8580f5a0b1ebd68cc7ea",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 160,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_11 Doing lifecycle filter displays only the matching project",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 19246,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:31:03.257Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-f734a909e4336dc28266",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 177,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_12 sorting by ascending name reorders the project cards",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 18893,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:31:22.542Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-541aee2c4651afb03f7c",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 190,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_13 CSV and JSON portfolio downloads have the selected extension",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 16324,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:31:41.533Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-39e6c5b3b5a8e493fe08",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 201,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_14 refreshing portfolio metrics displays the success notification",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13501,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:31:57.932Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-c57549677ee2bac7f602",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 224,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_15 selecting the risk point highlights the corresponding card",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 18089,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:32:11.485Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-9a4c61f9c77be8e56387",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 240,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_16 fixing a zero-test issue opens the project's unit coverage",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 19327,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:32:29.672Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-9fba1299bef7c59cfd35",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 260,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_17 inspecting a test run opens its project and event heading",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 14565,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:32:49.032Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-db872a53f13c1b322600",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 280,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_18 Analyze with AI selects the target project in the assistant",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 17727,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:33:03.633Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-71182ea07b93e11be13a",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 313,
+          "column": 1
+        },
+        {
+          "title": "TC_PM_19 clicking a project name opens its dashboard overview",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10262,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:33:21.393Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ce15538a5a0609b68d64-0ac70b55b2f85f9f680a",
+          "file": "sprint1/ui/project-management.spec.mjs",
+          "line": 324,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint1\\ui\\registration.spec.mjs",
+      "file": "sprint1/ui/registration.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_REG_01 registration opens the project list",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7395,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:33:31.827Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-f03aab48de1c61186a56",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 36,
+          "column": 1
+        },
+        {
+          "title": "TC_REG_02 registration requires a password",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7604,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:33:39.255Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-19133fc4ddae66b8bb4f",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 43,
+          "column": 1
+        },
+        {
+          "title": "TC_REG_03 whitespace-only name and email are treated as empty",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12026,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:33:46.980Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-28aa8e80171b8891f23e",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 49,
+          "column": 1
+        },
+        {
+          "title": "TC_REG_04 registration shows the name length error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6817,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:33:59.050Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-f6904eff08090272fdf1",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 58,
+          "column": 1
+        },
+        {
+          "title": "TC_REG_05 registration shows the invalid email error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 20109,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:34:05.921Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-586f5bb0ec514b361efb",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 64,
+          "column": 1
+        },
+        {
+          "title": "TC_REG_07 registration rejects a seven-character password",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7853,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:34:26.074Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-f75b38b46b55e4b3e65d",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 73,
+          "column": 1
+        },
+        {
+          "title": "TC_REG_08 registration shows the password mismatch error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7071,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:34:33.979Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-08afe916c3e2f5c7d936",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 83,
+          "column": 1
+        },
+        {
+          "title": "TC_REG_09 visibility toggles in either password field",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6837,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:34:41.083Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-69cc08dc57adb883d548",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 92,
+          "column": 1
+        },
+        {
+          "title": "TC_REG_10 Sign in opens the login page from registration",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6491,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:34:47.954Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-e783d8deb85260908c48",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 109,
+          "column": 1
+        },
+        {
+          "title": "TC_REG_11 a new GitHub user enters CovAI through registration",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [
+                {
+                  "type": "skip",
+                  "location": {
+                    "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\registration.spec.mjs",
+                    "line": 116,
+                    "column": 6
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:34:54.475Z",
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "location": {
+                        "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\registration.spec.mjs",
+                        "line": 116,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-d300887310ebabcb6c21",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 116,
+          "column": 6
+        },
+        {
+          "title": "TC_REG_12 repeated clicks send one pending registration request",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7972,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:34:54.476Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5ba87c97a1d837aad48d-5247d6c240883a807bdb",
+          "file": "sprint1/ui/registration.spec.mjs",
+          "line": 118,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint1\\ui\\reset-password.spec.mjs",
+      "file": "sprint1/ui/reset-password.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_RP_01 a valid reset submission shows Password updated",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 12728,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:35:02.562Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5d42b020e37ddc670904-7aa000682bfc4f6f7fb2",
+          "file": "sprint1/ui/reset-password.spec.mjs",
+          "line": 39,
+          "column": 1
+        },
+        {
+          "title": "TC_RP_02 the reset form rejects passwords shorter than eight characters",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11482,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:35:15.333Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5d42b020e37ddc670904-243cafbecf5bb2b94d60",
+          "file": "sprint1/ui/reset-password.spec.mjs",
+          "line": 44,
+          "column": 1
+        },
+        {
+          "title": "TC_RP_03 the reset form rejects a URL without a token",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7179,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:35:26.858Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5d42b020e37ddc670904-0fcbba7e4a5f2a1e9bb3",
+          "file": "sprint1/ui/reset-password.spec.mjs",
+          "line": 53,
+          "column": 1
+        },
+        {
+          "title": "TC_RP_05 the reset form rejects a mismatched confirmation",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11852,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:35:34.074Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5d42b020e37ddc670904-cd83c5b7487d67a13baa",
+          "file": "sprint1/ui/reset-password.spec.mjs",
+          "line": 63,
+          "column": 1
+        },
+        {
+          "title": "TC_RP_08 sign-in rejects the old password after a reset",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9791,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:35:45.964Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5d42b020e37ddc670904-edcde2a555ecddc1559f",
+          "file": "sprint1/ui/reset-password.spec.mjs",
+          "line": 72,
+          "column": 1
+        },
+        {
+          "title": "TC_RP_09 sign-in accepts the new password after a reset",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10666,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:35:55.793Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5d42b020e37ddc670904-915277aab5be6c4da9ed",
+          "file": "sprint1/ui/reset-password.spec.mjs",
+          "line": 78,
+          "column": 1
+        },
+        {
+          "title": "TC_RP_13 the visibility toggle reveals both reset passwords",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6654,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:36:06.494Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5d42b020e37ddc670904-72d28431e68d70338bcd",
+          "file": "sprint1/ui/reset-password.spec.mjs",
+          "line": 84,
+          "column": 1
+        },
+        {
+          "title": "TC_RP_16 the reset page redirects signed-in users",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13367,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:36:13.196Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5d42b020e37ddc670904-1e077841a8e9ca0fa67c",
+          "file": "sprint1/ui/reset-password.spec.mjs",
+          "line": 94,
+          "column": 1
+        },
+        {
+          "title": "TC_RP_18 Proceed to sign in opens the login page",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9657,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:36:26.592Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "5d42b020e37ddc670904-fe36b6ca72ad1846c062",
+          "file": "sprint1/ui/reset-password.spec.mjs",
+          "line": 105,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint1\\ui\\snapshot.spec.mjs",
+      "file": "sprint1/ui/snapshot.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_SNP_09 switching to Release 1 updates the dashboard URL",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 57268,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:36:36.397Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "c0fabed6dc890b2d333b-0968e6d8d18b164cb150",
+          "file": "sprint1/ui/snapshot.spec.mjs",
+          "line": 6,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "sprint1\\ui\\user-profile.spec.mjs",
+      "file": "sprint1/ui/user-profile.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "TC_PROF_01 the account email is shown read-only",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 17697,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:37:33.788Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "84bfb6c03beebb4a1244-53db1599cae39bcde2fa",
+          "file": "sprint1/ui/user-profile.spec.mjs",
+          "line": 78,
+          "column": 1
+        },
+        {
+          "title": "TC_PROF_02 saving a valid edit shows the profile success toast",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 16290,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:37:51.521Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "84bfb6c03beebb4a1244-f1d5a1038301a94c33eb",
+          "file": "sprint1/ui/user-profile.spec.mjs",
+          "line": 86,
+          "column": 1
+        },
+        {
+          "title": "TC_PROF_03 a saved PNG avatar appears after reload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 19508,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:38:07.860Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "84bfb6c03beebb4a1244-82bb964a6d18dc0465bb",
+          "file": "sprint1/ui/user-profile.spec.mjs",
+          "line": 95,
+          "column": 1
+        },
+        {
+          "title": "TC_PROF_04 removing a saved avatar restores the initials after reload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 25741,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:38:27.457Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "84bfb6c03beebb4a1244-4860a7adcb2e365de8cb",
+          "file": "sprint1/ui/user-profile.spec.mjs",
+          "line": 107,
+          "column": 1
+        },
+        {
+          "title": "TC_PROF_05 clicking outside the expanded avatar closes it",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 19731,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:38:53.238Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "84bfb6c03beebb4a1244-486b930ae72ff985d20e",
+          "file": "sprint1/ui/user-profile.spec.mjs",
+          "line": 118,
+          "column": 1
+        },
+        {
+          "title": "TC_PROF_06 Cancel restores the last loaded name",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15469,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:39:13.036Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "84bfb6c03beebb4a1244-92ab1c51a6abbef8df8d",
+          "file": "sprint1/ui/user-profile.spec.mjs",
+          "line": 129,
+          "column": 1
+        },
+        {
+          "title": "TC_PROF_08 an empty name shows the field validation error",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 21214,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#profile-name').locator('..').getByText('Name is required!', { exact: true })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('#profile-name').locator('..').getByText('Name is required!', { exact: true }) with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('#profile-name').locator('..').getByText('Name is required!', { exact: true })\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#profile-name').locator('..').getByText('Name is required!', { exact: true })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('#profile-name').locator('..').getByText('Name is required!', { exact: true }) with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('#profile-name').locator('..').getByText('Name is required!', { exact: true })\u001b[22m\n\n    at E:\\Express\\CovAI-\\tests\\sprint1\\ui\\user-profile.spec.mjs:143:71",
+                    "location": {
+                      "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\user-profile.spec.mjs",
+                      "column": 71,
+                      "line": 143
+                    },
+                    "snippet": "\u001b[0m \u001b[90m 141 |\u001b[39m\n \u001b[90m 142 |\u001b[39m   \u001b[36mconst\u001b[39m field \u001b[33m=\u001b[39m fullName(page)\u001b[33m.\u001b[39mlocator(\u001b[32m\"xpath=..\"\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 143 |\u001b[39m   \u001b[36mawait\u001b[39m expect(field\u001b[33m.\u001b[39mgetByText(\u001b[32m\"Name is required!\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible()\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                                       \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 144 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 145 |\u001b[39m\n \u001b[90m 146 |\u001b[39m test(\u001b[32m\"TC_PROF_09 an oversized PNG shows the avatar size toast\"\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ page }) \u001b[33m=>\u001b[39m {\u001b[0m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\user-profile.spec.mjs",
+                        "column": 71,
+                        "line": 143
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('#profile-name').locator('..').getByText('Name is required!', { exact: true })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" locator('#profile-name').locator('..').getByText('Name is required!', { exact: true }) with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('#profile-name').locator('..').getByText('Name is required!', { exact: true })\u001b[22m\n\n\n\u001b[0m \u001b[90m 141 |\u001b[39m\n \u001b[90m 142 |\u001b[39m   \u001b[36mconst\u001b[39m field \u001b[33m=\u001b[39m fullName(page)\u001b[33m.\u001b[39mlocator(\u001b[32m\"xpath=..\"\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 143 |\u001b[39m   \u001b[36mawait\u001b[39m expect(field\u001b[33m.\u001b[39mgetByText(\u001b[32m\"Name is required!\"\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m }))\u001b[33m.\u001b[39mtoBeVisible()\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                                       \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 144 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 145 |\u001b[39m\n \u001b[90m 146 |\u001b[39m test(\u001b[32m\"TC_PROF_09 an oversized PNG shows the avatar size toast\"\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ page }) \u001b[33m=>\u001b[39m {\u001b[0m\n\u001b[2m    at E:\\Express\\CovAI-\\tests\\sprint1\\ui\\user-profile.spec.mjs:143:71\u001b[22m"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:39:28.555Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "E:\\Express\\CovAI-\\tests\\reports\\ui-artifacts\\sprint1-ui-user-profile-TC-96e89--the-field-validation-error\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "E:\\Express\\CovAI-\\tests\\reports\\ui-artifacts\\sprint1-ui-user-profile-TC-96e89--the-field-validation-error\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "E:\\Express\\CovAI-\\tests\\reports\\ui-artifacts\\sprint1-ui-user-profile-TC-96e89--the-field-validation-error\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "E:\\Express\\CovAI-\\tests\\sprint1\\ui\\user-profile.spec.mjs",
+                    "column": 71,
+                    "line": 143
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "84bfb6c03beebb4a1244-f14db19bada40234052c",
+          "file": "sprint1/ui/user-profile.spec.mjs",
+          "line": 137,
+          "column": 1
+        },
+        {
+          "title": "TC_PROF_09 an oversized PNG shows the avatar size toast",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 19549,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-03T14:40:03.978Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "84bfb6c03beebb4a1244-97439e8b952d89228ac7",
+          "file": "sprint1/ui/user-profile.spec.mjs",
+          "line": 146,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-03T14:20:23.743Z",
+    "duration": 1201189.517,
+    "expected": 86,
+    "skipped": 6,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}

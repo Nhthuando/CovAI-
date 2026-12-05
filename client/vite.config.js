@@ -40,7 +40,10 @@ export default defineConfig({
     },
     proxy: {
       "/api": {
-        target: process.env.VITE_BACKEND_DOCKER_URL || "http://localhost:5000",
+        // Prefer IPv4 for local development. Node's `localhost` resolution can
+        // produce an AggregateError when the backend is restarting or only
+        // bound on one address family.
+        target: process.env.VITE_BACKEND_DOCKER_URL || "http://127.0.0.1:5000",
         changeOrigin: true,
       },
     },

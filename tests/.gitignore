@@ -1,0 +1,7 @@
+node_modules/
+.env
+reports/ui-artifacts/
+.tmp/
+reports/ui-artifacts*/
+reports/rerun-artifacts/
+reports/ui-html/

@@ -93,7 +93,7 @@ test("resolveTourKey resolves pages, coverage types, and activity tabs accuratel
   );
 });
 
-test("guidanceStorage tracks per-user per-tab tour completion and resets on login/logout", () => {
+test("guidanceStorage tracks per-user per-tab tour completion and supports manual reset", () => {
   const storage = createMemoryStorage();
   assert.equal(hasSeenTour("user_1", "unit", storage), false);
 

@@ -31,6 +31,7 @@ import {
   generateIntegrationTests,
   regenerateIntegrationScenario,
   updateIntegrationScenario,
+  scanIntegrationApisApi,
 } from "../../services/coverage.service.js";
 import { fetchIntegrationReport } from "../../services/report.service.js";
 import { runProjectStructureAnalysisApi } from "../../services/project.service.js";
@@ -560,6 +561,13 @@ export default function IntegrationWorkspace({
             let runningJobType = null;
 
             if (
+              fetchedJobs.analyze?.status === "RUNNING" ||
+              fetchedJobs.analyze?.status === "QUEUED"
+            ) {
+              runningJobId = fetchedJobs.analyze.id;
+              runningJobType = "ANALYZE";
+              setIsScanningEndpoints(true);
+            } else if (
               fetchedJobs.generate?.status === "RUNNING" ||
               fetchedJobs.generate?.status === "QUEUED"
             ) {
@@ -692,41 +700,28 @@ export default function IntegrationWorkspace({
     [snapshotId, pendingOps, load],
   );
 
-  // Explicit AST API Endpoint Discovery Triggered from Endpoints Matrix
+  // Explicit AST API Endpoint Discovery Triggered from Endpoints Matrix (queued in BullMQ Job Queue)
   const handleScanEndpoints = useCallback(async () => {
-    if (!snapshotId || isScanningEndpoints) return;
+    if (!snapshotId || isScanningEndpoints || activeJobIdRef.current) return;
     setIsScanningEndpoints(true);
     setError("");
     setCancellationNotice("");
     try {
-      const [wsRes, detRes] = await Promise.allSettled([
-        getIntegrationWorkspace(snapshotId, { scan: true }),
-        getIntegrationDetection(snapshotId),
-      ]);
-      if (wsRes.status === "fulfilled" && wsRes.value?.data) {
-        const wsData = wsRes.value.data;
-        setWorkspace(wsData);
-        setHasScanned(true);
-        const count = (wsData.endpoints || []).length;
-        showToast({
-          type: "success",
-          title: "API Scan Completed",
-          message: `Discovered ${count} API endpoint${count === 1 ? "" : "s"} across Express/Node routes.`,
-        });
+      const res = await scanIntegrationApisApi(snapshotId);
+      const jobId = res?.data?.jobId || res?.data?.job?.id || res?.jobId || null;
+      if (jobId) {
+        setActiveJobId(jobId);
+        setActiveJobType("ANALYZE");
+        setActiveJobStatus("RUNNING");
       } else {
-        throw new Error(
-          wsRes.reason?.message || "Failed to scan API endpoints.",
-        );
-      }
-      if (detRes.status === "fulfilled") {
-        setDetectionInfo(detRes.value.data || detRes.value);
+        await load({ scan: true });
+        setIsScanningEndpoints(false);
       }
     } catch (err) {
-      setError(err.message || "Failed to scan API endpoints.");
-    } finally {
+      setError(err.message || "Failed to start API endpoint scan.");
       setIsScanningEndpoints(false);
     }
-  }, [snapshotId, isScanningEndpoints, showToast]);
+  }, [snapshotId, isScanningEndpoints, load]);
 
   useEffect(() => {
     load();
@@ -802,9 +797,11 @@ export default function IntegrationWorkspace({
             : "New test scenarios generated and ready in Endpoints Matrix.",
         });
       } else if (completedType === "ANALYZE") {
+        setIsScanningEndpoints(false);
+        setHasScanned(true);
         showToast({
-          type: "info",
-          title: "AST Analysis Complete",
+          type: "success",
+          title: "API Scan Completed",
           message: "Express route catalog and dependency map updated.",
         });
       }
@@ -851,6 +848,7 @@ export default function IntegrationWorkspace({
 
   const handleJobCanceled = useCallback(async () => {
     setActiveJobStatus("CANCELED");
+    setIsScanningEndpoints(false);
     setCancellationNotice("Task canceled successfully.");
     showToast({
       type: "warning",
@@ -937,6 +935,7 @@ export default function IntegrationWorkspace({
     handleJobComplete,
     async (err) => {
       setActiveJobStatus("FAILED");
+      setIsScanningEndpoints(false);
       setError(err.message);
       setIsCancelling(false);
       showToast({

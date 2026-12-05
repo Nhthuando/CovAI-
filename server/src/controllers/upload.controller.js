@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "crypto";
+import { fileURLToPath } from "url";
+import fs from "fs/promises";
 import path from "path";
 import { getBucket } from "../config/firebase.js";
 import prisma from "../config/prisma.js";
 import { scanArchiveBomb } from "../middlewares/upload.middleware.js";
 import { validateArchiveLanguage } from "../utils/languageDetector.js";
-import { processUploadAndIngestJob } from "../services/ingestJob.service.js";
+import { addJobToQueue } from "../services/queue.service.js";
 import { createSnapshotIngestJob } from "../services/job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 
@@ -73,15 +75,35 @@ export const uploadZip = async (req, res) => {
       storagePath,
     });
 
-    // Trigger background runner for Firebase upload and extraction
-    processUploadAndIngestJob(
-      job.id,
-      file.buffer,
-      file.mimetype,
-      storagePath,
-    ).catch((err) => {
-      console.error("Error running background job (Upload & Ingest):", err);
+    // Keep the archive in the server temp workspace; the worker owns the long-running upload/extraction.
+    const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const tempDir = path.join(serverRoot, ".covai-temp");
+    const uploadTempPath = path.join(tempDir, `${job.id}.zip`);
+    await fs.mkdir(tempDir, { recursive: true });
+    await fs.writeFile(uploadTempPath, file.buffer, { flag: "wx" });
+    await prisma.job.update({
+      where: { id: job.id },
+      data: {
+        payloadJson: JSON.stringify({
+          checksum,
+          storagePath,
+          uploadTempPath,
+          mimeType: file.mimetype,
+        }),
+      },
     });
+    try {
+      await addJobToQueue("INGEST", job.id, {
+        uploadTempPath,
+        mimeType: file.mimetype,
+        storagePath,
+      });
+    } catch (queueError) {
+      await fs.rm(uploadTempPath, { force: true }).catch((cleanupError) => {
+        console.error(`[UploadJob ${job.id}] Temp archive cleanup failed:`, cleanupError);
+      });
+      throw queueError;
+    }
 
     // Respond immediately to client
     return res.status(200).json({

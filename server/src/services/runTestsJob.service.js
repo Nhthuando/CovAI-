@@ -90,6 +90,7 @@ import {
 } from "../utils/pathSanitizer.js";
 import {
   isBusinessLogicSourceFile,
+  isUnitScanSourceFile,
   isTestFilePath,
   extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
@@ -1429,15 +1430,17 @@ export const findLogicSourceFiles = (rootDir, options = {}) => {
     return logicFiles;
   }
 
+  const includeAllAppDirs = Boolean(options?.includeAllAppDirs);
   const resolvedRoot = path.resolve(rootDir);
+  const cacheKey = includeAllAppDirs ? `${resolvedRoot}::allApp` : resolvedRoot;
   if (!options?.bypassCache) {
-    const cached = logicFilesCache.get(resolvedRoot);
+    const cached = logicFilesCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < LOGIC_FILES_CACHE_TTL_MS) {
       return [...cached.files];
     }
   }
 
-  const IGNORED_DIRS = new Set([
+  const BASE_IGNORED_DIRS = new Set([
     "node_modules",
     ".git",
     "coverage",
@@ -1452,24 +1455,26 @@ export const findLogicSourceFiles = (rootDir, options = {}) => {
     ".vitest",
     ".cache",
     "storage",
-    "client",
-    "frontend",
-    "ui",
-    "web",
     "test-data",
     "test_data",
     "fixtures",
     "mocks",
     "__mocks__",
-    "public",
-    "assets",
-    "static",
     "examples",
     "example",
     "demo",
     "demos",
     "sample",
     "samples",
+  ]);
+  const BACKEND_ONLY_IGNORED_DIRS = new Set([
+    "client",
+    "frontend",
+    "ui",
+    "web",
+    "public",
+    "assets",
+    "static",
     "hooks",
     "i18n",
     "locales",
@@ -1498,18 +1503,20 @@ export const findLogicSourceFiles = (rootDir, options = {}) => {
 
       if (entry.isDirectory()) {
         if (
-          IGNORED_DIRS.has(entry.name) ||
+          BASE_IGNORED_DIRS.has(entry.name) ||
           /(^|\/)(?:tests?|__tests__|specs?|__specs__|e2e|cypress|playwright|fixtures?|mocks?|__mocks__|test[-_]data|test[-_]utils?|testing|test[-_]helpers?|(?:[a-z0-9_-]+[-_])?tests?)(?:\/|$)/i.test(
             lowerRel,
           ) ||
-          lowerRel.includes("/client/") ||
-          lowerRel.includes("/frontend/") ||
           lowerRel.includes("/examples/") ||
           lowerRel.includes("/demo/") ||
-          lowerRel.includes("/hooks/") ||
-          lowerRel.includes("/i18n/") ||
-          lowerRel.includes("/components/") ||
-          lowerRel.includes("/context/")
+          (!includeAllAppDirs &&
+            (BACKEND_ONLY_IGNORED_DIRS.has(entry.name) ||
+              lowerRel.includes("/client/") ||
+              lowerRel.includes("/frontend/") ||
+              lowerRel.includes("/hooks/") ||
+              lowerRel.includes("/i18n/") ||
+              lowerRel.includes("/components/") ||
+              lowerRel.includes("/context/")))
         ) {
           continue;
         }
@@ -1519,7 +1526,10 @@ export const findLogicSourceFiles = (rootDir, options = {}) => {
 
       if (!entry.isFile()) continue;
 
-      if (!isBusinessLogicSourceFile(relPath, configExclusions)) {
+      const accepted = includeAllAppDirs
+        ? isUnitScanSourceFile(relPath, configExclusions)
+        : isBusinessLogicSourceFile(relPath, configExclusions);
+      if (!accepted) {
         continue;
       }
 
@@ -1535,7 +1545,7 @@ export const findLogicSourceFiles = (rootDir, options = {}) => {
   const sorted = logicFiles.sort((a, b) =>
     a.relativePath.localeCompare(b.relativePath),
   );
-  logicFilesCache.set(resolvedRoot, { timestamp: Date.now(), files: sorted });
+  logicFilesCache.set(cacheKey, { timestamp: Date.now(), files: sorted });
   return sorted;
 };
 

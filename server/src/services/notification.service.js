@@ -228,11 +228,10 @@ export const notificationService = {
             const validatedNotificationId = NotificationIdSchema.parse(notificationId);
             const validatedUserId = CuidSchema.parse(userId);
 
+            // Scope the lookup to the authenticated user so another user's
+            // notification is indistinguishable from a missing notification.
             const existingNotification = await prisma.notification.findFirst({
-                where: {
-                    id: validatedNotificationId,
-                    userId: validatedUserId,
-                },
+                where: { id: validatedNotificationId, userId: validatedUserId },
                 select: { id: true },
             });
 
