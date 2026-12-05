@@ -34,7 +34,7 @@ export async function readAccess(db, projectId, userId) {
 }
 
 export async function exportAccess(db, projectId, userId) {
-    return resolveProjectAccess({ projectId, userId, capability: 'project.export', db });
+    return resolveProjectAccess({ projectId, userId, capability: 'tests.run', db });
 }
 
 export async function runAccess(db, projectId, userId) {
@@ -148,7 +148,7 @@ export async function getCapabilities(db, projectId, userId) {
         getProjectEvaluationEnabled(db, projectId),
     ]);
     return {
-        enabled: true,
+        enabled: enabled(),
         projectEnabled,
         actionEnabled: process.env.AI_EVALUATION_ACTION_ENABLED === 'true',
         role: access.role,

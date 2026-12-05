@@ -4,6 +4,7 @@ import { Button } from '../../ui/button';
 import { Badge } from '../../ui/badge';
 import { Panel, Field, EmptyState } from './ui';
 import { buttonClass, inputClass } from './evaluationTheme';
+import { getKnowledgeSourceStatusMeta } from './knowledgeSourceStatus';
 
 const docKey = doc => `${doc.kind || 'FILE'}:${doc.path}`;
 const docLabel = doc => (doc.kind === 'SEEDED_KNOWLEDGE' ? doc.name : doc.path);
@@ -37,8 +38,7 @@ export default function KnowledgeSources({ data, api, act, busy }) {
     <Panel>
       {!!data.sources.length && <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-md border border-[var(--color-border)]">
         {data.sources.map(source => {
-          const ready = source.status === 'READY';
-          const failed = source.status === 'FAILED';
+          const statusMeta = getKnowledgeSourceStatusMeta(source);
           const size = source.sizeBytes ?? source.size;
           const isProfile = source.provenance?.type === 'CHATBOT_PROFILE';
           const files = isProfile ? source.provenance.files || [] : [];
@@ -57,19 +57,19 @@ export default function KnowledgeSources({ data, api, act, busy }) {
                 </span>
               </span>
               {isProfile && <Badge variant="outline">Profile</Badge>}
-              <Badge variant={ready ? 'success' : failed ? 'danger' : 'info'}>
-                {!ready && !failed && <span aria-hidden="true" className="size-1.5 animate-ping rounded-full bg-sky-400" />}
-                {ready ? 'Ready' : failed ? 'Failed' : 'Processing…'}
+              <Badge variant={statusMeta.variant}>
+                {statusMeta.isProcessing && <span aria-hidden="true" className="size-1.5 animate-ping rounded-full bg-sky-400" />}
+                {statusMeta.label}
               </Badge>
-              {source.status !== 'PROCESSING' && (
+              {!statusMeta.isProcessing && (
                 <Button className={buttonClass} variant="ghost" size="sm" disabled={busy}
                   aria-label={`Remove ${source.name}`} title="Remove from future test questions"
                   onClick={() => act(() => api(`/sources/${source.id}`, 'DELETE'), 'Document removed. Create new test questions to use the change.')}>
                   <Trash2 aria-hidden="true" className="size-4" />
                 </Button>
               )}
-              {failed && typeof (source.safeError || source.errorMessage) === 'string' && (
-                <p className="w-full break-words text-sm text-rose-400">{(source.safeError || source.errorMessage).slice(0, 500)}</p>
+              {statusMeta.isFailed && statusMeta.errorMessage && (
+                <p className="w-full break-words text-sm text-rose-400">{statusMeta.errorMessage}</p>
               )}
             </li>
           );

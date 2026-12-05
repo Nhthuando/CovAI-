@@ -24,12 +24,13 @@ const TOAST_CONFIG = {
   },
 };
 
-export default function Toast({ toast, onClose }) {
+export default function Toast({ toast, onClose, ref }) {
   const cfg = TOAST_CONFIG[toast.type] || TOAST_CONFIG.info;
   const Icon = cfg.icon;
 
   return (
     <motion.div
+      ref={ref}
       layout
       initial={{ opacity: 0, x: 14, y: -6, scale: 0.98 }}
       animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}

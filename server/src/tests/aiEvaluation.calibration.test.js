@@ -71,6 +71,40 @@ describe('Judge calibration statistics', () => {
         expect(correctedPassRate({ passed: 0, evaluated: 0 }, {}).status).toBe('NO_GRADED_RESULTS');
     });
 
+    test('TC_CAL_06: correctedPassRate enforces thresholds and computes full Lee et al. Delta-Method 95% CI', () => {
+        const raw = { passed: 50, evaluated: 100 };
+
+        const insufficient = correctedPassRate(raw, {
+            humanPositives: 9,
+            humanNegatives: 9,
+            sensitivity: 0.9,
+            specificity: 0.9,
+        });
+        expect(insufficient.status).toBe('NOT_ENOUGH_CALIBRATION');
+        expect(insufficient.needed).toEqual({ positives: 1, negatives: 1 });
+
+        const weak = correctedPassRate(raw, {
+            humanPositives: 10,
+            humanNegatives: 10,
+            sensitivity: 0.5,
+            specificity: 0.5,
+        });
+        expect(weak.status).toBe('JUDGE_TOO_WEAK');
+
+        const corrected = correctedPassRate(raw, {
+            humanPositives: 10,
+            humanNegatives: 10,
+            sensitivity: 0.9,
+            specificity: 0.9,
+        });
+        expect(corrected.status).toBe('CORRECTED');
+        expect(corrected.corrected).toBeCloseTo(0.5, 6);
+        // Includes test-set variance (p*(1-p)/100) + calibration uncertainty:
+        // variance = ((0.5*0.5)/100 + (0.5^2*0.9*0.1)/10 + (0.5^2*0.9*0.1)/10) / 0.8^2 = 0.0109375
+        expect(corrected.ci95[0]).toBeCloseTo(0.295022, 5);
+        expect(corrected.ci95[1]).toBeCloseTo(0.704978, 5);
+    });
+
     test('calibrationByCriterion keeps one judge version and counts the rest as excluded', () => {
         const v3 = { requestedModel: 'gemini-3.8-flash', promptVersion: 'judge-v3' };
         const v2 = { requestedModel: 'gemini-3.8-flash', promptVersion: 'judge-v2' };
