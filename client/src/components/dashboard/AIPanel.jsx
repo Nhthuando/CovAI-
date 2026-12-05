@@ -68,6 +68,10 @@ import { useProjectAccess } from "../../hooks/useProjectAccess";
 import { invalidateCoverageQueries } from "../../hooks/useCoverageQuery";
 import { evaluateUnitTestApplyResponse } from "../../services/unitTestReview";
 import { isTestFile } from "./CoverageTypeDashboard";
+import {
+  createProjectFileAttachment,
+  formatComposerAttachmentLabel,
+} from "./aiPanelAttachments";
 
 /* ── Clean and Normalize Path Utilities ─────────────────── */
 export function cleanFilePath(pathStr = "") {
@@ -1680,15 +1684,10 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
 
     // The chat service reads the referenced file from the authorized snapshot.
     if (!attachments.some((a) => a.path === file.path)) {
-      const newAtt = {
-        id: "proj-" + file.path,
-        type: "project_file",
-        name: file.name,
-        path: file.path,
-      };
-      setAttachments((prev) => [...prev, newAtt]);
-
-
+      const newAtt = createProjectFileAttachment(file);
+      if (newAtt) {
+        setAttachments((prev) => [...prev, newAtt]);
+      }
     }
 
     setTimeout(() => {
@@ -1917,8 +1916,11 @@ if (atMenuRef.current && !atMenuRef.current.contains(e.target)) {
                   />
                 )}
 
-                <span className="ps-mono text-[11px] truncate max-w-[140px]">
-                  {att.type === "project_file" ? `@${att.path}` : att.name}
+                <span
+                  className="ps-mono text-[11px] truncate max-w-[140px]"
+                  title={att.path || att.name}
+                >
+                  {formatComposerAttachmentLabel(att)}
                 </span>
 
                 <button

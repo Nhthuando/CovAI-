@@ -203,6 +203,7 @@ export const parseCoverageFunctionsForSnapshot = async ({
     userId,
     preserveOtherFiles = false,
     preserveUnitRows = false,
+    db = prisma,
 }) => {
     assertStringField(projectId, "projectId");
     assertStringField(snapshotId, "snapshotId");
@@ -211,7 +212,7 @@ export const parseCoverageFunctionsForSnapshot = async ({
         throw new ServiceError("Invalid coverage report", 400);
     }
 
-    let snapshot = await prisma.projectSnapshot.findFirst({
+    let snapshot = await db.projectSnapshot.findFirst({
         where: {
             id: snapshotId,
             projectId,
@@ -229,7 +230,7 @@ export const parseCoverageFunctionsForSnapshot = async ({
         throw new ServiceError("Snapshot not found for this project", 404);
     }
 
-    await resolveProjectAccess({ projectId, userId, capability: "tests.run" });
+    await resolveProjectAccess({ projectId, userId, capability: "tests.run", db });
     snapshot = operationSnapshot(snapshot);
 
     const functionRows = getFunctionCoverageRecords(coverageReport, snapshotId, snapshot.rootDir);
@@ -281,7 +282,8 @@ export const parseCoverageFunctionsForSnapshot = async ({
         }
     };
     if (currentProjectOperation()?.preparedPublications) await stagePreparedPublication(persist);
-    else await prisma.$transaction(persist, { maxWait: 15000, timeout: 30000 });
+    else if (db !== prisma) await persist(db);
+    else await db.$transaction(persist, { maxWait: 15000, timeout: 30000 });
 
     return {
         totalFunctions: uniqueFunctionRows.length,

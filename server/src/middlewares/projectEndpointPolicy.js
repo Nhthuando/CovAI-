@@ -38,6 +38,7 @@ export const projectEndpointRule = (family, method, path, input = {}) => {
     let projectId = cleanId(input.projectId);
     let snapshotId = cleanId(input.snapshotId);
     let capability = read ? "project.read" : "tests.run";
+    let aiTestId = undefined;
     if (family === "projects") {
         if (!parts.length || parts[0] === "validate-archive") return null;
         projectId = cleanId(parts[0]) || projectId;
@@ -126,18 +127,25 @@ export const projectEndpointRule = (family, method, path, input = {}) => {
     } else if (family === "github") { projectId = cleanId(parts[1]) || projectId; capability = "integrations.write"; }
     else if (family === "pipeline") { projectId = cleanId(parts[0]) || projectId; capability = "tests.run"; }
     else if (family === "upload") capability = "integrations.write";
-    else if (family === "files") capability = read ? "project.read" : "files.write";
+    else if (family === "files") {
+        if (!read && parts[0] === "ai-test-results") {
+            capability = "tests.run";
+            aiTestId = cleanId(input.aiTestId);
+        } else {
+            capability = read ? "project.read" : "files.write";
+        }
+    }
     else if (family === "file-manager") {
         if (input.rootDir || input.filePath) throw new ServiceError("Use a project-relative path with projectId and snapshotId.", 400);
         capability = read || parts[0] === "read" ? "project.read" : "files.write";
     } else throw new ServiceError("Unknown project route family", 500);
     projectId = cleanId(projectId);
     snapshotId = cleanId(snapshotId);
-    if (!projectId && !snapshotId) throw new ServiceError("projectId or snapshotId is required", 400);
-    for (const id of [projectId, snapshotId]) {
+    if (!projectId && !snapshotId && !aiTestId) throw new ServiceError("projectId or snapshotId is required", 400);
+    for (const id of [projectId, snapshotId, aiTestId]) {
         if (id !== undefined && (typeof id !== "string" || !/^[\w-]{1,128}$/.test(id))) throw new ServiceError("Invalid resource identifier", 400);
     }
-    return { projectId, snapshotId, capability };
+    return { projectId, snapshotId, ...(aiTestId ? { aiTestId } : {}), capability };
 };
 
 export const enforceProjectEndpointPolicy = (family, dependencies = {}) => async (req, res, next) => {
@@ -153,7 +161,17 @@ export const enforceProjectEndpointPolicy = (family, dependencies = {}) => async
             // then checks membership against its stored projectId. Avoid a
             // redundant prefetch that can diverge from the actual resolver.
             req.projectAccess = await snapshotAccess({ ...rule, userId: req.user.id, db });
-        } else req.projectAccess = await projectAccess({ ...rule, userId: req.user.id, db });
+        } else if (rule.projectId) {
+            req.projectAccess = await projectAccess({ ...rule, userId: req.user.id, db });
+        } else if (rule.aiTestId) {
+            const aiTest = typeof db?.aiTest?.findUnique === "function"
+                ? await db.aiTest.findUnique({ where: { id: rule.aiTestId }, select: { projectId: true } })
+                : null;
+            if (!aiTest?.projectId) throw new ServiceError("AI Test not found", 404, "RESOURCE_NOT_FOUND");
+            req.projectAccess = await projectAccess({ projectId: aiTest.projectId, capability: rule.capability, userId: req.user.id, db });
+        } else {
+            req.projectAccess = await projectAccess({ ...rule, userId: req.user.id, db });
+        }
         if (req.projectAccess?.project?.id) {
             req.projectContext = {
                 projectId: req.projectAccess.project.id,
@@ -198,6 +216,12 @@ export const enforceProjectEndpointPolicy = (family, dependencies = {}) => async
         }
         return continueWithContext();
     } catch (error) {
-        return res.status(error.statusCode || 500).json({ success: false, code: error.code || "PROJECT_POLICY_ERROR", message: error.statusCode ? error.message : "Project access could not be verified" });
+        const message = error.statusCode ? error.message : "Project access could not be verified";
+        return res.status(error.statusCode || 500).json({
+            success: false,
+            code: error.code || "PROJECT_POLICY_ERROR",
+            message,
+            ...(family === "files" ? { error: message } : {}),
+        });
     }
 };

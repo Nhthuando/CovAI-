@@ -90,6 +90,10 @@ import {
   getEpIdentityKey,
   getScenarioIdentityKey,
 } from "./integration/integrationCaseCoverage.js";
+import {
+  hasDetectedRunnableIntegrationTests,
+  shouldShowIntegrationRunCoverageButton,
+} from "./integration/integrationRunButton.js";
 
 import {
   API_BASE,
@@ -1156,8 +1160,7 @@ export default function IntegrationWorkspace({
       0,
     );
     const hasProjectTests =
-      (detectionInfo?.testFiles || []).length > 0 ||
-      (detectionInfo?.supertestFiles || []).length > 0 ||
+      hasDetectedRunnableIntegrationTests(detectionInfo) ||
       epScenarioCount > 0;
     const hasAnyRunnableTests = allScenarioIds.length > 0 || hasProjectTests;
 
@@ -2632,6 +2635,12 @@ export default function IntegrationWorkspace({
     suiteLoadErrors.length,
   );
 
+  const hasDetectedTests = hasDetectedRunnableIntegrationTests(detectionInfo);
+  const showRunCoverageButton = shouldShowIntegrationRunCoverageButton({
+    hasScanned,
+    detectionInfo,
+  });
+
   const WORKSPACE_TABS = [
     {
       id: "endpoints",
@@ -2685,7 +2694,9 @@ export default function IntegrationWorkspace({
                 data-guide="int-scan-primary"
                 onClick={handleScanEndpoints}
                 disabled={isScanningEndpoints || isJobActive}
-                className={TEST_UI.btnPrimary}
+                className={
+                  hasDetectedTests ? TEST_UI.btnSecondary : TEST_UI.btnPrimary
+                }
                 title="Scan Express/Node AST to discover API routes and controllers"
               >
                 <RefreshCw
@@ -2697,53 +2708,53 @@ export default function IntegrationWorkspace({
                 </span>
               </button>
             ) : (
-              <>
-                <button
-                  type="button"
-                  data-guide="int-setup"
-                  onClick={() => {
-                    setCancellationNotice("");
-                    setSetupAutoRun(false);
-                    setSetupModalOpen(true);
-                  }}
-                  disabled={!projectAccess.can("ai.use") || isJobActive}
-                  className={TEST_UI.btnSecondary}
-                  title="Configure Supertest + Jest runner and dependencies"
-                >
-                  <SlidersHorizontal
-                    size={13}
-                    className="text-[var(--color-text-muted)]"
-                  />
-                  <span>Test Setup</span>
-                </button>
+              <button
+                type="button"
+                data-guide="int-setup"
+                onClick={() => {
+                  setCancellationNotice("");
+                  setSetupAutoRun(false);
+                  setSetupModalOpen(true);
+                }}
+                disabled={!projectAccess.can("ai.use") || isJobActive}
+                className={TEST_UI.btnSecondary}
+                title="Configure Supertest + Jest runner and dependencies"
+              >
+                <SlidersHorizontal
+                  size={13}
+                  className="text-[var(--color-text-muted)]"
+                />
+                <span>Test Setup</span>
+              </button>
+            )}
 
-                <button
-                  type="button"
-                  data-guide="int-run"
-                  onClick={() => handleRunApprovedTests(false)}
-                  disabled={
-                    !projectAccess.can("tests.run") ||
-                    isJobActive ||
-                    pendingAction === "RUN"
-                  }
-                  className={TEST_UI.btnPrimary}
-                  title="Select all API endpoints and run integration test coverage"
-                >
-                  {pendingAction === "RUN" ||
-                  (isJobActive && activeJobType === "EXECUTE") ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : (
-                    <Play size={12} fill="currentColor" />
-                  )}
-                  <span>
-                    {pendingAction === "RUN"
-                      ? "Starting..."
-                      : isJobActive && activeJobType === "EXECUTE"
-                        ? "Running Coverage..."
-                        : "Run Coverage"}
-                  </span>
-                </button>
-              </>
+            {showRunCoverageButton && (
+              <button
+                type="button"
+                data-guide="int-run"
+                onClick={() => handleRunApprovedTests(false)}
+                disabled={
+                  !projectAccess.can("tests.run") ||
+                  isJobActive ||
+                  pendingAction === "RUN"
+                }
+                className={TEST_UI.btnPrimary}
+                title="Select all API endpoints and run integration test coverage"
+              >
+                {pendingAction === "RUN" ||
+                (isJobActive && activeJobType === "EXECUTE") ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Play size={12} fill="currentColor" />
+                )}
+                <span>
+                  {pendingAction === "RUN"
+                    ? "Starting..."
+                    : isJobActive && activeJobType === "EXECUTE"
+                      ? "Running Coverage..."
+                      : "Run Coverage"}
+                </span>
+              </button>
             )}
 
             {/* Version History & Diff Drawer Button */}

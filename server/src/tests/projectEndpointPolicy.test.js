@@ -158,3 +158,49 @@ it("skips EDITOR_DRAFT_CONFLICT checks on read-only git command and index-only s
         else process.env.COLLABORATION_EDITOR_ENABLED = origFlag;
     }
 });
+
+it("TC_AIG_15: resolves project authorization for POST /ai-test-results from aiTestId and includes body.error on 403", async () => {
+    const rule = projectEndpointRule("files", "POST", "/ai-test-results", {
+        aiTestId: "ai-test-1",
+        status: "PASS",
+    });
+    expect(rule).toEqual({
+        projectId: undefined,
+        snapshotId: undefined,
+        aiTestId: "ai-test-1",
+        capability: "tests.run",
+    });
+
+    const next = jest.fn();
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const middleware = enforceProjectEndpointPolicy("files", {
+        db: {
+            aiTest: {
+                findUnique: jest.fn(async () => ({ projectId: "proj-1" })),
+            },
+        },
+        resolveProjectAccess: jest.fn(async () => {
+            throw Object.assign(new Error("Your role does not allow this action"), {
+                statusCode: 403,
+                code: "CAPABILITY_DENIED",
+            });
+        }),
+    });
+
+    await middleware(
+        { method: "POST", path: "/ai-test-results", query: {}, body: { aiTestId: "ai-test-1", status: "PASS" }, user: { id: "viewer-1" } },
+        res,
+        next,
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+            success: false,
+            code: "CAPABILITY_DENIED",
+            message: "Your role does not allow this action",
+            error: "Your role does not allow this action",
+        }),
+    );
+});

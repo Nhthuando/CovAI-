@@ -53,7 +53,10 @@ const findExistingFile = (dir, names) => {
     for (const name of names) {
         const p1 = path.join(dir, name);
         if (fs.existsSync(p1)) return p1;
-        const p2 = path.join(path.dirname(dir), name);
+    }
+    const parentDir = path.dirname(dir);
+    for (const name of names) {
+        const p2 = path.join(parentDir, name);
         if (fs.existsSync(p2)) return p2;
     }
     return null;
