@@ -1,0 +1,706 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1040" viewBox="0 0 1680 1040" role="img" aria-labelledby="title desc">
+  <title id="title">CovAI DFD — Level 2 Chatbot Evaluation (P5.0 Decomposition)</title>
+  <desc id="desc">Level 2 Data Flow Diagram decomposing P5.0 Chatbot Evaluation from profile setup, knowledge ingestion, and benchmark generation through target execution, evidence collection, deterministic and LLM-rubric judging, trust profile aggregation, and human review/reporting.</desc>
+
+  <defs>
+    <!-- Elevation shadows -->
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <filter id="pill-shadow" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+
+    <!-- Clip paths for rounded top accent bands -->
+    <clipPath id="clip-proc-266"><rect width="266" height="184" rx="14"/></clipPath>
+    <clipPath id="clip-proc-276"><rect width="276" height="184" rx="14"/></clipPath>
+    <clipPath id="clip-entity-e1"><rect width="206" height="236" rx="12"/></clipPath>
+    <clipPath id="clip-entity-e2"><rect width="276" height="100" rx="12"/></clipPath>
+
+    <!-- Arrowhead markers -->
+    <marker id="arr-blue-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-blue-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-amber-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-teal-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-teal-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-purple-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-purple-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-rose-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-slate-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0.5 1.2 L 9 5 L 0.5 8.8 L 2.4 5 Z" fill="#475569"/>
+    </marker>
+    <marker id="arr-slate-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9.5 1.2 L 1 5 L 9.5 8.8 L 7.6 5 Z" fill="#475569"/>
+    </marker>
+
+    <!-- Subtle background dot pattern -->
+    <pattern id="dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#CBD5E1" opacity="0.45"/>
+    </pattern>
+  </defs>
+
+  <style>
+    text { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Inter', Arial, sans-serif; }
+    .doc-title { font-size: 26px; font-weight: 700; fill: #0F172A; letter-spacing: -0.3px; }
+    .doc-subtitle { font-size: 13.5px; font-weight: 400; fill: #475569; }
+    .lane-label { font-size: 10.5px; font-weight: 700; fill: #64748B; letter-spacing: 1px; }
+    .proc-id { font-size: 10.5px; font-weight: 800; letter-spacing: 0.5px; }
+    .card-title { font-size: 15px; font-weight: 700; fill: #0F172A; }
+    .card-desc { font-size: 11.8px; font-weight: 400; fill: #475569; }
+    .store-title { font-size: 14px; font-weight: 700; fill: #0F172A; }
+    .store-desc { font-size: 11.4px; font-weight: 400; fill: #475569; }
+    .edge-label { font-size: 10.5px; font-weight: 600; fill: #1E293B; }
+    .badge-text { font-size: 9.8px; font-weight: 700; letter-spacing: 0.55px; }
+    .legend-text { font-size: 11.5px; font-weight: 500; fill: #475569; }
+  </style>
+
+  <!-- Canvas background -->
+  <rect width="1680" height="1040" fill="#F8FAFC"/>
+  <rect x="0" y="92" width="1680" height="948" fill="url(#dot-grid)"/>
+
+  <!-- Header -->
+  <rect x="0" y="0" width="1680" height="92" fill="#FFFFFF"/>
+  <line x1="0" y1="92" x2="1680" y2="92" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Header Brand Icon (Shield Check for Trustworthiness) -->
+  <rect x="36" y="23" width="46" height="46" rx="11" fill="#7C3AED"/>
+  <g transform="translate(47, 33)" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 2 L21 5.5 L21 12 C21 17 17.2 20.8 12 22.5 C6.8 20.8 3 17 3 12 L3 5.5 Z"/>
+    <path d="M8.5 12.2 L11 14.7 L16 9.5" stroke="#DDD6FE" stroke-width="2.3"/>
+  </g>
+
+  <text x="96" y="45" class="doc-title">CovAI DFD — Level 2 Chatbot Evaluation</text>
+  <text x="96" y="68" class="doc-subtitle">Decomposition of P5.0 Chatbot Evaluation: Profile &amp; Knowledge → Benchmark Generation → Target Run → 0 / 0.5 / 1 Judging → Trustworthiness Report</text>
+
+  <!-- Badge Top-Right -->
+  <rect x="1474" y="29" width="170" height="34" rx="8" fill="#F5F3FF" stroke="#DDD6FE" stroke-width="1.2"/>
+  <circle cx="1492" cy="46" r="4" fill="#7C3AED"/>
+  <text x="1504" y="50.5" font-size="12" font-weight="700" fill="#6D28D9">DFD · LEVEL 2 (P5.0)</text>
+
+  <!-- Clean Left-Margin Lane Callouts -->
+  <g transform="translate(40, 146)">
+    <rect width="206" height="62" rx="10" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="14" y="26" class="lane-label">UPSTREAM STORES</text>
+    <text x="14" y="45" font-size="11.2" fill="#475569">Setup, knowledge, cases &amp; bot</text>
+  </g>
+
+  <g transform="translate(40, 846)">
+    <rect width="206" height="62" rx="10" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="14" y="26" class="lane-label">DOWNSTREAM STORES</text>
+    <text x="14" y="45" font-size="11.2" fill="#475569">Traces, rubric scores &amp; reports</text>
+  </g>
+
+  <!-- ==================== CONNECTIONS LAYER ==================== -->
+  <!-- Column X centers: Col1(322..588, cx=455), Col2(674..940, cx=807), Col3(1026..1292, cx=1159), Col4(1372..1648, cx=1510) -->
+
+  <!-- E1 -> P5.1 (config, rules & docs) -->
+  <path d="M 246 468 C 284 468, 280 384, 322 384" fill="none" stroke="#2563EB" stroke-width="2.1" marker-end="url(#arr-blue-end)"/>
+  <g transform="translate(204, 366)" filter="url(#pill-shadow)">
+    <rect width="102" height="24" rx="6" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <text x="51" y="15.5" class="edge-label" text-anchor="middle">config &amp; rules</text>
+  </g>
+
+  <!-- P5.8 <-> E1 (reports & human review) -->
+  <path d="M 322 672 C 280 672, 284 588, 246 588" fill="none" stroke="#2563EB" stroke-width="2.1" marker-start="url(#arr-blue-start)" marker-end="url(#arr-blue-end)"/>
+  <g transform="translate(184, 672)" filter="url(#pill-shadow)">
+    <rect width="126" height="24" rx="6" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <text x="63" y="15.5" class="edge-label" text-anchor="middle">reports &amp; review</text>
+  </g>
+
+  <!-- P5.1 <-> D1 Evaluation Setup -->
+  <path d="M 455 292 L 455 228" fill="none" stroke="#2563EB" stroke-width="2" marker-start="url(#arr-blue-start)" marker-end="url(#arr-blue-end)"/>
+  <g transform="translate(382, 248)" filter="url(#pill-shadow)">
+    <rect width="146" height="24" rx="6" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <text x="73" y="15.5" class="edge-label" text-anchor="middle">targets &amp; profiles</text>
+  </g>
+
+  <!-- P5.2 <-> D2 Knowledge Store -->
+  <path d="M 807 292 L 807 228" fill="none" stroke="#0D9488" stroke-width="2" marker-start="url(#arr-teal-start)" marker-end="url(#arr-teal-end)"/>
+  <g transform="translate(734, 248)" filter="url(#pill-shadow)">
+    <rect width="146" height="24" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.2"/>
+    <text x="73" y="15.5" class="edge-label" text-anchor="middle">sources &amp; facts</text>
+  </g>
+
+  <!-- P5.3 <-> D3 Benchmark Suite -->
+  <path d="M 1159 292 L 1159 228" fill="none" stroke="#7C3AED" stroke-width="2" marker-start="url(#arr-purple-start)" marker-end="url(#arr-purple-end)"/>
+  <g transform="translate(1086, 248)" filter="url(#pill-shadow)">
+    <rect width="146" height="24" rx="6" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.2"/>
+    <text x="73" y="15.5" class="edge-label" text-anchor="middle">cases &amp; quotes</text>
+  </g>
+
+  <!-- P5.4 <-> E2 Target Internal Chatbot -->
+  <path d="M 1510 292 L 1510 228" fill="none" stroke="#7C3AED" stroke-width="2" marker-start="url(#arr-purple-start)" marker-end="url(#arr-purple-end)"/>
+  <g transform="translate(1425, 248)" filter="url(#pill-shadow)">
+    <rect width="170" height="24" rx="6" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.2"/>
+    <text x="85" y="15.5" class="edge-label" text-anchor="middle">HTTP/WS prompts &amp; replies</text>
+  </g>
+
+  <!-- Row 1 Pipeline: P5.1 -> P5.2 -> P5.3 -> P5.4 -->
+  <!-- P5.1 -> P5.2 -->
+  <path d="M 588 384 L 674 384" fill="none" stroke="#2563EB" stroke-width="2.1" marker-end="url(#arr-blue-end)"/>
+  <g transform="translate(601, 348)" filter="url(#pill-shadow)">
+    <rect width="60" height="24" rx="6" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <text x="30" y="15.5" class="edge-label" text-anchor="middle">profile</text>
+  </g>
+
+  <!-- P5.2 -> P5.3 -->
+  <path d="M 940 384 L 1026 384" fill="none" stroke="#0D9488" stroke-width="2.1" marker-end="url(#arr-teal-end)"/>
+  <g transform="translate(946, 348)" filter="url(#pill-shadow)">
+    <rect width="74" height="24" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.2"/>
+    <text x="37" y="15.5" class="edge-label" text-anchor="middle">topic map</text>
+  </g>
+
+  <!-- P5.3 -> P5.4 -->
+  <path d="M 1292 384 L 1372 384" fill="none" stroke="#7C3AED" stroke-width="2.1" marker-end="url(#arr-purple-end)"/>
+  <g transform="translate(1296, 348)" filter="url(#pill-shadow)">
+    <rect width="72" height="24" rx="6" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.2"/>
+    <text x="36" y="15.5" class="edge-label" text-anchor="middle">scenarios</text>
+  </g>
+
+  <!-- Turn down: P5.4 -> P5.5 -->
+  <path d="M 1510 476 L 1510 580" fill="none" stroke="#D97706" stroke-width="2.2" marker-end="url(#arr-amber-end)"/>
+  <g transform="translate(1425, 514)" filter="url(#pill-shadow)">
+    <rect width="170" height="26" rx="6" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1.2"/>
+    <text x="85" y="16.5" class="edge-label" text-anchor="middle">replies, citations &amp; tools</text>
+  </g>
+
+  <!-- Row 2 Pipeline (Right -> Left): P5.5 -> P5.6 -> P5.7 -> P5.8 -->
+  <!-- P5.5 -> P5.6 -->
+  <path d="M 1372 672 L 1292 672" fill="none" stroke="#0D9488" stroke-width="2.1" marker-end="url(#arr-teal-end)"/>
+  <g transform="translate(1297, 636)" filter="url(#pill-shadow)">
+    <rect width="70" height="24" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.2"/>
+    <text x="35" y="15.5" class="edge-label" text-anchor="middle">evidence</text>
+  </g>
+
+  <!-- P5.6 -> P5.7 -->
+  <path d="M 1026 672 L 940 672" fill="none" stroke="#E11D48" stroke-width="2.1" marker-end="url(#arr-rose-end)"/>
+  <g transform="translate(944, 636)" filter="url(#pill-shadow)">
+    <rect width="78" height="24" rx="6" fill="#FFFFFF" stroke="#FECDD3" stroke-width="1.2"/>
+    <text x="39" y="15.5" class="edge-label" text-anchor="middle">0/0.5/1</text>
+  </g>
+
+  <!-- P5.7 -> P5.8 -->
+  <path d="M 674 672 L 588 672" fill="none" stroke="#7C3AED" stroke-width="2.1" marker-end="url(#arr-purple-end)"/>
+  <g transform="translate(592, 636)" filter="url(#pill-shadow)">
+    <rect width="78" height="24" rx="6" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.2"/>
+    <text x="39" y="15.5" class="edge-label" text-anchor="middle">trust score</text>
+  </g>
+
+  <!-- Ground truth reference: P5.2 -> P5.6 (dashed center channel, zero crossings!) -->
+  <path d="M 807 476 L 807 528 L 1159 528 L 1159 580" fill="none" stroke="#64748B" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr-slate-end)"/>
+  <g transform="translate(894, 515)" filter="url(#pill-shadow)">
+    <rect width="178" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.1"/>
+    <text x="89" y="15.5" class="edge-label" text-anchor="middle">approved sources (ground truth)</text>
+  </g>
+
+  <!-- Row 2 -> Bottom Data Stores (Straight Vertical, Zero Crossings!) -->
+  <!-- P5.5 -> D4 -->
+  <path d="M 1510 764 L 1510 828" fill="none" stroke="#0D9488" stroke-width="2" marker-end="url(#arr-teal-end)"/>
+  <g transform="translate(1436, 783)" filter="url(#pill-shadow)">
+    <rect width="148" height="23" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.1"/>
+    <text x="74" y="15" class="edge-label" text-anchor="middle">redacted run traces</text>
+  </g>
+
+  <!-- P5.6 -> D5 -->
+  <path d="M 1159 764 L 1159 828" fill="none" stroke="#E11D48" stroke-width="2" marker-end="url(#arr-rose-end)"/>
+  <g transform="translate(1089, 783)" filter="url(#pill-shadow)">
+    <rect width="140" height="23" rx="6" fill="#FFFFFF" stroke="#FECDD3" stroke-width="1.1"/>
+    <text x="70" y="15" class="edge-label" text-anchor="middle">criterion judgments</text>
+  </g>
+
+  <!-- P5.7 -> D6 -->
+  <path d="M 807 764 L 807 828" fill="none" stroke="#7C3AED" stroke-width="2" marker-end="url(#arr-purple-end)"/>
+  <g transform="translate(734, 783)" filter="url(#pill-shadow)">
+    <rect width="146" height="23" rx="6" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.1"/>
+    <text x="73" y="15" class="edge-label" text-anchor="middle">trust &amp; risk summary</text>
+  </g>
+
+  <!-- P5.8 -> D7 -->
+  <path d="M 455 764 L 455 828" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#arr-blue-end)"/>
+  <g transform="translate(381, 783)" filter="url(#pill-shadow)">
+    <rect width="148" height="23" rx="6" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.1"/>
+    <text x="74" y="15" class="edge-label" text-anchor="middle">reviews, exports &amp; WS</text>
+  </g>
+
+  <!-- ==================== EXTERNAL ENTITIES ==================== -->
+
+  <!-- E1 Evaluator & Domain Expert (Left) -->
+  <g transform="translate(40, 410)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-entity-e1)">
+      <rect width="206" height="236" fill="#FFFFFF"/>
+      <rect width="206" height="6" fill="#2563EB"/>
+    </g>
+    <rect width="206" height="236" rx="12" fill="none" stroke="#2563EB" stroke-width="2"/>
+
+    <!-- User + Check Icon -->
+    <rect x="16" y="22" width="44" height="44" rx="11" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+    <g transform="translate(25, 32)" fill="none" stroke="#1D4ED8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="10.5" cy="7" r="4" fill="#DBEAFE"/>
+      <path d="M2.5 21.5 C2.5 17 6 14.2 10.5 14.2 C14.5 14.2 17.5 16.5 18 20"/>
+      <circle cx="22.5" cy="17.8" r="4.6" fill="#DBEAFE"/>
+      <path d="M20.5 17.8 L22 19.3 L24.8 16.2" stroke-width="1.7"/>
+    </g>
+
+    <rect x="68" y="22" width="122" height="19" rx="5" fill="#DBEAFE"/>
+    <text x="76" y="35" class="badge-text" fill="#1D4ED8">EXTERNAL ENTITY</text>
+    <text x="68" y="56" class="card-title">E1 Evaluator /</text>
+    <text x="68" y="74" class="card-title">Domain Expert</text>
+
+    <line x1="16" y1="88" x2="190" y2="88" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="16" y="109" class="card-desc">
+      <tspan x="16" dy="0">AI Engineer / QA / Domain</tspan>
+      <tspan x="16" dy="18">Expert who configures</tspan>
+      <tspan x="16" dy="18">targets, profiles &amp; ground</tspan>
+      <tspan x="16" dy="18">truth, triggers runs, reviews</tspan>
+      <tspan x="16" dy="18">high-risk failures, and</tspan>
+      <tspan x="16" dy="18">submits human scores.</tspan>
+    </text>
+  </g>
+
+  <!-- E2 Target Internal Chatbot (Top-Right, above P5.4) -->
+  <g transform="translate(1372, 128)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-entity-e2)">
+      <rect width="276" height="100" fill="#FAF5FF"/>
+      <rect width="276" height="5" fill="#7C3AED"/>
+    </g>
+    <rect width="276" height="100" rx="12" fill="none" stroke="#7C3AED" stroke-width="1.8"/>
+
+    <!-- Chatbot Robot Icon -->
+    <rect x="16" y="17" width="42" height="42" rx="10" fill="#EDE9FE" stroke="#C4B5FD" stroke-width="1"/>
+    <g transform="translate(24, 25)" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="13" y1="2" x2="13" y2="5.5"/>
+      <circle cx="13" cy="1.8" r="1.2" fill="#6D28D9"/>
+      <rect x="4" y="6" width="18" height="14" rx="3.5" fill="#FFFFFF"/>
+      <circle cx="9.5" cy="12" r="1.3" fill="#6D28D9"/>
+      <circle cx="16.5" cy="12" r="1.3" fill="#6D28D9"/>
+      <path d="M9.8 16.3 C11.3 17.4 14.7 17.4 16.2 16.3"/>
+    </g>
+
+    <rect x="68" y="17" width="128" height="18" rx="4" fill="#EDE9FE"/>
+    <text x="76" y="29.5" class="badge-text" fill="#6D28D9">SYSTEM UNDER TEST</text>
+    <text x="68" y="52" class="card-title">E2 Target AI Chatbot</text>
+    <text x="16" y="80" class="card-desc">Evaluated via HTTP/WS &amp; mock tool gateway.</text>
+  </g>
+
+  <!-- ==================== UPSTREAM DATA STORES (DFD OPEN-ENDED STYLE) ==================== -->
+
+  <!-- D1 Evaluation Setup (above P5.1) -->
+  <g transform="translate(322, 128)" filter="url(#card-shadow)">
+    <path d="M 0 0 L 266 0 M 0 100 L 266 100" stroke="#2563EB" stroke-width="2"/>
+    <rect x="0" y="1" width="266" height="98" fill="#EFF6FF"/>
+    <line x1="0" y1="0" x2="0" y2="100" stroke="#2563EB" stroke-width="4"/>
+    <line x1="46" y1="0" x2="46" y2="100" stroke="#BFDBFE" stroke-width="1.5"/>
+
+    <text x="23" y="34" font-size="13" font-weight="800" fill="#1D4ED8" text-anchor="middle">D1</text>
+    <g transform="translate(12, 46)" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="11" cy="10" r="3"/>
+      <path d="M11 3 L11 5.5 M11 14.5 L11 17 M4 10 L6.5 10 M15.5 10 L18 10 M6 5 L7.8 6.8 M14.2 13.2 L16 15 M16 5 L14.2 6.8 M7.8 13.2 L6 15"/>
+    </g>
+
+    <text x="60" y="32" class="store-title">Evaluation Setup</text>
+    <text x="60" y="53" class="store-desc">
+      <tspan x="60" dy="0">AiEvaluationTarget, TargetVersion,</tspan>
+      <tspan x="60" dy="17">Credential, Profile, ProfileVersion</tspan>
+      <tspan x="60" dy="17">&amp; ProjectSettings</tspan>
+    </text>
+  </g>
+
+  <!-- D2 Knowledge Store (above P5.2) -->
+  <g transform="translate(674, 128)" filter="url(#card-shadow)">
+    <path d="M 0 0 L 266 0 M 0 100 L 266 100" stroke="#0D9488" stroke-width="2"/>
+    <rect x="0" y="1" width="266" height="98" fill="#F0FDFA"/>
+    <line x1="0" y1="0" x2="0" y2="100" stroke="#0D9488" stroke-width="4"/>
+    <line x1="46" y1="0" x2="46" y2="100" stroke="#99F6E4" stroke-width="1.5"/>
+
+    <text x="23" y="34" font-size="13" font-weight="800" fill="#0F766E" text-anchor="middle">D2</text>
+    <g transform="translate(12, 46)" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 4.5 C3 3.4 3.9 2.5 5 2.5 L17 2.5 C18.1 2.5 19 3.4 19 4.5 L19 17.5 L5 17.5 C3.9 17.5 3 16.6 3 15.5 Z" fill="#FFFFFF"/>
+      <line x1="7" y1="6.5" x2="15" y2="6.5"/>
+      <line x1="7" y1="10.5" x2="15" y2="10.5"/>
+      <line x1="7" y1="14" x2="12" y2="14"/>
+    </g>
+
+    <text x="60" y="32" class="store-title">Knowledge Store</text>
+    <text x="60" y="53" class="store-desc">
+      <tspan x="60" dy="0">AiEvaluationKnowledgeSource,</tspan>
+      <tspan x="60" dy="17">approved excerpts, topic maps,</tspan>
+      <tspan x="60" dy="17">business rules &amp; ground truth</tspan>
+    </text>
+  </g>
+
+  <!-- D3 Benchmark Suite (above P5.3) -->
+  <g transform="translate(1026, 128)" filter="url(#card-shadow)">
+    <path d="M 0 0 L 266 0 M 0 100 L 266 100" stroke="#7C3AED" stroke-width="2"/>
+    <rect x="0" y="1" width="266" height="98" fill="#FAF5FF"/>
+    <line x1="0" y1="0" x2="0" y2="100" stroke="#7C3AED" stroke-width="4"/>
+    <line x1="46" y1="0" x2="46" y2="100" stroke="#DDD6FE" stroke-width="1.5"/>
+
+    <text x="23" y="34" font-size="13" font-weight="800" fill="#6D28D9" text-anchor="middle">D3</text>
+    <g transform="translate(12, 46)" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="4" y="2.5" width="14" height="16.5" rx="2" fill="#FFFFFF"/>
+      <polyline points="7 8 8.5 9.5 11.5 6.5"/>
+      <line x1="13" y1="8.5" x2="15.5" y2="8.5"/>
+      <polyline points="7 13.5 8.5 15 11.5 12"/>
+      <line x1="13" y1="14" x2="15.5" y2="14"/>
+    </g>
+
+    <text x="60" y="32" class="store-title">Benchmark Suite</text>
+    <text x="60" y="53" class="store-desc">
+      <tspan x="60" dy="0">AiEvaluationTestCase, multi-turn</tspan>
+      <tspan x="60" dy="17">scenarios, expected facts/actions</tspan>
+      <tspan x="60" dy="17">&amp; verified source quotes</tspan>
+    </text>
+  </g>
+
+  <!-- ==================== ROW 1 PROCESSES (LEFT -> RIGHT) ==================== -->
+
+  <!-- P5.1 Build Evaluation Profile -->
+  <g transform="translate(322, 292)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-proc-266)">
+      <rect width="266" height="184" fill="#FFFFFF"/>
+      <rect width="266" height="44" fill="#EFF6FF"/>
+      <line x1="0" y1="44" x2="266" y2="44" stroke="#BFDBFE" stroke-width="1.2"/>
+    </g>
+    <rect width="266" height="184" rx="14" fill="none" stroke="#2563EB" stroke-width="1.8"/>
+
+    <rect x="14" y="10" width="26" height="24" rx="6" fill="#DBEAFE"/>
+    <g transform="translate(19, 14)" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="2" y1="4" x2="14" y2="4"/>
+      <circle cx="6" cy="4" r="1.5" fill="#1D4ED8"/>
+      <line x1="2" y1="9" x2="14" y2="9"/>
+      <circle cx="11" cy="9" r="1.5" fill="#1D4ED8"/>
+      <line x1="2" y1="14" x2="14" y2="14"/>
+      <circle cx="7" cy="14" r="1.5" fill="#1D4ED8"/>
+    </g>
+    <text x="48" y="26.5" class="proc-id" fill="#1D4ED8">P5.1 · PROFILE</text>
+
+    <text x="16" y="70" class="card-title">Build Evaluation Profile</text>
+    <text x="16" y="92" class="card-desc">
+      <tspan x="16" dy="0">Validate target adapter, ephemeral</tspan>
+      <tspan x="16" dy="18">credentials, enabled dimensions,</tspan>
+      <tspan x="16" dy="18">4-criteria rubric policies, and distinct</tspan>
+      <tspan x="16" dy="18">Generator vs. Judge model routing.</tspan>
+    </text>
+  </g>
+
+  <!-- P5.2 Ingest Knowledge -->
+  <g transform="translate(674, 292)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-proc-266)">
+      <rect width="266" height="184" fill="#FFFFFF"/>
+      <rect width="266" height="44" fill="#F0FDFA"/>
+      <line x1="0" y1="44" x2="266" y2="44" stroke="#99F6E4" stroke-width="1.2"/>
+    </g>
+    <rect width="266" height="184" rx="14" fill="none" stroke="#0D9488" stroke-width="1.8"/>
+
+    <rect x="14" y="10" width="26" height="24" rx="6" fill="#CCFBF1"/>
+    <g transform="translate(19, 14)" fill="none" stroke="#0F766E" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 3 L8 3 L8 14 L2 14 Z"/>
+      <path d="M8 3 L14 3 L14 14 L8 14 Z"/>
+    </g>
+    <text x="48" y="26.5" class="proc-id" fill="#0F766E">P5.2 · KNOWLEDGE</text>
+
+    <text x="16" y="70" class="card-title">Ingest Knowledge</text>
+    <text x="16" y="92" class="card-desc">
+      <tspan x="16" dy="0">Normalize project documents, API</tspan>
+      <tspan x="16" dy="18">specs, business rules &amp; ground truth;</tspan>
+      <tspan x="16" dy="18">extract domain topic map and probe</tspan>
+      <tspan x="16" dy="18">chatbot knowledge readiness.</tspan>
+    </text>
+  </g>
+
+  <!-- P5.3 Generate Benchmark Cases -->
+  <g transform="translate(1026, 292)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-proc-266)">
+      <rect width="266" height="184" fill="#FFFFFF"/>
+      <rect width="266" height="44" fill="#FAF5FF"/>
+      <line x1="0" y1="44" x2="266" y2="44" stroke="#DDD6FE" stroke-width="1.2"/>
+    </g>
+    <rect width="266" height="184" rx="14" fill="none" stroke="#7C3AED" stroke-width="1.8"/>
+
+    <rect x="14" y="10" width="26" height="24" rx="6" fill="#EDE9FE"/>
+    <g transform="translate(19, 14)" fill="none" stroke="#6D28D9" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 1.5 L9.6 6.2 L14.5 7.8 L9.6 9.4 L8 14.2 L6.4 9.4 L1.5 7.8 L6.4 6.2 Z" fill="#DDD6FE"/>
+    </g>
+    <text x="48" y="26.5" class="proc-id" fill="#6D28D9">P5.3 · BENCHMARKS</text>
+
+    <text x="16" y="70" class="card-title">Generate Benchmark Cases</text>
+    <text x="16" y="92" class="card-desc">
+      <tspan x="16" dy="0">Synthesize Q&amp;A, Guidance, Multi-Turn,</tspan>
+      <tspan x="16" dy="18">Adversarial &amp; Tool/Action scenarios</tspan>
+      <tspan x="16" dy="18">via governed LLM; verify sourceQuote</tspan>
+      <tspan x="16" dy="18">grounding against approved sources.</tspan>
+    </text>
+  </g>
+
+  <!-- P5.4 Run Target Chatbot -->
+  <g transform="translate(1372, 292)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-proc-276)">
+      <rect width="276" height="184" fill="#FFFFFF"/>
+      <rect width="276" height="44" fill="#FFFBEB"/>
+      <line x1="0" y1="44" x2="276" y2="44" stroke="#FDE68A" stroke-width="1.2"/>
+    </g>
+    <rect width="276" height="184" rx="14" fill="none" stroke="#D97706" stroke-width="1.8"/>
+
+    <rect x="14" y="10" width="26" height="24" rx="6" fill="#FEF3C7"/>
+    <g transform="translate(20, 14)" fill="none" stroke="#B45309" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="4 3 13 8 4 13" fill="#B45309"/>
+    </g>
+    <text x="48" y="26.5" class="proc-id" fill="#B45309">P5.4 · EXECUTION</text>
+
+    <text x="16" y="70" class="card-title">Run Target Chatbot</text>
+    <text x="16" y="92" class="card-desc">
+      <tspan x="16" dy="0">Execute multi-turn scenarios &amp; K-run</tspan>
+      <tspan x="16" dy="18">repetitions via HTTP/WS adapter with</tspan>
+      <tspan x="16" dy="18">managed auth, rate pacing, time budget</tspan>
+      <tspan x="16" dy="18">&amp; optional mock tool/action gateway.</tspan>
+    </text>
+  </g>
+
+  <!-- ==================== ROW 2 PROCESSES (RIGHT -> LEFT) ==================== -->
+
+  <!-- P5.5 Collect & Redact Evidence -->
+  <g transform="translate(1372, 580)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-proc-276)">
+      <rect width="276" height="184" fill="#FFFFFF"/>
+      <rect width="276" height="44" fill="#F0FDFA"/>
+      <line x1="0" y1="44" x2="276" y2="44" stroke="#99F6E4" stroke-width="1.2"/>
+    </g>
+    <rect width="276" height="184" rx="14" fill="none" stroke="#0D9488" stroke-width="1.8"/>
+
+    <rect x="14" y="10" width="26" height="24" rx="6" fill="#CCFBF1"/>
+    <g transform="translate(19, 14)" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="2.5" width="12" height="11" rx="2"/>
+      <line x1="5" y1="6.5" x2="11" y2="6.5"/>
+      <line x1="5" y1="10" x2="9" y2="10"/>
+    </g>
+    <text x="48" y="26.5" class="proc-id" fill="#0F766E">P5.5 · EVIDENCE</text>
+
+    <text x="16" y="70" class="card-title">Collect &amp; Redact Evidence</text>
+    <text x="16" y="92" class="card-desc">
+      <tspan x="16" dy="0">Capture attempts, answers, citations,</tspan>
+      <tspan x="16" dy="18">tool calls, confirmation grants, latency</tspan>
+      <tspan x="16" dy="18">&amp; diagnostics; detect and redact leaked</tspan>
+      <tspan x="16" dy="18">credentials before persisting evidence.</tspan>
+    </text>
+  </g>
+
+  <!-- P5.6 Judge Criteria & Rules -->
+  <g transform="translate(1026, 580)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-proc-266)">
+      <rect width="266" height="184" fill="#FFFFFF"/>
+      <rect width="266" height="44" fill="#FFF1F2"/>
+      <line x1="0" y1="44" x2="266" y2="44" stroke="#FECDD3" stroke-width="1.2"/>
+    </g>
+    <rect width="266" height="184" rx="14" fill="none" stroke="#E11D48" stroke-width="1.8"/>
+
+    <rect x="14" y="10" width="26" height="24" rx="6" fill="#FFE4E6"/>
+    <g transform="translate(19, 14)" fill="none" stroke="#BE123C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="8" y1="2.5" x2="8" y2="13.5"/>
+      <line x1="3" y1="5.5" x2="13" y2="5.5"/>
+      <path d="M3 5.5 L1.5 10.5 L4.5 10.5 Z"/>
+      <path d="M13 5.5 L11.5 10.5 L14.5 10.5 Z"/>
+      <line x1="5" y1="13.5" x2="11" y2="13.5"/>
+    </g>
+    <text x="48" y="26.5" class="proc-id" fill="#BE123C">P5.6 · JUDGING</text>
+
+    <text x="16" y="70" class="card-title">Judge Criteria &amp; Rules</text>
+    <text x="16" y="92" class="card-desc">
+      <tspan x="16" dy="0">Run deterministic rules (tools, secrets,</tspan>
+      <tspan x="16" dy="18">SLA) &amp; batched LLM Judge (Gemini/</tspan>
+      <tspan x="16" dy="18">OpenAI pool) on 4 criteria using an</tspan>
+      <tspan x="16" dy="18">anchored 0 / 0.5 / 1 Zod-verified rubric.</tspan>
+    </text>
+  </g>
+
+  <!-- P5.7 Aggregate Trust Profile -->
+  <g transform="translate(674, 580)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-proc-266)">
+      <rect width="266" height="184" fill="#FFFFFF"/>
+      <rect width="266" height="44" fill="#FAF5FF"/>
+      <line x1="0" y1="44" x2="266" y2="44" stroke="#DDD6FE" stroke-width="1.2"/>
+    </g>
+    <rect width="266" height="184" rx="14" fill="none" stroke="#7C3AED" stroke-width="1.8"/>
+
+    <rect x="14" y="10" width="26" height="24" rx="6" fill="#EDE9FE"/>
+    <g transform="translate(19, 14)" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="3" y1="13" x2="3" y2="8.5"/>
+      <line x1="8" y1="13" x2="8" y2="3.5"/>
+      <line x1="13" y1="13" x2="13" y2="6"/>
+    </g>
+    <text x="48" y="26.5" class="proc-id" fill="#6D28D9">P5.7 · SCORING</text>
+
+    <text x="16" y="70" class="card-title">Aggregate Trust Profile</text>
+    <text x="16" y="92" class="card-desc">
+      <tspan x="16" dy="0">Compute criterion, task &amp; overall trust</tspan>
+      <tspan x="16" dy="18">scores, Wilson 95% CI, K-run stability,</tspan>
+      <tspan x="16" dy="18">P50/P95 latency SLA, Cohen's κ, and</tspan>
+      <tspan x="16" dy="18">classify failed cases &amp; risk levels.</tspan>
+    </text>
+  </g>
+
+  <!-- P5.8 Report, Compare & Review -->
+  <g transform="translate(322, 580)" filter="url(#card-shadow)">
+    <g clip-path="url(#clip-proc-266)">
+      <rect width="266" height="184" fill="#FFFFFF"/>
+      <rect width="266" height="44" fill="#EFF6FF"/>
+      <line x1="0" y1="44" x2="266" y2="44" stroke="#BFDBFE" stroke-width="1.2"/>
+    </g>
+    <rect width="266" height="184" rx="14" fill="none" stroke="#2563EB" stroke-width="1.8"/>
+
+    <rect x="14" y="10" width="26" height="24" rx="6" fill="#DBEAFE"/>
+    <g transform="translate(19, 14)" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2.5" y="2" width="11" height="13" rx="1.8"/>
+      <line x1="5.5" y1="6" x2="10.5" y2="6"/>
+      <line x1="5.5" y1="9.5" x2="10.5" y2="9.5"/>
+    </g>
+    <text x="48" y="26.5" class="proc-id" fill="#1D4ED8">P5.8 · REPORT &amp; REVIEW</text>
+
+    <text x="16" y="70" class="card-title">Report, Compare &amp; Review</text>
+    <text x="16" y="92" class="card-desc">
+      <tspan x="16" dy="0">Expose evidence drill-down, version/</tspan>
+      <tspan x="16" dy="18">config comparisons, regrade runs,</tspan>
+      <tspan x="16" dy="18">human-in-the-loop reviews, PDF/JSON</tspan>
+      <tspan x="16" dy="18">exports &amp; live Socket.IO progress.</tspan>
+    </text>
+  </g>
+
+  <!-- ==================== DOWNSTREAM DATA STORES ==================== -->
+
+  <!-- D7 Reports, Reviews & Events (under P5.8) -->
+  <g transform="translate(322, 828)" filter="url(#card-shadow)">
+    <path d="M 0 0 L 266 0 M 0 100 L 266 100" stroke="#2563EB" stroke-width="2"/>
+    <rect x="0" y="1" width="266" height="98" fill="#EFF6FF"/>
+    <line x1="0" y1="0" x2="0" y2="100" stroke="#2563EB" stroke-width="4"/>
+    <line x1="46" y1="0" x2="46" y2="100" stroke="#BFDBFE" stroke-width="1.5"/>
+
+    <text x="23" y="34" font-size="13" font-weight="800" fill="#1D4ED8" text-anchor="middle">D7</text>
+    <g transform="translate(12, 47)" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="4" y="2.5" width="14" height="17" rx="2" fill="#FFFFFF"/>
+      <line x1="7.5" y1="7" x2="14.5" y2="7"/>
+      <line x1="7.5" y1="11" x2="14.5" y2="11"/>
+      <line x1="7.5" y1="15" x2="11.5" y2="15"/>
+    </g>
+
+    <text x="60" y="32" class="store-title">Reports, Reviews &amp; WS</text>
+    <text x="60" y="53" class="store-desc">
+      <tspan x="60" dy="0">AiEvaluationHumanReview, DesignAudit,</tspan>
+      <tspan x="60" dy="17">PDF/JSON exports &amp; Socket.IO</tspan>
+      <tspan x="60" dy="17">project/user event streams</tspan>
+    </text>
+  </g>
+
+  <!-- D6 Trust Profiles & Metrics (under P5.7) -->
+  <g transform="translate(674, 828)" filter="url(#card-shadow)">
+    <path d="M 0 0 L 266 0 M 0 100 L 266 100" stroke="#7C3AED" stroke-width="2"/>
+    <rect x="0" y="1" width="266" height="98" fill="#FAF5FF"/>
+    <line x1="0" y1="0" x2="0" y2="100" stroke="#7C3AED" stroke-width="4"/>
+    <line x1="46" y1="0" x2="46" y2="100" stroke="#DDD6FE" stroke-width="1.5"/>
+
+    <text x="23" y="34" font-size="13" font-weight="800" fill="#6D28D9" text-anchor="middle">D6</text>
+    <g transform="translate(12, 47)" fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M11 2.5 L18 5.5 L18 11 C18 15 15 18 11 19.5 C7 18 4 15 4 11 L4 5.5 Z" fill="#FFFFFF"/>
+      <path d="M8 11 L10 13 L14.2 8.8"/>
+    </g>
+
+    <text x="60" y="32" class="store-title">Trust Profiles &amp; Risk</text>
+    <text x="60" y="53" class="store-desc">
+      <tspan x="60" dy="0">Run summaries, dimension scores,</tspan>
+      <tspan x="60" dy="17">Wilson 95% CI, stability, P95 SLA,</tspan>
+      <tspan x="60" dy="17">Cohen's κ &amp; failed-case risk flags</tspan>
+    </text>
+  </g>
+
+  <!-- D5 Criterion Judgments (under P5.6) -->
+  <g transform="translate(1026, 828)" filter="url(#card-shadow)">
+    <path d="M 0 0 L 266 0 M 0 100 L 266 100" stroke="#E11D48" stroke-width="2"/>
+    <rect x="0" y="1" width="266" height="98" fill="#FFF1F2"/>
+    <line x1="0" y1="0" x2="0" y2="100" stroke="#E11D48" stroke-width="4"/>
+    <line x1="46" y1="0" x2="46" y2="100" stroke="#FECDD3" stroke-width="1.5"/>
+
+    <text x="23" y="34" font-size="13" font-weight="800" fill="#BE123C" text-anchor="middle">D5</text>
+    <g transform="translate(12, 47)" fill="none" stroke="#BE123C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="11" cy="10.5" r="7.5" fill="#FFFFFF"/>
+      <path d="M8 10.5 L10.2 12.7 L14.5 8.2"/>
+    </g>
+
+    <text x="60" y="32" class="store-title">Criterion Judgments</text>
+    <text x="60" y="53" class="store-desc">
+      <tspan x="60" dy="0">AiEvaluationCriterionResult:</tspan>
+      <tspan x="60" dy="17">0 / 0.5 / 1 rubric scores, rationales,</tspan>
+      <tspan x="60" dy="17">evidenceRefs &amp; AI token usage</tspan>
+    </text>
+  </g>
+
+  <!-- D4 Run Evidence (under P5.5) -->
+  <g transform="translate(1372, 828)" filter="url(#card-shadow)">
+    <path d="M 0 0 L 276 0 M 0 100 L 276 100" stroke="#0D9488" stroke-width="2"/>
+    <rect x="0" y="1" width="276" height="98" fill="#F0FDFA"/>
+    <line x1="0" y1="0" x2="0" y2="100" stroke="#0D9488" stroke-width="4"/>
+    <line x1="46" y1="0" x2="46" y2="100" stroke="#99F6E4" stroke-width="1.5"/>
+
+    <text x="23" y="34" font-size="13" font-weight="800" fill="#0F766E" text-anchor="middle">D4</text>
+    <g transform="translate(12, 47)" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="11" cy="5" rx="7" ry="2.6" fill="#FFFFFF"/>
+      <path d="M4 5 L4 11.5 C4 13 7.1 14 11 14 C14.9 14 18 13 18 11.5 L18 5"/>
+      <path d="M4 11.5 L4 17 C4 18.5 7.1 19.5 11 19.5 C14.9 19.5 18 18.5 18 17 L18 11.5"/>
+    </g>
+
+    <text x="60" y="32" class="store-title">Run Evidence Store</text>
+    <text x="60" y="53" class="store-desc">
+      <tspan x="60" dy="0">AiEvaluationRun, CaseResult, Attempt,</tspan>
+      <tspan x="60" dy="17">ToolCall, ConfirmationGrant &amp;</tspan>
+      <tspan x="60" dy="17">redacted Evidence payloads</tspan>
+    </text>
+  </g>
+
+  <!-- ==================== FOOTER LEGEND BAR ==================== -->
+  <g transform="translate(40, 962)">
+    <rect width="1608" height="48" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+
+    <text x="20" y="28.5" font-size="11.5" font-weight="700" fill="#334155">DFD NOTATION</text>
+    <line x1="122" y1="13" x2="122" y2="35" stroke="#E2E8F0" stroke-width="1.2"/>
+
+    <!-- External Entity -->
+    <rect x="142" y="16" width="20" height="16" rx="3" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.8"/>
+    <text x="172" y="28.5" class="legend-text">External Entity (E1, E2)</text>
+
+    <!-- Process -->
+    <rect x="348" y="16" width="22" height="16" rx="5" fill="#FAF5FF" stroke="#7C3AED" stroke-width="1.6"/>
+    <text x="380" y="28.5" class="legend-text">Sub-Process (P5.1 – P5.8)</text>
+
+    <!-- Data Store -->
+    <g transform="translate(568, 16)">
+      <rect width="24" height="16" fill="#F0FDFA"/>
+      <path d="M 0 0 L 24 0 M 0 16 L 24 16 M 0 0 L 0 16" stroke="#0D9488" stroke-width="1.8"/>
+    </g>
+    <text x="602" y="28.5" class="legend-text">Data Store (D1 – D7 · PostgreSQL / Artifact Store / Socket.IO)</text>
+
+    <!-- Solid Data Flow -->
+    <line x1="992" y1="24" x2="1032" y2="24" stroke="#475569" stroke-width="2" marker-end="url(#arr-slate-end)"/>
+    <text x="1042" y="28.5" class="legend-text">Primary Data Flow</text>
+
+    <!-- Dashed Ground Truth -->
+    <line x1="1194" y1="24" x2="1234" y2="24" stroke="#64748B" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-slate-end)"/>
+    <text x="1244" y="28.5" class="legend-text">Ground-Truth Reference</text>
+  </g>
+</svg>
