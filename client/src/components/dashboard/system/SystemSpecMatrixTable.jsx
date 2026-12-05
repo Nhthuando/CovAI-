@@ -76,7 +76,6 @@ function formatDuration(ms) {
 }
 
 function getGroupStatus(group) {
-  if (group.fullStackCompatible === false) return "FRONTEND_ONLY";
   if (group.hasDraftOnly && !(group.scenarios || []).length) return "DRAFT";
   const scenarios = group.scenarios || [];
   if (scenarios.some((sc) => normalizeStatus(sc.status) === "FAIL")) return "FAIL";
@@ -94,11 +93,8 @@ const STATUS_BADGE = {
   FAIL: { label: "Failed", variant: "danger" },
   FLAKY: { label: "Flaky", variant: "warning" },
   DRAFT: { label: "Draft", variant: "info" },
-  FRONTEND_ONLY: { label: "Frontend only", variant: "secondary" },
   UNCOVERED: { label: "Uncovered", variant: "secondary" },
 };
-
-const MOCKED_API_HINT = "Frontend-only test: it mocks API calls, so it can't run in Full Stack mode. Generate Full Stack tests instead.";
 
 const rowLayout = "grid grid-cols-[1rem_minmax(0,1fr)_13rem_7rem_5.5rem_6.5rem] items-center gap-3 px-4";
 
@@ -227,7 +223,6 @@ export default function SystemSpecMatrixTable({
 
   const toggleSelectFile = (filePath) => {
     const targetGroup = enrichedGroups.find((g) => g.filePath === filePath);
-    if (targetGroup?.fullStackCompatible === false) return;
     const next = toggleParentSelection({
       parentKey: filePath,
       childKeys: (targetGroup?.annotatedScenarios || []).map((sc) =>
@@ -240,7 +235,7 @@ export default function SystemSpecMatrixTable({
     setSelectedScenarioKeys(next.children);
   };
 
-  const selectableGroups = filteredGroups.filter((group) => group.filePath && group.fullStackCompatible !== false);
+  const selectableGroups = filteredGroups.filter((group) => group.filePath);
   const allVisibleSelected = selectableGroups.length > 0 &&
     selectableGroups.every((group) => selectedFiles.has(group.filePath));
 
@@ -261,7 +256,6 @@ export default function SystemSpecMatrixTable({
   };
 
   const toggleSelectScenario = (sc, group) => {
-    if (group.fullStackCompatible === false) return;
     const next = toggleChildSelection({
       childKey: scenarioSelectionKey(sc, group),
       parentKey: group?.filePath || null,
@@ -276,21 +270,16 @@ export default function SystemSpecMatrixTable({
   };
 
   const selectedGroupObjects = useMemo(
-    () =>
-      enrichedGroups.filter(
-        (group) => group.fullStackCompatible !== false && selectedFiles.has(group.filePath),
-      ),
+    () => enrichedGroups.filter((group) => selectedFiles.has(group.filePath)),
     [enrichedGroups, selectedFiles],
   );
 
   const selectedRunnableGroups = useMemo(
     () =>
-      selectedGroupObjects.filter(
-        (group) =>
-          group.fullStackCompatible !== false &&
-          (group.isScreenRow
-            ? (group.annotatedScenarios || []).length > 0
-            : Boolean(group.filePath)),
+      selectedGroupObjects.filter((group) =>
+        group.isScreenRow
+          ? (group.annotatedScenarios || []).length > 0
+          : Boolean(group.filePath),
       ),
     [selectedGroupObjects],
   );
@@ -298,7 +287,6 @@ export default function SystemSpecMatrixTable({
   const selectedScenarioObjects = useMemo(() => {
     const out = [];
     for (const group of enrichedGroups) {
-      if (group.fullStackCompatible === false) continue;
       const parentSelected = Boolean(group.filePath && selectedFiles.has(group.filePath));
       for (const sc of group.annotatedScenarios || []) {
         if (parentSelected || selectedScenarioKeys.has(scenarioSelectionKey(sc, group))) {
@@ -486,8 +474,7 @@ export default function SystemSpecMatrixTable({
           <div className="min-w-[700px] divide-y divide-[var(--color-border)]">
             {filteredGroups.map((group) => {
               const isExpanded = expandedKeys.has(group.key);
-              const isFrontendOnly = group.fullStackCompatible === false;
-              const isFileSelected = !isFrontendOnly && group.filePath && selectedFiles.has(group.filePath);
+              const isFileSelected = Boolean(group.filePath && selectedFiles.has(group.filePath));
               const badge = STATUS_BADGE[group.groupStatus] || STATUS_BADGE.UNCOVERED;
               const isRunningGroup = runningTarget === group.filePath;
               const featureName = group.featureName?.trim();
@@ -511,7 +498,7 @@ export default function SystemSpecMatrixTable({
               }
               const subtitle = subtitleParts.join(" · ") || (featureName && featureName !== "E2E Spec Flow" ? featureName : "");
               const scenarioCount = group.annotatedScenarios.length;
-              const hasRunnable = scenarioCount > 0 && !isFrontendOnly;
+              const hasRunnable = scenarioCount > 0;
               const sourceToOpen = group.screenFile || (!group.isScreenRow ? group.filePath : null);
 
               return (
@@ -522,8 +509,7 @@ export default function SystemSpecMatrixTable({
                   >
                     <input
                       type="checkbox"
-                      checked={Boolean(isFileSelected)}
-                      disabled={isFrontendOnly}
+                      checked={isFileSelected}
                       onClick={(e) => e.stopPropagation()}
                       onChange={() => group.filePath && toggleSelectFile(group.filePath)}
                       className="size-4 cursor-pointer rounded accent-[var(--color-primary)]"
@@ -545,11 +531,6 @@ export default function SystemSpecMatrixTable({
                             <span className="truncate font-mono text-xs text-[var(--color-text-muted)]">
                               {group.targetRoute}
                             </span>
-                          )}
-                          {isFrontendOnly && (
-                            <Hint text={MOCKED_API_HINT}>
-                              <span className="shrink-0" tabIndex={0}><Badge variant="secondary">Mocked API</Badge></span>
-                            </Hint>
                           )}
                         </div>
                         {subtitle && (
@@ -691,7 +672,7 @@ export default function SystemSpecMatrixTable({
                           {group.annotatedScenarios.map((sc, idx) => {
                             const st = normalizeStatus(sc.status);
                             const selKey = scenarioSelectionKey(sc, group);
-                            const isChecked = !isFrontendOnly && (Boolean(isFileSelected) || selectedScenarioKeys.has(selKey));
+                            const isChecked = Boolean(isFileSelected) || selectedScenarioKeys.has(selKey);
                             const isFixingThis = fixingTarget === selKey || fixingTarget === sc.id;
                             const isDeletingThis = deletingTarget === selKey || deletingTarget === sc.id;
                             const failed = st === "FAIL" || st === "FLAKY";
@@ -722,7 +703,7 @@ export default function SystemSpecMatrixTable({
                                   <input
                                     type="checkbox"
                                     checked={isChecked}
-                                    disabled={isFrontendOnly || sc.isBlueprintOnly}
+                                    disabled={Boolean(sc.isBlueprintOnly)}
                                     onChange={() => toggleSelectScenario(sc, group)}
                                     className="shrink-0 cursor-pointer rounded border-[var(--color-border)] bg-[var(--color-bg)]"
                                     aria-label={`Select scenario ${title}`}
@@ -769,7 +750,7 @@ export default function SystemSpecMatrixTable({
                                             AI fix
                                           </Button>
                                         )}
-                                        {canRunTests && onRunScenario && !isFrontendOnly && (
+                                        {canRunTests && onRunScenario && (
                                           <Hint text="Run this test">
                                             <Button
                                               size="icon-sm"

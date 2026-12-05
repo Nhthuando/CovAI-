@@ -600,21 +600,18 @@ export default function SystemTestLiveRun({
     }
   };
 
-  // Live Run executes on the real stack only: frontend-only specs (API mocks) cannot run here.
   const liveScenarios = [];
   const screenByScenario = new Map();
-  const frontendOnlySpecs = (specGroups || []).filter(g => g.fullStackCompatible === false && g.filePath);
   for (const g of specGroups || []) {
     const screenLabel = g.isScreenRow
-      ? `${g.label || g.screenName || g.filePath}${g.routePath ? ` (${g.routePath})` : ''}`
-      : (g.filePath || g.label || 'Spec');
+      ? `${g.displayName || g.screenName || g.filePath}${g.targetRoute ? ` (${g.targetRoute})` : ''}`
+      : (g.filePath || g.displayName || 'Spec');
     for (const sc of g.scenarios || []) {
       const title = sc.title || sc.testName;
       if (!title || sc.origin === 'AI_DRAFT') continue;
       const specPath = sc.testFile || g.filePath || '';
       screenByScenario.set(`${specPath}::${title}`, screenLabel);
       if (!screenByScenario.has(title)) screenByScenario.set(title, screenLabel);
-      if (g.fullStackCompatible === false) continue;
       liveScenarios.push({
         key: `${g.filePath || g.id}::${title}`,
         filePath: specPath,
@@ -739,14 +736,6 @@ export default function SystemTestLiveRun({
           </Button>
         </div>
       </div>
-
-      {frontendOnlySpecs.length > 0 && (
-        <p className="text-xs text-[var(--color-text-muted)]">
-          {liveScenarios.length === 0
-            ? 'No test case can run on the real stack yet: your specs mock the API. Generate Full Stack tests, review and apply them to run them live.'
-            : `${frontendOnlySpecs.length} frontend-only spec${frontendOnlySpecs.length > 1 ? 's' : ''} (API mocks) hidden — they can't run on the real stack.`}
-        </p>
-      )}
 
       {run.total > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

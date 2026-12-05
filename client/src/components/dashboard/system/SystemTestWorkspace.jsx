@@ -56,7 +56,7 @@ import { getSystemGroupCaseCoverage } from "./systemCaseCoverage.js";
 import ConfirmDialog from "../../common/ConfirmDialog.jsx";
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:5000";
-const NO_FULL_STACK_TESTS = "No Full Stack tests yet — your existing specs mock the API.";
+const NO_RUNNABLE_TESTS = "No executable test scenarios found yet. Add or generate tests first.";
 
 function getFrameworkSpecFiles(discovery, framework) {
   return (discovery?.frameworks || [])
@@ -575,18 +575,41 @@ export default function SystemTestWorkspace({
       return g;
     };
 
-    // 1. Seed discovered files from frameworks endpoint
-    for (const f of getFrameworkSpecFiles(frameworksData, activeFramework)) {
-      if (typeof f === "string") ensureGroup(f);
-      else ensureGroup(f.filePath || f.path, f);
-    }
-
     const inferSpecOrigin = (filePath = "", fallback = "PROJECT_EXISTING") => {
       if (/(?:^|\/)covai-[a-f0-9]+\.(?:spec|cy)\./i.test(String(filePath || ""))) {
         return "AI_GENERATED";
       }
       return fallback;
     };
+
+    // 1. Seed discovered files from frameworks endpoint
+    for (const f of getFrameworkSpecFiles(frameworksData, activeFramework)) {
+      if (typeof f === "string") {
+        ensureGroup(f);
+      } else {
+        const g = ensureGroup(f.filePath || f.path, f);
+        if (g && Array.isArray(f.scenarios)) {
+          for (const rawScenario of f.scenarios) {
+            const title =
+              typeof rawScenario === "string"
+                ? rawScenario
+                : rawScenario?.title || rawScenario?.testName || rawScenario?.name;
+            if (!title) continue;
+            const keyTitle = title.trim().toLowerCase();
+            if (!g.seenTitles.has(keyTitle)) {
+              g.seenTitles.add(keyTitle);
+              g.scenarios.push({
+                id: `${g.filePath}::${title}`,
+                title,
+                testFile: g.filePath,
+                status: "NOT_RUN",
+                origin: inferSpecOrigin(g.filePath, "PROJECT_EXISTING"),
+              });
+            }
+          }
+        }
+      }
+    }
 
     // 2. Attach executed scenarios from latest run
     for (const tf of executedTestFiles || []) {
@@ -764,58 +787,135 @@ export default function SystemTestWorkspace({
       });
     }
 
-    // 6. Group into distinct Screen rows when Scan E2E has discovered screens (zero fake scenarios!)
+    // 6. Follow Unit & Integration Test: until Scan E2E is run (when no executed runs exist),
+    // do NOT display raw .spec files as fake top-level Screen rows.
     const scannedScreens = Array.isArray(catalogData?.e2eDiscovery?.screens)
       ? catalogData.e2eDiscovery.screens
       : [];
+    const hasScanBeenRun = Boolean(catalogData?.e2eDiscovery?.scannedAt);
     if (scannedScreens.length === 0) {
+      if (!hasScanBeenRun && executedTestFiles.length === 0 && !summaryData?.hasRun) {
+        return [];
+      }
       return realGroups;
     }
 
-    const assignedScenarioKeys = new Set();
-    const screenRows = scannedScreens.map((screen) => {
+    const specMappingByPath = new Map();
+    for (const sm of catalogData?.e2eDiscovery?.specMappings || []) {
+      const nf = normalizeSpecPath(sm.filePath);
+      if (nf) specMappingByPath.set(nf, sm);
+    }
+
+    const screenBuckets = scannedScreens.map((screen) => ({
+      screen,
+      matchedScenarios: [],
+      matchedSpecFiles: new Set(),
+      hasDraft: false,
+      hasDraftOnly: false,
+      anyFullStack: false,
+      anyMockedOnly: false,
+    }));
+
+    const scoreScreenMatch = (screen, rg, sc) => {
       const screenNameLower = String(screen.name || "").toLowerCase();
       const screenRoute = String(screen.route || "/");
-      const matchedScenarios = [];
-      const matchedSpecFiles = new Set();
-      let hasDraft = false;
-      let hasDraftOnly = false;
-      let anyFullStack = false;
-      let anyMockedOnly = false;
+      const screenFileBase = String(screen.screenFile || "")
+        .split("/")
+        .pop()
+        ?.replace(/\.[a-z0-9]+$/i, "")
+        .toLowerCase();
+      const rgPath = normalizeSpecPath(sc.testFile || rg.filePath);
+      const specHint = specMappingByPath.get(rgPath);
+      const specRoutes = Array.isArray(specHint?.routes) ? specHint.routes : [];
+      const specApis = Array.isArray(specHint?.apis) ? specHint.apis : [];
+      const rgRoutes = Array.isArray(rg.routes) ? rg.routes : [];
+      const titleLower = String(sc.title || sc.testName || "").toLowerCase();
+      const featureLower = String(sc.featureName || rg.featureName || "").toLowerCase();
+      const pathLower = rgPath.toLowerCase();
 
-      for (const rg of realGroups) {
-        const rgRoutes = Array.isArray(rg.routes) ? rg.routes : [];
-        for (const sc of rg.scenarios || []) {
-          const scKey = `${rg.filePath}::${sc.id || sc.title}`;
-          if (assignedScenarioKeys.has(scKey)) continue;
-          const titleLower = String(sc.title || sc.testName || "").toLowerCase();
-          const featureLower = String(sc.featureName || rg.featureName || "").toLowerCase();
-          const matchesScreenName =
-            screenNameLower &&
-            screenNameLower !== "home" &&
-            (titleLower.includes(screenNameLower) || featureLower.includes(screenNameLower));
-          const matchesRoute =
-            rgRoutes.includes(screenRoute) ||
-            (screenRoute !== "/" && titleLower.includes(screenRoute.toLowerCase())) ||
-            (scannedScreens.length === 1 && screenRoute === "/");
-          if (matchesScreenName || matchesRoute) {
-            assignedScenarioKeys.add(scKey);
-            matchedScenarios.push({
-              ...sc,
-              testFile: sc.testFile || rg.filePath,
-              screenName: screen.name,
-              screenFile: screen.screenFile,
-              screenRoute,
-            });
-            matchedSpecFiles.add(sc.testFile || rg.filePath);
-            if (rg.hasDraft) hasDraft = true;
-            if (rg.hasDraftOnly) hasDraftOnly = true;
-            if (rg.fullStackCompatible === false) anyMockedOnly = true;
-            else anyFullStack = true;
-          }
+      let score = 0;
+      for (const api of screen.apis || []) {
+        const apiPath = String(api?.path || "").replace(/^https?:\/\/[^/]+/i, "").toLowerCase();
+        if (!apiPath) continue;
+        if (specApis.some((sa) => String(sa).toLowerCase().includes(apiPath)) || titleLower.includes(apiPath)) {
+          score += 5;
+          break;
         }
       }
+      if (
+        screenRoute !== "/" &&
+        (rgRoutes.includes(screenRoute) ||
+          specRoutes.includes(screenRoute) ||
+          titleLower.includes(screenRoute.toLowerCase()))
+      ) {
+        score += 4;
+      }
+      if (
+        screenNameLower &&
+        screenNameLower !== "home" &&
+        (titleLower.includes(screenNameLower) ||
+          featureLower.includes(screenNameLower) ||
+          pathLower.includes(screenNameLower))
+      ) {
+        score += 3;
+      }
+      if (
+        screenFileBase &&
+        !["index", "app", "main"].includes(screenFileBase) &&
+        (titleLower.includes(screenFileBase) ||
+          featureLower.includes(screenFileBase) ||
+          pathLower.includes(screenFileBase))
+      ) {
+        score += 3;
+      }
+      for (const comp of screen.components || []) {
+        const cname = String(comp?.name || "").toLowerCase();
+        if (cname.length >= 3 && (titleLower.includes(cname) || featureLower.includes(cname))) {
+          score += 3;
+          break;
+        }
+      }
+      if (screenRoute === "/" && (specRoutes.includes("/") || rgRoutes.includes("/"))) {
+        score += 2;
+      }
+      return score;
+    };
 
+    const primaryRootBucket =
+      screenBuckets.find((b) => String(b.screen.route || "/") === "/") || screenBuckets[0];
+
+    for (const rg of realGroups) {
+      for (const sc of rg.scenarios || []) {
+        let bestBucket = null;
+        let bestScore = 0;
+        for (const bucket of screenBuckets) {
+          const s = scoreScreenMatch(bucket.screen, rg, sc);
+          if (s > bestScore) {
+            bestScore = s;
+            bestBucket = bucket;
+          }
+        }
+        const targetBucket = bestBucket || primaryRootBucket;
+        if (!targetBucket) continue;
+        const testFile = sc.testFile || rg.filePath;
+        targetBucket.matchedScenarios.push({
+          ...sc,
+          testFile,
+          screenName: targetBucket.screen.name,
+          screenFile: targetBucket.screen.screenFile,
+          screenRoute: String(targetBucket.screen.route || "/"),
+        });
+        targetBucket.matchedSpecFiles.add(testFile);
+        if (rg.hasDraft) targetBucket.hasDraft = true;
+        if (rg.hasDraftOnly) targetBucket.hasDraftOnly = true;
+        if (rg.fullStackCompatible === false) targetBucket.anyMockedOnly = true;
+        else targetBucket.anyFullStack = true;
+      }
+    }
+
+    return screenBuckets.map((bucket) => {
+      const { screen, matchedScenarios, matchedSpecFiles, hasDraft, hasDraftOnly, anyFullStack, anyMockedOnly } = bucket;
+      const screenRoute = String(screen.route || "/");
       const stub = {
         key: screen.id || `screen:${screen.screenFile}`,
         filePath: screen.id || `screen:${screen.screenFile}`,
@@ -841,23 +941,7 @@ export default function SystemTestWorkspace({
         caseCov: getSystemGroupCaseCoverage(stub, matchedScenarios),
       };
     });
-
-    // Preserve any remaining spec groups whose scenarios didn't map to a scanned screen
-    for (const rg of realGroups) {
-      const remaining = (rg.scenarios || []).filter(
-        (sc) => !assignedScenarioKeys.has(`${rg.filePath}::${sc.id || sc.title}`),
-      );
-      if (remaining.length > 0 || (rg.scenarios || []).length === 0) {
-        screenRows.push({
-          ...rg,
-          scenarios: remaining,
-          caseCov: getSystemGroupCaseCoverage(rg, remaining),
-        });
-      }
-    }
-
-    return screenRows;
-  }, [frameworksData, activeFramework, executedTestFiles, catalogData, featuresData, latestDraft, testPlans, pendingSystemOps]);
+  }, [frameworksData, activeFramework, executedTestFiles, catalogData, featuresData, latestDraft, testPlans, pendingSystemOps, summaryData?.hasRun]);
 
   const specCompatibility = useMemo(() => {
     const map = new Map();
@@ -1006,11 +1090,12 @@ export default function SystemTestWorkspace({
         }
         const requestedFiles = selectedFiles?.length ? selectedFiles : onlyFile ? [onlyFile] : null;
         let effectiveSelectedFiles = requestedFiles
-          ? requestedFiles.filter((file) => {
-            const compatible = compatibility.get(normalizeSpecPath(file));
-            return pendingOpsCount > 0 ? compatible === true : compatible !== false;
-          })
-          : Array.from(compatibility).filter(([, compatible]) => compatible === true).map(([file]) => file);
+          ? requestedFiles.map(normalizeSpecPath).filter(Boolean)
+          : Array.from(compatibility.keys());
+
+        const allSelectedFrontendOnly =
+          effectiveSelectedFiles.length > 0 &&
+          effectiveSelectedFiles.every((file) => compatibility.get(normalizeSpecPath(file)) === false);
 
         // If any selected file exists only as an unapplied AI Draft in DB, apply it to disk before running
         const needsDraftApply = effectiveSelectedFiles.some((f) => draftOnlyFiles.has(normalizeSpecPath(f)));
@@ -1030,23 +1115,25 @@ export default function SystemTestWorkspace({
         }
 
         if (effectiveSelectedFiles.length === 0) {
-          setError(NO_FULL_STACK_TESTS);
+          setError(NO_RUNNABLE_TESTS);
           return;
         }
 
-        // Preflight environment check (reuses setup dialog when app runtime/DB config missing)
-        const setup = await systemEvidenceRequest(snapshotId, "setup").catch(() => null);
-        if (setup) {
-          setSetupReport(setup);
-          if (!setup.ready) {
-            runRequestRef.current = false;
-            if (setup.issues?.some((issue) => issue.code === "ENVIRONMENT_REQUIRED")) {
-              pendingRunRef.current = { selectedFiles, selectedTitles, onlyFile, targetLabel, watch };
-              setSetupOpen(true);
-            } else {
-              setError(setup.issues?.map((i) => i.message).join(" ") || "System test setup incomplete.");
+        // Preflight environment check only required when executing Full Stack specs
+        if (!allSelectedFrontendOnly) {
+          const setup = await systemEvidenceRequest(snapshotId, "setup").catch(() => null);
+          if (setup) {
+            setSetupReport(setup);
+            if (!setup.ready) {
+              runRequestRef.current = false;
+              if (setup.issues?.some((issue) => issue.code === "ENVIRONMENT_REQUIRED")) {
+                pendingRunRef.current = { selectedFiles, selectedTitles, onlyFile, targetLabel, watch };
+                setSetupOpen(true);
+              } else {
+                setError(setup.issues?.map((i) => i.message).join(" ") || "System test setup incomplete.");
+              }
+              return;
             }
-            return;
           }
         }
 
@@ -1465,15 +1552,15 @@ export default function SystemTestWorkspace({
           }}
           error={{
             message: error || discoveryError,
-            messageOnly: error === NO_FULL_STACK_TESTS,
-            primaryAction: error === NO_FULL_STACK_TESTS && projectAccess.can("ai.use")
+            messageOnly: error === NO_RUNNABLE_TESTS,
+            primaryAction: error === NO_RUNNABLE_TESTS && projectAccess.can("ai.use")
               ? <Button size="sm" onClick={openGenerator}>Generate tests</Button>
               : null,
             onDismiss: () => {
               setError(null);
               setDiscoveryError(null);
             },
-            onOpenLogs: error === NO_FULL_STACK_TESTS ? undefined : () => openFloatingJobQueue({ domain: "system" }),
+            onOpenLogs: error === NO_RUNNABLE_TESTS ? undefined : () => openFloatingJobQueue({ domain: "system" }),
             onOpenSetup: () => setSetupOpen(true),
           }}
           draft={{
@@ -1537,11 +1624,9 @@ export default function SystemTestWorkspace({
             onRunSelectedFiles={(selectedItems) => {
               const groups = (selectedItems || []).filter((item) => typeof item === "object");
               if (groups.length > 0) {
-                const runnable = groups.flatMap((g) =>
-                  (g.scenarios || []).filter((sc) => g.fullStackCompatible !== false),
-                );
+                const runnable = groups.flatMap((g) => g.scenarios || []);
                 if (runnable.length === 0) {
-                  setError("Selected screen(s) have no runnable test scenarios yet. Generate tests first.");
+                  setError("Selected screen(s) have no test scenarios yet. Add or generate tests first.");
                   return;
                 }
                 const files = [...new Set(runnable.map((sc) => sc.testFile).filter(Boolean))];

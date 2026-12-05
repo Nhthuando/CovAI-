@@ -1,5 +1,6 @@
 import { ensureFullSystemSetup, inspectSystemPackageSource } from './fullSystemSetup.service.js';
 import { resolveSystemRepositoryRoot, containedPath } from './fullSystemConfig.service.js';
+import { analyzeFullStackCompatibility } from './systemTestEvidence.service.js';
 import { readAssessmentTestEnvironment } from './fullSystemRuntime.service.js';
 import { validateStartupEnvironment, buildAutomaticTestEnvironment, managedEnvironmentNames } from './fullSystemEnvironment.service.js';
 import { discoverSystemAssessment } from './systemAssessmentDiscovery.service.js';
@@ -23,7 +24,28 @@ export const prepareAutomaticAssessment = async ({rootDir, input, onProgress = a
         await onProgress(message, progress);
     };
     await checkpoint(8, 'Discovering application packages and test configuration');
-    if (input.executionMode === 'full') {
+    let effectiveMode = input.executionMode;
+    if (
+        effectiveMode === 'full' &&
+        input.autoDiscover &&
+        Array.isArray(input.selectedFiles) &&
+        input.selectedFiles.length > 0
+    ) {
+        try {
+            const compatResults = input.selectedFiles.map((file) => {
+                const abs = containedPath(rootDir, String(file || '').replace(/\\/g, '/').replace(/^\/+/, ''));
+                return analyzeFullStackCompatibility({ filePath: abs, rootDir });
+            });
+            if (compatResults.length > 0 && compatResults.every((r) => r.compatible === false)) {
+                effectiveMode = 'frontend';
+                await checkpoint(28, 'Selected spec uses API mocks; running measured coverage in Frontend mode');
+            }
+        } catch {
+            // Fall through to standard Full Stack setup & discovery
+        }
+    }
+
+    if (effectiveMode === 'full') {
         const model = validateSelectedAiModel(input.model);
         const aiGenerate = dependencies.generate
             ? (model ? (prompt, instruction, config) => dependencies.generate(prompt, model, instruction, config) : dependencies.generate)
@@ -46,10 +68,10 @@ export const prepareAutomaticAssessment = async ({rootDir, input, onProgress = a
     }
     await checkpoint(29, 'Scanning system tests and resolving source coverage scopes');
     let resolved;
-    const discover=()=> (dependencies.discover || discoverSystemAssessment)({rootDir,runner:input.runner,executionMode:input.executionMode});
+    const discover=()=> (dependencies.discover || discoverSystemAssessment)({rootDir,runner:input.runner,executionMode:effectiveMode});
     let generatedTests;
     try{resolved=discover();}catch(error){
-        if(input.executionMode!=='full' || !['FULL_STACK_TESTS_REQUIRED','SYSTEM_TESTS_NOT_FOUND'].includes(error.code))throw error;
+        if(effectiveMode!=='full' || !['FULL_STACK_TESTS_REQUIRED','SYSTEM_TESTS_NOT_FOUND'].includes(error.code))throw error;
         if(!input.allowGenerate) {
             if (error.code === 'FULL_STACK_TESTS_REQUIRED' && input.autoDiscover) {
                 await checkpoint(32, 'Existing specs mock API calls; running measured coverage in Frontend mode');
