@@ -99,7 +99,7 @@ const SPA_UI_EXTENSIONS = new Set(['.jsx', '.tsx', '.vue', '.svelte']);
 const SCRIPT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts']);
 
 const isTestOrIgnoredPath = (p = '') =>
-    /(^|\/)(?:node_modules|\.git|dist|build|coverage|\.covai-temp|\.next|\.nuxt|tests?|__tests__|specs?|e2e|cypress|playwright|fixtures?|mocks?|demo|demos|examples?|samples?)(?:\/|$)/i.test(p) ||
+    /(^|\/)(?:node_modules|\.git|dist|build|out|\.cache|\.vercel|\.storybook|storybook-static|coverage|\.covai-temp|\.next|\.nuxt|playwright-report|test-results|tests?|__tests__|specs?|e2e|cypress|playwright|fixtures?|mocks?|demo|demos|examples?|samples?)(?:\/|$)/i.test(p) ||
     /\.(?:test|spec|cy)\.[cm]?[jt]sx?$/i.test(p);
 
 const humanizeScreenName = (filePath = '') => {
@@ -403,14 +403,46 @@ export const discoverSystemE2ETargets = ({ snapshotId, rootDir, specFilesCount =
             }
         }
 
+        // Collect lightweight route/component hints for existing E2E spec files so tests map cleanly into their Screens
+        const specScan = scanSystemTestFiles(rootDir, { includeDetails: false });
+        const specMappings = [];
+        for (const sf of specScan.allFiles || []) {
+            const relSpec = String(sf.filePath || '').replace(/\\/g, '/');
+            if (!relSpec) continue;
+            let content = '';
+            try {
+                content = fs.readFileSync(path.resolve(rootDir, relSpec), 'utf8');
+            } catch {
+                continue;
+            }
+            const visitedRoutes = [];
+            for (const m of content.matchAll(/(?:\.goto|cy\.visit)\s*\(\s*[`"']([^`"']+)[`"']/g)) {
+                const rawUrl = m[1].trim();
+                try {
+                    const pathname = /^https?:\/\//i.test(rawUrl) ? new URL(rawUrl).pathname : rawUrl.split(/[?#]/)[0];
+                    const cleanRoute = pathname.startsWith('/') ? pathname : `/${pathname}`;
+                    if (!visitedRoutes.includes(cleanRoute)) visitedRoutes.push(cleanRoute);
+                } catch {
+                    if (rawUrl.startsWith('/') && !visitedRoutes.includes(rawUrl)) visitedRoutes.push(rawUrl);
+                }
+            }
+            const specApis = extractApiCallsFromText(content).map(a => a.path);
+            specMappings.push({
+                filePath: relSpec,
+                routes: visitedRoutes.length > 0 ? visitedRoutes : ['/'],
+                apis: specApis,
+            });
+        }
+
         const routes = Array.from(new Set(screens.map(s => s.route).filter(Boolean)));
         const payload = {
             scannedAt: new Date().toISOString(),
             routes: routes.length > 0 ? routes : (Array.isArray(context.routes) ? context.routes : ['/']),
             screens,
+            specMappings,
             counts: {
                 screens: screens.length,
-                specs: Number(specFilesCount || 0),
+                specs: Math.max(Number(specFilesCount || 0), specMappings.length),
             },
         };
 

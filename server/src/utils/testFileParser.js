@@ -151,6 +151,8 @@ export function scanSystemTestFiles(rootDir, options = {}) {
       ".next",
       ".vite",
       ".vitest",
+      "playwright-report",
+      "test-results",
       "storage",
       "uploads",
       ".covai-system-test",
