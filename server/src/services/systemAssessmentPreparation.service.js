@@ -67,18 +67,25 @@ export const prepareAutomaticAssessment = async ({rootDir, input, onProgress = a
     }
     const executionOnly=input.autoDiscover && !input.prepareOnly;
     if (Array.isArray(input.selectedFiles) && input.selectedFiles.length > 0) {
-        const want = new Set(input.selectedFiles.map(f => String(f).replace(/\\/g, '/')));
-        const filtered = resolved.testFiles.filter(f => want.has(String(f).replace(/\\/g, '/')));
+        const normalizeSpecRel = (p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+        const wantList = input.selectedFiles.map(normalizeSpecRel).filter(Boolean);
+        const want = new Set(wantList);
+        const matchesWanted = (filePath) => {
+            const norm = normalizeSpecRel(filePath);
+            if (want.has(norm)) return true;
+            return wantList.some((w) => norm.endsWith('/' + w) || w.endsWith('/' + norm));
+        };
+        const filtered = resolved.testFiles.filter(matchesWanted);
         const fullStackExcluded = resolved.excludedTests ?? [];
         if (!filtered.length && resolved.executionMode === 'full') {
             await checkpoint(32, 'Selected spec uses frontend mode; switching to Frontend mode');
             resolved = (dependencies.discover || discoverSystemAssessment)({rootDir, runner: input.runner, executionMode: 'frontend'});
         }
-        const matched = resolved.testFiles.filter(f => want.has(String(f).replace(/\\/g, '/')));
+        const matched = resolved.testFiles.filter(matchesWanted);
         if (!matched.length) {
-            const excluded = [...fullStackExcluded, ...(resolved.excludedTests ?? [])].find(({ filePath }) => want.has(String(filePath).replace(/\\/g, '/')));
+            const excluded = [...fullStackExcluded, ...(resolved.excludedTests ?? [])].find(({ filePath }) => matchesWanted(filePath));
             if (excluded) throw new ServiceError(`${excluded.filePath} can't run on the real stack: ${excluded.reason}. Generate Full Stack tests instead.`, 422);
-            throw new ServiceError('Selected test file was not found in system specs.', 422);
+            throw new ServiceError(`Selected test file (${wantList[0]}) was not found on disk. If it is an unapplied Draft, apply it before running.`, 422);
         }
         resolved = { ...resolved, testFiles: matched };
     }

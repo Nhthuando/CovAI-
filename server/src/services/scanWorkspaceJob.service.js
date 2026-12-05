@@ -18,6 +18,7 @@ import { ServiceError } from "../utils/serviceError.js";
 import { extractFunctions } from "./cyclomaticFunctionExtractor.service.js";
 import {
   isBusinessLogicSourceFile,
+  isUnitScanSourceFile,
   extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
 import { findLogicSourceFiles } from "./runTestsJob.service.js";
@@ -124,13 +125,16 @@ export const processParseCoverageJob = async (jobId) => {
     }
 
     const configExclusions = extractProjectCoverageExclusions(effectiveRoot);
-    const discoveredLogicFiles = findLogicSourceFiles(effectiveRoot);
+    const discoveredLogicFiles = findLogicSourceFiles(effectiveRoot, {
+      bypassCache: true,
+      includeAllAppDirs: true,
+    });
     const targetFiles = [];
     const seenPaths = new Set();
 
     for (const lf of discoveredLogicFiles) {
       const can = resolveProjectRelativePath(lf.relativePath, effectiveRoot);
-      if (!can || !isBusinessLogicSourceFile(can, configExclusions)) continue;
+      if (!can || !isUnitScanSourceFile(can, configExclusions)) continue;
       if (seenPaths.has(can)) continue;
       seenPaths.add(can);
       targetFiles.push({ relativePath: can, absolutePath: lf.absolutePath });
@@ -138,6 +142,7 @@ export const processParseCoverageJob = async (jobId) => {
 
     await updateJobProgress(jobId, 25);
 
+    const filesWithFunctions = [];
     const functionRecords = [];
     const seenFuncKeys = new Set();
     let lastReportedPct = 25;
@@ -145,6 +150,7 @@ export const processParseCoverageJob = async (jobId) => {
     for (let i = 0; i < targetFiles.length; i++) {
       if (isJobCanceled(jobId, abortController.signal)) return;
       const item = targetFiles[i];
+      let extractedCount = 0;
       try {
         const content = fs.readFileSync(item.absolutePath, "utf8");
         const funcs = extractFunctions(content);
@@ -155,6 +161,7 @@ export const processParseCoverageJob = async (jobId) => {
           const dedupeKey = `${item.relativePath}::${functionName}::${startLine ?? ""}`;
           if (seenFuncKeys.has(dedupeKey)) continue;
           seenFuncKeys.add(dedupeKey);
+          extractedCount += 1;
           functionRecords.push({
             snapshotId: job.snapshotId,
             filePath: item.relativePath,
@@ -166,6 +173,9 @@ export const processParseCoverageJob = async (jobId) => {
         }
       } catch (parseErr) {
         console.warn(`[ParseCoverageJob ${jobId}] AST parse warning for ${item.relativePath}:`, parseErr?.message || parseErr);
+      }
+      if (extractedCount > 0 || isBusinessLogicSourceFile(item.relativePath, configExclusions)) {
+        filesWithFunctions.push(item);
       }
 
       const nextPct = targetFiles.length > 0
@@ -182,9 +192,9 @@ export const processParseCoverageJob = async (jobId) => {
 
     // Persist discovered files and functions without overwriting existing coverage metrics/hits
     await prisma.$transaction(async (tx) => {
-      if (targetFiles.length > 0) {
+      if (filesWithFunctions.length > 0) {
         await tx.coverageFile.createMany({
-          data: targetFiles.map((tf) => ({
+          data: filesWithFunctions.map((tf) => ({
             snapshotId: job.snapshotId,
             filePath: tf.relativePath,
             linesPct: 0,
@@ -212,12 +222,12 @@ export const processParseCoverageJob = async (jobId) => {
     await addJobLog(
       jobId,
       "INFO",
-      `Unit scan completed: discovered ${targetFiles.length} source file(s) and ${functionRecords.length} unit function(s).`,
+      `Unit scan completed: discovered ${filesWithFunctions.length} source file(s) and ${functionRecords.length} unit function(s).`,
     );
     await markJobSuccess(jobId, {
       mode,
       snapshotId: job.snapshotId,
-      fileCount: targetFiles.length,
+      fileCount: filesWithFunctions.length,
       functionCount: functionRecords.length,
     });
   } catch (error) {
