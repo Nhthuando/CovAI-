@@ -5567,16 +5567,21 @@ export const runSystemTestCoverage = async (req, res) => {
       ...(watch !== undefined ? { watch } : {}),
     });
 
+    const jobSummary =
+      job && typeof job === "object"
+        ? { ...job, type: job.type || "SYSTEM_TEST_ANALYSIS" }
+        : { id: job?.id, type: "SYSTEM_TEST_ANALYSIS" };
+
     return res.status(202).json({
       success: true,
       jobId: job.id,
       message: `System test analysis queued (${runner}, mode: ${executionMode}).`,
       data: {
         jobId: job.id,
-        job,
         runner,
         executionMode,
         testFile,
+        job: jobSummary,
       },
     });
   } catch (error) {

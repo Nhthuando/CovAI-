@@ -192,10 +192,11 @@ export const parseCoverageSummary = async (coverageDir, snapshotId, options = {}
         throw new ServiceError("coverageDir and snapshotId are required", 400);
     }
 
+    const db = options?.db || prisma;
     let rootDir = options?.rootDir || options?.snapshot?.rootDir || "";
     if (!rootDir && snapshotId) {
         try {
-            const snap = await prisma?.projectSnapshot?.findUnique?.({
+            const snap = await db?.projectSnapshot?.findUnique?.({
                 where: { id: snapshotId },
                 select: { rootDir: true }
             });

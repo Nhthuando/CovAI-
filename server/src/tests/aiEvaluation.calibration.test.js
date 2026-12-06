@@ -71,6 +71,42 @@ describe('Judge calibration statistics', () => {
         expect(correctedPassRate({ passed: 0, evaluated: 0 }, {}).status).toBe('NO_GRADED_RESULTS');
     });
 
+    test('TC_CAL_06: correctedPassRate enforces thresholds and computes calibration-aware 95% CI', () => {
+        const raw = { passed: 50, evaluated: 100 };
+
+        const insufficient = correctedPassRate(raw, {
+            humanPositives: 9,
+            humanNegatives: 9,
+            sensitivity: 0.9,
+            specificity: 0.9,
+        });
+        expect(insufficient.status).toBe('NOT_ENOUGH_CALIBRATION');
+        expect(insufficient.needed).toEqual({ positives: 1, negatives: 1 });
+
+        const weak = correctedPassRate(raw, {
+            humanPositives: 10,
+            humanNegatives: 10,
+            sensitivity: 0.5,
+            specificity: 0.5,
+        });
+        expect(weak.status).toBe('JUDGE_TOO_WEAK');
+
+        const corrected = correctedPassRate(raw, {
+            humanPositives: 10,
+            humanNegatives: 10,
+            sensitivity: 0.9,
+            specificity: 0.9,
+        });
+        expect(corrected.status).toBe('CORRECTED');
+        expect(corrected.corrected).toBeCloseTo(0.5, 6);
+        // Matches origin/develop calibration-aware Wald variance:
+        // (0.5*0.5)/99 + ((0.5^2*0.9*0.1)/10 + (0.5^2*0.9*0.1)/10) = 0.0070252525...
+        expect(corrected.ci95[0]).toBeCloseTo(0.335722, 5);
+        expect(corrected.ci95[1]).toBeCloseTo(0.664278, 5);
+        expect(Math.abs(corrected.ci95[0] - 0.33565)).toBeLessThanOrEqual(0.0001);
+        expect(Math.abs(corrected.ci95[1] - 0.66435)).toBeLessThanOrEqual(0.0001);
+    });
+
     test('calibrationByCriterion keeps one judge version and counts the rest as excluded', () => {
         const v3 = { requestedModel: 'gemini-3.8-flash', promptVersion: 'judge-v3' };
         const v2 = { requestedModel: 'gemini-3.8-flash', promptVersion: 'judge-v2' };

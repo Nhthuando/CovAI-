@@ -151,7 +151,7 @@ export async function getCapabilities(db, projectId, userId) {
         getProjectEvaluationEnabled(db, projectId),
     ]);
     return {
-        enabled: true,
+        enabled: enabled(),
         projectEnabled,
         actionEnabled: process.env.AI_EVALUATION_ACTION_ENABLED === 'true',
         role: access.role,

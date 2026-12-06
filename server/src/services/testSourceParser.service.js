@@ -123,7 +123,7 @@ export const extractTestRequests = (sourceCode, filePath) => {
                 const verb = prop.name.toLowerCase();
                 if (obj.type === "CallExpression") {
                     const c = obj.callee;
-                    const isDirectRequest = c.name === "request";
+                    const isDirectRequest = c.name === "request" || c.name === "supertest";
                     const isBabelSupertest = (c.type === "SequenceExpression" && c.expressions?.some(e => (e.property?.name === "default" || e.name?.includes("supertest")))) ||
                                              (c.type === "MemberExpression" && c.property?.name === "default" && c.object?.name?.includes("supertest"));
                     if (isDirectRequest || isBabelSupertest) {

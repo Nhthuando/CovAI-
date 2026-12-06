@@ -124,4 +124,54 @@ describe('supertestCoverageJob.service', () => {
         }));
     });
 
+    test('TC_INT_RUN_01 & TC_INT_RUN_09: honors singular targetEndpoint without bogus testNamePattern and forwards tx into coverage parsers', async () => {
+        const healthPath = path.join(rootDir, 'health.supertest.spec.js');
+        fs.writeFileSync(
+            healthPath,
+            "const supertest = require('supertest');\nconst app = require('./app');\ndescribe('Health check', () => {\n  it('returns 200', async () => {\n    const res = await supertest(app).get('/health');\n    expect(res.status).toBe(200);\n  });\n});\n",
+        );
+        mockPrisma.aiTest.findMany.mockResolvedValue([]);
+        getJobById.mockResolvedValue({
+            snapshot: { rootDir, jestConfigPath: null },
+            snapshotId: 'snap1',
+            projectId: 'proj1',
+            userId: 'user1',
+            payloadJson: JSON.stringify({ targetEndpoint: 'GET /health' }),
+        });
+
+        await processSupertestCoverageJob('job123');
+
+        expect(markJobFailed).not.toHaveBeenCalled();
+        expect(runSupertest).toHaveBeenCalledWith(
+            'job123',
+            rootDir,
+            null,
+            [healthPath],
+            { testNamePattern: 'returns 200' },
+        );
+        expect(parseCoverageSummary).toHaveBeenCalledWith(
+            path.join(rootDir, 'coverage'),
+            'snap1',
+            expect.objectContaining({
+                rootDir,
+                db: mockPrisma,
+                skipSummaryUpsert: true,
+                skipFileUpsert: true,
+            }),
+        );
+        expect(parseCoverageFilesForSnapshot).toHaveBeenCalledWith(
+            expect.objectContaining({ db: mockPrisma }),
+        );
+        expect(parseCoverageFunctionsForSnapshot).toHaveBeenCalledWith(
+            expect.objectContaining({ db: mockPrisma }),
+        );
+        expect(markJobSuccess).toHaveBeenCalledWith(
+            'job123',
+            expect.objectContaining({
+                analyzedEndpoints: ['GET /HEALTH'],
+                coverage: expect.objectContaining({ lines: 80 }),
+            }),
+        );
+    });
+
 });

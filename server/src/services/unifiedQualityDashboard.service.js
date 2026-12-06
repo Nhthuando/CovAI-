@@ -230,6 +230,9 @@ export function clearUnifiedDashboardCacheForProject(projectId) {
     if (entry?.data?.context?.projectId === projectId) {
       dashboardPayloadCache.delete(key);
       frameworkCache.delete(key);
+      if (entry?.data?.context?.snapshotId) {
+        frameworkCache.delete(entry.data.context.snapshotId);
+      }
     }
   }
 }
