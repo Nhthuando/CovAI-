@@ -24,26 +24,7 @@ export const prepareAutomaticAssessment = async ({rootDir, input, onProgress = a
         await onProgress(message, progress);
     };
     await checkpoint(8, 'Discovering application packages and test configuration');
-    let effectiveMode = input.executionMode;
-    if (
-        effectiveMode === 'full' &&
-        input.autoDiscover &&
-        Array.isArray(input.selectedFiles) &&
-        input.selectedFiles.length > 0
-    ) {
-        try {
-            const compatResults = input.selectedFiles.map((file) => {
-                const abs = containedPath(rootDir, String(file || '').replace(/\\/g, '/').replace(/^\/+/, ''));
-                return analyzeFullStackCompatibility({ filePath: abs, rootDir });
-            });
-            if (compatResults.length > 0 && compatResults.every((r) => r.compatible === false)) {
-                effectiveMode = 'frontend';
-                await checkpoint(28, 'Selected spec uses API mocks; running measured coverage in Frontend mode');
-            }
-        } catch {
-            // Fall through to standard Full Stack setup & discovery
-        }
-    }
+    const effectiveMode = input.executionMode;
 
     if (effectiveMode === 'full') {
         const model = validateSelectedAiModel(input.model);
@@ -73,12 +54,7 @@ export const prepareAutomaticAssessment = async ({rootDir, input, onProgress = a
     try{resolved=discover();}catch(error){
         if(effectiveMode!=='full' || !['FULL_STACK_TESTS_REQUIRED','SYSTEM_TESTS_NOT_FOUND'].includes(error.code))throw error;
         if(!input.allowGenerate) {
-            if (error.code === 'FULL_STACK_TESTS_REQUIRED' && input.autoDiscover) {
-                await checkpoint(32, 'Existing specs mock API calls; running measured coverage in Frontend mode');
-                resolved = (dependencies.discover || discoverSystemAssessment)({rootDir, runner: input.runner, executionMode: 'frontend'});
-            } else {
-                throw new ServiceError('No compatible tests are applied. Generate a draft, review it and apply the tests before running.',409);
-            }
+            throw new ServiceError('No compatible Full Stack tests are applied. Remove frontend API mocks or generate Full Stack tests before running.',409);
         } else {
             generatedTests=await (dependencies.prepareMissing || prepareMissingSystemTests)({rootDir,jobId,model:input.model,signal,onProgress:(progress,message)=>onProgress(message,progress)});
             resolved=discover();
@@ -97,17 +73,11 @@ export const prepareAutomaticAssessment = async ({rootDir, input, onProgress = a
             if (want.has(norm)) return true;
             return wantList.some((w) => norm.endsWith('/' + w) || w.endsWith('/' + norm));
         };
-        const filtered = resolved.testFiles.filter(matchesWanted);
-        const fullStackExcluded = resolved.excludedTests ?? [];
-        if (!filtered.length && resolved.executionMode === 'full') {
-            await checkpoint(32, 'Selected spec uses frontend mode; switching to Frontend mode');
-            resolved = (dependencies.discover || discoverSystemAssessment)({rootDir, runner: input.runner, executionMode: 'frontend'});
-        }
         const matched = resolved.testFiles.filter(matchesWanted);
         if (!matched.length) {
-            const excluded = [...fullStackExcluded, ...(resolved.excludedTests ?? [])].find(({ filePath }) => matchesWanted(filePath));
-            if (excluded) throw new ServiceError(`${excluded.filePath} can't run on the real stack: ${excluded.reason}. Generate Full Stack tests instead.`, 422);
-            throw new ServiceError(`Selected test file (${wantList[0]}) was not found on disk. If it is an unapplied Draft, apply it before running.`, 422);
+            const excluded = (resolved.excludedTests ?? []).find(({ filePath }) => matchesWanted(filePath));
+            if (excluded) throw new ServiceError(`${excluded.filePath} can't run on the real stack: ${excluded.reason}. Remove API mocks or generate Full Stack tests instead.`, 422);
+            throw new ServiceError(`Selected test file (${wantList[0]}) was not found on disk. If it is unapplied, apply it before running.`, 422);
         }
         resolved = { ...resolved, testFiles: matched };
     }

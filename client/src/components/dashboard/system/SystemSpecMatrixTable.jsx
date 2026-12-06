@@ -1,8 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { Skeleton } from "../../common/Skeleton.jsx";
-import { Badge } from "../../ui/badge.jsx";
-import { Button } from "../../ui/button.jsx";
-import { Card } from "../../ui/card.jsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../ui/dropdown-menu.jsx";
 import { Hint } from "../../ui/tooltip.jsx";
 import {
@@ -34,11 +31,15 @@ import {
   Camera,
   FilePlus2,
   Wrench,
+  Layers,
+  Radar,
+  Terminal,
 } from "lucide-react";
 import {
   getSystemGroupCaseCoverage,
   summarizeSystemFailure,
 } from "./systemCaseCoverage.js";
+import { TEST_UI } from "../shared/testingUiTokens.js";
 
 function systemScenarioAnnotationKey(sc, idx) {
   return String(
@@ -56,7 +57,19 @@ function normalizeStatus(status = "") {
   return "NOT_RUN";
 }
 
-// One short neutral tag per scenario instead of several long badges.
+function resolveSystemOrigin(sc = {}) {
+  const upper = String(sc?.origin || "").toUpperCase();
+  if (
+    upper === "AI" ||
+    upper === "AI_GENERATED" ||
+    upper === "AI_DRAFT" ||
+    /(?:^|\/)covai-[a-f0-9]+\.(?:spec|cy)\./i.test(String(sc?.testFile || sc?.filePath || ""))
+  ) {
+    return "AI";
+  }
+  return "PROJECT_EXISTING";
+}
+
 const CASE_TAGS = { HAPPY: "Happy", EDGE: "Edge", AUTH: "Auth", ERROR: "Error" };
 function caseTag(sc) {
   const key = String(sc.caseKey || "").toUpperCase();
@@ -72,62 +85,57 @@ function caseTag(sc) {
 function formatDuration(ms) {
   const value = Number(ms);
   if (!Number.isFinite(value) || value <= 0) return null;
-  return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`;
+  return value < 1000 ? `${Math.round(value)}ms` : `${(value / 1000).toFixed(1)}s`;
 }
 
-function getGroupStatus(group) {
-  if (group.hasDraftOnly && !(group.scenarios || []).length) return "DRAFT";
+function getGroupStatus(group, caseCov = null) {
   const scenarios = group.scenarios || [];
   if (scenarios.some((sc) => normalizeStatus(sc.status) === "FAIL")) return "FAIL";
   if (scenarios.some((sc) => normalizeStatus(sc.status) === "FLAKY")) return "FLAKY";
   const passedCount = scenarios.filter((sc) => normalizeStatus(sc.status) === "PASS").length;
-  if (scenarios.length > 0 && passedCount === scenarios.length) return "PASS";
-  if (passedCount > 0) return "PARTIAL";
-  if (group.hasDraft) return "DRAFT";
+  if (passedCount > 0) {
+    if (caseCov && caseCov.totalRequired > 0 && caseCov.passedCasesCount < caseCov.totalRequired) {
+      return "PARTIAL";
+    }
+    if (passedCount < scenarios.length) return "PARTIAL";
+    return "PASS";
+  }
   return "UNCOVERED";
 }
 
-const STATUS_BADGE = {
-  PASS: { label: "Covered", variant: "success" },
-  PARTIAL: { label: "Partial", variant: "warning" },
-  FAIL: { label: "Failed", variant: "danger" },
-  FLAKY: { label: "Flaky", variant: "warning" },
-  DRAFT: { label: "Draft", variant: "info" },
-  UNCOVERED: { label: "Uncovered", variant: "secondary" },
-};
-
-const rowLayout = "grid grid-cols-[1rem_minmax(0,1fr)_13rem_7rem_5.5rem_6.5rem] items-center gap-3 px-4";
-
-export default function SystemSpecMatrixTable({
-  snapshotId = null,
-  specGroups = [],
-  e2eDiscovery = null,
-  loading = false,
-  syncingCatalog = false,
-  runningTarget = null,
-  fixingTarget = null,
-  deletingTarget = null,
-  canRunTests = true,
-  canEditTests = true,
-  canUseAi = true,
-  onSyncCatalog,
-  onGenerateSelected,
-  onGenerateForTarget,
-  onRunSelectedFiles,
-  onRunSelectedScenarios,
-  onRunSpecFile,
-  onRunScenario,
-  onOpenAddTest,
-  onOpenEditScenario,
-  onDeleteScenario,
-  onAIFixScenario,
-  onInspectScenario,
-  onOpenSpecFile,
-  pendingOpsCount = 0,
-  isApplyingPending = false,
-  onApplyPendingChanges = null,
-  onDiscardPendingChanges = null,
-}) {
+const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
+  {
+    snapshotId = null,
+    specGroups = [],
+    e2eDiscovery = null,
+    loading = false,
+    syncingCatalog = false,
+    runningTarget = null,
+    fixingTarget = null,
+    deletingTarget = null,
+    canRunTests = true,
+    canEditTests = true,
+    canUseAi = true,
+    onSyncCatalog,
+    onGenerateSelected,
+    onGenerateForTarget,
+    onRunSelectedFiles,
+    onRunSelectedScenarios,
+    onRunSpecFile,
+    onRunScenario,
+    onOpenAddTest,
+    onOpenEditScenario,
+    onDeleteScenario,
+    onAIFixScenario,
+    onInspectScenario,
+    onOpenSpecFile,
+    pendingOpsCount = 0,
+    isApplyingPending = false,
+    onApplyPendingChanges = null,
+    onDiscardPendingChanges = null,
+  },
+  ref,
+) {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [expandedKeys, setExpandedKeys] = useState(() => new Set());
@@ -155,6 +163,7 @@ export default function SystemSpecMatrixTable({
           caseCov.scenarioAnnotations?.[systemScenarioAnnotationKey(sc, idx)] || {};
         return {
           ...sc,
+          origin: resolveSystemOrigin(sc),
           caseLabel: ann.caseLabel || ann.caseKey || "Flow",
           badgeType: ann.badgeType || "OPTIONAL",
           badgeLabel: ann.badgeLabel || ann.caseLabel || "Flow",
@@ -162,7 +171,7 @@ export default function SystemSpecMatrixTable({
           isDuplicateCase: ann.badgeType === "DUPLICATE",
         };
       });
-      const groupStatus = getGroupStatus(group);
+      const groupStatus = getGroupStatus(group, caseCov);
       return {
         ...group,
         annotatedScenarios,
@@ -172,27 +181,49 @@ export default function SystemSpecMatrixTable({
     });
   }, [specGroups]);
 
+  const scenarioSelectionKey = (sc, group) =>
+    `${sc.testFile || group.filePath}::${sc.title || sc.id}`;
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      selectAllGroups: () => {
+        const parents = new Set();
+        const children = new Set();
+        for (const group of enrichedGroups) {
+          if (!group?.filePath) continue;
+          parents.add(group.filePath);
+          for (const sc of group.annotatedScenarios || []) {
+            children.add(scenarioSelectionKey(sc, group));
+          }
+        }
+        setSelectedFiles(parents);
+        setSelectedScenarioKeys(children);
+        saveMatrixSelection("system", snapshotId, parents, children);
+      },
+    }),
+    [enrichedGroups, snapshotId],
+  );
+
   const filteredGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return enrichedGroups.filter((group) => {
-      if (statusFilter !== "ALL") {
-        if (statusFilter === "UNCOVERED" && !["UNCOVERED", "DRAFT"].includes(group.groupStatus)) {
-          return false;
-        }
-        if (statusFilter !== "UNCOVERED" && group.groupStatus !== statusFilter) {
-          return false;
-        }
+      if (statusFilter !== "ALL" && group.groupStatus !== statusFilter) {
+        return false;
       }
       if (!q) return true;
       if (
         String(group.filePath || "").toLowerCase().includes(q) ||
-        String(group.featureName || "").toLowerCase().includes(q)
+        String(group.screenName || group.displayName || "").toLowerCase().includes(q) ||
+        String(group.featureName || "").toLowerCase().includes(q) ||
+        String(group.targetRoute || "").toLowerCase().includes(q)
       ) {
         return true;
       }
       return (group.annotatedScenarios || []).some(
         (sc) =>
           String(sc.title || "").toLowerCase().includes(q) ||
+          String(sc.testFile || "").toLowerCase().includes(q) ||
           String(sc.caseLabel || "").toLowerCase().includes(q),
       );
     });
@@ -218,9 +249,6 @@ export default function SystemSpecMatrixTable({
     });
   };
 
-  const scenarioSelectionKey = (sc, group) =>
-    `${sc.testFile || group.filePath}::${sc.title || sc.id}`;
-
   const toggleSelectFile = (filePath) => {
     const targetGroup = enrichedGroups.find((g) => g.filePath === filePath);
     const next = toggleParentSelection({
@@ -236,7 +264,8 @@ export default function SystemSpecMatrixTable({
   };
 
   const selectableGroups = filteredGroups.filter((group) => group.filePath);
-  const allVisibleSelected = selectableGroups.length > 0 &&
+  const allVisibleSelected =
+    selectableGroups.length > 0 &&
     selectableGroups.every((group) => selectedFiles.has(group.filePath));
 
   const toggleSelectAllFiles = () => {
@@ -299,537 +328,772 @@ export default function SystemSpecMatrixTable({
 
   const hasSelection = selectedGroupObjects.length > 0 || selectedScenarioObjects.length > 0;
   const stagedActions = pendingOpsCount > 0 && onApplyPendingChanges && (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button
-        size="sm"
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
         onClick={onApplyPendingChanges}
-        loading={isApplyingPending}
+        disabled={isApplyingPending}
         title="Write temporary UI edits, additions, and deletions to spec files"
+        className={TEST_UI.btnPrimary}
       >
-        {!isApplyingPending && <Check />}
-        {isApplyingPending ? "Applying…" : `Apply changes (${pendingOpsCount})`}
-      </Button>
+        {!isApplyingPending && <Check size={12} />}
+        <span>{isApplyingPending ? "Applying..." : `Apply changes (${pendingOpsCount})`}</span>
+      </button>
       {onDiscardPendingChanges && !isApplyingPending && (
-        <Button size="sm" variant="outline" onClick={onDiscardPendingChanges}>Discard</Button>
+        <button type="button" onClick={onDiscardPendingChanges} className={TEST_UI.btnSecondary}>
+          Discard
+        </button>
       )}
     </div>
   );
-  const expandLabel = allExpanded ? "Collapse all" : "Expand all";
 
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 basis-[28rem] flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1 basis-40">
-            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Search specs, features, or scenarios"
-              placeholder="Search specs, features, or scenarios…"
-              className="h-8 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] pr-2 pl-8 text-sm text-[var(--color-text)] outline-none placeholder:text-[var(--color-text-muted)] focus-visible:border-[var(--color-primary)]"
-            />
+  // Zero-scan empty state matching Unit & Integration matrices
+  if (!loading && specGroups.length === 0 && !e2eDiscovery?.counts) {
+    return (
+      <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)] flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-[var(--color-primary)]" />
+            <h3 className="text-xs font-semibold text-[var(--color-text)] m-0">
+              Screens & Tests Matrix
+            </h3>
           </div>
-
-          <div className="flex flex-wrap items-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5 text-xs" role="group" aria-label="Filter specs by status">
-            {[
-              { id: "ALL", label: "All" },
-              { id: "PASS", label: "Pass" },
-              { id: "FAIL", label: "Fail" },
-              { id: "FLAKY", label: "Flaky" },
-              { id: "UNCOVERED", label: "Uncovered" },
-            ].map((pill) => (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => setStatusFilter(pill.id)}
-                aria-pressed={statusFilter === pill.id}
-                className="cursor-pointer rounded px-2 py-1 text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text)] aria-pressed:bg-[var(--color-surface-secondary)] aria-pressed:font-semibold aria-pressed:text-[var(--color-text)]"
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
+          <span className="px-2 py-0.5 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[11px] font-mono text-[var(--color-text-muted)]">
+            Awaiting scan
+          </span>
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {!hasSelection && stagedActions}
+        <div className="py-12 px-6 max-w-2xl mx-auto">
+          <div className="text-center mb-7">
+            <h4 className="text-sm font-semibold text-[var(--color-text)] tracking-tight mb-1.5">
+              Scan E2E screens and specs before running coverage
+            </h4>
+            <p className="text-xs text-[var(--color-text-secondary)] max-w-md mx-auto leading-relaxed">
+              Scan your frontend routes, components, and Playwright/Cypress spec files to map user and AI scenarios into one Full Stack matrix.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+            <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-text)] mb-1">
+                <Radar className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+                <span>1. Scan E2E screens</span>
+              </div>
+              <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
+                Discovers screens, UI components, API endpoints, and existing user or AI spec files without executing tests.
+              </p>
+            </div>
+            <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-text)] mb-1">
+                <Terminal className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                <span>2. Run Full Stack or Watch</span>
+              </div>
+              <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
+                Execute all user &amp; AI Full Stack scenarios fast for coverage, or toggle Watch Mode to stream live browser actions.
+              </p>
+            </div>
+          </div>
+
           {onSyncCatalog && (
-            <Hint text="Scan screens, components & specs">
-              <span className="inline-flex">
-                <Button size="sm" variant="outline" onClick={onSyncCatalog} disabled={syncingCatalog} aria-label="Scan E2E screens">
-                  {syncingCatalog ? <RefreshCw className="animate-spin" /> : <ScanSearch />}
-                  <span>{syncingCatalog ? "Scanning..." : "Scan E2E"}</span>
-                </Button>
-              </span>
-            </Hint>
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={onSyncCatalog}
+                disabled={syncingCatalog}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-semibold bg-[var(--color-primary)]/90 hover:bg-[var(--color-primary)] text-[var(--color-primary-foreground)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+              >
+                {syncingCatalog ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Scanning E2E Screens...</span>
+                  </>
+                ) : (
+                  <>
+                    <ScanSearch className="w-3.5 h-3.5" />
+                    <span>Scan E2E</span>
+                  </>
+                )}
+              </button>
+            </div>
           )}
-          {canEditTests && onOpenAddTest && (
-            <Hint text="New scenario">
-              <Button size="icon-sm" variant="outline" onClick={() => onOpenAddTest(null)} aria-label="New scenario">
-                <Plus />
-              </Button>
-            </Hint>
-          )}
-          <Hint text={expandLabel}>
-            <Button size="icon-sm" variant="outline" onClick={toggleExpandAll} aria-label={expandLabel}>
-              <ChevronsUpDown />
-            </Button>
-          </Hint>
         </div>
       </div>
+    );
+  }
 
-      {hasSelection && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm">
-          <span className="text-[var(--color-text-secondary)]">
-            {selectedGroupObjects.length > 0
-              ? `${selectedGroupObjects.length} ${selectedGroupObjects.length === 1 ? "item" : "items"} selected`
-              : `${selectedScenarioObjects.length} ${selectedScenarioObjects.length === 1 ? "scenario" : "scenarios"} selected`}
-          </span>
+  return (
+    <div className="space-y-3">
+      {/* ── Filter & Batch Toolbar (mirrors Unit & Integration) ── */}
+      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search
+                size={13}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search screens, specs, or scenarios"
+                placeholder="Filter by screen, route, spec file, or scenario..."
+                className="w-full pl-8 pr-3 py-1.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-primary)]"
+              />
+            </div>
+
+            <div
+              className="inline-flex items-center rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] p-0.5 text-[11px]"
+              role="group"
+              aria-label="Filter specs by status"
+            >
+              {[
+                { id: "ALL", label: "All" },
+                { id: "PASS", label: "Pass" },
+                { id: "PARTIAL", label: "Partial" },
+                { id: "FAIL", label: "Fail" },
+                { id: "UNCOVERED", label: "Uncovered" },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setStatusFilter(pill.id)}
+                  aria-pressed={statusFilter === pill.id}
+                  className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                    statusFilter === pill.id
+                      ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-xs"
+                      : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {canUseAi && selectedGroupObjects.length > 0 && onGenerateSelected && (
-              <Button size="sm" variant="outline" onClick={() => onGenerateSelected(selectedGroupObjects)}>
-                <FilePlus2 />
-                Generate selected ({selectedGroupObjects.length})
-              </Button>
+            {!hasSelection && stagedActions}
+            {onSyncCatalog && (
+              <button
+                type="button"
+                onClick={onSyncCatalog}
+                disabled={syncingCatalog}
+                title="Scan screens, components & E2E specs"
+                className={TEST_UI.btnSecondary}
+              >
+                {syncingCatalog ? (
+                  <RefreshCw size={12} className="animate-spin text-[var(--color-primary)]" />
+                ) : (
+                  <ScanSearch size={12} />
+                )}
+                <span>{syncingCatalog ? "Scanning..." : "Scan E2E"}</span>
+              </button>
             )}
-            {stagedActions}
-            {canRunTests && selectedRunnableGroups.length > 0 && onRunSelectedFiles && (
-              <Button size="sm" onClick={() => onRunSelectedFiles(selectedRunnableGroups)}>
-                <Play />
-                Run selected ({selectedRunnableGroups.length})
-              </Button>
+            {canEditTests && onOpenAddTest && (
+              <button
+                type="button"
+                onClick={() => onOpenAddTest(null)}
+                title="Add new system test scenario"
+                className={TEST_UI.btnSecondary}
+              >
+                <Plus size={12} />
+                <span>Add</span>
+              </button>
             )}
-            {canRunTests && selectedRunnableGroups.length === 0 && selectedScenarioObjects.length > 0 && onRunSelectedScenarios && (
-              <Button size="sm" onClick={() => onRunSelectedScenarios(selectedScenarioObjects)}>
-                <Play />
-                Run selected ({selectedScenarioObjects.length})
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setSelectedFiles(new Set());
-                setSelectedScenarioKeys(new Set());
-              }}
+            <button
+              type="button"
+              onClick={toggleExpandAll}
+              title={allExpanded ? "Collapse all screens" : "Expand all screens"}
+              className={TEST_UI.btnSecondary}
             >
-              Clear
-            </Button>
+              <ChevronsUpDown size={12} />
+              <span className="hidden sm:inline">{allExpanded ? "Collapse" : "Expand"}</span>
+            </button>
           </div>
         </div>
-      )}
 
-      <Card className="gap-0 overflow-x-auto py-0" aria-busy={loading}>
-        <div className={`${rowLayout} min-w-[700px] border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 py-2 text-xs font-medium text-[var(--color-text-muted)]`}>
-          <input
-            type="checkbox"
-            checked={allVisibleSelected}
-            disabled={selectableGroups.length === 0}
-            onChange={toggleSelectAllFiles}
-            className="size-4 cursor-pointer rounded accent-[var(--color-primary)]"
-            aria-label="Select all visible screens"
-          />
-          <span>Screen</span>
-          <span>Components &amp; Source</span>
-          <span>Status</span>
-          <span className="text-right">Scenarios</span>
-          <span className="text-right">Actions</span>
-        </div>
+        {hasSelection && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-border)] text-xs">
+            <span className="text-[var(--color-text-secondary)] font-mono tabular-nums">
+              {selectedGroupObjects.length > 0
+                ? `${selectedGroupObjects.length} ${selectedGroupObjects.length === 1 ? "screen" : "screens"} selected`
+                : `${selectedScenarioObjects.length} ${selectedScenarioObjects.length === 1 ? "scenario" : "scenarios"} selected`}
+            </span>
 
-        {loading && specGroups.length === 0 ? (
-          <div className="min-w-[700px] divide-y divide-[var(--color-border)]" aria-hidden="true">
-            {Array.from({ length: 4 }, (_, index) => (
-              <div key={index} className={`${rowLayout} min-h-12`}>
-                <Skeleton className="size-4" />
-                <Skeleton className="h-4 w-3/4 max-w-56" />
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-5 w-16" />
-                <Skeleton className="ml-auto h-4 w-10" />
-                <Skeleton className="ml-auto h-6 w-20" />
-              </div>
-            ))}
-          </div>
-        ) : filteredGroups.length === 0 ? (
-          !loading && (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-8 text-sm text-[var(--color-text-muted)]">
-              <span>
-                {specGroups.length === 0
-                  ? e2eDiscovery?.counts
-                    ? "No screens or specs found in this snapshot."
-                    : "Click Scan E2E to discover screens and existing E2E specs."
-                  : "No screens match your search or filter."}
-              </span>
-              {specGroups.length === 0 && onSyncCatalog && (
-                <Button size="sm" variant="outline" onClick={onSyncCatalog} disabled={syncingCatalog}>
-                  {syncingCatalog ? <RefreshCw className="animate-spin" /> : <ScanSearch />}
-                  <span>{syncingCatalog ? "Scanning..." : "Scan E2E"}</span>
-                </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {canUseAi && selectedGroupObjects.length > 0 && onGenerateSelected && (
+                <button
+                  type="button"
+                  onClick={() => onGenerateSelected(selectedGroupObjects)}
+                  className={TEST_UI.btnSecondary}
+                >
+                  <FilePlus2 size={12} />
+                  <span>Generate selected ({selectedGroupObjects.length})</span>
+                </button>
               )}
+              {stagedActions}
+              {canRunTests && selectedRunnableGroups.length > 0 && onRunSelectedFiles && (
+                <button
+                  type="button"
+                  onClick={() => onRunSelectedFiles(selectedRunnableGroups)}
+                  className={TEST_UI.btnPrimary}
+                >
+                  <Play size={12} fill="currentColor" />
+                  <span>Run selected ({selectedRunnableGroups.length})</span>
+                </button>
+              )}
+              {canRunTests && selectedRunnableGroups.length === 0 && selectedScenarioObjects.length > 0 && onRunSelectedScenarios && (
+                <button
+                  type="button"
+                  onClick={() => onRunSelectedScenarios(selectedScenarioObjects)}
+                  className={TEST_UI.btnPrimary}
+                >
+                  <Play size={12} fill="currentColor" />
+                  <span>Run selected ({selectedScenarioObjects.length})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedFiles(new Set());
+                  setSelectedScenarioKeys(new Set());
+                }}
+                className={TEST_UI.btnGhost}
+              >
+                Clear
+              </button>
             </div>
-          )
-        ) : (
-          <div className="min-w-[700px] divide-y divide-[var(--color-border)]">
-            {filteredGroups.map((group) => {
-              const isExpanded = expandedKeys.has(group.key);
-              const isFileSelected = Boolean(group.filePath && selectedFiles.has(group.filePath));
-              const badge = STATUS_BADGE[group.groupStatus] || STATUS_BADGE.UNCOVERED;
-              const isRunningGroup = runningTarget === group.filePath;
-              const featureName = group.featureName?.trim();
-              const canAddScenario = canEditTests && onOpenAddTest;
-              const compList = Array.isArray(group.components) ? group.components : [];
-              const apiList = Array.isArray(group.apis) ? group.apis : [];
-              const modelList = Array.isArray(group.models) ? group.models : [];
-              const subtitleParts = [];
-              if (compList.length > 0) {
-                subtitleParts.push(
-                  `${compList.length} component${compList.length > 1 ? "s" : ""} (${compList.slice(0, 2).map((c) => c.name).join(", ")}${compList.length > 2 ? ", …" : ""})`,
-                );
-              }
-              if (apiList.length > 0) {
-                subtitleParts.push(
-                  apiList.slice(0, 2).map((a) => `${a.method} ${a.path}`).join(", ") + (apiList.length > 2 ? ", …" : ""),
-                );
-              }
-              if (modelList.length > 0) {
-                subtitleParts.push(`models: ${modelList.slice(0, 3).join(", ")}`);
-              }
-              const subtitle = subtitleParts.join(" · ") || (featureName && featureName !== "E2E Spec Flow" ? featureName : "");
-              const scenarioCount = group.annotatedScenarios.length;
-              const hasRunnable = scenarioCount > 0;
-              const sourceToOpen = group.screenFile || (!group.isScreenRow ? group.filePath : null);
+          </div>
+        )}
+      </div>
 
-              return (
-                <div key={group.key} className="bg-[var(--color-surface)]">
-                  <div
-                    onClick={() => toggleExpand(group.key)}
-                    className={`${rowLayout} min-h-14 cursor-pointer py-2 transition-colors hover:bg-[var(--color-surface-secondary)]/40`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isFileSelected}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={() => group.filePath && toggleSelectFile(group.filePath)}
-                      className="size-4 cursor-pointer rounded accent-[var(--color-primary)]"
-                      aria-label={`Select ${group.displayName || group.filePath}`}
-                    />
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="shrink-0 text-[var(--color-text-muted)]" aria-hidden="true">
-                        {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className="inline-flex shrink-0 items-center rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--color-text-secondary)]">
-                            {group.isScreenRow ? "SCREEN" : "SPEC"}
-                          </span>
-                          <span className="truncate font-mono text-[13px] font-medium text-[var(--color-text)]" title={group.screenFile || group.filePath}>
-                            {group.screenName || group.displayName || group.filePath}
-                          </span>
-                          {group.isScreenRow && group.targetRoute && (
-                            <span className="truncate font-mono text-xs text-[var(--color-text-muted)]">
-                              {group.targetRoute}
+      {/* ── Screens & Scenarios Data Table ── */}
+      <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[760px]" aria-busy={loading}>
+            <thead>
+              <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                <th className="py-2.5 pl-4 pr-2 w-8">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    disabled={selectableGroups.length === 0}
+                    onChange={toggleSelectAllFiles}
+                    className="size-3.5 cursor-pointer rounded accent-[var(--color-text)]"
+                    aria-label="Select all visible screens"
+                  />
+                </th>
+                <th className="py-2.5 px-3">Screen / Route</th>
+                <th className="py-2.5 px-3 w-56">Components &amp; Source</th>
+                <th className="py-2.5 px-3 w-32">Status</th>
+                <th className="py-2.5 px-3 w-24 text-right">Scenarios</th>
+                <th className="py-2.5 pl-3 pr-4 w-36 text-right">Actions</th>
+              </tr>
+            </thead>
+
+            <tbody className="divide-y divide-[var(--color-border)] text-xs">
+              {loading && specGroups.length === 0 ? (
+                Array.from({ length: 4 }, (_, idx) => (
+                  <tr key={idx}>
+                    <td className="py-3 pl-4 pr-2"><Skeleton className="size-4" /></td>
+                    <td className="py-3 px-3"><Skeleton className="h-4 w-52" /></td>
+                    <td className="py-3 px-3"><Skeleton className="h-4 w-36" /></td>
+                    <td className="py-3 px-3"><Skeleton className="h-4 w-20" /></td>
+                    <td className="py-3 px-3 text-right"><Skeleton className="ml-auto h-4 w-12" /></td>
+                    <td className="py-3 pl-3 pr-4 text-right"><Skeleton className="ml-auto h-6 w-20" /></td>
+                  </tr>
+                ))
+              ) : filteredGroups.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-xs text-[var(--color-text-muted)]">
+                    {specGroups.length === 0
+                      ? "No screens or specs found in this snapshot."
+                      : "No screens match your search or status filter."}
+                  </td>
+                </tr>
+              ) : (
+                filteredGroups.map((group) => {
+                  const isExpanded = expandedKeys.has(group.key);
+                  const isFileSelected = Boolean(group.filePath && selectedFiles.has(group.filePath));
+                  const isRunningGroup = runningTarget === group.filePath;
+                  const featureName = group.featureName?.trim();
+                  const canAddScenario = canEditTests && onOpenAddTest;
+                  const compList = Array.isArray(group.components) ? group.components : [];
+                  const apiList = Array.isArray(group.apis) ? group.apis : [];
+                  const modelList = Array.isArray(group.models) ? group.models : [];
+                  const subtitleParts = [];
+                  if (compList.length > 0) {
+                    subtitleParts.push(
+                      `${compList.length} component${compList.length > 1 ? "s" : ""} (${compList.slice(0, 2).map((c) => c.name).join(", ")}${compList.length > 2 ? ", …" : ""})`,
+                    );
+                  }
+                  if (apiList.length > 0) {
+                    subtitleParts.push(
+                      apiList.slice(0, 2).map((a) => `${a.method} ${a.path}`).join(", ") + (apiList.length > 2 ? ", …" : ""),
+                    );
+                  }
+                  if (modelList.length > 0) {
+                    subtitleParts.push(`models: ${modelList.slice(0, 3).join(", ")}`);
+                  }
+                  const subtitle =
+                    subtitleParts.join(" · ") ||
+                    (featureName && featureName !== "E2E Spec Flow" ? featureName : "");
+                  const scenarioCount = group.annotatedScenarios.length;
+                  const hasRunnable = scenarioCount > 0;
+                  const sourceToOpen = group.screenFile || (!group.isScreenRow ? group.filePath : null);
+                  const passedCount = group.caseCov?.passedCount || 0;
+                  const failedCount = group.caseCov?.failedCount || 0;
+                  const notRunCount = group.caseCov?.notRunCount || 0;
+
+                  return (
+                    <React.Fragment key={group.key}>
+                      <tr
+                        onClick={() => toggleExpand(group.key)}
+                        className="group cursor-pointer transition-colors hover:bg-[var(--color-surface-secondary)]/45"
+                      >
+                        <td className="py-3 pl-4 pr-2 align-top" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={isFileSelected}
+                            onChange={() => group.filePath && toggleSelectFile(group.filePath)}
+                            className="mt-0.5 size-3.5 cursor-pointer rounded accent-[var(--color-text)]"
+                            aria-label={`Select ${group.displayName || group.filePath}`}
+                          />
+                        </td>
+
+                        <td className="py-3 px-3 align-top">
+                          <div className="flex items-start gap-2 min-w-0">
+                            <span className="mt-0.5 shrink-0 text-[var(--color-text-muted)]" aria-hidden="true">
+                              {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                             </span>
-                          )}
-                        </div>
-                        {subtitle && (
-                          <div className="mt-0.5 truncate text-[11px] text-[var(--color-text-muted)]" title={subtitle}>
-                            {subtitle}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="inline-flex shrink-0 items-center rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--color-text-secondary)]">
+                                  {group.isScreenRow ? "SCREEN" : "SPEC"}
+                                </span>
+                                <span className="truncate font-mono text-xs font-medium text-[var(--color-text)]" title={group.screenFile || group.filePath}>
+                                  {group.screenName || group.displayName || group.filePath}
+                                </span>
+                                {group.isScreenRow && group.targetRoute && (
+                                  <span className="truncate font-mono text-[11px] text-[var(--color-text-muted)]">
+                                    {group.targetRoute}
+                                  </span>
+                                )}
+                              </div>
+                              {subtitle && (
+                                <div className="mt-1 truncate text-[11px] text-[var(--color-text-muted)] max-w-xl" title={subtitle}>
+                                  {subtitle}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        )}
-                      </div>
-                    </div>
+                        </td>
 
-                    {/* Components & Source File column (like Handler in Integration Test) */}
-                    <div className="min-w-0">
-                      <div className="truncate font-mono text-[11px] text-[var(--color-text-secondary)]">
-                        {compList.length > 0
-                          ? compList.map((c) => c.name).join(", ")
-                          : modelList.length > 0
-                            ? modelList.join(", ")
-                            : "—"}
-                      </div>
-                      {sourceToOpen && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            if (onOpenSpecFile) {
-                              e.stopPropagation();
-                              onOpenSpecFile(sourceToOpen);
-                            }
-                          }}
-                          className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate font-mono text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-primary)] hover:underline cursor-pointer"
-                          title={sourceToOpen}
-                        >
-                          <Code2 size={10} className="shrink-0 opacity-70" />
-                          <span className="truncate">{sourceToOpen}</span>
-                        </button>
-                      )}
-                    </div>
+                        <td className="py-3 px-3 align-top">
+                          <div className="truncate font-mono text-[11px] text-[var(--color-text-secondary)] max-w-[13rem]">
+                            {compList.length > 0
+                              ? compList.map((c) => c.name).join(", ")
+                              : modelList.length > 0
+                                ? modelList.join(", ")
+                                : "—"}
+                          </div>
+                          {sourceToOpen && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                if (onOpenSpecFile) {
+                                  e.stopPropagation();
+                                  onOpenSpecFile(sourceToOpen);
+                                }
+                              }}
+                              className="mt-0.5 inline-flex max-w-[13rem] items-center gap-1 truncate font-mono text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-primary)] hover:underline cursor-pointer"
+                              title={sourceToOpen}
+                            >
+                              <Code2 size={10} className="shrink-0 opacity-70" />
+                              <span className="truncate">{sourceToOpen}</span>
+                            </button>
+                          )}
+                        </td>
 
-                    {/* Clean Status dot matching Integration Test */}
-                    <div>
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-secondary)]">
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            group.groupStatus === "PASS"
-                              ? "bg-emerald-500/80"
-                              : group.groupStatus === "PARTIAL" || group.groupStatus === "FLAKY"
-                                ? "bg-amber-500/80"
-                                : group.groupStatus === "FAIL"
-                                  ? "bg-rose-400/85"
-                                  : group.groupStatus === "DRAFT"
-                                    ? "bg-sky-400/80"
-                                    : "bg-[var(--color-border-strong)]"
-                          }`}
-                        />
-                        <span>{badge.label}</span>
-                      </span>
-                    </div>
-
-                    {/* Scenarios Count */}
-                    <div className="text-right font-mono text-[11px] tabular-nums text-[var(--color-text-secondary)]">
-                      {scenarioCount === 0 ? (
-                        <span className="text-[var(--color-text-muted)]">—</span>
-                      ) : (
-                        <span>
-                          {scenarioCount} {scenarioCount === 1 ? "test" : "tests"}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Quiet Row Actions (NO Flow button!) */}
-                    <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                      {canAddScenario && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 gap-1 px-2 text-[11px] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-                          onClick={() => onOpenAddTest(group)}
-                          title="Add test scenario to this screen"
-                        >
-                          <Plus size={12} />
-                          <span>Add</span>
-                        </Button>
-                      )}
-                      {hasRunnable && canRunTests && onRunSpecFile ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 gap-1 px-2 text-[11px] [&_svg]:size-3"
-                          onClick={() => onRunSpecFile(group)}
-                          disabled={isRunningGroup}
-                          title={group.hasDraftOnly ? "Apply draft and run this screen's tests" : "Run this screen's tests in Live Run"}
-                        >
-                          {isRunningGroup ? <Loader2 className="animate-spin" /> : <Play />}
-                          Run
-                        </Button>
-                      ) : group.isScreenRow && canUseAi && onGenerateForTarget ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 gap-1 px-2 text-[11px] [&_svg]:size-3"
-                          onClick={() => onGenerateForTarget(group)}
-                          title="Generate Full Stack E2E tests for this screen"
-                        >
-                          <FilePlus2 />
-                          Generate
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {/* Expanded Screen/Spec Body: real scenarios only */}
-                  {isExpanded && (
-                    <div className="border-t border-[var(--color-border)] bg-[var(--color-bg)]/40 px-4 py-3">
-                      {group.annotatedScenarios.length === 0 ? (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-[var(--color-border)] px-4 py-4 text-xs text-[var(--color-text-muted)]">
-                          <span>No test scenarios for this screen yet.</span>
-                          <div className="flex items-center gap-2">
-                            {group.isScreenRow && canUseAi && onGenerateForTarget && (
-                              <button
-                                type="button"
-                                onClick={() => onGenerateForTarget(group)}
-                                className="cursor-pointer text-[var(--color-primary)] hover:underline"
-                              >
-                                Generate tests
-                              </button>
+                        <td className="py-3 px-3 align-top">
+                          <div className="pt-0.5">
+                            {group.groupStatus === "PASS" ? (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-secondary)]">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/75" />
+                                Covered
+                              </span>
+                            ) : group.groupStatus === "PARTIAL" ? (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-muted)] font-mono tabular-nums">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500/70" />
+                                Partial ({group.caseCov?.passedCasesCount || 0}/{group.caseCov?.totalRequired || 0})
+                              </span>
+                            ) : group.groupStatus === "FAIL" ? (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-300/90">
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-400/80" />
+                                Failed
+                              </span>
+                            ) : group.groupStatus === "FLAKY" ? (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300/90">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-400/80" />
+                                Flaky
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--color-text-muted)]">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-border-strong)]" />
+                                Uncovered
+                              </span>
                             )}
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-[11px] align-top">
+                          <div className="pt-0.5">
+                            {scenarioCount === 0 ? (
+                              <span className="text-[var(--color-text-muted)]">—</span>
+                            ) : (
+                              <span className="text-[var(--color-text-secondary)]">
+                                {scenarioCount} {scenarioCount === 1 ? "test" : "tests"}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-3 pl-3 pr-4 text-right align-top" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center justify-end gap-1 opacity-85 group-hover:opacity-100 transition-opacity">
                             {canAddScenario && (
                               <button
                                 type="button"
-                                onClick={() => onOpenAddTest?.(group)}
-                                className="cursor-pointer text-[var(--color-primary)] hover:underline"
+                                onClick={() => onOpenAddTest(group)}
+                                title="Add test scenario to this screen"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
                               >
-                                + Add scenario
+                                <Plus size={12} />
+                                <span>Add</span>
                               </button>
                             )}
-                          </div>
-                        </div>
-                      ) : (
-                        <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-surface)]">
-                          {group.annotatedScenarios.map((sc, idx) => {
-                            const st = normalizeStatus(sc.status);
-                            const selKey = scenarioSelectionKey(sc, group);
-                            const isChecked = Boolean(isFileSelected) || selectedScenarioKeys.has(selKey);
-                            const isFixingThis = fixingTarget === selKey || fixingTarget === sc.id;
-                            const isDeletingThis = deletingTarget === selKey || deletingTarget === sc.id;
-                            const failed = st === "FAIL" || st === "FLAKY";
-                            const cleanFailSummary = failed
-                              ? sc.failureSummary || summarizeSystemFailure(sc.failureMessages || "")
-                              : "";
-                            const rawTechnicalLog = Array.isArray(sc.failureMessages)
-                              ? sc.failureMessages.join("\n\n")
-                              : String(sc.failureMessages || "");
-                            const hasEvidence =
-                              sc.evidence?.hasScreenshot || sc.evidence?.hasDomSnapshot || Boolean(sc.failureBreakpoint);
-                            const tag = caseTag(sc);
-                            const duration = formatDuration(sc.durationMs);
-                            const title = sc.title || sc.testName;
-                            const hasMenu =
-                              (canEditTests && (onOpenEditScenario || onDeleteScenario)) ||
-                              onOpenSpecFile ||
-                              (hasEvidence && onInspectScenario);
-
-                            return (
-                              <li
-                                key={`${selKey}-${idx}`}
-                                className={`group/row px-3 py-2 transition-colors duration-150 hover:bg-[var(--color-surface-secondary)]/60 ${
-                                  st === "FAIL" ? "bg-rose-500/[0.04]" : ""
-                                }`}
+                            {hasRunnable && canRunTests && onRunSpecFile ? (
+                              <button
+                                type="button"
+                                onClick={() => onRunSpecFile(group)}
+                                disabled={isRunningGroup}
+                                title="Run this screen's Full Stack tests"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[11px] font-medium text-[var(--color-text)] transition-colors cursor-pointer disabled:opacity-50"
                               >
-                                <div className="flex items-center gap-3">
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    disabled={Boolean(sc.isBlueprintOnly)}
-                                    onChange={() => toggleSelectScenario(sc, group)}
-                                    className="shrink-0 cursor-pointer rounded border-[var(--color-border)] bg-[var(--color-bg)]"
-                                    aria-label={`Select scenario ${title}`}
-                                  />
-                                  <span className="shrink-0" aria-label={st === "NOT_RUN" ? "Not run" : st.toLowerCase()}>
-                                    {st === "PASS" ? (
-                                      <CheckCircle2 size={16} className="text-emerald-500" />
-                                    ) : st === "FAIL" ? (
-                                      <XCircle size={16} className="text-rose-500" />
-                                    ) : st === "FLAKY" ? (
-                                      <AlertTriangle size={16} className="text-amber-500" />
-                                    ) : (
-                                      <Clock size={16} className="text-[var(--color-text-muted)]" />
+                                {isRunningGroup ? <Loader2 size={11} className="animate-spin" /> : <Play size={11} />}
+                                <span>Run</span>
+                              </button>
+                            ) : group.isScreenRow && canUseAi && onGenerateForTarget ? (
+                              <button
+                                type="button"
+                                onClick={() => onGenerateForTarget(group)}
+                                title="Generate Full Stack E2E tests for this screen"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[11px] font-medium text-[var(--color-text)] transition-colors cursor-pointer"
+                              >
+                                <FilePlus2 size={11} />
+                                <span>Generate</span>
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+
+                      {/* ── Expanded Screen Drawer (mirrors Unit & Integration) ── */}
+                      {isExpanded && (
+                        <tr className="bg-[var(--color-bg)]">
+                          <td colSpan={6} className="p-0">
+                            <div className="px-6 py-4 border-l-2 border-[var(--color-primary)] space-y-3.5">
+                              {/* Case Coverage & Execution Readiness Strip */}
+                              <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[11px] font-mono">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[var(--color-text-muted)]">
+                                    Cases ({group.caseCov.coveredCount}/{group.caseCov.totalRequired}):
+                                  </span>
+                                  {(group.caseCov.cases || []).map((c) => (
+                                    <span
+                                      key={c.key}
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
+                                        c.covered
+                                          ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
+                                          : "bg-transparent text-[var(--color-text-muted)] border-[var(--color-border)] border-dashed"
+                                      }`}
+                                    >
+                                      <span className={c.covered ? "text-emerald-500/80" : "text-[var(--color-text-muted)]"}>
+                                        {c.covered ? "✓" : "○"}
+                                      </span>
+                                      <span>{c.label}</span>
+                                    </span>
+                                  ))}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                                  {scenarioCount === 0 ? (
+                                    <span className="text-[var(--color-text-muted)]">No scenarios</span>
+                                  ) : passedCount + failedCount === 0 ? (
+                                    <span className="text-[var(--color-text-muted)]">
+                                      {scenarioCount} ready · not run yet
+                                    </span>
+                                  ) : (
+                                    <span>
+                                      <span className="text-[var(--color-text-secondary)]">{passedCount} passed</span>
+                                      {failedCount > 0 && (
+                                        <span className="text-rose-300/90"> · {failedCount} failed</span>
+                                      )}
+                                      {notRunCount > 0 && (
+                                        <span className="text-[var(--color-text-muted)]"> · {notRunCount} pending</span>
+                                      )}
+                                    </span>
+                                  )}
+                                  {group.caseCov.redundantCount > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded border border-amber-500/25 bg-amber-500/10 text-amber-300/90 text-[10px]">
+                                      {group.caseCov.redundantCount} duplicate
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {group.annotatedScenarios.length === 0 ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-4 text-xs text-[var(--color-text-muted)]">
+                                  <span>No test scenarios mapped to this screen yet.</span>
+                                  <div className="flex items-center gap-3">
+                                    {group.isScreenRow && canUseAi && onGenerateForTarget && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onGenerateForTarget(group)}
+                                        className="cursor-pointer font-medium text-[var(--color-primary)] hover:underline"
+                                      >
+                                        Generate tests
+                                      </button>
                                     )}
-                                  </span>
-                                  <span className="min-w-0 flex-1 truncate text-sm text-[var(--color-text)]" title={title}>
-                                    {title}
-                                  </span>
-                                  {tag && (
-                                    <span className="hidden shrink-0 rounded-md border border-[var(--color-border)] px-1.5 py-0.5 text-xs text-[var(--color-text-muted)] sm:inline">
-                                      {tag}
-                                    </span>
-                                  )}
-                                  {duration && (
-                                    <span className="hidden w-14 shrink-0 text-right font-mono text-xs tabular-nums text-[var(--color-text-muted)] md:inline">
-                                      {duration}
-                                    </span>
-                                  )}
-                                  <div className="flex shrink-0 items-center gap-1">
-                                    {sc.isBlueprintOnly ? (
-                                      <Badge variant="outline" className="text-[10px]">Planned</Badge>
-                                    ) : (
-                                      <>
-                                        {failed && canUseAi && onAIFixScenario && (
-                                          <Button
-                                            size="sm"
-                                            variant="outline"
-                                            className="h-7 gap-1 px-2 text-xs [&_svg]:size-3"
-                                            onClick={() => onAIFixScenario(sc, group)}
-                                            disabled={isFixingThis}
-                                            title="Ask AI to diagnose and repair this failing scenario"
-                                          >
-                                            {isFixingThis ? <Loader2 className="animate-spin" /> : <Wrench />}
-                                            AI fix
-                                          </Button>
-                                        )}
-                                        {canRunTests && onRunScenario && (
-                                          <Hint text="Run this test">
-                                            <Button
-                                              size="icon-sm"
-                                              variant="ghost"
-                                              aria-label={`Run ${title}`}
-                                              onClick={() => onRunScenario(sc, group)}
-                                            >
-                                              <Play />
-                                            </Button>
-                                          </Hint>
-                                        )}
-                                        {hasMenu && (
-                                          <DropdownMenu>
-                                            <DropdownMenuTrigger asChild>
-                                              <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${title}`}>
-                                                {isDeletingThis ? <Loader2 className="animate-spin" /> : <Ellipsis />}
-                                              </Button>
-                                            </DropdownMenuTrigger>
-                                            <DropdownMenuContent align="end">
-                                              {hasEvidence && onInspectScenario && (
-                                                <DropdownMenuItem onSelect={() => onInspectScenario(sc)}>
-                                                  <Camera size={14} /> View evidence
-                                                </DropdownMenuItem>
-                                              )}
-                                              {canEditTests && onOpenEditScenario && (
-                                                <DropdownMenuItem onSelect={() => onOpenEditScenario(sc, group)}>
-                                                  <Edit3 size={14} /> Edit
-                                                </DropdownMenuItem>
-                                              )}
-                                              {onOpenSpecFile && (
-                                                <DropdownMenuItem onSelect={() => onOpenSpecFile(sc.testFile || group.filePath, sc)}>
-                                                  <Code2 size={14} /> Open code
-                                                </DropdownMenuItem>
-                                              )}
-                                              {canEditTests && onDeleteScenario && (
-                                                <DropdownMenuItem
-                                                  disabled={isDeletingThis}
-                                                  onSelect={() => onDeleteScenario(sc, group)}
-                                                  className="text-rose-500 focus:text-rose-500"
-                                                >
-                                                  <Trash2 size={14} /> Delete
-                                                </DropdownMenuItem>
-                                              )}
-                                            </DropdownMenuContent>
-                                          </DropdownMenu>
-                                        )}
-                                      </>
+                                    {canAddScenario && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onOpenAddTest?.(group)}
+                                        className="cursor-pointer font-medium text-[var(--color-text)] hover:underline"
+                                      >
+                                        + Add scenario
+                                      </button>
                                     )}
                                   </div>
                                 </div>
+                              ) : (
+                                <ul className="divide-y divide-[var(--color-border)]/70 overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-surface)]">
+                                  {group.annotatedScenarios.map((sc, idx) => {
+                                    const st = normalizeStatus(sc.status);
+                                    const selKey = scenarioSelectionKey(sc, group);
+                                    const isChecked = Boolean(isFileSelected) || selectedScenarioKeys.has(selKey);
+                                    const isFixingThis = fixingTarget === selKey || fixingTarget === sc.id;
+                                    const isDeletingThis = deletingTarget === selKey || deletingTarget === sc.id;
+                                    const failed = st === "FAIL" || st === "FLAKY";
+                                    const cleanFailSummary = failed
+                                      ? sc.failureSummary || summarizeSystemFailure(sc.failureMessages || "")
+                                      : "";
+                                    const rawTechnicalLog = Array.isArray(sc.failureMessages)
+                                      ? sc.failureMessages.join("\n\n")
+                                      : String(sc.failureMessages || "");
+                                    const hasEvidence =
+                                      sc.evidence?.hasScreenshot || sc.evidence?.hasDomSnapshot || Boolean(sc.failureBreakpoint);
+                                    const tag = caseTag(sc);
+                                    const duration = formatDuration(sc.durationMs);
+                                    const title = sc.title || sc.testName;
+                                    const isAiOrigin = sc.origin === "AI";
+                                    const hasMenu =
+                                      (canEditTests && (onOpenEditScenario || onDeleteScenario)) ||
+                                      onOpenSpecFile ||
+                                      (hasEvidence && onInspectScenario);
 
-                                {failed && cleanFailSummary && (
-                                  <div className="ml-[3.25rem] mt-1.5 space-y-1 text-sm">
-                                    <p className="leading-snug text-rose-600 dark:text-rose-300">{cleanFailSummary}</p>
-                                    {rawTechnicalLog && (
-                                      <details className="text-xs text-[var(--color-text-muted)]">
-                                        <summary className="cursor-pointer select-none hover:text-[var(--color-text-secondary)]">
-                                          Technical details
-                                        </summary>
-                                        <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] p-2 font-mono text-xs text-[var(--color-text-secondary)]">
-                                          {rawTechnicalLog}
-                                        </pre>
-                                      </details>
-                                    )}
-                                  </div>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
+                                    return (
+                                      <li
+                                        key={`${selKey}-${idx}`}
+                                        className={`group/row px-3.5 py-2.5 transition-colors duration-150 ${
+                                          st === "FAIL"
+                                            ? "bg-rose-500/[0.03]"
+                                            : isChecked
+                                              ? "bg-emerald-500/[0.03]"
+                                              : "hover:bg-[var(--color-surface-secondary)]/40"
+                                        }`}
+                                      >
+                                        <div className="flex items-start justify-between gap-3">
+                                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                            <input
+                                              type="checkbox"
+                                              checked={isChecked}
+                                              disabled={Boolean(sc.isBlueprintOnly)}
+                                              onChange={() => toggleSelectScenario(sc, group)}
+                                              className="mt-0.5 size-3.5 shrink-0 cursor-pointer rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)]"
+                                              aria-label={`Select scenario ${title}`}
+                                            />
+                                            <span className="mt-0.5 shrink-0" aria-label={st === "NOT_RUN" ? "Not run" : st.toLowerCase()}>
+                                              {st === "PASS" ? (
+                                                <CheckCircle2 size={14} className="text-emerald-500/80" />
+                                              ) : st === "FAIL" ? (
+                                                <XCircle size={14} className="text-rose-400/85" />
+                                              ) : st === "FLAKY" ? (
+                                                <AlertTriangle size={14} className="text-amber-400/85" />
+                                              ) : (
+                                                <Clock size={14} className="text-[var(--color-text-muted)]" />
+                                              )}
+                                            </span>
+
+                                            <div className="min-w-0 flex-1">
+                                              <div className="text-xs font-medium text-[var(--color-text)] truncate" title={title}>
+                                                {title}
+                                              </div>
+                                              <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-mono">
+                                                {tag && (
+                                                  <span className="px-1.5 py-0.5 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text-secondary)]">
+                                                    {tag}
+                                                  </span>
+                                                )}
+                                                <span
+                                                  className={`px-1.5 py-0.5 rounded border font-medium ${
+                                                    st === "PASS"
+                                                      ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
+                                                      : st === "FAIL"
+                                                        ? "bg-rose-500/[0.07] text-rose-300/90 border-rose-500/20"
+                                                        : st === "FLAKY"
+                                                          ? "bg-amber-500/[0.07] text-amber-300/90 border-amber-500/20"
+                                                          : "bg-[var(--color-bg)] text-[var(--color-text-muted)] border-[var(--color-border)]"
+                                                  }`}
+                                                >
+                                                  {st === "PASS"
+                                                    ? "Executed · Pass"
+                                                    : st === "FAIL"
+                                                      ? "Executed · Fail"
+                                                      : st === "FLAKY"
+                                                        ? "Executed · Flaky"
+                                                        : "Not run"}
+                                                </span>
+                                                {/* Exactly 2 origin statuses: PROJECT_EXISTING vs AI (no Draft) */}
+                                                <span
+                                                  title={isAiOrigin ? "Generated by CovAI" : "Existing / user-uploaded project test"}
+                                                  className={`px-1.5 py-0.5 rounded border font-medium ${
+                                                    isAiOrigin
+                                                      ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)] border-[var(--color-primary)]/30"
+                                                      : "bg-[var(--color-bg)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
+                                                  }`}
+                                                >
+                                                  {isAiOrigin ? "AI" : "PROJECT_EXISTING"}
+                                                </span>
+                                                {sc.testFile && sc.testFile !== "unknown" && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => onOpenSpecFile?.(sc.testFile, sc)}
+                                                    className="text-[var(--color-text-muted)] hover:text-[var(--color-primary)] hover:underline truncate max-w-[240px] cursor-pointer"
+                                                    title={sc.testFile}
+                                                  >
+                                                    {sc.testFile}
+                                                  </button>
+                                                )}
+                                                {duration && (
+                                                  <span className="text-[var(--color-text-muted)] tabular-nums">
+                                                    {duration}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+                                          </div>
+
+                                          <div className="flex shrink-0 items-center gap-1 opacity-80 group-hover/row:opacity-100 transition-opacity">
+                                            {failed && canUseAi && onAIFixScenario && (
+                                              <button
+                                                type="button"
+                                                onClick={() => onAIFixScenario(sc, group)}
+                                                disabled={isFixingThis}
+                                                title="Ask AI to diagnose and repair this failing scenario"
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors cursor-pointer disabled:opacity-50"
+                                              >
+                                                {isFixingThis ? <Loader2 size={11} className="animate-spin" /> : <Wrench size={11} />}
+                                                <span>AI Fix</span>
+                                              </button>
+                                            )}
+                                            {canRunTests && onRunScenario && (
+                                              <Hint text="Run this test">
+                                                <button
+                                                  type="button"
+                                                  aria-label={`Run ${title}`}
+                                                  onClick={() => onRunScenario(sc, group)}
+                                                  className="p-1.5 rounded text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                                >
+                                                  <Play size={12} />
+                                                </button>
+                                              </Hint>
+                                            )}
+                                            {hasMenu && (
+                                              <DropdownMenu>
+                                                <DropdownMenuTrigger asChild>
+                                                  <button
+                                                    type="button"
+                                                    aria-label={`More actions for ${title}`}
+                                                    className="p-1.5 rounded text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                                  >
+                                                    {isDeletingThis ? <Loader2 size={12} className="animate-spin" /> : <Ellipsis size={12} />}
+                                                  </button>
+                                                </DropdownMenuTrigger>
+                                                <DropdownMenuContent align="end">
+                                                  {hasEvidence && onInspectScenario && (
+                                                    <DropdownMenuItem onSelect={() => onInspectScenario(sc)}>
+                                                      <Camera size={14} /> View evidence
+                                                    </DropdownMenuItem>
+                                                  )}
+                                                  {canEditTests && onOpenEditScenario && (
+                                                    <DropdownMenuItem onSelect={() => onOpenEditScenario(sc, group)}>
+                                                      <Edit3 size={14} /> Edit
+                                                    </DropdownMenuItem>
+                                                  )}
+                                                  {onOpenSpecFile && (
+                                                    <DropdownMenuItem onSelect={() => onOpenSpecFile(sc.testFile || group.filePath, sc)}>
+                                                      <Code2 size={14} /> Open code
+                                                    </DropdownMenuItem>
+                                                  )}
+                                                  {canEditTests && onDeleteScenario && (
+                                                    <DropdownMenuItem
+                                                      disabled={isDeletingThis}
+                                                      onSelect={() => onDeleteScenario(sc, group)}
+                                                      className="text-rose-500 focus:text-rose-500"
+                                                    >
+                                                      <Trash2 size={14} /> Delete
+                                                    </DropdownMenuItem>
+                                                  )}
+                                                </DropdownMenuContent>
+                                              </DropdownMenu>
+                                            )}
+                                          </div>
+                                        </div>
+
+                                        {failed && cleanFailSummary && (
+                                          <div className="ml-7 mt-2 space-y-1.5 rounded-md border border-rose-500/20 bg-rose-500/[0.04] px-3 py-2 text-xs">
+                                            <p className="leading-snug text-rose-300/95">{cleanFailSummary}</p>
+                                            {rawTechnicalLog && (
+                                              <details className="text-[11px] text-[var(--color-text-muted)]">
+                                                <summary className="cursor-pointer select-none hover:text-[var(--color-text-secondary)]">
+                                                  Technical details
+                                                </summary>
+                                                <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--color-border)] bg-[var(--color-bg)] p-2 font-mono text-[11px] text-[var(--color-text-secondary)]">
+                                                  {rawTechnicalLog}
+                                                </pre>
+                                              </details>
+                                            )}
+                                          </div>
+                                        )}
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
                       )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Card>
+                    </React.Fragment>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
-}
+});
+
+export default SystemSpecMatrixTable;

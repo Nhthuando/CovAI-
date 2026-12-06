@@ -6038,6 +6038,11 @@ export const getSystemTestScenarios = async (req, res) => {
           ? { failureSummary: summarizeSystemFailure(cleanedMsgs) }
           : {}),
         testFile: cleanStoragePath(s.testFile) || "unknown",
+        origin: /(?:^|\/)covai-[a-f0-9]+\.(?:spec|cy)\./i.test(
+          cleanStoragePath(s.testFile) || "",
+        )
+          ? "AI"
+          : "PROJECT_EXISTING",
         failureBreakpoint: {
           failureStep: s.failureStep || null,
           failureCategory: s.failureCategory || null,
