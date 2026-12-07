@@ -11,6 +11,7 @@ it.each([
     ["projects", "DELETE", "/p1/chat/sessions/s1", {}, "chat.delete"],
     ["projects", "POST", "/p1/run-analysis", {}, "tests.run"],
     ["projects", "POST", "/p1/upload-zip", {}, "integrations.write"],
+    ["projects", "POST", "/p1/snapshots", {}, "vcs.local"],
     ["projects", "PUT", "/p1/file-content", {}, "files.write"],
     ["projects", "PATCH", "/p1/status", {}, "project.lifecycle.manage"],
     ["coverage", "POST", "/s1/system/catalog/c1/confirm-expected", {}, "evidence.approve"],
@@ -94,6 +95,14 @@ it("safely normalizes empty or undefined snapshotId strings without throwing Inv
     const getCfgValid = projectEndpointRule("projects", "GET", "/p1/cfg", { snapshotId: "snap-123" });
     expect(getCfgValid.projectId).toBe("p1");
     expect(getCfgValid.snapshotId).toBe("snap-123");
+
+    const numericSnapshotRule = projectEndpointRule("projects", "POST", "/p1/coverage/parse", {
+        snapshotId: 17,
+        coverageReport: {},
+    });
+    expect(numericSnapshotRule.projectId).toBe("p1");
+    expect(numericSnapshotRule.snapshotId).toBeUndefined();
+    expect(numericSnapshotRule.capability).toBe("tests.run");
 });
 it("rejects cross-project snapshots before passing to a controller", async () => {
     const next = jest.fn();
@@ -148,4 +157,50 @@ it("skips EDITOR_DRAFT_CONFLICT checks on read-only git command and index-only s
         if (origFlag === undefined) delete process.env.COLLABORATION_EDITOR_ENABLED;
         else process.env.COLLABORATION_EDITOR_ENABLED = origFlag;
     }
+});
+
+it("TC_AIG_15: resolves project authorization for POST /ai-test-results from aiTestId and includes body.error on 403", async () => {
+    const rule = projectEndpointRule("files", "POST", "/ai-test-results", {
+        aiTestId: "ai-test-1",
+        status: "PASS",
+    });
+    expect(rule).toEqual({
+        projectId: undefined,
+        snapshotId: undefined,
+        aiTestId: "ai-test-1",
+        capability: "tests.run",
+    });
+
+    const next = jest.fn();
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const middleware = enforceProjectEndpointPolicy("files", {
+        db: {
+            aiTest: {
+                findUnique: jest.fn(async () => ({ projectId: "proj-1" })),
+            },
+        },
+        resolveProjectAccess: jest.fn(async () => {
+            throw Object.assign(new Error("Your role does not allow this action"), {
+                statusCode: 403,
+                code: "CAPABILITY_DENIED",
+            });
+        }),
+    });
+
+    await middleware(
+        { method: "POST", path: "/ai-test-results", query: {}, body: { aiTestId: "ai-test-1", status: "PASS" }, user: { id: "viewer-1" } },
+        res,
+        next,
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+            success: false,
+            code: "CAPABILITY_DENIED",
+            message: "Your role does not allow this action",
+            error: "Your role does not allow this action",
+        }),
+    );
 });

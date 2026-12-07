@@ -12,29 +12,85 @@ import {
 import { getProjectCfgApi, getProjectsApi, getProjectTreeApi } from "../services/project.service.js";
 import { queryClient } from "../lib/queryClient.js";
 import { useAuth } from "./useAuth.js";
-import { loadSuggestionSourceFiles } from '../services/unitTestSuggestionQueue.js';
+
+const backgroundCoverageLoads = new Map();
+
+async function loadAllCoveragePages(loadPage, { concurrency = 4 } = {}) {
+  const firstResponse = await loadPage(1);
+  const firstData = firstResponse?.data || firstResponse || {};
+  const isFunctionPage = Array.isArray(firstData.functions);
+  const rows = isFunctionPage
+    ? [...firstData.functions]
+    : Array.isArray(firstData.files)
+      ? [...firstData.files]
+      : [];
+  const rowKey = (row) => isFunctionPage
+    ? String(row?.id || `${row?.filePath || ""}::${row?.functionName || ""}::${row?.startLine || ""}`)
+    : String(row?.filePath || row?.id || "");
+  const seenRows = new Set(rows.map(rowKey).filter(Boolean));
+  const totalPages = Math.max(1, Number(firstData.pagination?.totalPages || 1));
+  if (totalPages <= 1) return { ...firstResponse, data: { ...firstData, [Array.isArray(firstData.functions) ? "functions" : "files"]: rows } };
+
+  for (let start = 2; start <= totalPages; start += concurrency) {
+    const pages = Array.from(
+      { length: Math.min(concurrency, totalPages - start + 1) },
+      (_, index) => start + index,
+    );
+    const responses = await Promise.all(
+      pages.map((page) => loadPage(page).catch((error) => {
+        console.warn(`[useCoverageQuery] Failed to load coverage page ${page}:`, error);
+        return null;
+      })),
+    );
+    for (const response of responses) {
+      const data = response?.data || response;
+      const pageRows = Array.isArray(data?.functions)
+        ? data.functions
+        : Array.isArray(data?.files)
+          ? data.files
+          : [];
+      for (const row of pageRows) {
+        const key = rowKey(row);
+        if (!key || seenRows.has(key)) continue;
+        seenRows.add(key);
+        rows.push(row);
+      }
+    }
+  }
+
+  const field = isFunctionPage ? "functions" : "files";
+  return { ...firstResponse, data: { ...firstData, [field]: rows } };
+}
 
 /**
  * Fetch all coverage data for a given snapshot and coverage type in parallel.
  */
-export async function fetchCoverageDashboardData({ snapshotId, type, projectId, fetchAll = false }) {
+export async function fetchCoverageDashboardData({ snapshotId, type, projectId, inventoryMode = "all" }) {
   if (!snapshotId) return null;
 
-  // Single-page query by default to eliminate pagination waterfall on mount.
-  // If caller explicitly passes fetchAll: true, use parallelized loadSuggestionSourceFiles.
+  const loadAll = inventoryMode === "all";
+  // The first dashboard response must stay small enough to render immediately.
+  // A second bounded request fills the complete inventory in the background.
   const fetchFiles = () => {
-    if (fetchAll && type === 'unit') {
-      return loadSuggestionSourceFiles(page =>
-        getCoverageFiles(snapshotId, { page, sortBy: 'linesPct', order: 'asc', limit: 200, type, skipAutoScan: true })
-      ).then(files => ({ data: { files } }));
+    if (type === "unit") {
+      const loadPage = (page) => getCoverageFiles(snapshotId, {
+          page,
+          sortBy: "linesPct",
+          order: "asc",
+          limit: loadAll ? 200 : 50,
+          type,
+          skipAutoScan: true,
+        });
+      return loadAll ? loadAllCoveragePages(loadPage, { concurrency: 4 }) : loadPage(1);
     }
-    return getCoverageFiles(snapshotId, {
+    const loadPage = (page) => getCoverageFiles(snapshotId, {
+      page,
       sortBy: "linesPct",
       order: "asc",
-      limit: 200,
+      limit: loadAll ? 1000 : 100,
       type,
-      skipAutoScan: type === "unit",
     });
+    return loadAll ? loadAllCoveragePages(loadPage) : loadPage(1);
   };
 
   const promises = [
@@ -45,13 +101,18 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
   ];
 
   if (type === "unit") {
+    const loadFunctions = (page) => getCoverageFunctions(snapshotId, {
+      page,
+      limit: loadAll ? 2000 : 200,
+      sortBy: "hit",
+      order: "asc",
+      type,
+    });
+    const functionsPromise = loadAll
+      ? loadAllCoveragePages(loadFunctions)
+      : loadFunctions(1);
     promises.push(
-      getCoverageFunctions(snapshotId, {
-        limit: 500,
-        sortBy: "hit",
-        order: "asc",
-        type,
-      }).catch(() => ({ data: { functions: [] } })),
+      functionsPromise.catch(() => ({ data: { functions: [] } })),
       getCoverageTestSuites(snapshotId, type).catch(() => ({ data: { testSuites: [] } }))
     );
   }
@@ -86,6 +147,7 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
     summary: summaryRes?.data || null,
     files: mergedFiles,
     hasScannedUnit: Boolean(filesRes?.data?.hasScannedUnit),
+    unitScanStatus: filesRes?.data?.unitScanStatus || (filesRes?.data?.hasScannedUnit ? "SUCCESS" : "IDLE"),
     executions: execRes?.data || {},
     frameworks: frameworksRes?.data || null,
     functionsList: funcsRes?.data?.functions || [],
@@ -101,13 +163,48 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
  */
 export function useCoverageDashboard(snapshotId, type, projectId) {
   const { userId } = useAuth();
+  const queryKey = ["coverageDashboard", snapshotId, type, projectId || null, userId];
   return useQuery({
-    queryKey: ["coverageDashboard", snapshotId, type, projectId || null, userId],
-    queryFn: () => fetchCoverageDashboardData({ snapshotId, type, projectId }),
+    queryKey,
+    queryFn: async () => {
+      const initial = await fetchCoverageDashboardData({
+        snapshotId,
+        type,
+        projectId,
+        inventoryMode: "first",
+      });
+      const backgroundKey = queryKey.join("::");
+      if (!backgroundCoverageLoads.has(backgroundKey)) {
+        const fullLoad = fetchCoverageDashboardData({
+          snapshotId,
+          type,
+          projectId,
+          inventoryMode: "all",
+        })
+          .then((fullData) => {
+            queryClient.setQueryData(queryKey, fullData);
+            return fullData;
+          })
+          .catch((error) => {
+            console.warn("[useCoverageQuery] Background inventory load failed:", error);
+            return null;
+          })
+          .finally(() => backgroundCoverageLoads.delete(backgroundKey));
+        backgroundCoverageLoads.set(backgroundKey, fullLoad);
+      }
+      return initial;
+    },
     enabled: Boolean(snapshotId),
     placeholderData: (previous, query) => query?.queryKey[1] === snapshotId && query?.queryKey.at(-1) === userId ? previous : undefined,
     staleTime: 10 * 60 * 1000, // 10 minutes cache freshness
     gcTime: 60 * 60 * 1000,    // 1 hour in memory
+    // Ingest now queues discovery in the background. Poll only while the
+    // snapshot has not produced its unit inventory, then stop completely.
+    // This keeps large projects from generating a permanent request loop.
+    refetchInterval: (query) => {
+      if (type !== "unit") return false;
+      return query.state.data?.hasScannedUnit ? false : 4000;
+    },
   });
 }
 

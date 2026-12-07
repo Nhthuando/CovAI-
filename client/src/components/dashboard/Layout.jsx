@@ -780,6 +780,7 @@ function LayoutInner() {
         const backgroundTasks = [
           treePromise,
           queryClient.invalidateQueries({ queryKey: ["projects"] }),
+          queryClient.invalidateQueries({ queryKey: ["projectSnapshots"] }),
           queryClient.invalidateQueries({ queryKey: ["unifiedDashboard"] }),
         ];
         if (!options?.skipVcsRefetch) {

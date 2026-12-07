@@ -76,10 +76,13 @@ async function fetchWithRetry(url, options = {}, retries = 1, delayMs = 400) {
  * GET /api/job/:projectId/jobs
  * Returns { message, jobs }
  */
-export async function getProjectJobsApi(projectId) {
+export async function getProjectJobsApi(projectId, options = {}) {
   try {
     const headers = await getAuthHeaders();
-    return await fetchWithRetry(`${BASE_URL}/job/${projectId}/jobs`, {
+    const params = new URLSearchParams();
+    if (options.limit) params.set("limit", String(options.limit));
+    const query = params.toString();
+    return await fetchWithRetry(`${BASE_URL}/job/${projectId}/jobs${query ? `?${query}` : ""}`, {
       headers,
     });
   } catch (error) {

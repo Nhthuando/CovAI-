@@ -24,7 +24,7 @@ import { withGeminiChannel } from './geminiTokenTracker.service.js';
 import { ensureFullSystemSetup } from './fullSystemSetup.service.js';
 import { startFullSystem } from './fullSystemLifecycle.service.js';
 import { captureLivePageSnapshots } from './livePageSnapshot.service.js';
-import { clearAppliedSystemGenerationTask, startSystemGenerationTask } from './systemGenerationTask.service.js';
+import { clearAppliedSystemGenerationTask, enqueueSystemGenerationTask, startSystemGenerationTask } from './systemGenerationTask.service.js';
 
 export const systemDraftModuleExtension = code => {
     const source = String(code || '');
@@ -89,13 +89,25 @@ export const startFillMissingSystemDraft = async ({snapshotId,draftId,userId,db=
     const baseline = await captureSystemSuiteManifest({rootDir:projectEditableWorkspaceRoot(snapshot)});
     const revision = await db.systemRequirementRevision.findFirst({where:{snapshotId,status:'CONFIRMED'},orderBy:{revisionNumber:'desc'}});
     assertCurrentSystemDraft(meta,project,baseline,revision);
-    return startSystemGenerationTask({
+    if (dependencies.generate || dependencies.setup || dependencies.verify) {
+        return startSystemGenerationTask({
+            snapshotId,
+            framework: meta.framework,
+            run: ({ signal, onProgress }) => createSystemGenerationDraft({
+                snapshotId, draftId, userId, db, dependencies, signal, onProgress,
+                framework: meta.framework, executionMode: meta.executionMode, model: meta.model, targetRoutes: meta.targetRoutes,
+            }),
+        });
+    }
+    return enqueueSystemGenerationTask({
         snapshotId,
+        projectId: snapshot.projectId,
+        userId,
         framework:meta.framework,
-        run:({signal,onProgress}) => createSystemGenerationDraft({
-            snapshotId,draftId,userId,db,dependencies,signal,onProgress,
-            framework:meta.framework,executionMode:meta.executionMode,model:meta.model,targetRoutes:meta.targetRoutes,
-        }),
+        draftId,
+        executionMode:meta.executionMode,
+        model:meta.model,
+        targetRoutes:meta.targetRoutes,
     });
 };
 

@@ -711,10 +711,15 @@ export const activateProjectSnapshot = async ({
     clearPortfolioCache(project.ownerId);
   } catch (_) {}
   try {
-    const { clearUnifiedDashboardCache } =
-      await import("./unifiedQualityDashboard.service.js");
+    const {
+      clearUnifiedDashboardCache,
+      clearUnifiedDashboardCacheForProject,
+    } = await import("./unifiedQualityDashboard.service.js");
+    clearUnifiedDashboardCacheForProject(projectId);
     clearUnifiedDashboardCache(snapshotId);
-  } catch (_) {}
+  } catch (err) {
+    console.warn("[ProjectService] Failed to clear unified dashboard cache:", err?.message || err);
+  }
   try {
     const { emitPortfolioProjectUpdated } =
       await import("../realtime/portfolioSocket.emitter.js");
@@ -1071,10 +1076,15 @@ export const createProjectCheckpoint = async ({
     clearPortfolioCache(project.ownerId);
   } catch (_) {}
   try {
-    const { clearUnifiedDashboardCache } =
-      await import("./unifiedQualityDashboard.service.js");
+    const {
+      clearUnifiedDashboardCache,
+      clearUnifiedDashboardCacheForProject,
+    } = await import("./unifiedQualityDashboard.service.js");
+    clearUnifiedDashboardCacheForProject(projectId);
     clearUnifiedDashboardCache(newSnapshot.id);
-  } catch (_) {}
+  } catch (err) {
+    console.warn("[ProjectService] Failed to clear unified dashboard cache:", err?.message || err);
+  }
   try {
     const { emitPortfolioProjectUpdated } =
       await import("../realtime/portfolioSocket.emitter.js");

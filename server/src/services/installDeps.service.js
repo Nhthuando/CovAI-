@@ -20,8 +20,78 @@ import {
 } from "./dependencyResolution.service.js";
 import { currentProjectOperation } from "./projectOperationWorkspace.service.js";
 import { dockerRunner } from "./dockerRunner.service.js";
+import { prepareProjectDependencies } from "./projectDependencies.service.js";
 
 const INSTALL_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
+const INTEGRATION_PACKAGE_DIRS = ["server", "backend", "api"];
+
+const hasUsableNodeModules = (packageDir) => {
+  const modulesDir = path.join(packageDir, "node_modules");
+  try {
+    return fs.existsSync(modulesDir) && fs.readdirSync(modulesDir).length > 2;
+  } catch (error) {
+    console.warn(
+      `[InstallDeps] Unable to inspect node_modules at ${packageDir}:`,
+      error?.message || error,
+    );
+    return false;
+  }
+};
+
+/**
+ * Install backend package dependencies while the dependency job is already
+ * running. Integration coverage executes from server/backend/api packages,
+ * so leaving these installs to the later coverage worker creates a hidden
+ * second install and makes the runner appear stuck before Jest starts.
+ */
+const installIntegrationPackageDependencies = async ({
+  jobId,
+  rootDir,
+  originalRootDir,
+  alreadyInstalledDirs = new Set(),
+}) => {
+  const installedPackages = [];
+
+  for (const relativeDir of INTEGRATION_PACKAGE_DIRS) {
+    const packageDir = path.join(rootDir, relativeDir);
+    const packageJsonPath = path.join(packageDir, "package.json");
+    if (!fs.existsSync(packageJsonPath) || alreadyInstalledDirs.has(relativeDir)) {
+      continue;
+    }
+    if (hasUsableNodeModules(packageDir)) {
+      installedPackages.push(relativeDir);
+      continue;
+    }
+
+    detachNodeModulesLinksForWrite(packageDir);
+    await addJobLog(
+      jobId,
+      "INFO",
+      `[InstallDeps] Installing integration dependencies for ${relativeDir}...`,
+    );
+
+    // Use the shared dependency preparation path so Integration benefits from
+    // the persistent, lockfile/platform/Node-version keyed cache used by
+    // System tests. The first project still installs normally; later matching
+    // projects restore the complete dependency tree without downloading it.
+    await prepareProjectDependencies({
+      directory: packageDir,
+      repositoryRoot: rootDir,
+      jobId,
+      env: { NODE_ENV: "development" },
+    });
+
+    if (originalRootDir && path.resolve(originalRootDir) !== path.resolve(rootDir)) {
+      publishInstalledNodeModulesAtomically(
+        path.join(packageDir, "node_modules"),
+        path.join(originalRootDir, relativeDir, "node_modules"),
+      );
+    }
+    installedPackages.push(relativeDir);
+  }
+
+  return installedPackages;
+};
 
 const assertStringField = (value, fieldName) => {
   if (!value || typeof value !== "string" || value.trim().length === 0) {
@@ -273,6 +343,12 @@ export const processInstallDepsJob = async (jobId) => {
   await updateJobProgress(jobId, 10);
   await addJobLog(jobId, "INFO", `Starting npm install at: ${resolvedRootDir}`);
 
+  const alreadyInstalledDirs = new Set(
+    installTargetDir === resolvedRootDir
+      ? [""]
+      : [path.relative(resolvedRootDir, installTargetDir).replace(/\\/g, "/")],
+  );
+
   // ── Spawn npm install ─────────────────────────────────────────────────
   return new Promise((resolve) => {
     let stdoutBuf = "";
@@ -281,8 +357,9 @@ export const processInstallDepsJob = async (jobId) => {
     let settled = false;
 
     const command = process.platform === "win32" ? "npm.cmd" : "npm";
+    const hasLockfile = fs.existsSync(path.join(installTargetDir, "package-lock.json"));
     const args = [
-      "install",
+      hasLockfile ? "ci" : "install",
       "--include=dev",
       "--prefer-offline",
       "--ignore-scripts",
@@ -314,6 +391,38 @@ export const processInstallDepsJob = async (jobId) => {
 
       try {
         if (kind === "success") {
+          try {
+            await installIntegrationPackageDependencies({
+              jobId,
+              rootDir: resolvedRootDir,
+              originalRootDir: origRootDir,
+              alreadyInstalledDirs,
+            });
+          } catch (dependencyError) {
+            const message = dependencyError?.message || String(dependencyError);
+            await addJobLog(
+              jobId,
+              "ERROR",
+              `[InstallDeps] ${message}`,
+            );
+            await markJobFailed(jobId, dependencyError);
+            return;
+          }
+          try {
+            const { detectAndRunPrismaGenerate } =
+              await import("./runTestsJob.service.js");
+            await detectAndRunPrismaGenerate(jobId, resolvedRootDir);
+          } catch (prismaError) {
+            console.warn(
+              `[InstallDeps ${jobId}] Prisma preparation warning:`,
+              prismaError?.message || prismaError,
+            );
+            await addJobLog(
+              jobId,
+              "WARN",
+              `[InstallDeps] Prisma client preparation was skipped: ${prismaError?.message || prismaError}`,
+            ).catch(() => {});
+          }
           if (
             origRootDir &&
             path.resolve(origRootDir) !== path.resolve(resolvedRootDir)

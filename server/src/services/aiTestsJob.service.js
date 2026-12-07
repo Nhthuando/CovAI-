@@ -30,11 +30,12 @@ import { generateVerifiedSystemTests } from './verifiedSystemGeneration.service.
 import { ensurePlaywrightExecutionSteps } from './playwrightExecutionSteps.service.js';
 import { validateSystemTestQuality } from './systemTestQuality.service.js';
 import { withPreparedProjectWorkspace } from './projectWorkspacePreparation.service.js';
+import { processSystemGenerationJob } from './systemGenerationTask.service.js';
 import {
     getEndpointRequiredCases,
     getScenarioCaseKey,
 } from '../../../shared/integrationCaseCoverage.js';
-import { currentProjectOperation, operationSnapshot, stagePreparedPublication, assertProjectOperationActive } from './projectOperationWorkspace.service.js';
+import { currentProjectOperation, operationSnapshot, stagePreparedPublication, assertProjectOperationActive, runJobInOperationWorkspace } from './projectOperationWorkspace.service.js';
 import { resolveProjectAccess } from './projectAccess.service.js';
 import { resolveContainedProjectPath } from './projectFileVersion.service.js';
 import {
@@ -1347,6 +1348,15 @@ const processAiTestsJobInWorkspace = async (jobId) => {
 export const processAiTestsJob = async jobId => {
     const job = await getJobById(jobId);
     if (!job) throw new ServiceError("Job not found", 404);
+    let payload = {};
+    try {
+        payload = JSON.parse(job.payloadJson || "{}");
+    } catch (error) {
+        console.error(`[processAiTestsJob] Could not parse job payload ${jobId}:`, error);
+    }
+    if (payload.systemGenerationDraft === true) {
+        return runJobInOperationWorkspace(jobId, () => processSystemGenerationJob(jobId));
+    }
     try {
         const { project } = await resolveProjectAccess({ projectId: job.projectId, userId: job.userId, capability: "ai.use" });
         const admitted = await prisma.projectOperation.findUnique({ where: { primaryJobId: jobId } });

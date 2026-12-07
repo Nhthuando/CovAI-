@@ -5,7 +5,7 @@ import { Button } from '../../ui/button.jsx';
 const buttonMotion = 'transition-colors duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/40';
 
 export default function GenerationProgressStrip({ task, onCancel, onReview, onRetry, onDismiss, onApply, applying = false, fillAction }) {
-  const running = task.state === 'RUNNING';
+  const running = task.state === 'RUNNING' || task.state === 'QUEUED';
   const [now, setNow] = useState(Date.now);
   const [canceling, setCanceling] = useState(false);
 
@@ -26,7 +26,7 @@ export default function GenerationProgressStrip({ task, onCancel, onReview, onRe
         <div className="flex items-center gap-2">
           <Loader2 size={16} className="shrink-0 animate-spin text-[var(--color-primary)]" aria-hidden="true" />
           <p className="min-w-0 flex-1 truncate" title={task.message}>
-            <strong className="font-semibold">Generating tests</strong>
+            <strong className="font-semibold">{task.state === 'QUEUED' ? 'Queued test generation' : 'Generating tests'}</strong>
             {task.message && <span className="text-[var(--color-text-secondary)]"> · {task.message}</span>}
           </p>
           <span className="shrink-0 font-mono text-xs tabular-nums text-[var(--color-text-secondary)]" aria-live="off">{elapsed}</span>

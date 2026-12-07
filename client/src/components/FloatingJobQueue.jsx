@@ -5,6 +5,7 @@ import {
   GripVertical,
   X,
   RefreshCw,
+  Loader2,
 } from "lucide-react";
 import { getAccessToken } from "../lib/authSession.js";
 import {
@@ -161,11 +162,71 @@ export default function FloatingJobQueue() {
     [currentProjectId, hiddenRoute, visible, isOpen],
   );
 
+  // Coverage requests can spend time flushing collaborative editors before
+  // the server creates the durable job. Keep that admission visible now so
+  // the queue never looks idle while the request is being submitted.
+  const [admissionNotices, setAdmissionNotices] = useState([]);
+  useEffect(() => {
+    const matchesCurrentProject = (detail) => (
+      !detail?.projectId || !currentProjectId || detail.projectId === currentProjectId
+    );
+    const handleStarted = (event) => {
+      const detail = event?.detail;
+      if (!detail?.admissionId || !matchesCurrentProject(detail)) return;
+      setAdmissionNotices((previous) => [
+        ...previous.filter((notice) => notice.admissionId !== detail.admissionId),
+        { ...detail, status: "SUBMITTING", createdAt: new Date().toISOString() },
+      ].slice(-3));
+    };
+    const handleResolved = (event) => {
+      const detail = event?.detail;
+      if (!detail?.admissionId || !matchesCurrentProject(detail)) return;
+      setAdmissionNotices((previous) => previous.filter((notice) => notice.admissionId !== detail.admissionId));
+      void fetchJobs(true);
+    };
+    const handleFailed = (event) => {
+      const detail = event?.detail;
+      if (!detail?.admissionId || !matchesCurrentProject(detail)) return;
+      setAdmissionNotices((previous) => previous.map((notice) => (
+        notice.admissionId === detail.admissionId
+          ? { ...notice, status: "FAILED", message: detail.message }
+          : notice
+      )));
+      window.setTimeout(() => {
+        setAdmissionNotices((previous) => previous.filter((notice) => notice.admissionId !== detail.admissionId));
+      }, 5000);
+    };
+
+    window.addEventListener("covai:job-admission-started", handleStarted);
+    window.addEventListener("covai:job-admission-resolved", handleResolved);
+    window.addEventListener("covai:job-admission-failed", handleFailed);
+    return () => {
+      window.removeEventListener("covai:job-admission-started", handleStarted);
+      window.removeEventListener("covai:job-admission-resolved", handleResolved);
+      window.removeEventListener("covai:job-admission-failed", handleFailed);
+    };
+  }, [currentProjectId, fetchJobs]);
+
+  // Generation and other background actions can create a durable job without
+  // going through the coverage admission helpers. Refresh immediately so the
+  // queue reflects the click instead of waiting for the idle polling interval.
+  useEffect(() => {
+    const handleJobCreated = (event) => {
+      const detail = event?.detail;
+      if (!detail?.jobId) return;
+      if (detail.projectId && currentProjectId && detail.projectId !== currentProjectId) return;
+      void fetchJobs(true);
+    };
+    window.addEventListener("covai:job-created", handleJobCreated);
+    return () => window.removeEventListener("covai:job-created", handleJobCreated);
+  }, [currentProjectId, fetchJobs]);
+
   // Initial fetch & adaptive polling
   const activeCount = useMemo(
     () => jobs.filter((job) => ACTIVE_STATUSES.has(job.status)).length,
     [jobs],
   );
+  const totalActiveCount = activeCount + admissionNotices.length;
 
   const primaryEtaLabel = useMemo(() => {
     const primary =
@@ -192,7 +253,7 @@ export default function FloatingJobQueue() {
     setPosition((prev) =>
       prev.x === centered.x && prev.y === centered.y ? prev : centered,
     );
-  }, [hiddenRoute, visible, activeCount, jobs.length, primaryEtaLabel]);
+  }, [hiddenRoute, visible, totalActiveCount, jobs.length, primaryEtaLabel]);
 
   useEffect(() => {
     if (hiddenRoute || (!visible && !isOpen)) return undefined;
@@ -304,7 +365,7 @@ export default function FloatingJobQueue() {
         >
           <GripVertical size={14} className="shrink-0 text-[var(--color-text-muted)]" aria-hidden="true" />
 
-          {activeCount > 0 ? (
+          {totalActiveCount > 0 ? (
             <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--color-text)] opacity-60" />
               <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[var(--color-text)]" />
@@ -314,17 +375,17 @@ export default function FloatingJobQueue() {
           )}
 
           <span className="text-xs font-semibold whitespace-nowrap">
-            {activeCount > 0 ? "Jobs Active" : "Job Queue"}
+            {admissionNotices.length > 0 && activeCount === 0 ? "Submitting..." : totalActiveCount > 0 ? "Jobs Active" : "Job Queue"}
           </span>
 
           <span
             className={`rounded-md px-1.5 py-0.5 text-[11px] font-mono font-semibold tabular-nums ${
-              activeCount > 0
+              totalActiveCount > 0
                 ? "bg-[var(--color-text)] text-[var(--color-bg)] border border-transparent"
                 : "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"
             }`}
           >
-            {activeCount > 0 ? activeCount : jobs.length}
+            {totalActiveCount > 0 ? totalActiveCount : jobs.length}
           </span>
 
           {activeCount > 0 && primaryEtaLabel && (
@@ -399,6 +460,33 @@ export default function FloatingJobQueue() {
                 </button>
               </div>
             </div>
+
+            {admissionNotices.length > 0 && (
+              <div className="border-b border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-3">
+                <div className="space-y-2">
+                  {admissionNotices.map((notice) => (
+                    <div key={notice.admissionId} className="flex items-center gap-2.5 text-xs">
+                      {notice.status === "FAILED" ? (
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-rose-400" />
+                      ) : (
+                        <Loader2 size={13} className="shrink-0 animate-spin text-[var(--color-text-secondary)]" />
+                      )}
+                      <span className="font-medium text-[var(--color-text)]">
+                        {notice.status === "FAILED" ? "Coverage request failed" : "Submitting coverage to Job Queue..."}
+                      </span>
+                      {notice.status === "FAILED" && notice.message && (
+                        <span className="truncate text-[var(--color-text-muted)]">{notice.message}</span>
+                      )}
+                      {notice.status !== "FAILED" && (
+                        <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-muted)]">
+                          {notice.coverageType} · waiting for server admission
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <JobTaskList
               jobs={jobs}

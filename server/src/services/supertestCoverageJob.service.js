@@ -48,6 +48,8 @@ import {
  * Ensure project and subproject dependencies (e.g. server/node_modules) are installed.
  */
 export const ensureProjectDependencies = async (jobId, rootDir) => {
+  const stageStartedAt = Date.now();
+  const installedPackages = [];
   const candidates = [
     rootDir,
     path.join(rootDir, "server"),
@@ -75,14 +77,24 @@ export const ensureProjectDependencies = async (jobId, rootDir) => {
           `[SUPERTEST] Installing dependencies for ${label}...`,
         ).catch(() => {});
         const prefixFlag = rel ? ` --prefix ${rel}` : "";
-        const installCmd = `npm install${prefixFlag} --include=dev --prefer-offline --legacy-peer-deps --no-audit --no-fund --progress=false`;
-        await dockerRunner.run({
+        const lockfilePath = path.join(dir, "package-lock.json");
+        const packageManagerCommand = fs.existsSync(lockfilePath) ? "npm ci" : "npm install";
+        const installCmd = `${packageManagerCommand}${prefixFlag} --include=dev --prefer-offline --ignore-scripts --legacy-peer-deps --no-audit --no-fund --progress=false`;
+        const result = await dockerRunner.run({
           snapshotPath: rootDir,
           command: installCmd,
           timeoutMs: 5 * 60 * 1000,
           jobId,
           env: { NODE_ENV: "development" },
         });
+        if (!result?.success) {
+          const detail = String(result?.stderr || result?.stdout || "").trim();
+          throw new ServiceError(
+            `Dependency installation failed for ${label}${detail ? `: ${detail.slice(-600)}` : "."}`,
+            422,
+          );
+        }
+        installedPackages.push(label);
       }
     }
   }
@@ -91,7 +103,17 @@ export const ensureProjectDependencies = async (jobId, rootDir) => {
     const { detectAndRunPrismaGenerate } =
       await import("./runTestsJob.service.js");
     await detectAndRunPrismaGenerate(jobId, rootDir);
-  } catch (_) {}
+  } catch (error) {
+    console.warn(
+      `[SupertestCoverageJob ${jobId}] Prisma preparation warning:`,
+      error?.message || error,
+    );
+  }
+
+  return {
+    installedPackages,
+    durationMs: Date.now() - stageStartedAt,
+  };
 };
 
 const isEsmProject = (rootDir) => {
@@ -563,6 +585,15 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
   };
 };
 
+const toCanonicalPath = (targetPath) => {
+  try {
+    const realpathFn = fs.realpathSync?.native || fs.realpathSync;
+    return realpathFn(targetPath);
+  } catch (_) {
+    return path.resolve(targetPath);
+  }
+};
+
 /**
  * Pipeline cho Supertest Coverage:
  * 1. Run Supertest (runSupertest)
@@ -674,9 +705,15 @@ export const processSupertestCoverageJob = async (jobId) => {
           }
         }
       }
-      const hasJestAndSupertest =
-        fs.existsSync(path.join(rootDir, "node_modules", "jest")) &&
-        fs.existsSync(path.join(rootDir, "node_modules", "supertest"));
+      const hasJestAndSupertest = ["", "server", "backend", "api"].some(
+        (sub) => {
+          const base = sub ? path.join(rootDir, sub) : rootDir;
+          return (
+            fs.existsSync(path.join(base, "node_modules", "jest")) &&
+            fs.existsSync(path.join(base, "node_modules", "supertest"))
+          );
+        },
+      );
       if (!hasJestAndSupertest) {
         const { runNpmInstall } = await import("./runTestsJob.service.js");
         const { publishInstalledNodeModulesAtomically } =
@@ -734,12 +771,20 @@ export const processSupertestCoverageJob = async (jobId) => {
           .map((id) => String(id).trim())
           .filter(Boolean)
       : [];
-    const targetEndpoint = parsedPayload?.targetEndpoint || null;
-    const rawTargetEndpoints = Array.isArray(parsedPayload?.targetEndpoints)
+    const targetEndpoint = parsedPayload?.targetEndpoint
+      ? String(parsedPayload.targetEndpoint).trim()
+      : null;
+    const explicitTargetEndpoints = Array.isArray(parsedPayload?.targetEndpoints)
       ? parsedPayload.targetEndpoints
           .map((ep) => String(ep).trim())
           .filter(Boolean)
       : [];
+    const rawTargetEndpoints =
+      explicitTargetEndpoints.length > 0
+        ? explicitTargetEndpoints
+        : targetEndpoint
+          ? [targetEndpoint]
+          : [];
     const targetEndpoints = rawTargetEndpoints.map((ep) => ep.toUpperCase());
     const targetEndpointSet = new Set(targetEndpoints);
     const targetEndpointSpecs = rawTargetEndpoints
@@ -780,6 +825,7 @@ export const processSupertestCoverageJob = async (jobId) => {
 
     const supertestFiles = [];
     const targetedAiExecutionFiles = new Set();
+    const targetedAiTestNamesByFile = new Map();
     const { parseCode, findScenarioPath, getScenarioIdentity } =
       await import("./scenarioManager.service.js");
     const _genModule = await import("@babel/generator");
@@ -814,6 +860,7 @@ export const processSupertestCoverageJob = async (jobId) => {
       const requests = Array.isArray(meta.requests) ? meta.requests : [];
       const approvedScenarios = new Set(meta.approvedScenarios || []);
       let hasActiveScenario = requests.length === 0;
+      const matchedAiScenarioNames = new Set();
 
       for (const r of requests) {
         const { testName, nameIndex } = getScenarioIdentity(t, r.scenarioId);
@@ -829,10 +876,19 @@ export const processSupertestCoverageJob = async (jobId) => {
             !isDraftTest &&
             (approvedScenarios.size === 0 || isExplicitlyApproved);
           const isEnabled = r.enabled !== false;
-          const epSignature =
-            `${String(r.method || "").toUpperCase()} ${String(r.path || "").trim()}`
-              .trim()
-              .toUpperCase();
+          const rawReqPath = String(r.path || "").trim();
+          const cleanReqPath =
+            rawReqPath.split("?")[0].replace(/\/+$/, "") || "/";
+          const reqMethodUpper = String(r.method || "").toUpperCase();
+          const epSignature = `${reqMethodUpper} ${rawReqPath}`
+            .trim()
+            .toUpperCase();
+          const endpointSpecMatch = targetEndpointSpecs.some(
+            (spec) =>
+              (!spec.method || !reqMethodUpper || spec.method === reqMethodUpper) &&
+              (spec.pathRegex.test(cleanReqPath) ||
+                cleanReqPath.toLowerCase() === spec.pathLower),
+          );
           const matchesTarget =
             targetNameSet.has(r.testName) ||
             targetNameSet.has(testName) ||
@@ -840,12 +896,18 @@ export const processSupertestCoverageJob = async (jobId) => {
             targetIdSet.has(`${t.id}::${r.scenarioId}`) ||
             (targetNameSet.size === 0 &&
               targetIdSet.size === 0 &&
-              targetEndpointSet.has(epSignature));
+              (targetEndpointSet.has(epSignature) || endpointSpecMatch));
           const shouldRun = isTargetedRun
             ? isEnabled && matchesTarget
             : isApproved && isEnabled;
 
-          if (shouldRun) hasActiveScenario = true;
+          if (shouldRun) {
+            hasActiveScenario = true;
+            if (isTargetedRun) {
+              const title = r.testName || testName;
+              if (title) matchedAiScenarioNames.add(title);
+            }
+          }
 
           const callee = scenarioPath.node.callee;
           if (shouldRun) {
@@ -872,14 +934,14 @@ export const processSupertestCoverageJob = async (jobId) => {
       }
 
       const { code: finalCode } = generate(ast);
-      const resolvedRootDir = path.resolve(rootDir);
-      const relToRoot = path.relative(resolvedRootDir, path.resolve(filePath));
+      const canonicalRootDir = toCanonicalPath(rootDir);
+      const relToRoot = path.relative(canonicalRootDir, toCanonicalPath(filePath));
       const isOutsideResolvedRoot =
         !relToRoot || relToRoot.startsWith("..") || path.isAbsolute(relToRoot);
       const executionFilePath = isOutsideResolvedRoot
         ? (() => {
             stagedIntegrationDir = path.join(
-              resolvedRootDir,
+              path.resolve(rootDir),
               "__covai_integration__",
             );
             return path.join(
@@ -890,7 +952,7 @@ export const processSupertestCoverageJob = async (jobId) => {
               ),
             );
           })()
-        : filePath;
+        : path.join(rootDir, relToRoot);
 
       const adaptedCode =
         fwUpper === "PLAYWRIGHT_API" || /@playwright\/test/.test(finalCode)
@@ -907,6 +969,12 @@ export const processSupertestCoverageJob = async (jobId) => {
       supertestFiles.push(executionFilePath);
       if (isTargetedRun && hasActiveScenario) {
         targetedAiExecutionFiles.add(executionFilePath);
+        if (matchedAiScenarioNames.size > 0) {
+          targetedAiTestNamesByFile.set(
+            executionFilePath,
+            matchedAiScenarioNames,
+          );
+        }
       }
     }
 
@@ -915,11 +983,11 @@ export const processSupertestCoverageJob = async (jobId) => {
         ? supertestInfo.supertestFiles
         : supertestInfo.testFiles || [];
     const existingResolvedPaths = new Set(
-      supertestFiles.map((f) => path.resolve(f)),
+      supertestFiles.map((f) => toCanonicalPath(f)),
     );
     for (const f of projectTestFiles) {
       const fullF = path.isAbsolute(f) ? f : path.join(rootDir, f);
-      const resolvedFullF = path.resolve(fullF);
+      const resolvedFullF = toCanonicalPath(fullF);
       if (fs.existsSync(fullF) && !existingResolvedPaths.has(resolvedFullF)) {
         supertestFiles.push(fullF);
         existingResolvedPaths.add(resolvedFullF);
@@ -958,32 +1026,40 @@ export const processSupertestCoverageJob = async (jobId) => {
 
       for (const filePath of supertestFiles) {
         try {
-          const content = fs.readFileSync(filePath, "utf8");
-          let fileMatched = false;
-
-          const parsedReqs = extractTestRequests(content, filePath);
-          for (const req of parsedReqs) {
-            const reqMethod = String(req.method || "").toUpperCase();
-            const reqPath =
-              String(req.path || "")
-                .split("?")[0]
-                .replace(/\/+$/, "") || "/";
-            const isMatch = targetEndpointSpecs.some(
-              (spec) =>
-                (!spec.method || !reqMethod || spec.method === reqMethod) &&
-                (spec.pathRegex.test(reqPath) ||
-                  reqPath.toLowerCase() === spec.pathLower),
-            );
-            if (isMatch) {
-              fileMatched = true;
-              if (req.testName) matchedTestNames.add(req.testName);
+          let fileMatched = targetedAiExecutionFiles.has(filePath);
+          const aiMatchedNames = targetedAiTestNamesByFile.get(filePath);
+          if (aiMatchedNames) {
+            for (const tName of aiMatchedNames) {
+              matchedTestNames.add(tName);
             }
           }
 
           if (!fileMatched) {
-            fileMatched = targetEndpointSpecs.some((spec) =>
-              spec.contentRegex.test(content),
-            );
+            const content = fs.readFileSync(filePath, "utf8");
+            const parsedReqs = extractTestRequests(content, filePath);
+            for (const req of parsedReqs) {
+              const reqMethod = String(req.method || "").toUpperCase();
+              const reqPath =
+                String(req.path || "")
+                  .split("?")[0]
+                  .replace(/\/+$/, "") || "/";
+              const isMatch = targetEndpointSpecs.some(
+                (spec) =>
+                  (!spec.method || !reqMethod || spec.method === reqMethod) &&
+                  (spec.pathRegex.test(reqPath) ||
+                    reqPath.toLowerCase() === spec.pathLower),
+              );
+              if (isMatch) {
+                fileMatched = true;
+                if (req.testName) matchedTestNames.add(req.testName);
+              }
+            }
+
+            if (!fileMatched) {
+              fileMatched = targetEndpointSpecs.some((spec) =>
+                spec.contentRegex.test(content),
+              );
+            }
           }
 
           if (fileMatched) {
@@ -1056,8 +1132,6 @@ export const processSupertestCoverageJob = async (jobId) => {
         testNamePattern = Array.from(matchedTestNames)
           .map(escapeRegex)
           .join("|");
-      } else {
-        testNamePattern = targetEndpointPaths.map(escapeRegex).join("|");
       }
     }
 
@@ -1082,7 +1156,12 @@ export const processSupertestCoverageJob = async (jobId) => {
 
     // Ensure dependencies exist (e.g. server/node_modules) before starting test suite
     await updateJobProgress(jobId, 25);
-    await ensureProjectDependencies(jobId, rootDir);
+    const dependencyStage = await ensureProjectDependencies(jobId, rootDir);
+    await addJobLog(
+      jobId,
+      "INFO",
+      `[SUPERTEST] Dependency stage completed in ${dependencyStage?.durationMs ?? 0}ms${dependencyStage?.installedPackages?.length ? ` (${dependencyStage.installedPackages.join(", ")})` : ""}.`,
+    ).catch(() => {});
 
     if (isJobCanceled(jobId, abortController.signal)) return;
 
@@ -1098,7 +1177,13 @@ export const processSupertestCoverageJob = async (jobId) => {
         progress: 20,
       }),
     );
+    const expressStageStartedAt = Date.now();
     restoreExpressEntries = await prepareExpressEntriesForSupertest(rootDir);
+    await addJobLog(
+      jobId,
+      "INFO",
+      `[SUPERTEST] Express entry preparation completed in ${Date.now() - expressStageStartedAt}ms.`,
+    ).catch(() => {});
 
     // Temporarily skip scenarios staged as deleted in the Integration Workspace on repo test files
     // without mutating user repo source on disk permanently (restored in finally).
@@ -1174,7 +1259,10 @@ export const processSupertestCoverageJob = async (jobId) => {
         rootDir,
         jestConfigPath ?? supertestInfo.configPath,
         supertestFiles,
-        ...(testNamePattern ? [{ testNamePattern }] : []),
+        {
+          skipPrismaGenerate: true,
+          ...(testNamePattern ? { testNamePattern } : {}),
+        },
       );
     } finally {
       for (const [fPath, orig] of stagedSkipBackups.entries()) {
@@ -1207,8 +1295,10 @@ export const processSupertestCoverageJob = async (jobId) => {
         422,
       );
     }
-    const summaryResult = await withOperationPublishGuard(() =>
+    const summaryResult = await withOperationPublishGuard((tx) =>
       parseCoverageSummary(coverageDir, snapshotId, {
+        rootDir,
+        db: tx,
         skipSummaryUpsert: true,
         skipFileUpsert: true,
       }),
@@ -1405,7 +1495,7 @@ export const processSupertestCoverageJob = async (jobId) => {
         : Promise.resolve(null),
     ]);
     const preserveUnitRows = Boolean(unitRun || activeOrCompletedUnitJob);
-    const integrationFiles = await withOperationPublishGuard(() =>
+    const integrationFiles = await withOperationPublishGuard((tx) =>
       parseCoverageFilesForSnapshot({
         projectId,
         snapshotId,
@@ -1413,15 +1503,17 @@ export const processSupertestCoverageJob = async (jobId) => {
         userId,
         testType: "INTEGRATION",
         preserveUnitRows,
+        db: tx,
       }),
     );
-    await withOperationPublishGuard(() =>
+    await withOperationPublishGuard((tx) =>
       parseCoverageFunctionsForSnapshot({
         projectId,
         snapshotId,
         coverageReport,
         userId,
         preserveUnitRows,
+        db: tx,
       }),
     );
 

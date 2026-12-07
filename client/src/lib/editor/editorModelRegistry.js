@@ -14,9 +14,10 @@ export async function flushProjectEditors(projectId, snapshotId, path) {
     .map(provider => provider.flushPending()));
 }
 export async function flushMatchingEditors(url) {
-  for (const { provider } of registry.values()) {
-    if (url.includes(provider.scope.projectId) || url.includes(provider.scope.snapshotId)) await provider.flushPending();
-  }
+  const providers = [...registry.values()]
+    .map(entry => entry.provider)
+    .filter(provider => url.includes(provider.scope.projectId) || url.includes(provider.scope.snapshotId));
+  await Promise.all(providers.map(provider => provider.flushPending()));
 }
 export async function saveCollaborativeSnapshotFile(snapshotId, path, content) {
   const provider = [...registry.values()].map(entry => entry.provider).find(value => value.scope.snapshotId === snapshotId && [value.scope.path, value.identity?.path].includes(path));

@@ -174,11 +174,10 @@ const UNIT_ARTIFACT_FILE_EXCLUSIONS = [
 ];
 import { detectSystemTestFrameworksForSnapshot } from "../services/systemTestFrameworkDetection.service.js";
 import { optimizeSystemTest } from "../services/systemTestBooster.service.js";
-import { createSystemGenerationDraft } from "../services/systemGenerationProposal.service.js";
 import {
-  cancelSystemGenerationTask,
-  getSystemGenerationTask,
-  startSystemGenerationTask,
+  cancelPersistedSystemGenerationTask,
+  enqueueSystemGenerationTask,
+  getPersistedSystemGenerationTask,
 } from "../services/systemGenerationTask.service.js";
 import { validateGeneratedTestCode } from "../validators/aiTestCode.validator.js";
 import { extractSuitesAndScenarios } from "../utils/testFileParser.js";
@@ -261,6 +260,35 @@ const ensureSnapshotSourceOnDisk = async (snapshot, resolvedRootDir) => {
     "Project source files for this snapshot are missing on disk. Please re-import or re-sync the project.",
     409,
   );
+};
+
+const hasDeclaredPackageDependency = (rootDir, packageName) => {
+  const candidateDirs = ["", "server", "backend", "api"];
+  for (const relativeDir of candidateDirs) {
+    const packagePath = path.join(
+      rootDir,
+      relativeDir,
+      "package.json",
+    );
+    if (!fs.existsSync(packagePath)) continue;
+    try {
+      const packageJson = JSON.parse(fs.readFileSync(packagePath, "utf8"));
+      const dependencies = {
+        ...(packageJson.dependencies || {}),
+        ...(packageJson.devDependencies || {}),
+        ...(packageJson.optionalDependencies || {}),
+      };
+      if (Object.prototype.hasOwnProperty.call(dependencies, packageName)) {
+        return true;
+      }
+    } catch (error) {
+      console.warn(
+        `[CoverageController] Unable to inspect ${packagePath}:`,
+        error?.message || error,
+      );
+    }
+  }
+  return false;
 };
 
 const findOwnedSnapshot = async (snapshotId, userId) => {
@@ -447,7 +475,21 @@ export const runCoverageByType = async (req, res) => {
       resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir,
     );
 
-    const detection = detectCoverageFrameworks(resolvedRootDir);
+    // The route already identifies the requested pillar. Integration coverage
+    // always uses the Supertest runner here, so avoid a second repository-wide
+    // framework scan before creating the async job. The worker performs the
+    // authoritative test-file discovery in its isolated workspace.
+    const detection =
+      coverageType === "integration"
+        ? {
+            all: ["supertest"],
+            supported: { unit: [], integration: ["supertest"], system: [] },
+            testScriptFramework: null,
+          }
+        : frameworksCache.get(snapshot.id) || detectCoverageFrameworks(resolvedRootDir);
+    if (coverageType !== "integration") {
+      frameworksCache.set(snapshot.id, detection);
+    }
     let job;
     let jobs = [];
     let framework;
@@ -646,11 +688,12 @@ export const runCoverageByType = async (req, res) => {
         requestedFramework,
       );
       if (framework === "supertest") {
-        const { detectIntegrationFrameworks } =
-          await import("../services/integrationDetection.service.js");
-        const intDetect = await detectIntegrationFrameworks(resolvedRootDir);
-        const hasIntDeps = Boolean(
-          intDetect?.hasDependencies ?? intDetect?.summary?.hasDependencies,
+        // Framework detection above already scans source files. Do not scan
+        // the whole repository a second time just to validate a dependency;
+        // the worker performs the full integration discovery before execution.
+        const hasIntDeps = hasDeclaredPackageDependency(
+          resolvedRootDir,
+          "supertest",
         );
         if (!hasIntDeps && !req.body?.skipHitlCheck) {
           return res.status(409).json({
@@ -658,10 +701,7 @@ export const runCoverageByType = async (req, res) => {
             code: "INTEGRATION_DEPENDENCY_MISSING",
             message:
               "Integration tests require supertest and jest installed in package.json. Please install dependencies before running.",
-            missingPackages: intDetect.summary?.missingPackages || [
-              "supertest",
-              "jest",
-            ],
+            missingPackages: ["supertest", "jest"],
           });
         }
         const targetEndpoint = req.body?.targetEndpoint || null;
@@ -1965,12 +2005,7 @@ export const runSupertestCoverage = async (req, res) => {
 
     const isTargetedRun =
       targetTestNames.length > 0 || selectedScenarioIds.length > 0;
-    const { detectIntegrationFrameworks } =
-      await import("../services/integrationDetection.service.js");
-    const intDetect = await detectIntegrationFrameworks(resolvedRootDir);
-    const hasIntDeps = Boolean(
-      intDetect?.hasDependencies ?? intDetect?.summary?.hasDependencies,
-    );
+    const hasIntDeps = Boolean(supertestInfo.hasDependencies);
     const hasInstalledNodeModules =
       fs.existsSync(path.join(resolvedRootDir, "node_modules")) ||
       ["server", "backend", "api"].some((sub) =>
@@ -2143,6 +2178,7 @@ export const getCoverageFiles = async (req, res) => {
     let files = [];
     let total = 0;
     let hasScannedUnit = false;
+    let activeUnitScanJob = null;
     const skipAutoScan = req.query?.skipAutoScan === "true";
 
     if (typeFilter === "unit") {
@@ -2151,6 +2187,7 @@ export const getCoverageFiles = async (req, res) => {
 
       if (
         cachedUnitFiles &&
+        cachedUnitFiles.allFiles?.length > 0 &&
         now - cachedUnitFiles.timestamp < UNIT_FILES_CACHE_TTL_MS
       ) {
         // Cache hit: zero database queries and zero disk scan
@@ -2177,7 +2214,14 @@ export const getCoverageFiles = async (req, res) => {
         files = allFiles.slice(skip, skip + limit);
       } else {
         // Cold build: load all DB files once, merge with logic files, and cache
-        const [dbFiles, snapshotWithRoot, hasScannedUnitJob, dbUnitFuncCount] = await Promise.all([
+        const [
+          dbFiles,
+          snapshotWithRoot,
+          hasScannedUnitJob,
+          dbUnitFuncCount,
+          dbUnitFunctionFiles,
+          activeUnitScanJobRecord,
+        ] = await Promise.all([
           prisma.coverageFile.findMany({
             where,
             select: {
@@ -2203,7 +2247,26 @@ export const getCoverageFiles = async (req, res) => {
             select: { id: true },
           }).catch(() => null),
           prisma.coverageFunction.count({ where: { snapshotId } }).catch(() => 0),
+          prisma.coverageFunction?.findMany
+            ? prisma.coverageFunction
+                .findMany({
+                  where: { snapshotId },
+                  select: { filePath: true },
+                  distinct: ["filePath"],
+                })
+                .catch(() => [])
+            : Promise.resolve([]),
+          prisma.job.findFirst({
+            where: {
+              snapshotId,
+              type: "PARSE_COVERAGE",
+              status: { in: ["QUEUED", "RUNNING"] },
+              payloadJson: { contains: "UNIT_SCAN_FUNCTIONS" },
+            },
+            select: { id: true, status: true },
+          }).catch(() => null),
         ]);
+        activeUnitScanJob = activeUnitScanJobRecord;
 
         const effectiveRoot = snapshotWithRoot?.rootDir
           ? resolveSnapshotRootDir(snapshotWithRoot.rootDir) ||
@@ -2216,9 +2279,14 @@ export const getCoverageFiles = async (req, res) => {
           snapshotId,
           effectiveRoot,
         );
-        hasScannedUnit = Boolean(hasUnitRun || hasScannedUnitJob || dbUnitFuncCount > 0);
+        hasScannedUnit = Boolean(
+          hasUnitRun ||
+          hasScannedUnitJob ||
+          (dbUnitFuncCount > 0 && !activeUnitScanJob),
+        );
+        const hasUnitScanProgress = dbFiles.length > 0 || dbUnitFuncCount > 0;
 
-        if (skipAutoScan && !hasScannedUnit) {
+        if (skipAutoScan && !hasScannedUnit && !hasUnitScanProgress) {
           return res.status(200).json({
             success: true,
             data: {
@@ -2231,6 +2299,7 @@ export const getCoverageFiles = async (req, res) => {
               sorting: { sortBy, order },
               pagination: { page, limit, total: 0, totalPages: 0 },
               hasScannedUnit: false,
+              unitScanStatus: activeUnitScanJob ? "RUNNING" : "IDLE",
               files: [],
             },
           });
@@ -2345,7 +2414,38 @@ export const getCoverageFiles = async (req, res) => {
           }
         }
 
-        if (effectiveRoot) {
+        // Older completed unit scans persisted CoverageFunction rows but did
+        // not create matching CoverageFile rows. Reconstruct the file
+        // inventory from the function records so a completed job never leaves
+        // the Unit matrix empty.
+        for (const row of dbUnitFunctionFiles || []) {
+          const can = resolveProjectRelativePath(row?.filePath, effectiveRoot) || row?.filePath;
+          if (!can || !isUnitScanSourceFile(can, configExclusions)) continue;
+          const matchKey = getNormalizedMatchKey(can);
+          if (seen.has(can) || seenByMatchKey.has(matchKey)) continue;
+          seen.set(
+            can,
+            applyUnitMetrics(can, {
+              id: `unit_fn_file_${Buffer.from(can).toString("base64url")}`,
+              filePath: can,
+              linesPct: 0,
+              branchesPct: 0,
+              funcsPct: 0,
+              stmtsPct: 0,
+            }),
+          );
+          seenByMatchKey.set(matchKey, can);
+        }
+
+        // A successful discovery job already persisted the complete unit
+        // inventory. Re-scanning the entire source tree here makes every tab
+        // open pay the AST cost a second time, even though the job is done.
+        const shouldAugmentFromDisk =
+          Boolean(effectiveRoot) &&
+          !hasScannedUnitJob &&
+          !activeUnitScanJob &&
+          dbFiles.length === 0;
+        if (shouldAugmentFromDisk) {
           const logicFiles = findLogicSourceFiles(effectiveRoot, {
             includeAllAppDirs: true,
           });
@@ -2386,7 +2486,7 @@ export const getCoverageFiles = async (req, res) => {
 
         const rawAssembledFiles = Array.from(seen.values());
         let analyzeSourceAstFn = null;
-        if (effectiveRoot) {
+        if (shouldAugmentFromDisk) {
           try {
             const astMod = await import("../services/businessLogicAstAnalyzer.service.js");
             analyzeSourceAstFn = astMod.analyzeSourceAst || null;
@@ -2482,7 +2582,16 @@ export const getCoverageFiles = async (req, res) => {
         commitSha: snapshot.commitSha ?? null,
         snapshotCreatedAt: snapshot.createdAt,
         sorting: { sortBy, order },
-        ...(typeFilter === "unit" ? { hasScannedUnit } : {}),
+        ...(typeFilter === "unit"
+          ? {
+              hasScannedUnit,
+              unitScanStatus: activeUnitScanJob
+                ? "RUNNING"
+                : hasScannedUnit
+                  ? "SUCCESS"
+                  : "IDLE",
+            }
+          : {}),
         pagination: {
           page,
           limit,
@@ -5567,16 +5676,21 @@ export const runSystemTestCoverage = async (req, res) => {
       ...(watch !== undefined ? { watch } : {}),
     });
 
+    const jobSummary =
+      job && typeof job === "object"
+        ? { ...job, type: job.type || "SYSTEM_TEST_ANALYSIS" }
+        : { id: job?.id, type: "SYSTEM_TEST_ANALYSIS" };
+
     return res.status(202).json({
       success: true,
       jobId: job.id,
       message: `System test analysis queued (${runner}, mode: ${executionMode}).`,
       data: {
         jobId: job.id,
-        job,
         runner,
         executionMode,
         testFile,
+        job: jobSummary,
       },
     });
   } catch (error) {
@@ -6038,6 +6152,11 @@ export const getSystemTestScenarios = async (req, res) => {
           ? { failureSummary: summarizeSystemFailure(cleanedMsgs) }
           : {}),
         testFile: cleanStoragePath(s.testFile) || "unknown",
+        origin: /(?:^|\/)covai-[a-f0-9]+\.(?:spec|cy)\./i.test(
+          cleanStoragePath(s.testFile) || "",
+        )
+          ? "AI"
+          : "PROJECT_EXISTING",
         failureBreakpoint: {
           failureStep: s.failureStep || null,
           failureCategory: s.failureCategory || null,
@@ -6318,20 +6437,15 @@ export const generateColdStartSystemTestsController = async (req, res) => {
         .json({ success: false, message: "snapshotId is required." });
     }
     const userId = req.user.id;
-    await resolveSnapshotAccess({ snapshotId, userId, capability: "ai.use" });
-    const data = startSystemGenerationTask({
+    const snapshotAccess = await resolveSnapshotAccess({ snapshotId, userId, capability: "ai.use" });
+    const data = await enqueueSystemGenerationTask({
       snapshotId,
+      projectId: snapshotAccess.snapshot.projectId,
+      userId,
       framework,
-      run: ({ signal, onProgress }) => createSystemGenerationDraft({
-        snapshotId,
-        userId,
-        framework,
-        targetRoutes,
-        executionMode,
-        model: requestedAiModel(req),
-        signal,
-        onProgress,
-      }),
+      targetRoutes,
+      executionMode,
+      model: requestedAiModel(req),
     });
     return res.status(202).json({ success: true, data });
   } catch (error) {
@@ -6368,14 +6482,14 @@ const systemGenerationTaskController = (capability, action) => async (req, res) 
   if (!snapshotId) return res.status(400).json({ success: false, message: "snapshotId is required." });
   try {
     await resolveSnapshotAccess({ snapshotId, userId, capability });
-    return res.status(200).json({ success: true, data: action(snapshotId) });
+    return res.status(200).json({ success: true, data: await action(snapshotId) });
   } catch (error) {
     return sendSystemGenerationRequestError(res, error);
   }
 };
 
-export const getSystemGenerationStatusController = systemGenerationTaskController("project.read", getSystemGenerationTask);
-export const cancelSystemGenerationController = systemGenerationTaskController("ai.use", cancelSystemGenerationTask);
+export const getSystemGenerationStatusController = systemGenerationTaskController("project.read", getPersistedSystemGenerationTask);
+export const cancelSystemGenerationController = systemGenerationTaskController("ai.use", cancelPersistedSystemGenerationTask);
 
 /**
  * POST /api/coverage/:snapshotId/apply-suggestion

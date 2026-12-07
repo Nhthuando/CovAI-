@@ -470,7 +470,7 @@ export default function JobTaskList({
                   </button>
                 )}
 
-                {ACTIVE_STATUSES.has(job.status) && (
+                {ACTIVE_STATUSES.has(job.status) && job.type !== "INGEST" && (
                   <button
                     type="button"
                     onClick={() => handlePauseJob(job.id)}

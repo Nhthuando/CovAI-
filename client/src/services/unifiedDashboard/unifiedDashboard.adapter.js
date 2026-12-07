@@ -1288,6 +1288,29 @@ function normalizeMatrixRow(row) {
 }
 
 /**
+ * Merge backend and fallback snapshot lists without dropping stored snapshots
+ * when one source only returned a single/active snapshot or stale partial cache.
+ */
+export function resolveEffectiveSnapshots(
+  backendSnapshots = [],
+  contextSnapshots = [],
+) {
+  const backendList = Array.isArray(backendSnapshots) ? backendSnapshots : [];
+  const contextList = Array.isArray(contextSnapshots) ? contextSnapshots : [];
+  const primary = contextList.length > backendList.length ? contextList : backendList;
+  const secondary = primary === contextList ? backendList : contextList;
+
+  const merged = [];
+  const seen = new Set();
+  for (const snap of [...primary, ...secondary]) {
+    if (!snap?.id || seen.has(snap.id)) continue;
+    seen.add(snap.id);
+    merged.push(snap);
+  }
+  return merged;
+}
+
+/**
  * Adapt All Layers into UnifiedDashboardVM (100% Real Data — Zero Mock Presets).
  */
 export function adaptUnifiedDashboard({
@@ -1298,12 +1321,10 @@ export function adaptUnifiedDashboard({
   comparisonRaw = null,
   context = {},
 }) {
-  const effectiveSnapshots = Array.isArray(unifiedBackendRaw?.context?.snapshots) &&
-    unifiedBackendRaw.context.snapshots.length > 0
-    ? unifiedBackendRaw.context.snapshots
-    : Array.isArray(context.snapshots)
-    ? context.snapshots
-    : [];
+  const effectiveSnapshots = resolveEffectiveSnapshots(
+    unifiedBackendRaw?.context?.snapshots,
+    context.snapshots,
+  );
 
   const activeSnapshotId =
     context.snapshotId ||

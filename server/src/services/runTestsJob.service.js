@@ -18,6 +18,7 @@ import { parseCoverageSummary } from "./coverageSummaryParser.service.js";
 import { storeCoverageOutputs } from "./coverageStorage.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import { dockerRunner } from "./dockerRunner.service.js";
+import { prepareProjectDependencies } from "./projectDependencies.service.js";
 import { detectProjectDatabase } from "./databaseMockTemplate.service.js";
 import {
   parseJestResults,
@@ -1986,37 +1987,32 @@ export const runNpmInstall = async (jobId, rootDir) => {
       `[SCRUM-139] Starting npm install at: ${rootDir}`,
     ).catch(() => {});
 
-    const result = await dockerRunner.run({
-      snapshotPath: rootDir,
-      command:
-        "npm install --include=dev --prefer-offline --legacy-peer-deps --no-audit --no-fund --progress=false",
-      timeoutMs: INSTALL_TIMEOUT_MS,
-      jobId,
-      env: { NODE_ENV: "development" },
-    });
-
-    if (result.success) {
+    try {
+      // Reuse the same persistent dependency cache as System tests. The cache
+      // is keyed by package manifests/lockfiles, Node version and platform, so
+      // an incompatible Jest/Vitest version is never substituted silently.
+      await prepareProjectDependencies({
+        directory: rootDir,
+        repositoryRoot: rootDir,
+        jobId,
+        env: { NODE_ENV: "development" },
+      });
       await addJobLog(
         jobId,
         "INFO",
-        "[SCRUM-139] npm install completed successfully.",
+        "[SCRUM-139] Dependencies prepared (installed or restored from cache).",
       ).catch(() => {});
-    } else {
-      if (
-        fs.existsSync(nodeModulesDir) &&
-        fs.readdirSync(nodeModulesDir).length > 2
-      ) {
+    } catch (error) {
+      if (fs.existsSync(nodeModulesDir) && fs.readdirSync(nodeModulesDir).length > 2) {
         await addJobLog(
           jobId,
           "WARN",
-          `[SCRUM-139] npm install warning (exit code ${result.exitCode}), continuing test execution...`,
+          `[SCRUM-139] Dependency preparation failed; continuing with existing node_modules: ${error.message}`,
         ).catch(() => {});
       } else {
-        const errorDetail =
-          result.stderr?.trim() || result.stdout?.trim() || "";
-        const msg = `[SCRUM-139] npm install failed with exit code ${result.exitCode}${errorDetail ? `: ${errorDetail.slice(0, 200)}` : ""}`;
+        const msg = `[SCRUM-139] Dependency preparation failed: ${error.message}`;
         await addJobLog(jobId, "ERROR", msg).catch(() => {});
-        throw new Error(msg);
+        throw new Error(msg, { cause: error });
       }
     }
   }
@@ -2069,10 +2065,9 @@ export const runNpmInstall = async (jobId, rootDir) => {
           "INFO",
           `[SCRUM-139] Installing dependencies for ${relSub}...`,
         ).catch(() => {});
-        await dockerRunner.run({
-          snapshotPath: rootDir,
-          command: `npm install --prefix ${relSub} --include=dev --prefer-offline --legacy-peer-deps --no-audit --no-fund --progress=false`,
-          timeoutMs: INSTALL_TIMEOUT_MS,
+        await prepareProjectDependencies({
+          directory: subDir,
+          repositoryRoot: rootDir,
           jobId,
           env: { NODE_ENV: "development" },
         });

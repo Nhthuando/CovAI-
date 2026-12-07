@@ -49,7 +49,7 @@ export default function SystemNoticeSlot({ generation, error, draft, external })
     return (
       <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-sm">
         <FileCheck2 size={16} className="shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-        <p className="min-w-0 flex-1">Draft ready · {count} {count === 1 ? "test" : "tests"}</p>
+        <p className="min-w-0 flex-1">AI tests ready · {count} {count === 1 ? "test" : "tests"} (click Run Coverage to apply &amp; execute, or Apply now)</p>
         <Button size="sm" variant="outline" onClick={onReview}>Review</Button>
         {fillAction}
         <Button size="sm" onClick={applyDraft} loading={applying} disabled={filling}>Apply</Button>

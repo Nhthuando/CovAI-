@@ -135,6 +135,28 @@ export async function runCoverageByType(
   executionMode,
   options = {},
 ) {
+  const admissionId = `coverage-${coverageType}-${snapshotId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const projectId = options?.projectId || (typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("projectId")
+    : null);
+  const admissionDetail = {
+    admissionId,
+    projectId: projectId || null,
+    snapshotId,
+    coverageType,
+    jobType: coverageType === "unit"
+      ? "RUN_TESTS"
+      : coverageType === "integration"
+        ? "SUPERTEST_COVERAGE"
+        : "SYSTEM_TEST_ANALYSIS",
+  };
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("covai:job-admission-started", {
+      detail: admissionDetail,
+    }));
+  }
+
   const headers = getAuthHeaders();
   const isRestart = Boolean(options?.restart);
   const useHermeticMock = Boolean(options?.useHermeticMock);
@@ -173,14 +195,29 @@ export async function runCoverageByType(
   const url = isRestart
     ? `${BASE_URL}/coverage/${snapshotId}/${coverageType}/run?restart=true`
     : `${BASE_URL}/coverage/${snapshotId}/${coverageType}/run`;
-  const res = await editorAwareFetch(url, {
-    method: "POST",
-    headers: hasBody
-      ? { ...headers, "Content-Type": "application/json" }
-      : headers,
-    body: hasBody ? JSON.stringify(bodyPayload) : undefined,
-  });
-  return handleResponse(res);
+  try {
+    const res = await editorAwareFetch(url, {
+      method: "POST",
+      headers: hasBody
+        ? { ...headers, "Content-Type": "application/json" }
+        : headers,
+      body: hasBody ? JSON.stringify(bodyPayload) : undefined,
+    });
+    const result = await handleResponse(res);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("covai:job-admission-resolved", {
+        detail: { ...admissionDetail, jobId: result?.jobId || result?.data?.jobId || null },
+      }));
+    }
+    return result;
+  } catch (error) {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("covai:job-admission-failed", {
+        detail: { ...admissionDetail, message: error?.message || "Coverage request failed" },
+      }));
+    }
+    throw error;
+  }
 }
 
 export async function getSystemTestEvidence(snapshotId, scenarioId, signal) {

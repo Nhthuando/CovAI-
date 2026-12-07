@@ -1,7 +1,5 @@
 import { Skeleton } from "../../common/Skeleton.jsx";
-import { Badge } from "../../ui/badge.jsx";
-import { Card } from "../../ui/card.jsx";
-import { CategoryBar } from "../../ui/tremor.jsx";
+import { TEST_UI, calmProgressFillClass } from "../shared/testingUiTokens.js";
 
 const relativeTime = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
@@ -16,78 +14,162 @@ function formatRunTime(timestamp) {
   return relativeTime.format(Math.round(minutes / 1440), "day");
 }
 
-function KpiCard({ label, value, detail, percent, color, loading }) {
-  return (
-    <Card className="gap-1 px-3 py-3 sm:px-4">
-      <h2 className="text-xs font-medium text-[var(--color-text-muted)]">{label}</h2>
-      {loading ? (
-        <>
-          <Skeleton className="my-1 h-6 w-14" />
-          <Skeleton className="my-0.5 h-3 w-24 max-w-full" />
-        </>
-      ) : (
-        <>
-          <div className="flex min-h-8 items-center text-xl font-semibold tabular-nums">{value}</div>
-          <p className="text-xs text-[var(--color-text-muted)]">{detail}</p>
-          {percent != null && (
-            <CategoryBar
-              className="mt-1 h-1"
-              segments={[
-                { label, value: percent, color },
-                { label: "Remaining", value: 100 - percent, color: "neutral" },
-              ]}
-            />
-          )}
-        </>
-      )}
-    </Card>
-  );
-}
+export default function SystemKpiCards({
+  telemetry,
+  summary,
+  loading,
+  onOpenReport,
+}) {
+  const {
+    hasRun,
+    hasCodeCoverage,
+    codeLinesPct = 0,
+    codeStmtsPct = 0,
+    codeBranchesPct = 0,
+    codeFuncsPct = 0,
+    passRate = 0,
+    passedScenarios = 0,
+    totalScenarios = 0,
+    durationMs = 0,
+    coveredCases = 0,
+    totalCases = 0,
+    coveredScreens = 0,
+    totalSpecs = 0,
+    failedScenarios = 0,
+    flakyScenarios = 0,
+  } = telemetry || {};
 
-export default function SystemKpiCards({ telemetry, summary, executionMode, loading }) {
-  const { hasRun, hasCodeCoverage, codeLinesPct, passRate, passedScenarios, totalScenarios,
-    durationMs, coveredCases, totalCases, totalSpecs, failedScenarios, flakyScenarios } = telemetry;
   const percent = hasCodeCoverage ? codeLinesPct : passRate;
-  const casePercent = totalCases ? Math.min(100, (coveredCases / totalCases) * 100) : 0;
   const lastRunTime = formatRunTime(summary?.runStartedAt);
-  const runMode = (summary?.executionMode || executionMode) === "frontend" ? "Frontend" : "Full stack";
   const isLoading = loading && !summary;
 
-  let status = <Badge>Not run</Badge>;
-  if (hasRun) {
-    if (failedScenarios > 0) {
-      status = <Badge variant="danger" className="text-[var(--color-danger)]">{failedScenarios} failed</Badge>;
-    } else if (flakyScenarios > 0) {
-      status = <Badge variant="warning" className="text-[color:color-mix(in_srgb,var(--color-text)_65%,#f59e0b)]">{flakyScenarios} flaky</Badge>;
-    } else {
-      status = <Badge variant="success" className="text-[color:color-mix(in_srgb,var(--color-text)_65%,#10b981)]">All passed</Badge>;
-    }
+  if (isLoading) {
+    return (
+      <div className="rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--color-border)] overflow-hidden" aria-busy="true">
+        {["lg:col-span-5", "lg:col-span-3", "lg:col-span-2", "lg:col-span-2"].map((colSpan, idx) => (
+          <div key={idx} className={`${colSpan} px-4 py-3 space-y-2`}>
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-6 w-16" />
+          </div>
+        ))}
+      </div>
+    );
   }
 
   return (
-    <div className="grid grid-cols-3 gap-2 sm:gap-4" aria-busy={isLoading}>
-      <KpiCard
-        label={hasCodeCoverage ? "Measured coverage" : "Pass rate"}
-        value={hasCodeCoverage || hasRun ? `${hasCodeCoverage ? percent.toFixed(1) : percent}%` : "—"}
-        detail={hasRun ? `${passedScenarios} of ${totalScenarios} passed · ${(durationMs / 1000).toFixed(1)}s` : "Not run yet"}
-        percent={hasCodeCoverage || hasRun ? Math.min(100, Math.max(0, percent)) : null}
-        color={percent >= 80 ? "success" : percent >= 50 ? "warning" : "primary"}
-        loading={isLoading}
-      />
-      <KpiCard
-        label="Case coverage"
-        value={`${coveredCases}/${totalCases}`}
-        detail={`${totalSpecs} ${totalSpecs === 1 ? "spec file" : "spec files"}`}
-        percent={casePercent}
-        color="primary"
-        loading={isLoading}
-      />
-      <KpiCard
-        label="Last run"
-        value={status}
-        detail={lastRunTime ? `${lastRunTime} · ${runMode}` : runMode}
-        loading={isLoading}
-      />
+    <div className="rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--color-border)] overflow-hidden">
+      {/* Primary Anchor: Measured Full-Stack Code Coverage */}
+      <div className="lg:col-span-5 px-4 py-3 flex flex-col justify-between gap-2">
+        <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)] gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span>{hasCodeCoverage ? "System code coverage" : "System test coverage"}</span>
+          </div>
+          <span className="font-mono tabular-nums text-[var(--color-text-muted)] text-[11px] shrink-0">
+            {hasCodeCoverage
+              ? `S ${Number(codeStmtsPct).toFixed(0)}% · B ${Number(codeBranchesPct).toFixed(0)}% · F ${Number(codeFuncsPct).toFixed(0)}%`
+              : "Full Stack"}
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="flex items-baseline gap-2 font-mono tabular-nums">
+            <span className="text-2xl font-bold tracking-tight text-[var(--color-text)]">
+              {hasCodeCoverage || hasRun ? `${Number(percent).toFixed(hasCodeCoverage ? 1 : 0)}%` : "—"}
+            </span>
+            <span className="text-xs text-[var(--color-text-muted)]">
+              {hasCodeCoverage ? "lines" : "pass rate"}
+            </span>
+          </div>
+          <div className={`flex-1 max-w-[160px] ${TEST_UI.progressTrack}`}>
+            <div
+              className={calmProgressFillClass(hasCodeCoverage || hasRun ? percent : 0)}
+              style={{
+                width: `${hasCodeCoverage || hasRun ? Math.min(100, Math.max(0, Number(percent))) : 0}%`,
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Screens & Cases */}
+      <div className="lg:col-span-3 px-4 py-3 flex flex-col justify-between gap-1">
+        <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)]">
+          <span>Screens</span>
+          <span className="font-mono tabular-nums text-[11px] text-[var(--color-text-muted)]">
+            {coveredCases}/{totalCases} cases
+          </span>
+        </div>
+        <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+          <span className="text-xl font-bold text-[var(--color-text)]">
+            {coveredScreens}/{totalSpecs}
+          </span>
+          <span className="text-[11px] text-[var(--color-text-muted)]">
+            covered
+          </span>
+        </div>
+      </div>
+
+      {/* Scenarios */}
+      <div className="lg:col-span-2 px-4 py-3 flex flex-col justify-between gap-1">
+        <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)]">
+          <span>Tests</span>
+          {totalScenarios > 0 && (
+            <span className="font-mono tabular-nums text-[11px] text-[var(--color-text-muted)]">
+              {passRate}%
+            </span>
+          )}
+        </div>
+        <div className="flex items-baseline gap-1 font-mono tabular-nums">
+          <span className="text-xl font-bold text-[var(--color-text)]">
+            {passedScenarios}
+          </span>
+          <span className="text-[11px] text-[var(--color-text-muted)]">
+            / {totalScenarios} passed
+          </span>
+        </div>
+      </div>
+
+      {/* Health */}
+      <button
+        type="button"
+        onClick={onOpenReport}
+        className="lg:col-span-2 px-4 py-3 flex flex-col justify-between gap-1 text-left hover:bg-[var(--color-surface-secondary)]/50 transition-colors cursor-pointer"
+        title="Open Executive Report & root cause diagnostics"
+      >
+        <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)] gap-2">
+          <span>Health</span>
+          <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-muted)] truncate">
+            {hasRun
+              ? `${(durationMs / 1000).toFixed(1)}s`
+              : lastRunTime || "Full Stack"}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 font-mono tabular-nums">
+          <span
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              failedScenarios > 0
+                ? "bg-rose-400/80"
+                : flakyScenarios > 0
+                  ? "bg-amber-400/80"
+                  : !hasRun
+                    ? "bg-[var(--color-text-muted)]"
+                    : "bg-emerald-500/80"
+            }`}
+          />
+          <span
+            className={`text-sm font-medium truncate ${
+              failedScenarios > 0 ? "text-rose-300/90" : "text-[var(--color-text-secondary)]"
+            }`}
+          >
+            {!hasRun
+              ? "Not run yet"
+              : failedScenarios > 0
+                ? `${failedScenarios} failed`
+                : flakyScenarios > 0
+                  ? `${flakyScenarios} flaky`
+                  : "All healthy"}
+          </span>
+        </div>
+      </button>
     </div>
   );
 }

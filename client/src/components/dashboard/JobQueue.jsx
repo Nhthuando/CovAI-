@@ -278,17 +278,32 @@ function getJobVisual(job) {
     taskLabel: "Executing background task",
     category: "system",
   };
+  const discoveryConf = {
+    UNIT_SCAN_FUNCTIONS: {
+      label: "Unit Function Discovery",
+      taskLabel: "Discovering unit-test functions from source files",
+    },
+    INTEGRATION_SCAN_APIS: {
+      label: "API Endpoint Discovery",
+      taskLabel: "Discovering API routes and endpoint handlers",
+    },
+    SYSTEM_SCAN_SCREENS: {
+      label: "System Screen Discovery",
+      taskLabel: "Discovering screens, components, routes, and E2E specs",
+    },
+  }[String(job.mode || "").toUpperCase()];
+  const visualConf = discoveryConf ? { ...typeConf, ...discoveryConf } : typeConf;
   const statusConf = JOB_STATUS_CONFIG[job.status] || JOB_STATUS_CONFIG.QUEUED;
 
   return {
     color: statusConf.color,
     bg: statusConf.bg,
     border: statusConf.border,
-    Icon: typeConf.icon,
-    typeLabel: typeConf.label,
-    taskLabel: typeConf.taskLabel,
+    Icon: visualConf.icon,
+    typeLabel: visualConf.label,
+    taskLabel: visualConf.taskLabel,
     statusLabel: statusConf.label,
-    category: typeConf.category,
+    category: visualConf.category,
   };
 }
 

@@ -34,7 +34,7 @@ import {
 import prisma from '../config/prisma.js';
 import { runJobInOperationWorkspace } from './projectOperationWorkspace.service.js';
 import { runPreparedSystemJob } from './projectSystemOperation.service.js';
-import {failInterruptedProjectOperation} from './projectOperationRecovery.service.js';
+import {requeueInterruptedProjectOperation} from './projectOperationRecovery.service.js';
 import { normalizeDiskPath } from '../utils/snapshotWorkspace.js';
 
 let isRedisConnected = false;
@@ -378,15 +378,19 @@ const worker = workerConfig.enabled ? new Worker(
       }
 
       if ((Number(job.attemptsStarted) > 1 || Number(job.stalledCounter) > 0)) {
-        const recoveryIds = type === 'SUPERTEST_COVERAGE_PIPELINE'
+        const candidateRecoveryIds = type === 'SUPERTEST_COVERAGE_PIPELINE'
           ? [customData.installJobId,customData.supertestJobId].filter(Boolean)
           : durableOperationTypes.has(type) ? [jobId] : [];
-        let stopRecoveredDelivery = false;
+        const recoveryIds = candidateRecoveryIds.filter(recoveryJobId => !isJobActivelyExecuting(recoveryJobId));
+        const requeueRequests = [];
         for (const recoveryJobId of recoveryIds) {
-          const recovery = await failInterruptedProjectOperation({jobId:recoveryJobId});
-          if (recovery.interrupted || recovery.reconciled) stopRecoveredDelivery = true;
+          const recovery = await requeueInterruptedProjectOperation({jobId:recoveryJobId});
+          if (recovery.requeued) requeueRequests.push(recovery);
         }
-        if (stopRecoveredDelivery) return;
+        if (requeueRequests.length > 0) {
+          console.warn(`[Queue] Requeued ${requeueRequests.length} interrupted durable operation(s); BullMQ delivery will be replaced.`);
+          return {__covaiRequeue: requeueRequests};
+        }
       }
       await executeJobDirectly(type, jobId, customData);
       console.log(`[Queue] Completed Job ${jobId} (Type: ${type})`);
@@ -421,6 +425,23 @@ const worker = workerConfig.enabled ? new Worker(
   },
   { connection, concurrency:workerConfig.concurrency },
 ) : null;
+
+worker?.on('completed', async (job, result) => {
+  const requeueRequests = result?.__covaiRequeue;
+  if (!Array.isArray(requeueRequests) || requeueRequests.length === 0) return;
+  for (const request of requeueRequests) {
+    try {
+      await ensureQueuedJobDelivery({
+        jobId: request.jobId,
+        type: request.type,
+        payloadJson: request.payload || {},
+      });
+      console.log(`[Queue] Replaced interrupted delivery for ${request.jobId} (${request.type}).`);
+    } catch (error) {
+      console.error(`[Queue] Failed to replace interrupted delivery for ${request.jobId}:`, error);
+    }
+  }
+});
 
 worker?.on('failed', (job, err) => {
   console.error(
@@ -469,6 +490,38 @@ export const addJobToQueue = async (type, jobId, customData = {}, jobOptions = {
       throw redisErr;
     }
   }
+};
+
+/**
+ * Repair a persisted QUEUED job when its BullMQ delivery disappeared during a
+ * Redis reconnect or a server restart. The database status is the source of
+ * truth, so a missing delivery must not leave the job queued forever.
+ */
+export const ensureQueuedJobDelivery = async ({ jobId, type, payloadJson }) => {
+  if (!jobId || !type || !durableOperationTypes.has(type)) return false;
+
+  const dedupeKey = `${type}-${jobId}`.replace(/[^A-Za-z0-9_-]/g, "-");
+  const queuedJob = await jobQueue.getJob(dedupeKey);
+  if (queuedJob) {
+    const state = await queuedJob.getState();
+    if (["active", "waiting", "delayed", "prioritized", "waiting-children"].includes(state)) {
+      return false;
+    }
+    await queuedJob.remove();
+  }
+
+  let payload = {};
+  if (payloadJson) {
+    try {
+      payload = typeof payloadJson === "string" ? JSON.parse(payloadJson) : payloadJson;
+    } catch (error) {
+      console.error(`[Queue] Could not parse payload while recovering job ${jobId}:`, error);
+    }
+  }
+
+  await addJobToQueue(type, jobId, payload);
+  console.warn(`[Queue] Requeued persisted QUEUED job with missing BullMQ delivery: ${jobId}`);
+  return true;
 };
 
 /** Remove a waiting/delayed BullMQ delivery when its persisted job is paused. */

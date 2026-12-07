@@ -297,17 +297,20 @@ export default function SystemTestLiveRun({
   jobExecuting = false,
   specGroups = [],
   runningTests = false,
+  watchMode = undefined,
+  onWatchModeChange = null,
   onRunScenario = null,
 }) {
   const access = useProjectAccess(projectId);
   const { userId } = useAuth();
-  const [speed, setSpeed] = useState(() => {
+  const [localSpeed, setLocalSpeed] = useState(() => {
     try {
-      return localStorage.getItem(liveRunSpeedKey) === 'fast' ? 'fast' : 'watch';
+      return localStorage.getItem(liveRunSpeedKey) === 'watch' ? 'watch' : 'fast';
     } catch {
-      return 'watch';
+      return 'fast';
     }
   });
+  const speed = watchMode === undefined ? localSpeed : (watchMode ? 'watch' : 'fast');
   const [selectedCaseKey, setSelectedCaseKey] = useState('');
   const [jobActor, setJobActor] = useState(null);
   const [jobTestResult, setJobTestResult] = useState(null);
@@ -592,12 +595,13 @@ export default function SystemTestLiveRun({
   };
 
   const changeSpeed = nextSpeed => {
-    setSpeed(nextSpeed);
+    setLocalSpeed(nextSpeed);
     try {
       localStorage.setItem(liveRunSpeedKey, nextSpeed);
     } catch {
       // Keep the selected speed for this session.
     }
+    onWatchModeChange?.(nextSpeed === 'watch');
   };
 
   const liveScenarios = [];
@@ -608,14 +612,19 @@ export default function SystemTestLiveRun({
       : (g.filePath || g.displayName || 'Spec');
     for (const sc of g.scenarios || []) {
       const title = sc.title || sc.testName;
-      if (!title || sc.origin === 'AI_DRAFT') continue;
+      if (!title) continue;
       const specPath = sc.testFile || g.filePath || '';
+      const isAi =
+        ['AI', 'AI_GENERATED', 'AI_DRAFT'].includes(String(sc.origin || '').toUpperCase()) ||
+        /(?:^|\/)covai-[a-f0-9]+\.(?:spec|cy)\./i.test(specPath);
+      const originLabel = isAi ? 'AI' : 'PROJECT_EXISTING';
       screenByScenario.set(`${specPath}::${title}`, screenLabel);
       if (!screenByScenario.has(title)) screenByScenario.set(title, screenLabel);
       liveScenarios.push({
-        key: `${g.filePath || g.id}::${title}`,
+        key: `${specPath || g.filePath || g.id}::${title}`,
         filePath: specPath,
         screenName: screenLabel,
+        originLabel,
         title,
         status: sc.status,
         group: g,
@@ -692,7 +701,7 @@ export default function SystemTestLiveRun({
                 className="h-8 min-w-0 max-w-full truncate rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-xs text-[var(--color-text)] outline-none focus-visible:border-[var(--color-primary)] disabled:opacity-50 sm:max-w-[260px]"
               >
                 {liveScenarios.map(item => (
-                  <option key={item.key} value={item.key}>{item.screenName || item.filePath} › {item.title}</option>
+                  <option key={item.key} value={item.key}>[{item.originLabel}] {item.screenName || item.filePath} › {item.title}</option>
                 ))}
               </select>
               <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)]">

@@ -34,6 +34,14 @@ test.each(['EDITOR', 'VIEWER'])('existing %s member gets only their role capabil
 });
 test('cross-project snapshot identity is rejected', async () => {
     const db = { projectSnapshot: { findFirst: jest.fn().mockResolvedValue(null) } };
-    await expect(resolveSnapshotAccess({ projectId: 'p', snapshotId: 'other', userId: 'member', capability: 'project.read', db })).rejects.toMatchObject({ statusCode: 404 });
+    await expect(resolveSnapshotAccess({ projectId: 'p', snapshotId: 'other', userId: 'member', capability: 'project.read', db })).rejects.toMatchObject({
+        statusCode: 404,
+        message: 'Snapshot not found for this project',
+    });
     expect(db.projectSnapshot.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'other', projectId: 'p' } }));
+
+    await expect(resolveSnapshotAccess({ snapshotId: 'missing', userId: 'member', capability: 'project.read', db })).rejects.toMatchObject({
+        statusCode: 404,
+        message: 'Snapshot not found',
+    });
 });

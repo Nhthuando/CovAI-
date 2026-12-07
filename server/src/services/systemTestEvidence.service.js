@@ -159,13 +159,13 @@ const isModuleFile = file => {
 
 export const prepareSystemPlaywright = ({rootDir,execution,executionMode,backendUrl,frontendPort,runKey,testFile,configPath,managedServer=false,measurementPreparation,assertionBindings=[],headed=false}) => {
   const watch = execution.watch === true;
+  const skipLiveStream = execution.watch === false && !headed && !execution?.headed;
   const directory=path.join(rootDir,'.covai-system-test','runs',runKey);
   const specs=path.join(directory,'specs');
   fs.mkdirSync(specs,{recursive:true});
   const fixture=path.join(directory,'fixture.mjs');
   const commonJsFixture=path.join(directory,'fixture.cjs');
-  const fixtureBody=`const backend=${JSON.stringify(backendUrl || null)};
-const test=base.extend({
+  const liveStreamFixture = skipLiveStream ? '' : `
   _covaiLiveStream: [async ({page}, use) => {
     let cdp = null, frameTimer = null, capturing = false, closed = false;
     let screencasting = false, screencastTimer = null, latestFrame = null, lastFrameAt = 0;
@@ -318,7 +318,9 @@ const test=base.extend({
         try { await cdp.detach(); } catch {}
       }
     }
-  }, {auto:true${watch ? ',timeout:5000' : ''}}],
+  }, {auto:true${watch ? ',timeout:5000' : ''}}],`;
+  const fixtureBody=`const backend=${JSON.stringify(backendUrl || null)};
+const test=base.extend({${liveStreamFixture}
   _covaiInteractionEvidence: [async ({page}, use, testInfo) => {
     const requests=new Map(),apiCalls=[];
     const requestStarted=request=>{try{const url=new URL(request.url());if(requests.size<30)requests.set(request,{url:url.origin+url.pathname,type:request.resourceType(),startedAt:Date.now()});}catch{}};

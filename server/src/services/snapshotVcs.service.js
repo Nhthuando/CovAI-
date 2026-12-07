@@ -36,7 +36,10 @@ import {
 import {
   clearPortfolioCache,
 } from "./portfolioDashboard.service.js";
-import { clearUnifiedDashboardCache } from "./unifiedQualityDashboard.service.js";
+import {
+  clearUnifiedDashboardCache,
+  clearUnifiedDashboardCacheForProject,
+} from "./unifiedQualityDashboard.service.js";
 import { withProjectVcsLock } from "./vcsLock.service.js";
 import {
   computeManifestHash,
@@ -292,6 +295,7 @@ function invalidateCachesAfterMutation({ projectId, ownerId, snapshotId }) {
   clearProjectTreeCache();
   invalidateProjectAccessCache(projectId);
   if (ownerId) clearPortfolioCache(ownerId);
+  if (projectId) clearUnifiedDashboardCacheForProject(projectId);
   if (snapshotId) clearUnifiedDashboardCache(snapshotId);
 }
 
