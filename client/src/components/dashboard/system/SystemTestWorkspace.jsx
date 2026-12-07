@@ -1529,36 +1529,17 @@ export default function SystemTestWorkspace({
           ? requestedFiles.map(normalizeSpecPath).filter(Boolean)
           : allSuiteFiles;
 
-        // If any selected file exists only as an unapplied AI test in DB, apply it to disk before running
-        const needsDraftApply = effectiveSelectedFiles.some((f) =>
+        // A generated System draft is a runnable candidate. Keep it in the draft store
+        // and let the queued runner materialize it in an isolated workspace; applying
+        // before execution would make a failing candidate mutate the user's project.
+        const needsDraftRun = effectiveSelectedFiles.some((f) =>
           draftOnlyFiles.has(normalizeSpecPath(f)),
         );
         const draftId = latestDraft?.aiTestId || latestDraft?.id;
-        if (
-          needsDraftApply &&
-          draftId &&
-          !latestDraft?.applied &&
-          !latestDraft?.appliedAt
-        ) {
-          await systemEvidenceRequest(
-            snapshotId,
-            `generation-drafts/${draftId}/apply`,
-            {
-              method: "POST",
-              data: {
-                expectedCandidateHash: latestDraft.candidateHash,
-                reviewed: true,
-                approveSharedSetup: true,
-              },
-            },
-          );
-          const { data: refreshedDiscovery } = await getSystemTestFrameworks(
-            projectId,
-            snapshotId,
-          );
-          setFrameworksData(refreshedDiscovery);
-          refreshData();
-        }
+        const runnableDraftId = needsDraftRun && draftId ? draftId : null;
+        const runnableDraftHash = runnableDraftId
+          ? latestDraft?.candidateHash || null
+          : null;
 
         if (effectiveSelectedFiles.length === 0) {
           setError(NO_RUNNABLE_TESTS);
@@ -1623,7 +1604,10 @@ export default function SystemTestWorkspace({
               snapshotId,
               "capabilities",
             ).catch(() => null);
-            if (capabilities?.enabled && capabilities.coverageEnabled) {
+            // Assessment uses the applied suite. Draft candidates must go through
+            // the analysis runner so the worker can materialize the draft only in
+            // its isolated workspace.
+            if (capabilities?.enabled && capabilities.coverageEnabled && !runnableDraftId) {
               const assessRes = await systemEvidenceRequest(
                 snapshotId,
                 "assessments",
@@ -1660,6 +1644,8 @@ export default function SystemTestWorkspace({
               : undefined,
             selectedFiles: effectiveSelectedFiles,
             selectedTitles: selectedTitles?.length ? selectedTitles : undefined,
+            draftId: runnableDraftId,
+            expectedCandidateHash: runnableDraftHash,
             headed: headedMode,
             watch: runWatch,
           });
@@ -2482,6 +2468,17 @@ export default function SystemTestWorkspace({
               onDiscardPendingChanges={() =>
                 setPendingConfirmAction({ kind: "discard" })
               }
+              pendingDraftCount={draftScenarioCount}
+              canApplyDraft={Boolean(
+                latestDraft &&
+                  (String(latestDraft.generationMode || "").toUpperCase() !==
+                    "FAST_DRAFT" ||
+                    String(
+                      latestDraft.runtimeVerification?.status || "",
+                    ).toUpperCase() === "PASSED"),
+              )}
+              applyingDraft={applyingDraft}
+              onApplyDraft={() => handleApplyDraft(latestDraft)}
             />
           </div>
         )}

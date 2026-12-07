@@ -80,7 +80,12 @@ const processPreparedAiSuggestJob = async (jobId) => {
                     });
                 }
             }),
-            () => generateText(finalPrompt, JSON.parse(job.payloadJson || '{}').model || null),
+            () => generateText(finalPrompt, JSON.parse(job.payloadJson || '{}').model || null, {
+                requestTimeoutMs: 45000,
+                totalTimeoutMs: 90000,
+                maxAttempts: 1,
+                retryBaseDelayMs: 250,
+            }),
         );
         
         if (!responseText) {

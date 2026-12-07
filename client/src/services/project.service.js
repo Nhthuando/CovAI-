@@ -5,6 +5,12 @@ import {
 } from "./chatScreenContext";
 import { getAIModelHeaders } from "./aiModel.service.js";
 import {
+  beginJobAdmission,
+  extractJobId,
+  failJobAdmission,
+  resolveJobAdmission,
+} from "./jobAdmission.js";
+import {
   API_BASE,
   getAccessToken,
   handleUnauthorizedResponse,
@@ -695,11 +701,26 @@ export function generateSystemTestApi(
   snapshotId,
   executionMode = "full",
 ) {
+  const admissionId = beginJobAdmission({
+    type: "SYSTEM_TEST_GENERATION",
+    projectId,
+    label: "Submitting System Test generation",
+  });
   return editorAwareFetch(`${BASE_URL}/projects/${projectId}/ai-tests`, {
     method: "POST",
     headers: getAuthHeaders(),
     body: JSON.stringify({ snapshotId, mode: "PLAYWRIGHT_E2E", executionMode }),
-  }).then(handleResponse);
+  })
+    .then(handleResponse)
+    .then((result) => {
+      const jobId = extractJobId(result);
+      if (jobId) resolveJobAdmission(admissionId, { jobId, projectId, type: "SYSTEM_TEST_GENERATION" });
+      return result;
+    })
+    .catch((error) => {
+      failJobAdmission(admissionId, error, { projectId, type: "SYSTEM_TEST_GENERATION" });
+      throw error;
+    });
 }
 
 export async function generateIntegrationTestApi(
@@ -709,20 +730,33 @@ export async function generateIntegrationTestApi(
   targetEndpoints = null,
   framework = "SUPERTEST",
 ) {
-  const res = await editorAwareFetch(
-    `${BASE_URL}/projects/${projectId}/ai/generate-integration-test`,
-    {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        snapshotId,
-        framework: framework || "SUPERTEST",
-        force,
-        targetEndpoints,
-      }),
-    },
-  );
-  return handleResponse(res);
+  const admissionId = beginJobAdmission({
+    type: "INTEGRATION_GENERATION",
+    projectId,
+    label: "Submitting integration test generation",
+  });
+  try {
+    const res = await editorAwareFetch(
+      `${BASE_URL}/projects/${projectId}/ai/generate-integration-test`,
+      {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          snapshotId,
+          framework: framework || "SUPERTEST",
+          force,
+          targetEndpoints,
+        }),
+      },
+    );
+    const result = await handleResponse(res);
+    const jobId = extractJobId(result);
+    if (jobId) resolveJobAdmission(admissionId, { jobId, projectId, type: "INTEGRATION_GENERATION" });
+    return result;
+  } catch (error) {
+    failJobAdmission(admissionId, error, { projectId, type: "INTEGRATION_GENERATION" });
+    throw error;
+  }
 }
 
 export async function getFrameworkRecommendationApi(projectId, snapshotId) {

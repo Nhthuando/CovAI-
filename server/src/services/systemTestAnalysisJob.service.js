@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import prisma from "../config/prisma.js";
-import { currentProjectOperation,stagePreparedPublication,stagePreparedValue } from "./projectOperationWorkspace.service.js";
+import { currentProjectOperation,operationSnapshot,stagePreparedPublication,stagePreparedValue } from "./projectOperationWorkspace.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import {
   addJobLog,
@@ -23,6 +23,7 @@ import { collectSystemGenerationContext } from "./systemGenerationContext.servic
 import crypto from "node:crypto";
 import {prepareFullSystemExecution,resolveSystemTestFile} from './fullSystemExecutionPreparation.service.js';
 import { resolveSnapshotRootDir } from "../utils/snapshotWorkspace.js";
+import { captureSystemSuiteManifest, suiteDigest } from "./systemSuiteManifest.service.js";
 
 const readPayload = (payloadJson) => {
   if (!payloadJson) return {};
@@ -163,9 +164,15 @@ const broadcastJobProgress = async (
 export const processSystemTestAnalysisJob = async (jobId) => {
   let jobOwnerId = null;
   let jobSnapshotId = null;
+  let draftCandidate = null;
+  let draftCandidateBaseline = null;
+  let draftRecord = null;
   try {
     await markJobRunning(jobId);
     const job = await getJobById(jobId);
+    if (currentProjectOperation()?.snapshotId === job?.snapshotId) {
+      job.snapshot = operationSnapshot(job.snapshot);
+    }
     if (job?.snapshot?.rootDir) {
       job.snapshot.rootDir =
         resolveSnapshotRootDir(job.snapshot.rootDir) || job.snapshot.rootDir;
@@ -189,6 +196,45 @@ export const processSystemTestAnalysisJob = async (jobId) => {
         "System Test supports 'full' or 'frontend' execution mode only",
         400,
       );
+    }
+    if (payload.draftId) {
+      draftRecord = await prisma.aiTest.findFirst({
+        where: { id: String(payload.draftId), snapshotId: job.snapshotId, status: "DRAFT" },
+        select: { id: true, filePath: true, content: true, metaJson: true },
+      });
+      if (!draftRecord) {
+        throw new ServiceError("The selected System Test draft is no longer available.", 409);
+      }
+      if (payload.expectedCandidateHash && suiteDigest(draftRecord.content) !== payload.expectedCandidateHash) {
+        throw new ServiceError("The selected System Test draft changed. Reload the draft and run it again.", 409);
+      }
+      let draftMeta;
+      try {
+        draftMeta = JSON.parse(draftRecord.metaJson || "{}");
+      } catch (error) {
+        throw new ServiceError("The selected System Test draft metadata is invalid.", 422);
+      }
+      if (draftMeta.kind !== "SYSTEM_GENERATION_DRAFT") {
+        throw new ServiceError("The selected file is not a System Test generation draft.", 409);
+      }
+      const candidateRoot = path.resolve(job.snapshot.rootDir);
+      const candidatePath = path.resolve(candidateRoot, String(draftRecord.filePath || ""));
+      const relativeCandidate = path.relative(candidateRoot, candidatePath);
+      if (!relativeCandidate || relativeCandidate === ".." || relativeCandidate.startsWith(`..${path.sep}`) || path.isAbsolute(relativeCandidate)) {
+        throw new ServiceError("The selected System Test draft path is invalid.", 422);
+      }
+      draftCandidateBaseline = await captureSystemSuiteManifest({ rootDir: job.snapshot.rootDir });
+      draftCandidate = {
+        path: candidatePath,
+        existed: fs.existsSync(candidatePath),
+        originalContent: fs.existsSync(candidatePath) ? fs.readFileSync(candidatePath, "utf8") : null,
+        meta: draftMeta,
+      };
+      fs.mkdirSync(path.dirname(candidatePath), { recursive: true });
+      fs.writeFileSync(candidatePath, draftRecord.content, "utf8");
+      if (!payload.testFile && (!Array.isArray(payload.selectedFiles) || payload.selectedFiles.length === 0)) {
+        payload.selectedFiles = [draftRecord.filePath];
+      }
     }
     let execution;
     try {
@@ -451,6 +497,43 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       ...coverage,
     };
 
+    if (draftRecord) {
+      const projectState = await prisma.project.findUnique({
+        where: { id: job.projectId },
+        select: { workspaceRevision: true },
+      });
+      const requirement = await prisma.systemRequirementRevision.findFirst({
+        where: { snapshotId: job.snapshotId, status: "CONFIRMED" },
+        orderBy: { revisionNumber: "desc" },
+        select: { id: true },
+      });
+      const passed = testRun.status === "PASSED" &&
+        Number(testRun.failedTests || 0) === 0 &&
+        Number(executionResult.exitCode || 0) === 0;
+      let draftMeta = {};
+      try {
+        draftMeta = JSON.parse(draftRecord.metaJson || "{}");
+      } catch (error) {
+        console.warn(`[SystemTestAnalysisJob ${jobId}] Could not parse draft metadata after run:`, error?.message || error);
+      }
+      draftMeta.runtimeVerification = {
+        status: passed ? "PASSED" : "FAILED",
+        jobId,
+        sourceHash: draftCandidateBaseline?.sourceHash || null,
+        suiteHash: draftCandidateBaseline?.suiteHash || null,
+        workspaceRevision: projectState?.workspaceRevision ?? null,
+        requirementRevisionId: requirement?.id || null,
+        passedTests: testRun.passedTests,
+        failedTests: testRun.failedTests,
+        coverage: systemCoverage.summary,
+        completedAt: new Date().toISOString(),
+      };
+      await stagePreparedPublication((tx) => tx.aiTest.update({
+        where: { id: draftRecord.id },
+        data: { metaJson: JSON.stringify(draftMeta) },
+      }));
+    }
+
     if (testRun.status === "FAILED") {
       await addJobLog(
         jobId,
@@ -465,6 +548,11 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       );
     }
 
+    if (draftCandidate) {
+      if (draftCandidate.existed) fs.writeFileSync(draftCandidate.path, draftCandidate.originalContent, "utf8");
+      else if (fs.existsSync(draftCandidate.path)) fs.rmSync(draftCandidate.path, { force: true });
+      draftCandidate = null;
+    }
     await markJobSuccess(jobId, result);
     try {
       const { invalidateCoverageCache } = await import("../controllers/coverage.controller.js");
@@ -482,6 +570,14 @@ export const processSystemTestAnalysisJob = async (jobId) => {
 
     return result;
   } catch (error) {
+    if (draftCandidate) {
+      try {
+        if (draftCandidate.existed) fs.writeFileSync(draftCandidate.path, draftCandidate.originalContent, "utf8");
+        else if (fs.existsSync(draftCandidate.path)) fs.rmSync(draftCandidate.path, { force: true });
+      } catch (cleanupError) {
+        console.warn(`[SystemTestAnalysisJob ${jobId}] Failed to clean draft candidate:`, cleanupError?.message || cleanupError);
+      }
+    }
     try {
       await addJobLog(
         jobId,

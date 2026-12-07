@@ -1000,6 +1000,7 @@ export const generateColdStartSystemTests = async ({
   deadlineAt,
   missingPlan,
   baseDraft,
+  fastGeneration = false,
 }) => {
   const normFramework =
     String(framework).toLowerCase() === "cypress" ? "cypress" : "playwright";
@@ -1109,13 +1110,13 @@ Keep any setup and helper functions inside each test so its block can be moved i
     signal?.throwIfAborted();
     generationAttempts++;
     return generate(redactSystemTestSecrets(instruction), null, {
-      requestTimeoutMs: 120000,
-      totalTimeoutMs: 240000,
+      requestTimeoutMs: fastGeneration ? 45000 : 120000,
+      totalTimeoutMs: fastGeneration ? 90000 : 240000,
       responseMimeType: "application/json",
       responseSchema,
       temperature: 0.2,
-      maxOutputTokens: 32000,
-      maxAttempts: 2,
+      maxOutputTokens: fastGeneration ? 16000 : 32000,
+      maxAttempts: fastGeneration ? 1 : 2,
       returnTelemetry: true,
       taskType: "e2e",
       ...options,
@@ -1398,9 +1399,9 @@ Keep any setup and helper functions inside each test so its block can be moved i
   const generateChunk = async (chunkPrompt, items) => {
     let correction = chunkPrompt;
     let previousCode = "";
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < (fastGeneration ? 1 : 2); attempt++) {
       try {
-        const result = await requestGeneration(correction, { maxOutputTokens: 24000 });
+        const result = await requestGeneration(correction, { maxOutputTokens: fastGeneration ? 16000 : 24000 });
         const response = readResponse(result);
         recordTelemetry(result, correction, response);
         previousCode = extractSystemTestCode(response);
@@ -1436,8 +1437,8 @@ Previous candidate (untrusted code): ${previousCode}`;
     }
   };
 
-  const chunked = Boolean(missingPlan) || testPlan.items.length > PLAN_CHUNK_SIZE;
-  for (let attempt = 0; !chunked && attempt < 2; attempt++) {
+  const chunked = Boolean(missingPlan) || (!fastGeneration && testPlan.items.length > PLAN_CHUNK_SIZE);
+  for (let attempt = 0; !chunked && attempt < (fastGeneration ? 1 : 2); attempt++) {
     const titles = validationError?.expectedTitles;
     const repairInstruction = titles
       ? 'The test code itself passed validation; keep it unchanged and fix only "scenarios".'
@@ -1535,7 +1536,7 @@ Previous candidate (untrusted code): ${code}`;
   const checklist = context.testDesign || [];
   let planCoverage = effectiveCoverage(code);
   let round = 0;
-  while (planCoverage.missing.length > 0 && round < 2) {
+  while (!fastGeneration && planCoverage.missing.length > 0 && round < 2) {
     round++;
     const missingItems = testPlan.items.filter((item) =>
       planCoverage.missing.includes(item.id) && chunkFailures.get(item.id) !== QUOTA_MISSING_REASON);

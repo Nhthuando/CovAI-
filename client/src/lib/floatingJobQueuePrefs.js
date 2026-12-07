@@ -204,7 +204,7 @@ export function getJobTypeMeta(type, job = null) {
       return {
         domain: "system",
         label: "System Test Generation",
-        description: "Generating and verifying System Test scenarios",
+        description: "Generating System Test scenarios",
       };
     }
   }

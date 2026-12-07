@@ -194,12 +194,12 @@ export const GUIDANCE_TOURS = {
     label: "Integration Testing",
     steps: [
       {
-        id: "int-setup",
-        selector: '[data-guide="int-setup"], [data-guide="int-scan-primary"]',
+        id: "int-discovery",
+        selector: '[data-guide="int-scan-primary"], [data-guide="int-matrix"]',
         placement: "bottom",
-        title: "1. Discover APIs & Configure 5-Layer Setup",
+        title: "1. Automatic API Route Discovery",
         description:
-          "CovAI discovers Express/Node routes, middleware, controllers, and DB calls in the background. Then use Test Setup for Supertest + Jest and the 5-layer API blueprint (2xx, 400, 401/403, 404, 500).",
+          "CovAI discovers Express/Node routes, middleware, controllers, and DB calls in the background and populates the Endpoints Matrix for Supertest + Jest coverage.",
         connections: ["Background discovery → Endpoints Matrix & Architecture"],
       },
       {

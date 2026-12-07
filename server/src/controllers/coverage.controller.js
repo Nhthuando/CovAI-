@@ -5644,6 +5644,10 @@ export const runSystemTestCoverage = async (req, res) => {
     const selectedTitles = Array.isArray(req.body?.selectedTitles)
       ? req.body.selectedTitles.filter((t) => typeof t === "string" && t.trim())
       : [];
+    const draftId = req.body?.draftId ? String(req.body.draftId).trim() : null;
+    const expectedCandidateHash = req.body?.expectedCandidateHash
+      ? String(req.body.expectedCandidateHash).trim()
+      : null;
     const headed = Boolean(req.body?.headed);
     const watch = req.body?.watch;
     if (watch !== undefined && typeof watch !== "boolean") {
@@ -5659,6 +5663,8 @@ export const runSystemTestCoverage = async (req, res) => {
       testFile,
       selectedFiles,
       selectedTitles,
+      draftId,
+      expectedCandidateHash,
       headed,
       ...(watch !== undefined ? { watch } : {}),
     });
@@ -5672,6 +5678,8 @@ export const runSystemTestCoverage = async (req, res) => {
       testFile,
       selectedFiles,
       selectedTitles,
+      ...(draftId ? { draftId } : {}),
+      ...(expectedCandidateHash ? { expectedCandidateHash } : {}),
       headed,
       ...(watch !== undefined ? { watch } : {}),
     });

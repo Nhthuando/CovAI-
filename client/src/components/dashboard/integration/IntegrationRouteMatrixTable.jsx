@@ -115,7 +115,6 @@ const IntegrationRouteMatrixTable = forwardRef(
       onGenerateTest,
       onGenerateSelected,
       onGenerateAllTests,
-      onOpenSetupModal,
       onRunEndpoint,
       onRunSelected,
       onRunSelectedScenarios,
