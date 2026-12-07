@@ -500,12 +500,12 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
         <div className="py-12 px-6 max-w-2xl mx-auto">
           <div className="text-center mb-7">
             <h4 className="text-sm font-semibold text-[var(--color-text)] tracking-tight mb-1.5">
-              Scan your unit functions before running coverage
+              Unit function discovery is running automatically
             </h4>
             <p className="text-xs text-[var(--color-text-secondary)] max-w-md mx-auto leading-relaxed">
-              Scan your business logic source files via AST to list functions,
-              locations, and existing unit tests, then run Jest/Vitest or
-              generate missing tests.
+                CovAI is indexing business logic source files in the background.
+                This view will update automatically when function discovery is
+                complete; you can still use Refresh in the workspace header.
             </p>
           </div>
 
@@ -513,7 +513,7 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
             <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)]">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-text)] mb-1">
                 <Radar className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                <span>1. Scan unit functions</span>
+                <span>1. Discover unit functions</span>
               </div>
               <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
                 Extracts business logic files, function signatures, and line
@@ -533,24 +533,10 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
           </div>
 
           <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={onScanFunctions}
-              disabled={isScanning || isRunning || !onScanFunctions}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-semibold bg-[var(--color-primary)]/90 hover:bg-[var(--color-primary)] text-[var(--color-primary-foreground)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-            >
-              {isScanning ? (
-                <>
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Scanning Unit Functions...</span>
-                </>
-              ) : (
-                <>
-                  <Radar className="w-3.5 h-3.5" />
-                  <span>Scan Unit Functions</span>
-                </>
-              )}
-            </button>
+            <span className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-sky-500/20 bg-sky-500/10 text-xs font-medium text-sky-400">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              <span>Background discovery in progress</span>
+            </span>
           </div>
         </div>
       </div>

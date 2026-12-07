@@ -67,6 +67,7 @@ export const resolveOperationTestDomain = (type, input = {}) => {
 
   if (type === 'PARSE_COVERAGE') {
     if (mode === 'INTEGRATION_SCAN_APIS') return 'INTEGRATION';
+    if (mode === 'SYSTEM_SCAN_SCREENS') return 'SYSTEM';
     return 'UNIT';
   }
 

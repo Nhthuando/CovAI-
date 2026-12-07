@@ -158,7 +158,13 @@ export const generateColdStartSystemTests = async (
       { framework, routes, executionMode },
       { headers },
     );
-    return response.data.data;
+    const task = response.data.data;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("covai:job-created", {
+        detail: { projectId: task?.projectId, jobId: task?.id, type: "AI_TESTS" },
+      }));
+    }
+    return task;
   } catch (error) {
     const response = error.response;
     if (
@@ -271,8 +277,19 @@ export const getSystemTestPlans = (snapshotId) =>
 export const getSystemGenerationStatus = (snapshotId, signal) =>
   systemEvidenceRequest(snapshotId, "generate-tests/status", { signal });
 
-export const fillMissingSystemTests = (snapshotId, draftId) =>
-  systemEvidenceRequest(snapshotId, `generation-drafts/${encodeURIComponent(draftId)}/fill-missing`, { method: 'POST' });
+export const fillMissingSystemTests = async (snapshotId, draftId) => {
+  const task = await systemEvidenceRequest(
+    snapshotId,
+    `generation-drafts/${encodeURIComponent(draftId)}/fill-missing`,
+    { method: "POST" },
+  );
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("covai:job-created", {
+      detail: { projectId: task?.projectId, jobId: task?.id, type: "AI_TESTS" },
+    }));
+  }
+  return task;
+};
 
 export const cancelSystemGeneration = (snapshotId) =>
   systemEvidenceRequest(snapshotId, "generate-tests", { method: "DELETE" });

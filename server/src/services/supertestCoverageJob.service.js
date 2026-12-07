@@ -48,6 +48,8 @@ import {
  * Ensure project and subproject dependencies (e.g. server/node_modules) are installed.
  */
 export const ensureProjectDependencies = async (jobId, rootDir) => {
+  const stageStartedAt = Date.now();
+  const installedPackages = [];
   const candidates = [
     rootDir,
     path.join(rootDir, "server"),
@@ -75,14 +77,24 @@ export const ensureProjectDependencies = async (jobId, rootDir) => {
           `[SUPERTEST] Installing dependencies for ${label}...`,
         ).catch(() => {});
         const prefixFlag = rel ? ` --prefix ${rel}` : "";
-        const installCmd = `npm install${prefixFlag} --include=dev --prefer-offline --legacy-peer-deps --no-audit --no-fund --progress=false`;
-        await dockerRunner.run({
+        const lockfilePath = path.join(dir, "package-lock.json");
+        const packageManagerCommand = fs.existsSync(lockfilePath) ? "npm ci" : "npm install";
+        const installCmd = `${packageManagerCommand}${prefixFlag} --include=dev --prefer-offline --ignore-scripts --legacy-peer-deps --no-audit --no-fund --progress=false`;
+        const result = await dockerRunner.run({
           snapshotPath: rootDir,
           command: installCmd,
           timeoutMs: 5 * 60 * 1000,
           jobId,
           env: { NODE_ENV: "development" },
         });
+        if (!result?.success) {
+          const detail = String(result?.stderr || result?.stdout || "").trim();
+          throw new ServiceError(
+            `Dependency installation failed for ${label}${detail ? `: ${detail.slice(-600)}` : "."}`,
+            422,
+          );
+        }
+        installedPackages.push(label);
       }
     }
   }
@@ -91,7 +103,17 @@ export const ensureProjectDependencies = async (jobId, rootDir) => {
     const { detectAndRunPrismaGenerate } =
       await import("./runTestsJob.service.js");
     await detectAndRunPrismaGenerate(jobId, rootDir);
-  } catch (_) {}
+  } catch (error) {
+    console.warn(
+      `[SupertestCoverageJob ${jobId}] Prisma preparation warning:`,
+      error?.message || error,
+    );
+  }
+
+  return {
+    installedPackages,
+    durationMs: Date.now() - stageStartedAt,
+  };
 };
 
 const isEsmProject = (rootDir) => {
@@ -1134,7 +1156,12 @@ export const processSupertestCoverageJob = async (jobId) => {
 
     // Ensure dependencies exist (e.g. server/node_modules) before starting test suite
     await updateJobProgress(jobId, 25);
-    await ensureProjectDependencies(jobId, rootDir);
+    const dependencyStage = await ensureProjectDependencies(jobId, rootDir);
+    await addJobLog(
+      jobId,
+      "INFO",
+      `[SUPERTEST] Dependency stage completed in ${dependencyStage?.durationMs ?? 0}ms${dependencyStage?.installedPackages?.length ? ` (${dependencyStage.installedPackages.join(", ")})` : ""}.`,
+    ).catch(() => {});
 
     if (isJobCanceled(jobId, abortController.signal)) return;
 
@@ -1150,7 +1177,13 @@ export const processSupertestCoverageJob = async (jobId) => {
         progress: 20,
       }),
     );
+    const expressStageStartedAt = Date.now();
     restoreExpressEntries = await prepareExpressEntriesForSupertest(rootDir);
+    await addJobLog(
+      jobId,
+      "INFO",
+      `[SUPERTEST] Express entry preparation completed in ${Date.now() - expressStageStartedAt}ms.`,
+    ).catch(() => {});
 
     // Temporarily skip scenarios staged as deleted in the Integration Workspace on repo test files
     // without mutating user repo source on disk permanently (restored in finally).
@@ -1226,7 +1259,10 @@ export const processSupertestCoverageJob = async (jobId) => {
         rootDir,
         jestConfigPath ?? supertestInfo.configPath,
         supertestFiles,
-        ...(testNamePattern ? [{ testNamePattern }] : []),
+        {
+          skipPrismaGenerate: true,
+          ...(testNamePattern ? { testNamePattern } : {}),
+        },
       );
     } finally {
       for (const [fPath, orig] of stagedSkipBackups.entries()) {

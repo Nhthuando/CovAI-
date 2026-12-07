@@ -366,7 +366,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
         <div className="py-12 px-6 max-w-2xl mx-auto">
           <div className="text-center mb-7">
             <h4 className="text-sm font-semibold text-[var(--color-text)] tracking-tight mb-1.5">
-              Scan E2E screens and specs before running coverage
+              Discovering E2E screens and specs in the background
             </h4>
             <p className="text-xs text-[var(--color-text-secondary)] max-w-md mx-auto leading-relaxed">
               Scan your frontend routes, components, and Playwright/Cypress spec files to map user and AI scenarios into one Full Stack matrix.
@@ -377,10 +377,10 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
             <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)]">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-text)] mb-1">
                 <Radar className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                <span>1. Scan E2E screens</span>
+                <span>1. Discover screens and specs</span>
               </div>
               <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
-                Discovers screens, UI components, API endpoints, and existing user or AI spec files without executing tests.
+                Finds screens, UI components, API endpoints, and existing user or AI spec files without executing tests.
               </p>
             </div>
             <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)]">

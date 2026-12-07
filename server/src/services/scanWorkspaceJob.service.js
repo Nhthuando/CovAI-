@@ -77,6 +77,61 @@ export const processParseCoverageJob = async (jobId) => {
     const payload = parseJobPayload(job.payloadJson);
     const mode = String(payload.mode || "UNIT_SCAN_FUNCTIONS").toUpperCase();
 
+    if (mode === "SYSTEM_SCAN_SCREENS") {
+      await updateJobProgress(jobId, 15);
+      await addJobLog(jobId, "INFO", "Scanning frontend screens, components, routes, and E2E specs...");
+
+      const effectiveRoot = job.snapshot.rootDir
+        ? resolveSnapshotRootDir(job.snapshot.rootDir) || job.snapshot.rootDir
+        : "";
+      if (!effectiveRoot || !fs.existsSync(effectiveRoot)) {
+        throw new ServiceError(
+          "Project source files for this snapshot are missing on disk. Please re-import or re-sync the project.",
+          409,
+        );
+      }
+      if (isJobCanceled(jobId, abortController.signal)) return;
+
+      const {
+        syncSystemScenarioCatalog,
+        discoverSystemE2ETargets,
+      } = await import("./systemScenarioCatalog.service.js");
+      const synced = await syncSystemScenarioCatalog({
+        client: prisma,
+        snapshotId: job.snapshotId,
+        rootDir: effectiveRoot,
+      });
+      if (isJobCanceled(jobId, abortController.signal)) return;
+
+      const specFilesCount = new Set(
+        (synced?.scenarios || []).map((scenario) => scenario.filePath).filter(Boolean),
+      ).size;
+      const e2eDiscovery = discoverSystemE2ETargets({
+        snapshotId: job.snapshotId,
+        rootDir: effectiveRoot,
+        specFilesCount,
+      });
+      const counts = e2eDiscovery?.counts || {};
+      const componentsCount = (e2eDiscovery?.screens || []).reduce(
+        (total, screen) => total + (Array.isArray(screen?.components) ? screen.components.length : 0),
+        0,
+      );
+      await updateJobProgress(jobId, 95);
+      await addJobLog(
+        jobId,
+        "INFO",
+        `System discovery completed: ${counts.screens || 0} screen(s), ${componentsCount} component(s), ${counts.specs || specFilesCount} spec file(s).`,
+      );
+      await markJobSuccess(jobId, {
+        mode,
+        snapshotId: job.snapshotId,
+        screensCount: Number(counts.screens || 0),
+        componentsCount,
+        specsCount: Number(counts.specs || specFilesCount || 0),
+      });
+      return;
+    }
+
     if (mode === "INTEGRATION_SCAN_APIS") {
       await updateJobProgress(jobId, 15);
       await addJobLog(jobId, "INFO", "Scanning Express/Node AST to discover API routes and controllers...");
@@ -146,6 +201,47 @@ export const processParseCoverageJob = async (jobId) => {
     const functionRecords = [];
     const seenFuncKeys = new Set();
     let lastReportedPct = 25;
+    let persistedFileCount = 0;
+    let persistedFunctionCount = 0;
+
+    // Publish batches while the AST walk is still running. This lets the Unit
+    // workspace show partial discovery instead of waiting for the last file.
+    const persistDiscoveredBatch = async () => {
+      const fileBatch = filesWithFunctions.slice(persistedFileCount);
+      const functionBatch = functionRecords.slice(persistedFunctionCount);
+      if (fileBatch.length === 0 && functionBatch.length === 0) return;
+
+      await prisma.$transaction(async (tx) => {
+        if (fileBatch.length > 0) {
+          await tx.coverageFile.createMany({
+            data: fileBatch.map((tf) => ({
+              snapshotId: job.snapshotId,
+              filePath: tf.relativePath,
+              linesPct: 0,
+              branchesPct: 0,
+              funcsPct: 0,
+              stmtsPct: 0,
+            })),
+            skipDuplicates: true,
+          });
+        }
+        if (functionBatch.length > 0) {
+          await tx.coverageFunction.createMany({
+            data: functionBatch,
+            skipDuplicates: true,
+          });
+        }
+      });
+
+      persistedFileCount = filesWithFunctions.length;
+      persistedFunctionCount = functionRecords.length;
+      try {
+        const { invalidateCoverageCache } = await import("../controllers/coverage.controller.js");
+        invalidateCoverageCache?.(job.snapshotId);
+      } catch (error) {
+        console.warn(`[ParseCoverageJob ${jobId}] Could not invalidate partial scan cache:`, error?.message || error);
+      }
+    };
 
     for (let i = 0; i < targetFiles.length; i++) {
       if (isJobCanceled(jobId, abortController.signal)) return;
@@ -184,39 +280,15 @@ export const processParseCoverageJob = async (jobId) => {
       if (nextPct >= lastReportedPct + 10) {
         lastReportedPct = nextPct;
         await updateJobProgress(jobId, nextPct).catch(() => {});
+        await persistDiscoveredBatch();
       }
     }
 
     if (isJobCanceled(jobId, abortController.signal)) return;
     await updateJobProgress(jobId, 90);
 
-    // Persist discovered files and functions without overwriting existing coverage metrics/hits
-    await prisma.$transaction(async (tx) => {
-      if (filesWithFunctions.length > 0) {
-        await tx.coverageFile.createMany({
-          data: filesWithFunctions.map((tf) => ({
-            snapshotId: job.snapshotId,
-            filePath: tf.relativePath,
-            linesPct: 0,
-            branchesPct: 0,
-            funcsPct: 0,
-            stmtsPct: 0,
-          })),
-          skipDuplicates: true,
-        });
-      }
-      if (functionRecords.length > 0) {
-        await tx.coverageFunction.createMany({
-          data: functionRecords,
-          skipDuplicates: true,
-        });
-      }
-    });
-
-    try {
-      const { invalidateCoverageCache } = await import("../controllers/coverage.controller.js");
-      invalidateCoverageCache?.(job.snapshotId);
-    } catch (_) {}
+    // Flush the final partial batch without overwriting existing coverage hits.
+    await persistDiscoveredBatch();
 
     await updateJobProgress(jobId, 95);
     await addJobLog(

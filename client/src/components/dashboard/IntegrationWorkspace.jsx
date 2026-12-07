@@ -260,93 +260,6 @@ function useLiveJobLogs(jobId, onComplete, onError, onCanceled) {
   return { logs, logsEndRef };
 }
 
-function IntegrationCockpitSkeleton() {
-  return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--color-bg)] font-sans select-none overflow-hidden animate-in fade-in duration-150">
-      {/* Top Header Skeleton */}
-      <header className="shrink-0 bg-[var(--color-surface)] border-b border-[var(--color-border)] px-5 py-2.5">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-5 w-48 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-4 w-16 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-4 w-20 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="h-7 w-28 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-7 w-32 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-7 w-24 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-          </div>
-        </div>
-      </header>
-
-      {/* KPI Cards Skeleton */}
-      <div className="px-5 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/25">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--color-surface)] border border-[var(--color-border)] shadow-2xs space-y-2"
-            >
-              <div className="h-2.5 w-20 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-              <div className="flex items-baseline justify-between">
-                <div className="h-5 w-16 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-                <div className="h-4 w-14 rounded-full bg-[var(--color-surface-secondary)] animate-pulse" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Tabs Skeleton */}
-      <div className="px-5 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
-        <div className="inline-flex items-center gap-1 p-0.5 rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] border border-[var(--color-border)]">
-          {[24, 28, 22, 32, 26].map((w, i) => (
-            <div
-              key={i}
-              className="h-6 rounded-[var(--radius-sm)] bg-[var(--color-surface)]/80 animate-pulse"
-              style={{ width: `${w * 4}px` }}
-            />
-          ))}
-        </div>
-      </div>
-
-      {/* Content Skeleton: Table Rows */}
-      <div className="flex-1 overflow-hidden p-5 space-y-3">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div className="h-8 w-64 rounded bg-[var(--color-surface)] border border-[var(--color-border)] animate-pulse" />
-          <div className="flex items-center gap-2">
-            <div className="h-7 w-24 rounded bg-[var(--color-surface)] border border-[var(--color-border)] animate-pulse" />
-            <div className="h-7 w-20 rounded bg-[var(--color-surface)] border border-[var(--color-border)] animate-pulse" />
-          </div>
-        </div>
-
-        <div className="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs overflow-hidden divide-y divide-[var(--color-border)]">
-          <div className="p-3 bg-[var(--color-surface-secondary)]/40 flex items-center justify-between">
-            <div className="h-3.5 w-32 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-3.5 w-24 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-          </div>
-          {[1, 2, 3, 4, 5, 6].map((row) => (
-            <div
-              key={row}
-              className="p-3 flex items-center justify-between gap-4"
-            >
-              <div className="flex items-center gap-3">
-                <div className="h-4 w-12 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-                <div className="h-4 w-48 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="h-5 w-20 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-                <div className="h-6 w-6 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function IntegrationWorkspace({
   onChatContextChange,
   projectId,
@@ -726,6 +639,19 @@ export default function IntegrationWorkspace({
   useEffect(() => {
     load();
   }, [load]);
+
+  // API discovery is queued automatically after ingest. Keep the workspace
+  // synchronized while that background job is pending, but stop polling as
+  // soon as the endpoint inventory is available.
+  useEffect(() => {
+    if (!snapshotId || hasScannedRef.current) return undefined;
+    const timer = window.setInterval(() => {
+      if (!activeJobIdRef.current && !hasScannedRef.current) {
+        void load({ scan: false });
+      }
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [snapshotId, load, hasScanned]);
 
   // Sync upwards context
   useEffect(() => {
@@ -2603,11 +2529,6 @@ export default function IntegrationWorkspace({
     (file) => file.line > 0,
   ).length;
 
-  // Loading State with Authentic Skeleton
-  if (loading && !workspace) {
-    return <IntegrationCockpitSkeleton />;
-  }
-
   // Empty Snapshot State
   if (!snapshotId && !workspace) {
     return (
@@ -2687,25 +2608,26 @@ export default function IntegrationWorkspace({
 
           {/* Right: Header Utilities (Initial Scan, Framework Setup, History) */}
           <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => load({ scan: false })}
+              disabled={refreshing || isJobActive}
+              className={TEST_UI.btnSecondary}
+              title="Refresh the current API discovery and coverage data"
+            >
+              <RefreshCw size={12} className={refreshing ? "animate-spin" : ""} />
+              <span>Refresh</span>
+            </button>
+
             {!hasScanned ? (
-              <button
-                type="button"
+              <span
                 data-guide="int-scan-primary"
-                onClick={handleScanEndpoints}
-                disabled={isScanningEndpoints || isJobActive}
-                className={
-                  hasDetectedTests ? TEST_UI.btnSecondary : TEST_UI.btnPrimary
-                }
-                title="Scan Express/Node AST to discover API routes and controllers"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-sky-500/20 bg-sky-500/10 text-xs font-medium text-sky-400"
+                title="API discovery runs automatically in the background after project import"
               >
-                <RefreshCw
-                  size={12}
-                  className={isScanningEndpoints ? "animate-spin" : ""}
-                />
-                <span>
-                  {isScanningEndpoints ? "Scanning APIs..." : "Scan APIs"}
-                </span>
-              </button>
+                <Loader2 size={12} className="animate-spin" />
+                <span>Discovering API routes...</span>
+              </span>
             ) : (
               <button
                 type="button"
@@ -3179,7 +3101,7 @@ export default function IntegrationWorkspace({
                   (workspace?.execution?.totalTests || 0) > 0,
                 )}
                 isScanning={isScanningEndpoints}
-                onScanEndpoints={handleScanEndpoints}
+                onScanEndpoints={null}
                 onOpenSetupModal={() => {
                   setSetupAutoRun(true);
                   setSetupModalOpen(true);
@@ -3322,10 +3244,7 @@ export default function IntegrationWorkspace({
                   overallStats.failedScenariosCount >
                   0
               }
-              onScanApis={() => {
-                setActiveTab("routes");
-                handleScanEndpoints();
-              }}
+              onScanApis={null}
               onRunCoverage={() => handleRunApprovedTests(false)}
               onNavigateTab={setActiveTab}
               onGenerateEndpoint={(key) => handleGenerateClick([key])}

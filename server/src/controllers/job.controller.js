@@ -6,7 +6,7 @@ import prisma from "../config/prisma.js";
 import { resolveProjectAccess, resolveJobAccess, withProjectGuard } from "../services/projectAccess.service.js";
 import { registerProjectStream } from "../services/projectStreamRegistry.service.js";
 import { scanArchiveBomb } from "../middlewares/upload.middleware.js";
-import { addJobToQueue } from "../services/queue.service.js";
+import { addJobToQueue, ensureQueuedJobDelivery } from "../services/queue.service.js";
 import { createSnapshotIngestJob, cleanupAllStaleJobs, cancelJob, pauseJob, resumeJob } from "../services/job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 
@@ -164,6 +164,26 @@ export const listProjectJobs = async (req, res) => {
         orderBy: { createdAt: "desc" },
         take: 50,
       })
+    );
+
+    // A Redis reconnect can lose a BullMQ delivery while the PostgreSQL row
+    // remains QUEUED. Repair that narrow state before returning the queue so
+    // the UI never shows a job that cannot actually be consumed.
+    await Promise.all(
+      jobs
+        .filter((job) => job.status === "QUEUED")
+        .slice(0, 20)
+        .map(async (job) => {
+          try {
+            await ensureQueuedJobDelivery({
+              jobId: job.id,
+              type: job.type,
+              payloadJson: job.payloadJson,
+            });
+          } catch (error) {
+            console.error(`[listProjectJobs] Could not recover delivery for ${job.id}:`, error);
+          }
+        })
     );
 
     return res.status(200).json({

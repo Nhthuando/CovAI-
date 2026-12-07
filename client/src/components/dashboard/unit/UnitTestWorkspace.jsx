@@ -18,7 +18,6 @@ import {
   Loader2,
   Play,
   Plus,
-  Radar,
   RefreshCw,
   SlidersHorizontal,
   X,
@@ -43,7 +42,6 @@ import {
   getUnitTestVersions,
   installMissingDependencies,
   runCoverageByType,
-  scanUnitFunctionsApi,
   suggestAllUnitTestcases,
   switchUnitTestVersion,
 } from "../../../services/coverage.service.js";
@@ -203,24 +201,6 @@ function useUnitJobStream(jobId, onComplete, onError, onCanceled) {
   return { logs, progress, statusLabel };
 }
 
-function UnitCockpitSkeleton() {
-  return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--color-bg)] font-sans overflow-hidden">
-      <div className="shrink-0 bg-[var(--color-surface)] border-b border-[var(--color-border)] px-5 py-3 flex items-center justify-between">
-        <div className="h-5 w-44 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-        <div className="flex items-center gap-2">
-          <div className="h-7 w-24 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-          <div className="h-7 w-28 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-        </div>
-      </div>
-      <div className="p-5 space-y-4">
-        <div className="h-24 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] animate-pulse" />
-        <div className="h-64 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] animate-pulse" />
-      </div>
-    </div>
-  );
-}
-
 export default function UnitTestWorkspace({
   snapshotId,
   projectId,
@@ -248,7 +228,6 @@ export default function UnitTestWorkspace({
   const [activeJobType, setActiveJobType] = useState(null); // "RUN" | "GENERATE" | "APPLY" | "SCAN"
   const [activeJobTotal, setActiveJobTotal] = useState(0);
   const [pendingAction, setPendingAction] = useState(null);
-  const [isScanningUnit, setIsScanningUnit] = useState(false);
   const [runningTargetKey, setRunningTargetKey] = useState(null);
   const [fixingTestId, setFixingTestId] = useState(null);
 
@@ -383,7 +362,6 @@ export default function UnitTestWorkspace({
   // Main Query
   const {
     data: dashboardData,
-    isLoading,
     isFetching,
     refetch,
   } = useCoverageDashboard(snapshotId, "unit", projectId);
@@ -547,9 +525,6 @@ export default function UnitTestWorkspace({
                   ? "SCAN"
                   : "RUN",
           );
-          if (running.type === "PARSE_COVERAGE") {
-            setIsScanningUnit(true);
-          }
         }
       })
       .catch(() => {});
@@ -564,7 +539,6 @@ export default function UnitTestWorkspace({
       setActiveJobId(null);
       setActiveJobType(null);
       setPendingAction(null);
-      setIsScanningUnit(false);
       setRunningTargetKey(null);
 
       try {
@@ -689,7 +663,6 @@ export default function UnitTestWorkspace({
       setActiveJobId(null);
       setActiveJobType(null);
       setPendingAction(null);
-      setIsScanningUnit(false);
       setRunningTargetKey(null);
       setError(err?.message || "Unit test task failed.");
       invalidateCoverageQueries(snapshotId);
@@ -702,7 +675,6 @@ export default function UnitTestWorkspace({
     setActiveJobId(null);
     setActiveJobType(null);
     setPendingAction(null);
-    setIsScanningUnit(false);
     setRunningTargetKey(null);
     setNotice("Unit test task was canceled.");
   }, []);
@@ -1425,29 +1397,6 @@ export default function UnitTestWorkspace({
     saveMatrixSelection("unit", snapshotId, parentSet, childSet);
   }, [snapshotId, rawFiles]);
 
-  // Explicit AST Unit Function Scan (queued in BullMQ Job Queue)
-  const handleScanUnitFunctions = async () => {
-    if (!snapshotId || isJobActive || isScanningUnit) return;
-    setError("");
-    setNotice("");
-    setIsScanningUnit(true);
-    try {
-      const res = await scanUnitFunctionsApi(snapshotId);
-      const job = res?.data?.job || res?.job;
-      const jobId = res?.data?.jobId || job?.id;
-      if (jobId) {
-        setActiveJobId(jobId);
-        setActiveJobType("SCAN");
-      } else {
-        await refetch();
-        setIsScanningUnit(false);
-      }
-    } catch (err) {
-      setError(err.message || "Failed to start unit function scan.");
-      setIsScanningUnit(false);
-    }
-  };
-
   // Handlers
   const handleRunCoverage = async ({
     targetFiles = [],
@@ -2150,10 +2099,6 @@ export default function UnitTestWorkspace({
     testTotals,
   });
 
-  if (isLoading && !dashboardData) {
-    return <UnitCockpitSkeleton />;
-  }
-
   const coveredFilesCount = hasExecuted
     ? fileEntries.filter((f) => Number(f.linesPct ?? 0) > 0).length
     : 0;
@@ -2270,25 +2215,14 @@ export default function UnitTestWorkspace({
             </button>
 
             {!hasScannedUnit ? (
-              <button
-                type="button"
+              <span
                 data-guide="unit-scan-primary"
-                onClick={handleScanUnitFunctions}
-                disabled={isScanningUnit || isJobActive}
-                className={TEST_UI.btnPrimary}
-                title="Scan business logic files via AST to list unit functions"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-sky-500/20 bg-sky-500/10 text-xs font-medium text-sky-400"
+                title="Unit function discovery runs automatically in the background after project import"
               >
-                {isScanningUnit || (isJobActive && activeJobType === "SCAN") ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : (
-                  <Radar size={12} />
-                )}
-                <span>
-                  {isScanningUnit || (isJobActive && activeJobType === "SCAN")
-                    ? "Scanning Functions..."
-                    : "Scan Unit Functions"}
-                </span>
-              </button>
+                <Loader2 size={12} className="animate-spin" />
+                <span>Discovering unit functions...</span>
+              </span>
             ) : (
               <>
                 <button
@@ -2769,9 +2703,9 @@ export default function UnitTestWorkspace({
               hasExecuted={hasExecuted}
               hasScanned={hasScannedUnit}
               isScanning={
-                isScanningUnit || (isJobActive && activeJobType === "SCAN")
+                isJobActive && activeJobType === "SCAN"
               }
-              onScanFunctions={handleScanUnitFunctions}
+              onScanFunctions={null}
               onSuggestSelected={(paths) => handleSuggestFiles(paths)}
               onSuggestAllUncovered={() => handleSuggestFiles(null)}
               onApplySelected={(sugs) => handleApplySuggestions(sugs)}

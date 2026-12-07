@@ -207,7 +207,7 @@ export default function SystemTestWorkspace({
   const [generatorInitialRoutes, setGeneratorInitialRoutes] = useState([]);
   const [generationTask, setGenerationTask] = useState();
   const [dismissedGenerationId, setDismissedGenerationId] = useState(null);
-  const generationRunning = generationTask?.state === "RUNNING";
+  const generationRunning = ["QUEUED", "RUNNING"].includes(generationTask?.state);
   const runningGenerationId = generationRunning ? generationTask.id : null;
   const [inspectedScenario, setInspectedScenario] = useState(null);
   const [editorModal, setEditorModal] = useState({
@@ -405,6 +405,64 @@ export default function SystemTestWorkspace({
     };
   }, [snapshotId, projectId]);
 
+  // System screen discovery is a PARSE_COVERAGE background job, separate from
+  // executing browser tests. Keep the shell visible and refresh the catalog
+  // only when this discovery job transitions from running to success.
+  const systemDiscoveryStatusRef = useRef(null);
+  useEffect(() => {
+    let ignore = false;
+    let timer;
+
+    if (!projectId || !snapshotId) return undefined;
+
+    const pollDiscovery = async () => {
+      try {
+        const response = await getProjectJobsApi(projectId, { limit: 100 });
+        const jobs = response?.data?.jobs || response?.jobs || [];
+        const discoveryJob = jobs.find((job) => {
+          if (job.snapshotId !== snapshotId || job.type !== "PARSE_COVERAGE") {
+            return false;
+          }
+          return String(job.mode || "").toUpperCase() === "SYSTEM_SCAN_SCREENS";
+        });
+        const status = String(discoveryJob?.status || "").toUpperCase();
+        const previousStatus = systemDiscoveryStatusRef.current;
+
+        if (status === "QUEUED" || status === "RUNNING") {
+          systemDiscoveryStatusRef.current = status;
+          if (!ignore) setSyncingCatalog(true);
+          timer = setTimeout(pollDiscovery, 2500);
+          return;
+        }
+
+        if (status === "SUCCESS" && ["QUEUED", "RUNNING"].includes(previousStatus)) {
+          systemDiscoveryStatusRef.current = status;
+          if (!ignore) {
+            setSyncingCatalog(false);
+            refreshData();
+          }
+          return;
+        }
+
+        if (["FAILED", "CANCELED", "CANCELLED"].includes(status) && ["QUEUED", "RUNNING"].includes(previousStatus)) {
+          systemDiscoveryStatusRef.current = status;
+          if (!ignore) {
+            setSyncingCatalog(false);
+            setError(discoveryJob.errorMessage || "System screen discovery failed.");
+          }
+        }
+      } catch (error) {
+        console.warn("[SystemTestWorkspace] Failed to poll screen discovery:", error);
+      }
+    };
+
+    pollDiscovery();
+    return () => {
+      ignore = true;
+      clearTimeout(timer);
+    };
+  }, [projectId, snapshotId, refreshData]);
+
   // Discover Playwright / Cypress frameworks & spec files
   useEffect(() => {
     let ignore = false;
@@ -463,13 +521,10 @@ export default function SystemTestWorkspace({
       }
       try {
         const filters = { runner: activeFramework };
-        const [sumRes, catRes, featRes, draftRes, plansRes, setupRes] =
+        const [sumRes, catRes, draftRes, plansRes, setupRes] =
           await Promise.all([
             getSystemTestSummary(snapshotId, filters).catch(() => null),
             systemEvidenceRequest(snapshotId, "catalog").catch(() => null),
-            systemEvidenceRequest(snapshotId, "catalog/features").catch(
-              () => null,
-            ),
             systemEvidenceRequest(snapshotId, "generation-drafts/latest").catch(
               () => null,
             ),
@@ -481,7 +536,16 @@ export default function SystemTestWorkspace({
         const sum = sumRes?.data || null;
         setSummaryData(sum);
         setCatalogData(catRes || null);
-        setFeaturesData(featRes || null);
+        // Feature discovery walks the imported source tree. It is useful for
+        // setup hints but must not block the screen/spec catalog from showing.
+        setFeaturesData(null);
+        void systemEvidenceRequest(snapshotId, "catalog/features")
+          .then((features) => {
+            if (!ignore) setFeaturesData(features || null);
+          })
+          .catch((error) => {
+            console.warn("[SystemTest] Feature discovery unavailable:", error?.message || error);
+          });
         setLatestDraft(draftRes || null);
         setTestPlans(plansRes || []);
         setSetupReport(setupRes || null);
@@ -1843,7 +1907,12 @@ export default function SystemTestWorkspace({
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[var(--color-bg)] font-sans text-[var(--color-text)] select-text">
       {/* ── 1. HEADER BAR + TELEMETRY STRIP + TAB BAR (aligned with Unit & Integration) ── */}
-      <header className="shrink-0 bg-[var(--color-surface)] border-b border-[var(--color-border)] z-20 min-w-0">
+      <header className="shrink-0 bg-[var(--color-surface)] border-b border-[var(--color-border)] z-20 min-w-0 relative">
+        {(workspaceLoading || syncingCatalog) && (
+          <div className="absolute top-0 left-0 right-0 h-0.5 bg-[var(--color-surface-secondary)] overflow-hidden z-30">
+            <div className="h-full bg-[var(--color-text-muted)]/60 animate-pulse w-full" />
+          </div>
+        )}
         <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] flex items-center justify-center text-[var(--color-primary)] shrink-0">
@@ -2014,7 +2083,7 @@ export default function SystemTestWorkspace({
               type="button"
               aria-label="Refresh"
               title="Refresh system test data"
-              onClick={refreshData}
+              onClick={() => void handleSyncCatalog()}
               disabled={loading || runningTests}
               className={TEST_UI.btnSecondary}
             >
@@ -2104,6 +2173,16 @@ export default function SystemTestWorkspace({
               );
             })}
           </nav>
+
+          {(workspaceLoading || syncingCatalog) && !jobProgress && (
+            <div className="flex min-w-0 items-center gap-2 py-1 text-[11px] font-mono text-[var(--color-text-muted)]">
+              <RefreshCw
+                size={11}
+                className="shrink-0 animate-spin"
+              />
+              <span>{syncingCatalog ? "Syncing screens..." : "Loading system data..."}</span>
+            </div>
+          )}
 
           {jobProgress && (
             <div className="flex min-w-0 max-w-full items-center gap-2 py-1 text-[11px] font-mono text-[var(--color-text-secondary)]">
@@ -2244,7 +2323,7 @@ export default function SystemTestWorkspace({
               snapshotId={snapshotId}
               specGroups={specGroups}
               e2eDiscovery={catalogData?.e2eDiscovery || null}
-              loading={workspaceLoading}
+              loading={workspaceLoading || syncingCatalog}
               syncingCatalog={syncingCatalog}
               runningTarget={runningTarget}
               fixingTarget={fixingTarget}
@@ -2255,7 +2334,7 @@ export default function SystemTestWorkspace({
                 projectAccess.can("tests.run")
               }
               canUseAi={projectAccess.can("ai.use")}
-              onSyncCatalog={handleSyncCatalog}
+              onSyncCatalog={null}
               onGenerateSelected={(selectedItems) => {
                 const selectedRoutes = Array.from(
                   new Set(

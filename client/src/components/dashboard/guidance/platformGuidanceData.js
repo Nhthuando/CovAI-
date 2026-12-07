@@ -197,10 +197,10 @@ export const GUIDANCE_TOURS = {
         id: "int-setup",
         selector: '[data-guide="int-setup"], [data-guide="int-scan-primary"]',
         placement: "bottom",
-        title: "1. Scan APIs & Configure 5-Layer Setup",
+        title: "1. Discover APIs & Configure 5-Layer Setup",
         description:
-          "Start by scanning your Express/Node AST to discover routes, middleware, controllers, and DB calls. Then use Test Setup for Supertest + Jest and the 5-layer API blueprint (2xx, 400, 401/403, 404, 500).",
-        connections: ["AST Scan → Endpoints Matrix & Architecture"],
+          "CovAI discovers Express/Node routes, middleware, controllers, and DB calls in the background. Then use Test Setup for Supertest + Jest and the 5-layer API blueprint (2xx, 400, 401/403, 404, 500).",
+        connections: ["Background discovery → Endpoints Matrix & Architecture"],
       },
       {
         id: "int-run",
