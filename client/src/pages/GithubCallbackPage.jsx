@@ -17,7 +17,12 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { consumeAuthReturn } from "../lib/authReturn";
-import { getAccessToken, refreshAccessToken } from "../lib/authSession";
+import {
+  decodeAccessTokenPayload,
+  getAccessToken,
+  refreshAccessToken,
+  resolveNormalizedUserRoles,
+} from "../lib/authSession";
 import { queryClient } from "../lib/queryClient";
 import {
   AUTH_ERROR_CODES,
@@ -66,20 +71,43 @@ function getOrCreateOAuthTask(code, state, isConnectMode) {
 
 function persistAuthenticatedSession(data) {
   const accessToken = data.accessToken || data.token;
+  const email = data.email || "";
+  const tokenPayload = decodeAccessTokenPayload(accessToken);
+  const hasExplicitRole =
+    (data.systemRole !== undefined &&
+      data.systemRole !== null &&
+      String(data.systemRole).trim() !== "") ||
+    (tokenPayload?.systemRole !== undefined &&
+      tokenPayload?.systemRole !== null &&
+      String(tokenPayload.systemRole).trim() !== "");
+  const roles = resolveNormalizedUserRoles(
+    {
+      email,
+      systemRole: data.systemRole,
+      isAdmin: data.isAdmin,
+      isSuperAdmin: data.isSuperAdmin,
+      isSuspended: data.isSuspended,
+    },
+    tokenPayload,
+  );
   const userPayload = {
-    id: data.userId || data.id || null,
+    id: data.userId || data.id || tokenPayload?.userId || null,
     name: data.name || "",
-    email: data.email || "",
+    email,
     authProvider: data.authProvider || "github",
     githubLogin: data.githubLogin || null,
     githubScopes: Array.isArray(data.githubScopes) ? data.githubScopes : [],
     hasGithubRepoWriteScope: Boolean(data.hasGithubRepoWriteScope),
+    ...(hasExplicitRole ? { systemRole: roles.systemRole } : {}),
+    isAdmin: roles.isAdmin,
+    isSuperAdmin: roles.isSuperAdmin,
+    isSuspended: roles.isSuspended,
     token: accessToken,
   };
   localStorage.setItem("token", accessToken);
   localStorage.setItem("user", JSON.stringify(userPayload));
   localStorage.setItem("userName", data.name || "");
-  localStorage.setItem("userEmail", data.email || "");
+  localStorage.setItem("userEmail", email);
 }
 
 export default function GithubCallbackPage() {
@@ -192,6 +220,7 @@ export default function GithubCallbackPage() {
       setAsyncErrorState({
         mode: wantsConnectMode ? "connect" : "login",
         returnPath: wantsConnectMode ? safeConnectReturnPath() : "/login",
+        code: err?.code || null,
         message: err?.message || "GitHub authentication failed.",
       });
     });
@@ -269,6 +298,7 @@ export default function GithubCallbackPage() {
     const githubName = pendingLink.githubAccount?.name;
     const githubAvatar = pendingLink.githubAccount?.avatarUrl;
     const isLocked = linkError?.code === AUTH_ERROR_CODES.ACCOUNT_LOCKED;
+    const isSuspended = linkError?.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED;
 
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--color-bg)] text-[var(--color-text)] font-sans">
@@ -331,7 +361,7 @@ export default function GithubCallbackPage() {
               id="github-link-error"
               className="p-3 rounded-md bg-rose-500/10 border border-rose-500/20 flex items-start gap-2 text-xs text-rose-400"
             >
-              {isLocked ? (
+              {isLocked || isSuspended ? (
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
               ) : (
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -414,12 +444,14 @@ export default function GithubCallbackPage() {
 
   if (errorState) {
     const isConnect = errorState.mode === "connect";
+    const isSuspended =
+      errorState.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED;
     return (
       <div className="h-screen flex items-center justify-center p-4 bg-[var(--color-bg)] text-[var(--color-text)] font-sans">
         <div className="w-full max-w-md rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-6 flex flex-col gap-4">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-md bg-[var(--color-danger)]/10 border border-[var(--color-danger)]/25 flex items-center justify-center text-[var(--color-danger)] shrink-0">
-              <AlertCircle size={18} />
+              {isSuspended ? <ShieldAlert size={18} /> : <AlertCircle size={18} />}
             </div>
             <div className="min-w-0">
               <h1 className="text-sm font-semibold text-[var(--color-text)]">

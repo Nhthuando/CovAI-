@@ -26,6 +26,7 @@ import { decrypt } from "../utils/crypto.js";
 import { ServiceError } from "../utils/serviceError.js";
 import logger from "../utils/logger.js";
 import { logAuthSecurityEvent } from "../utils/authSecurityLogger.js";
+import { extractClientIp } from "../utils/requestMetadata.js";
 import {
   AUTH_ERROR_CODES,
   AUTH_LIMITS,
@@ -89,6 +90,11 @@ export const setRefreshTokenCookie = (req, res, refreshToken) => {
   res.cookie("refreshToken", refreshToken, getRefreshCookieOptions(req));
 };
 
+export const clearRefreshTokenCookie = (req, res) => {
+  const { maxAge: _maxAge, ...clearOpts } = getRefreshCookieOptions(req);
+  res.clearCookie("refreshToken", clearOpts);
+};
+
 function getOAuthStateCookieOptions(
   req,
   maxAge = AUTH_LIMITS.OAUTH_STATE_TTL_MS,
@@ -106,14 +112,6 @@ function getOAuthStateCookieOptions(
 function clearOAuthStateCookie(req, res) {
   const { maxAge: _maxAge, ...clearOpts } = getOAuthStateCookieOptions(req);
   res.clearCookie(OAUTH_STATE_COOKIE_NAME, clearOpts);
-}
-
-function extractClientIp(req) {
-  const forwarded = req?.headers?.["x-forwarded-for"];
-  if (typeof forwarded === "string" && forwarded.trim()) {
-    return forwarded.split(",")[0].trim();
-  }
-  return req?.ip || req?.socket?.remoteAddress || null;
 }
 
 export const register = async (req, res) => {
@@ -138,6 +136,9 @@ export const register = async (req, res) => {
       userId: response.userId,
       userName: response.userName,
       userEmail: response.userEmail,
+      systemRole: response.systemRole,
+      isAdmin: response.isAdmin,
+      isSuperAdmin: response.isSuperAdmin,
     });
   } catch (error) {
     if (error instanceof ServiceError) {
@@ -179,6 +180,9 @@ export const login = async (req, res) => {
       userId: response.userId,
       name: response.name,
       email: response.email,
+      systemRole: response.systemRole,
+      isAdmin: response.isAdmin,
+      isSuperAdmin: response.isSuperAdmin,
     });
   } catch (error) {
     if (error instanceof ServiceError) {
@@ -521,6 +525,9 @@ export const oAuthGithub = async (req, res) => {
       name: result.user.name,
       email: result.user.email,
       avatarUrl: result.user.avatarUrl,
+      systemRole: result.systemRole,
+      isAdmin: result.isAdmin,
+      isSuperAdmin: result.isSuperAdmin,
     });
   } catch (error) {
     if (error instanceof GithubNetworkError || error instanceof ServiceError) {
@@ -576,6 +583,9 @@ export const confirmGithubLink = async (req, res) => {
       name: result.user.name,
       email: result.user.email,
       avatarUrl: result.user.avatarUrl,
+      systemRole: result.systemRole,
+      isAdmin: result.isAdmin,
+      isSuperAdmin: result.isSuperAdmin,
     });
   } catch (error) {
     if (error instanceof ServiceError) {

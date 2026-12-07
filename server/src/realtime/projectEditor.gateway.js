@@ -20,6 +20,7 @@ import prisma from '../config/prisma.js';
 import { withProjectGuard, resolveProjectAccess } from '../services/projectAccess.service.js';
 import { openEditorDocument, applyEditorUpdate, syncEditorDocument } from '../services/projectEditorDocument.service.js';
 import { EDITOR_LIMITS, editorEnabled } from '../../../shared/editorProtocol.js';
+import { AUTH_ERROR_CODES, AUTH_MESSAGES } from '../../../shared/authValidation.js';
 import * as Y from 'yjs';
 import { rememberEditorCommit, catchUpEditorOpen } from '../services/projectEditorDeliveryCache.service.js';
 
@@ -115,14 +116,19 @@ export function attachProjectEditorGateway(io, services = {}) {
     namespace.use(async (socket, next) => {
         try {
             const initialToken = rawSocketToken(socket);
-            const userId = identity(socket), user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } });
+            const userId = identity(socket), user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true, isSuspended: true } });
             if (!user) throw new Error('Missing account');
+            if (user.isSuspended) {
+                const suspendedErr = new Error(`Authentication blocked: ${AUTH_MESSAGES.ACCOUNT_SUSPENDED}`);
+                suspendedErr.code = AUTH_ERROR_CODES.ACCOUNT_SUSPENDED;
+                throw suspendedErr;
+            }
             socket.data = { userId, token: initialToken, name: user.name || user.email, color: colors[[...userId].reduce((n, char) => n + char.charCodeAt(0), 0) % colors.length], documents: new Map(), suspendedProjects: new Set(), seen: Date.now(), rates: new Map() };
             next();
-        } catch { next(new Error('Authentication required.')); }
+        } catch (error) { next(new Error(error?.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED ? error.message : 'Authentication required.')); }
     });
     namespace.on('connection', socket => {
-        socket.on('editor:auth', (input = {}, ack) => {
+        socket.on('editor:auth', async (input = {}, ack) => {
             try {
                 const nextToken = typeof input?.token === 'string' ? input.token : '';
                 let claims;
@@ -130,6 +136,12 @@ export function attachProjectEditorGateway(io, services = {}) {
                 catch { throw Object.assign(new Error('Authentication required. Sign in again.'), { statusCode: 401, code: 'AUTH_REQUIRED' }); }
                 if (!claims?.userId || claims.userId !== socket.data.userId) {
                     throw Object.assign(new Error('Authentication identity mismatch.'), { statusCode: 403, code: 'AUTH_IDENTITY_MISMATCH' });
+                }
+                if (typeof prisma?.user?.findUnique === 'function') {
+                    const freshUser = await prisma.user.findUnique({ where: { id: claims.userId }, select: { isSuspended: true } });
+                    if (freshUser?.isSuspended) {
+                        throw Object.assign(new Error(AUTH_MESSAGES.ACCOUNT_SUSPENDED), { statusCode: 403, code: AUTH_ERROR_CODES.ACCOUNT_SUSPENDED });
+                    }
                 }
                 socket.data.token = nextToken;
                 if (socket.handshake?.auth) socket.handshake.auth.token = nextToken;

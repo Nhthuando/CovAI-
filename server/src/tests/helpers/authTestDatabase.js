@@ -55,6 +55,7 @@ export async function createAuthTestDatabase() {
     db,
     engine,
     resetAuthTables: async () => {
+      await db.adminAuditLog.deleteMany({});
       await db.githubPendingLink.deleteMany({});
       await db.user.deleteMany({});
     },

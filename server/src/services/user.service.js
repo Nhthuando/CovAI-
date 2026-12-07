@@ -1,4 +1,5 @@
 import prisma from "../config/prisma.js";
+import { resolveEffectiveAdminFlags } from "../middlewares/admin.middleware.js";
 import {
   AUTH_PROVIDERS,
   hasGithubRepoWriteScope,
@@ -22,9 +23,13 @@ export const getUserById = async (userId, { authProvider = null } = {}) => {
       githubOAuthScopes: true,
       lastAuthProvider: true,
       passwordHash: true,
+      systemRole: true,
+      isSuspended: true,
       aiUsageDate: true,
       aiUsageCount: true,
+      aiDailyQuotaLimit: true,
       aiTokenUsage: true,
+      aiTokenQuotaLimit: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -41,6 +46,12 @@ export const getUserById = async (userId, { authProvider = null } = {}) => {
       ? AUTH_PROVIDERS.GITHUB
       : AUTH_PROVIDERS.EMAIL);
   const githubScopes = parseGithubScopes(user.githubOAuthScopes);
+  const { systemRole, isAdmin, isSuperAdmin } =
+    resolveEffectiveAdminFlags(user);
+  const tokenLimit = Number.isFinite(Number(user.aiTokenQuotaLimit))
+    ? Number(user.aiTokenQuotaLimit)
+    : 100_000;
+  const totalTokens = Number(user.aiTokenUsage || 0);
 
   return {
     id: user.id,
@@ -56,13 +67,25 @@ export const getUserById = async (userId, { authProvider = null } = {}) => {
     hasLocalPassword: Boolean(user.passwordHash),
     authProvider: effectiveAuthProvider,
     vcMode: resolveVersionControlMode(effectiveAuthProvider),
+    systemRole,
+    isSuspended: Boolean(user.isSuspended),
+    isAdmin,
+    isSuperAdmin,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     aiQuota: {
-      dailyLimit: null,
-      usedToday: 0,
-      remainingRequests: null,
-      totalTokens: user.aiTokenUsage || 0,
+      dailyLimit:
+        user.aiDailyQuotaLimit != null && user.aiDailyQuotaLimit > 0
+          ? user.aiDailyQuotaLimit
+          : null,
+      usedToday: Number(user.aiUsageCount || 0),
+      remainingRequests:
+        user.aiDailyQuotaLimit != null && user.aiDailyQuotaLimit > 0
+          ? Math.max(0, Number(user.aiDailyQuotaLimit) - Number(user.aiUsageCount || 0))
+          : null,
+      totalTokens,
+      tokenLimit,
+      remainingTokens: Math.max(0, tokenLimit - totalTokens),
     },
   };
 };

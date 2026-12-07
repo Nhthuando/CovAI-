@@ -10,7 +10,7 @@ import {
   githubOAuthAccess,
   getGithubRepositories,
   getGithubCapabilities,
-  getRefreshCookieOptions,
+  clearRefreshTokenCookie,
 } from "../controllers/auth.controller.js";
 import prisma from "../config/prisma.js";
 import { authMiddleware } from "../middlewares/auth.middleware.js";
@@ -37,8 +37,7 @@ router.post("/logout", authMiddleware, async (req, res) => {
   } catch (err) {
     console.warn("[logout] Failed to clear refresh token in DB:", err?.message || err);
   }
-  const { maxAge: _maxAge, ...clearOpts } = getRefreshCookieOptions(req);
-  res.clearCookie("refreshToken", clearOpts);
+  clearRefreshTokenCookie(req, res);
   return res.status(200).json({ message: "Logout successful!" });
 });
 router.post("/forgotPassword", authLimiter, forgotPassword);

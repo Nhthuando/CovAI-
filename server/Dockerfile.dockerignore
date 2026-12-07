@@ -1,0 +1,26 @@
+# Ignore everything at root context except server/ and shared/
+*
+!server/
+!shared/
+
+# Exclude host-only / heavy / secret artifacts inside server/
+server/node_modules/
+server/**/node_modules/
+server/storage/
+server/uploads/
+server/.covai-temp/
+server/**/.covai-temp/
+server/.covai_journal/
+server/**/.covai_journal/
+server/.pytest_cache/
+server/.venv/
+server/tmp/
+server/temp/
+server/dist/
+server/build/
+server/coverage/
+server/.git/
+server/.env
+server/.env.*
+!server/.env.example
+**/*.log

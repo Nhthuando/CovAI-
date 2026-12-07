@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from "react";
 import { io } from "socket.io-client";
 import { RefreshCw, RotateCcw } from "lucide-react";
 import { useToast } from "../ToastContext";
+import { useAuth } from "../../../hooks/useAuth";
 import ConfirmDialog from "../../common/ConfirmDialog";
 import {
   getAiQuotasApi,
@@ -57,6 +58,7 @@ function CircularProgress({ percent = 100, status = "ACTIVE", size = 26, strokeW
 
 export default function Usage({ isActive = true }) {
   const { showToast } = useToast();
+  const { isAdmin } = useAuth();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [quotaData, setQuotaData] = useState(null);
@@ -182,7 +184,7 @@ export default function Usage({ isActive = true }) {
       console.error("[Usage] Failed to reset usage:", err);
       showToast({
         type: "error",
-        title: "Reset Failed",
+        title: err.status === 403 ? "Admin Access Required" : "Reset Failed",
         message: err.message || "Failed to reset token usage counters.",
       });
     }
@@ -265,7 +267,7 @@ export default function Usage({ isActive = true }) {
           </p>
         </div>
 
-        {summary.totalEffectiveUsedTokens > 0 && (
+        {isAdmin && summary.totalEffectiveUsedTokens > 0 && (
           <button
             type="button"
             onClick={() =>

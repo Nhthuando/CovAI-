@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { queryClient } from "../lib/queryClient";
 import { useToast } from "../components/dashboard/ToastContext";
 import {
@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   PanelRightClose,
   PanelRightOpen,
+  Shield,
 } from "lucide-react";
 import CovaiLogo from "../components/common/CovaiLogo";
 import SpotlightTourOverlay from "../components/dashboard/guidance/SpotlightTourOverlay";
@@ -34,7 +35,7 @@ import "../components/dashboard/portfolio/portfolio.css";
 const DEFAULT_AI_PANEL_WIDTH = 340;
 
 export default function ProjectSelectionPage() {
-  const { user, logout } = useAuth();
+  const { user, isAdmin, logout } = useAuth();
   const userId = user?.id;
   const navigate = useNavigate();
   const location = useLocation();
@@ -257,6 +258,17 @@ export default function ProjectSelectionPage() {
 
         {/* Header Right Actions */}
         <div className="flex items-center gap-2">
+          {isAdmin && (
+            <Link
+              to="/admin"
+              data-testid="nav-admin-link"
+              className="h-8 px-2.5 rounded-[var(--radius-md)] border border-[var(--ps-line)] bg-[var(--ps-surface-2)]/60 hover:bg-[var(--ps-surface-2)] hover:border-[var(--ps-line-strong)] text-xs font-medium text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)] inline-flex items-center gap-1.5 transition-colors duration-150"
+            >
+              <Shield size={13} />
+              <span>Admin</span>
+            </Link>
+          )}
+
           {/* THE ONLY + Project Button on the page per UX rules */}
           <button
             type="button"

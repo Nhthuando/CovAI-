@@ -322,9 +322,11 @@ model User {
   passwordResetToken         String?
   aiUsageCount               Int                         @default(0)
   aiUsageDate                String?
+  aiDailyQuotaLimit          Int?
   bio                        String?
   jobTitle                   String?
   aiTokenUsage               Int                         @default(0)
+  aiTokenQuotaLimit          Int                         @default(100000)
   refreshToken               String?
   isSuspended                Boolean                     @default(false)
   systemRole                 SystemRole                  @default(USER)

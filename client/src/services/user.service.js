@@ -16,7 +16,12 @@ export async function getUserProfileApi() {
   });
 
   if (!res.ok) {
-    throw new Error("Failed to fetch user profile");
+    const errorData = await res.json().catch(() => null);
+    const err = new Error(errorData?.message || "Failed to fetch user profile");
+    err.status = res.status;
+    err.code = errorData?.code || null;
+    err.data = errorData;
+    throw err;
   }
 
   return await res.json();

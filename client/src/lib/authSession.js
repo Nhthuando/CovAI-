@@ -7,6 +7,15 @@ import {
   normalizeAuthProvider,
   resolveVersionControlMode,
 } from "../../../shared/versionControlMode.js";
+import {
+  normalizeSystemRole,
+  isSuperAdminSystemRole,
+  hasAdminAccess,
+} from "../../../shared/systemRoles.js";
+import {
+  AUTH_ERROR_CODES,
+  AUTH_MESSAGES,
+} from "../../../shared/authValidation.js";
 import { rememberAuthReturn } from "./authReturn.js";
 
 const LOCAL_DEV_API_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\/api\/?$/i;
@@ -97,8 +106,60 @@ let inflightRefresh = null;
 let keepAliveStarted = false;
 let lastRefreshAttemptAt = 0;
 let scheduledRenewTimer = null;
+let redirectInFlight = false;
+let lastRedirectWindow = null;
+let redirectGuardTimer = null;
+
+function clearRedirectGuard() {
+  redirectInFlight = false;
+  lastRedirectWindow = null;
+  if (redirectGuardTimer) {
+    clearTimeout(redirectGuardTimer);
+    redirectGuardTimer = null;
+  }
+}
+
+export function resolveNormalizedUserRoles(raw = {}, tokenPayload = null) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const hasRawRole =
+    source.systemRole !== undefined &&
+    source.systemRole !== null &&
+    String(source.systemRole).trim() !== "";
+  const systemRole = normalizeSystemRole(
+    hasRawRole ? source.systemRole : tokenPayload?.systemRole,
+  );
+  const email = source.email ?? tokenPayload?.userEmail ?? null;
+  const rawIsAdmin =
+    source.isAdmin !== undefined
+      ? source.isAdmin
+      : hasRawRole
+        ? undefined
+        : tokenPayload?.isAdmin;
+  const isAdmin = hasAdminAccess({
+    systemRole,
+    email,
+    isAdmin: rawIsAdmin,
+  });
+  const rawIsSuperAdmin =
+    source.isSuperAdmin !== undefined
+      ? source.isSuperAdmin
+      : hasRawRole
+        ? undefined
+        : tokenPayload?.isSuperAdmin;
+  const isSuperAdmin =
+    Boolean(rawIsSuperAdmin) || isSuperAdminSystemRole(systemRole);
+  const isSuspended = Boolean(source.isSuspended);
+
+  return {
+    systemRole,
+    isAdmin,
+    isSuperAdmin,
+    isSuspended,
+  };
+}
 
 export function consumeAuthNotice() {
+  clearRedirectGuard();
   try {
     if (typeof sessionStorage === "undefined") return null;
     const msg = sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY);
@@ -133,10 +194,13 @@ export function getAccessToken() {
 
 export function setStoredAccessToken(accessToken, extra = {}) {
   if (!accessToken) return;
+  clearRedirectGuard();
   localStorage.setItem("token", accessToken);
+  const tokenPayload = decodeAccessTokenPayload(accessToken);
   const decodedProvider = getAccessTokenAuthProvider(accessToken);
   const explicitProvider = normalizeAuthProvider(extra?.authProvider);
   const effectiveProvider = explicitProvider || decodedProvider;
+  const resolvedRoles = resolveNormalizedUserRoles(extra, tokenPayload);
   try {
     const rawUser = localStorage.getItem("user");
     if (rawUser) {
@@ -152,6 +216,42 @@ export function setStoredAccessToken(accessToken, extra = {}) {
           parsed.vcMode = resolveVersionControlMode(effectiveProvider);
           changed = true;
         }
+        const mergedRoles = resolveNormalizedUserRoles(
+          {
+            ...parsed,
+            ...(extra?.systemRole !== undefined
+              ? { systemRole: extra.systemRole }
+              : tokenPayload?.systemRole !== undefined
+                ? { systemRole: tokenPayload.systemRole }
+                : {}),
+            ...(extra?.isAdmin !== undefined
+              ? { isAdmin: extra.isAdmin }
+              : tokenPayload?.isAdmin !== undefined
+                ? { isAdmin: tokenPayload.isAdmin }
+                : {}),
+            ...(extra?.isSuperAdmin !== undefined
+              ? { isSuperAdmin: extra.isSuperAdmin }
+              : tokenPayload?.isSuperAdmin !== undefined
+                ? { isSuperAdmin: tokenPayload.isSuperAdmin }
+                : {}),
+            ...(extra?.isSuspended !== undefined
+              ? { isSuspended: extra.isSuspended }
+              : {}),
+          },
+          tokenPayload,
+        );
+        if (
+          parsed.systemRole !== mergedRoles.systemRole ||
+          parsed.isAdmin !== mergedRoles.isAdmin ||
+          parsed.isSuperAdmin !== mergedRoles.isSuperAdmin ||
+          Boolean(parsed.isSuspended) !== mergedRoles.isSuspended
+        ) {
+          parsed.systemRole = mergedRoles.systemRole;
+          parsed.isAdmin = mergedRoles.isAdmin;
+          parsed.isSuperAdmin = mergedRoles.isSuperAdmin;
+          parsed.isSuspended = mergedRoles.isSuspended;
+          changed = true;
+        }
         if (changed) {
           localStorage.setItem("user", JSON.stringify(parsed));
         }
@@ -165,12 +265,16 @@ export function setStoredAccessToken(accessToken, extra = {}) {
       detail: {
         token: accessToken,
         authProvider: effectiveProvider,
+        systemRole: resolvedRoles.systemRole,
+        isAdmin: resolvedRoles.isAdmin,
+        isSuperAdmin: resolvedRoles.isSuperAdmin,
+        isSuspended: resolvedRoles.isSuspended,
       },
     }),
   );
 }
 
-function decodeAccessTokenPayload(token = getAccessToken()) {
+export function decodeAccessTokenPayload(token = getAccessToken()) {
   if (!token) return null;
   try {
     return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
@@ -216,7 +320,34 @@ export function clearAuthState() {
   for (const key of AUTH_KEYS) localStorage.removeItem(key);
 }
 
+function resolveInvalidSessionRedirectOptions(result) {
+  if (result?.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED) {
+    return {
+      notice: result?.message || AUTH_MESSAGES.ACCOUNT_SUSPENDED,
+    };
+  }
+  return {};
+}
+
 export function redirectToLogin(options = {}) {
+  const currentWindow = typeof window !== "undefined" ? window : null;
+  if (redirectInFlight && lastRedirectWindow === currentWindow) {
+    return;
+  }
+  redirectInFlight = true;
+  lastRedirectWindow = currentWindow;
+  if (redirectGuardTimer) {
+    clearTimeout(redirectGuardTimer);
+  }
+  redirectGuardTimer = setTimeout(() => {
+    redirectInFlight = false;
+    lastRedirectWindow = null;
+    redirectGuardTimer = null;
+  }, 1500);
+  if (typeof redirectGuardTimer?.unref === "function") {
+    redirectGuardTimer.unref();
+  }
+
   const hadSession = Boolean(getAccessToken() || localStorage.getItem("user"));
   clearAuthState();
   if (typeof window !== "undefined") {
@@ -247,17 +378,28 @@ export const isAuthEndpoint = (url = "") => AUTH_ENDPOINT.test(String(url));
 
 async function requestTokenRefreshOnce() {
   const response = await fetch(`${API_BASE}/refresh`, { method: "POST", credentials: "include" });
+  const data = await response.json().catch(() => ({}));
   if (response.status === 401 || response.status === 403) {
-    return { token: null, invalidSession: true, status: response.status };
+    return {
+      token: null,
+      invalidSession: true,
+      status: response.status,
+      code: data?.code || null,
+      message: data?.message || null,
+    };
   }
   if (!response.ok) {
     return { token: null, invalidSession: false, status: response.status };
   }
-  const data = await response.json().catch(() => ({}));
   if (!data?.accessToken) {
     return { token: null, invalidSession: false, status: response.status };
   }
-  setStoredAccessToken(data.accessToken, { authProvider: data.authProvider });
+  setStoredAccessToken(data.accessToken, {
+    authProvider: data.authProvider,
+    systemRole: data.systemRole,
+    isAdmin: data.isAdmin,
+    isSuperAdmin: data.isSuperAdmin,
+  });
   return { token: data.accessToken, invalidSession: false, status: response.status };
 }
 
@@ -300,9 +442,11 @@ export async function refreshAccessToken() {
 // session when possible (the caller's next poll or retry succeeds), and only
 // send the user to login when the refresh session itself is invalid/expired.
 export async function handleUnauthorizedResponse() {
-  const { token, invalidSession } = await refreshAccessTokenWithStatus();
-  if (!token && invalidSession) redirectToLogin();
-  return token;
+  const result = await refreshAccessTokenWithStatus();
+  if (!result.token && result.invalidSession) {
+    redirectToLogin(resolveInvalidSessionRedirectOptions(result));
+  }
+  return result.token;
 }
 
 function normalizeHeaders(rawHeaders) {
@@ -340,7 +484,8 @@ function resolveSyncedBearerToken(existingAuthHeader, latestToken) {
 // replays the request once with the renewed Bearer token.
 export async function authAwareFetch(fetchImpl, input, init = {}) {
   const baseFetch = typeof fetchImpl === "function" ? fetchImpl : fetch;
-  const targetUrl = String(input);
+  const targetUrl =
+    typeof input === "string" ? input : input?.url || String(input);
   const authRoute = isAuthEndpoint(targetUrl);
 
   if (!authRoute && inflightRefresh) {
@@ -364,19 +509,33 @@ export async function authAwareFetch(fetchImpl, input, init = {}) {
   const credentials = init.credentials ?? "include";
   let response = await baseFetch(input, { ...init, headers, credentials });
   if (response.status === 401 && !init._covaiAuthRetry && !authRoute) {
-    const { token, invalidSession } = await refreshAccessTokenWithStatus();
-    if (token) {
+    const refreshResult = await refreshAccessTokenWithStatus();
+    if (refreshResult.token) {
       const retryHeaders = { ...headers };
       delete retryHeaders.authorization;
-      retryHeaders.Authorization = `Bearer ${token}`;
+      retryHeaders.Authorization = `Bearer ${refreshResult.token}`;
       response = await baseFetch(input, {
         ...init,
         headers: retryHeaders,
         credentials,
         _covaiAuthRetry: true,
       });
-    } else if (invalidSession) {
-      redirectToLogin();
+    } else if (refreshResult.invalidSession) {
+      redirectToLogin(resolveInvalidSessionRedirectOptions(refreshResult));
+    }
+  }
+  if (response.status === 403 && !authRoute) {
+    const body =
+      typeof response.clone === "function"
+        ? await response
+            .clone()
+            .json()
+            .catch(() => null)
+        : null;
+    if (body?.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED) {
+      redirectToLogin({
+        notice: body?.message || AUTH_MESSAGES.ACCOUNT_SUSPENDED,
+      });
     }
   }
   return response;
@@ -413,17 +572,32 @@ export function installAxiosAuthRefresh(instance) {
     (response) => response,
     async (error) => {
       const config = error.config;
-      if (error.response?.status !== 401 || !config || config._covaiAuthRetry || isAuthEndpoint(config.url)) {
+      const status = error.response?.status;
+      if (
+        status === 403 &&
+        config &&
+        !isAuthEndpoint(config.url) &&
+        error.response?.data?.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED
+      ) {
+        redirectToLogin({
+          notice:
+            error.response?.data?.message || AUTH_MESSAGES.ACCOUNT_SUSPENDED,
+        });
+        return Promise.reject(error);
+      }
+      if (status !== 401 || !config || config._covaiAuthRetry || isAuthEndpoint(config.url)) {
         return Promise.reject(error);
       }
       config._covaiAuthRetry = true;
-      const { token, invalidSession } = await refreshAccessTokenWithStatus();
-      if (!token) {
-        if (invalidSession) redirectToLogin();
+      const refreshResult = await refreshAccessTokenWithStatus();
+      if (!refreshResult.token) {
+        if (refreshResult.invalidSession) {
+          redirectToLogin(resolveInvalidSessionRedirectOptions(refreshResult));
+        }
         return Promise.reject(error);
       }
-      if (config.headers?.set) config.headers.set("Authorization", `Bearer ${token}`);
-      else config.headers = { ...(config.headers || {}), Authorization: `Bearer ${token}` };
+      if (config.headers?.set) config.headers.set("Authorization", `Bearer ${refreshResult.token}`);
+      else config.headers = { ...(config.headers || {}), Authorization: `Bearer ${refreshResult.token}` };
       return instance(config);
     },
   );
@@ -471,17 +645,21 @@ export function startSessionKeepAlive() {
         return;
       }
       lastRefreshAttemptAt = now;
-      void refreshAccessTokenWithStatus().then(({ token: nextToken, invalidSession }) => {
-        if (nextToken) {
+      void refreshAccessTokenWithStatus().then((refreshResult) => {
+        if (refreshResult.token) {
           scheduleNextRenewal();
           return;
         }
-        if (invalidSession) {
+        if (refreshResult.invalidSession) {
+          if (refreshResult.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED) {
+            redirectToLogin(resolveInvalidSessionRedirectOptions(refreshResult));
+            return;
+          }
           const currentToken = getAccessToken();
           if (!currentToken) return;
           const currentExpiresAt = accessTokenExpiresAt(currentToken);
           if (!currentExpiresAt || Date.now() >= currentExpiresAt) {
-            redirectToLogin();
+            redirectToLogin(resolveInvalidSessionRedirectOptions(refreshResult));
           } else if (typeof window.setTimeout === "function") {
             const remainingMs = Math.max(500, currentExpiresAt - Date.now() + 250);
             if (scheduledRenewTimer) clearTimeout(scheduledRenewTimer);
@@ -529,8 +707,14 @@ export const socketAuth = async (callback) => {
   if (token) {
     const expiresAt = accessTokenExpiresAt(token);
     if (expiresAt && expiresAt <= Date.now() + 5000) {
-      const refreshed = await refreshAccessToken();
-      if (refreshed) token = refreshed;
+      const result = await refreshAccessTokenWithStatus();
+      if (result?.token) {
+        token = result.token;
+      } else if (result?.invalidSession) {
+        redirectToLogin(resolveInvalidSessionRedirectOptions(result));
+        callback({ token: null });
+        return;
+      }
     }
   }
   callback({ token });
@@ -576,13 +760,15 @@ export function attachSocketAuthRecovery(socket, options = {}) {
     if (recovering) return;
     recovering = true;
     try {
-      const { token, invalidSession } = await refreshAccessTokenWithStatus();
-      if (!token) {
-        if (invalidSession) redirectToLogin();
+      const refreshResult = await refreshAccessTokenWithStatus();
+      if (!refreshResult.token) {
+        if (refreshResult.invalidSession) {
+          redirectToLogin(resolveInvalidSessionRedirectOptions(refreshResult));
+        }
         return;
       }
       if (socket.connected && !preferReconnect) {
-        pushToken(token);
+        pushToken(refreshResult.token);
       } else if (!socket.connected) {
         socket.connect();
       }
@@ -591,7 +777,13 @@ export function attachSocketAuthRecovery(socket, options = {}) {
     }
   };
 
-  socket.on("auth:expired", () => {
+  socket.on("auth:expired", (payload) => {
+    if (payload?.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED) {
+      redirectToLogin({
+        notice: payload?.message || AUTH_MESSAGES.ACCOUNT_SUSPENDED,
+      });
+      return;
+    }
     void recoverAuth(false);
   });
 

@@ -1,0 +1,131 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "D:\\NCKH\\CovAI-\\tests\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "--config",
+      "admin/playwright.config.mjs",
+      "ui/tier4-admin-e2e.spec.mjs",
+      "-g",
+      "T4-05"
+    ],
+    "configFile": "D:\\NCKH\\CovAI-\\tests\\admin\\playwright.config.mjs",
+    "rootDir": "D:/NCKH/CovAI-/tests/admin",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/NCKH/CovAI-/tests/reports/admin-ui-artifacts",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/NCKH/CovAI-/tests/admin",
+        "testIgnore": [],
+        "testMatch": [
+          "ui/**/*.spec.mjs"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "../reports/admin-ui-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "../reports/admin-ui-html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "ui\\tier4-admin-e2e.spec.mjs",
+      "file": "ui/tier4-admin-e2e.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "T4-05 Tab 3 AI Quota channel limit update, channel reset & per-user aiUsageCount reset with reload & audit verification",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 60000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2538,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-07T05:34:58.387Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "8ebffe047ab24e7d216e-ac064d37e4f7ea89ec0a",
+          "file": "ui/tier4-admin-e2e.spec.mjs",
+          "line": 433,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-07T05:34:57.777Z",
+    "duration": 4831.676,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

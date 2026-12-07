@@ -1,11 +1,19 @@
 import express from "express";
 import jwt from "jsonwebtoken";
 import prisma from "../config/prisma.js";
-import { setRefreshTokenCookie } from "../controllers/auth.controller.js";
+import {
+  clearRefreshTokenCookie,
+  setRefreshTokenCookie,
+} from "../controllers/auth.controller.js";
+import { resolveEffectiveAdminFlags } from "../middlewares/admin.middleware.js";
 import {
   isStoredRefreshTokenValid,
   issueSessionTokensForUser,
 } from "../services/auth.service.js";
+import {
+  AUTH_ERROR_CODES,
+  AUTH_MESSAGES,
+} from "../../../shared/authValidation.js";
 import {
   AUTH_PROVIDERS,
   normalizeAuthProvider,
@@ -52,6 +60,8 @@ router.post("/", async (req, res) => {
         passwordHash: true,
         githubUserId: true,
         lastAuthProvider: true,
+        isSuspended: true,
+        systemRole: true,
       },
     });
   } catch (dbError) {
@@ -67,7 +77,7 @@ router.post("/", async (req, res) => {
       });
   }
 
-  if (!user || !isStoredRefreshTokenValid(user.refreshToken, refreshToken)) {
+  if (!user) {
     return res
       .status(403)
       .json({
@@ -75,6 +85,26 @@ router.post("/", async (req, res) => {
         message: "Invalid refresh token",
       });
   }
+
+  if (user.isSuspended) {
+    clearRefreshTokenCookie(req, res);
+    return res.status(403).json({
+      success: false,
+      code: AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
+      message: AUTH_MESSAGES.ACCOUNT_SUSPENDED,
+    });
+  }
+
+  if (!isStoredRefreshTokenValid(user.refreshToken, refreshToken)) {
+    return res
+      .status(403)
+      .json({
+        code: "REFRESH_TOKEN_INVALID",
+        message: "Invalid refresh token",
+      });
+  }
+
+  const roleFlags = resolveEffectiveAdminFlags(user);
 
   const authProvider =
     normalizeAuthProvider(payload.authProvider) ||
@@ -99,6 +129,9 @@ router.post("/", async (req, res) => {
       return res.status(200).json({
         accessToken: issued.accessToken,
         authProvider: issued.authProvider,
+        systemRole: issued.systemRole,
+        isAdmin: issued.isAdmin,
+        isSuperAdmin: issued.isSuperAdmin,
       });
     } catch (err) {
       console.error(
@@ -114,12 +147,21 @@ router.post("/", async (req, res) => {
       userEmail: user.email,
       userName: user.name,
       authProvider,
+      systemRole: roleFlags.systemRole,
+      isAdmin: roleFlags.isAdmin,
+      isSuperAdmin: roleFlags.isSuperAdmin,
     },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m" },
   );
   setRefreshTokenCookie(req, res, refreshToken);
-  return res.status(200).json({ accessToken, authProvider });
+  return res.status(200).json({
+    accessToken,
+    authProvider,
+    systemRole: roleFlags.systemRole,
+    isAdmin: roleFlags.isAdmin,
+    isSuperAdmin: roleFlags.isSuperAdmin,
+  });
 });
 
 export default router;

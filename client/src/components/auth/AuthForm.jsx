@@ -17,7 +17,11 @@ import {
   fetchGithubAuthorizeUrlApi,
 } from "../../services/auth.service";
 import { consumeAuthReturn } from "../../lib/authReturn";
-import { consumeAuthNotice } from "../../lib/authSession";
+import {
+  consumeAuthNotice,
+  decodeAccessTokenPayload,
+  resolveNormalizedUserRoles,
+} from "../../lib/authSession";
 import { queryClient } from "../../lib/queryClient";
 import {
   EMAIL_REGEX,
@@ -25,6 +29,44 @@ import {
   AUTH_ERROR_CODES,
   formatLockoutMessage,
 } from "../../../../shared/authValidation.js";
+
+function persistAuthSessionPayload(data, fallbackEmail, isLogin) {
+  const email = (isLogin ? data.email : data.userEmail) || fallbackEmail;
+  const name = (isLogin ? data.name : data.userName) || "";
+  const tokenPayload = decodeAccessTokenPayload(data.accessToken);
+  const hasExplicitRole =
+    (data.systemRole !== undefined &&
+      data.systemRole !== null &&
+      String(data.systemRole).trim() !== "") ||
+    (tokenPayload?.systemRole !== undefined &&
+      tokenPayload?.systemRole !== null &&
+      String(tokenPayload.systemRole).trim() !== "");
+  const roles = resolveNormalizedUserRoles(
+    {
+      email,
+      systemRole: data.systemRole,
+      isAdmin: data.isAdmin,
+      isSuperAdmin: data.isSuperAdmin,
+      isSuspended: data.isSuspended,
+    },
+    tokenPayload,
+  );
+  const userPayload = {
+    id: data.userId || tokenPayload?.userId || null,
+    name,
+    email,
+    authProvider: data.authProvider || "email",
+    ...(hasExplicitRole ? { systemRole: roles.systemRole } : {}),
+    isAdmin: roles.isAdmin,
+    isSuperAdmin: roles.isSuperAdmin,
+    isSuspended: roles.isSuspended,
+    token: data.accessToken,
+  };
+  localStorage.setItem("token", data.accessToken);
+  localStorage.setItem("user", JSON.stringify(userPayload));
+  localStorage.setItem("userName", name);
+  localStorage.setItem("userEmail", email);
+}
 
 function GithubIcon({ size = 16, className = "" }) {
   return (
@@ -120,34 +162,14 @@ export default function AuthForm({
           email: normalizedEmail,
           password: formData.password,
         });
-        const userPayload = {
-          id: data.userId || null,
-          name: data.name || "",
-          email: data.email || normalizedEmail,
-          authProvider: data.authProvider || "email",
-          token: data.accessToken,
-        };
-        localStorage.setItem("token", data.accessToken);
-        localStorage.setItem("user", JSON.stringify(userPayload));
-        localStorage.setItem("userName", data.name || "");
-        localStorage.setItem("userEmail", data.email || normalizedEmail);
+        persistAuthSessionPayload(data, normalizedEmail, true);
       } else {
         const data = await registerApi({
           name: formData.name.trim(),
           email: normalizedEmail,
           password: formData.password,
         });
-        const userPayload = {
-          id: data.userId || null,
-          name: data.userName || "",
-          email: data.userEmail || normalizedEmail,
-          authProvider: data.authProvider || "email",
-          token: data.accessToken,
-        };
-        localStorage.setItem("token", data.accessToken);
-        localStorage.setItem("user", JSON.stringify(userPayload));
-        localStorage.setItem("userName", data.userName || "");
-        localStorage.setItem("userEmail", data.userEmail || normalizedEmail);
+        persistAuthSessionPayload(data, normalizedEmail, false);
       }
 
       const targetPath = consumeAuthReturn();
@@ -193,6 +215,8 @@ export default function AuthForm({
   };
 
   const isLockedError = serverError?.code === AUTH_ERROR_CODES.ACCOUNT_LOCKED;
+  const isSuspendedError =
+    serverError?.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED;
   const isOauthOnlyError =
     serverError?.code === AUTH_ERROR_CODES.OAUTH_ONLY_ACCOUNT;
 
@@ -269,7 +293,7 @@ export default function AuthForm({
               }`}
             >
               <div className="flex items-start gap-2">
-                {isLockedError ? (
+                {isLockedError || isSuspendedError ? (
                   <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                 ) : (
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />

@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { ServiceError } from "../utils/serviceError.js";
 import { logAuthSecurityEvent } from "../utils/authSecurityLogger.js";
+import { resolveEffectiveAdminFlags } from "../middlewares/admin.middleware.js";
 import {
   AUTH_ERROR_CODES,
   AUTH_LIMITS,
@@ -91,12 +92,33 @@ export const issueSessionTokensForUser = async (
   const authProvider =
     normalizeAuthProvider(options.authProvider) || AUTH_PROVIDERS.EMAIL;
 
+  let existingRefreshValue = user.refreshToken;
+  let resolvedSystemRole = user.systemRole;
+  if (existingRefreshValue === undefined) {
+    const row = await prisma.user.findUnique({
+      where: { id: user.id },
+      select: { refreshToken: true, systemRole: true },
+    });
+    existingRefreshValue = row?.refreshToken ?? null;
+    if (resolvedSystemRole === undefined) {
+      resolvedSystemRole = row?.systemRole;
+    }
+  }
+
+  const roleFlags = resolveEffectiveAdminFlags({
+    systemRole: resolvedSystemRole,
+    email: user.email,
+  });
+
   const accessToken = jwt.sign(
     {
       userId: user.id,
       userEmail: user.email,
       userName: user.name,
       authProvider,
+      systemRole: roleFlags.systemRole,
+      isAdmin: roleFlags.isAdmin,
+      isSuperAdmin: roleFlags.isSuperAdmin,
     },
     process.env.JWT_SECRET,
     { expiresIn: getAccessTokenTtl() },
@@ -109,15 +131,6 @@ export const issueSessionTokensForUser = async (
       expiresIn: getRefreshTokenTtl(),
     },
   );
-
-  let existingRefreshValue = user.refreshToken;
-  if (existingRefreshValue === undefined) {
-    const row = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { refreshToken: true },
-    });
-    existingRefreshValue = row?.refreshToken ?? null;
-  }
 
   const nextRefreshValue = serializeRefreshTokens([
     ...retainActiveRefreshTokens(existingRefreshValue),
@@ -134,7 +147,14 @@ export const issueSessionTokensForUser = async (
     select: { id: true },
   });
 
-  return { accessToken, refreshToken, authProvider };
+  return {
+    accessToken,
+    refreshToken,
+    authProvider,
+    systemRole: roleFlags.systemRole,
+    isAdmin: roleFlags.isAdmin,
+    isSuperAdmin: roleFlags.isSuperAdmin,
+  };
 };
 
 /**
@@ -242,11 +262,21 @@ export const register = async (name, email, password) => {
   const hashedPass = await bcrypt.hash(password, 10);
   const user = await prisma.user.create({
     data: { email: normalizedEmail, passwordHash: hashedPass, name },
-    select: { id: true, email: true, name: true },
+    select: { id: true, email: true, name: true, systemRole: true },
   });
 
-  const { accessToken, refreshToken, authProvider } =
-    await issueSessionTokensForUser(user, {}, { authProvider: AUTH_PROVIDERS.EMAIL });
+  const {
+    accessToken,
+    refreshToken,
+    authProvider,
+    systemRole,
+    isAdmin,
+    isSuperAdmin,
+  } = await issueSessionTokensForUser(
+    user,
+    {},
+    { authProvider: AUTH_PROVIDERS.EMAIL },
+  );
 
   return {
     message: "Registration successful!",
@@ -256,6 +286,9 @@ export const register = async (name, email, password) => {
     userId: user.id,
     userName: user.name,
     userEmail: user.email,
+    systemRole,
+    isAdmin,
+    isSuperAdmin,
   };
 };
 
@@ -277,6 +310,8 @@ export const login = async (
       githubUserId: true,
       failedLoginAttempts: true,
       lockedUntil: true,
+      isSuspended: true,
+      systemRole: true,
     },
   });
 
@@ -291,6 +326,23 @@ export const login = async (
       AUTH_MESSAGES.INVALID_CREDENTIALS,
       401,
       AUTH_ERROR_CODES.INVALID_CREDENTIALS,
+    );
+  }
+
+  if (user.isSuspended) {
+    logAuthSecurityEvent(
+      "LOGIN_BLOCKED_SUSPENDED",
+      {
+        userId: user.id,
+        email: user.email,
+        ip,
+      },
+      "warn",
+    );
+    throw new ServiceError(
+      AUTH_MESSAGES.ACCOUNT_SUSPENDED,
+      403,
+      AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
     );
   }
 
@@ -366,15 +418,21 @@ export const login = async (
   }
 
   // Reset lockout counters atomically alongside refresh token persistence.
-  const { accessToken, refreshToken, authProvider } =
-    await issueSessionTokensForUser(
-      user,
-      {
-        failedLoginAttempts: 0,
-        lockedUntil: null,
-      },
-      { authProvider: AUTH_PROVIDERS.EMAIL },
-    );
+  const {
+    accessToken,
+    refreshToken,
+    authProvider,
+    systemRole,
+    isAdmin,
+    isSuperAdmin,
+  } = await issueSessionTokensForUser(
+    user,
+    {
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+    },
+    { authProvider: AUTH_PROVIDERS.EMAIL },
+  );
 
   return {
     message: "Login successful!",
@@ -384,5 +442,8 @@ export const login = async (
     userId: user.id,
     name: user.name,
     email: user.email,
+    systemRole,
+    isAdmin,
+    isSuperAdmin,
   };
 };

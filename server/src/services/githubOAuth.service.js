@@ -349,10 +349,30 @@ export async function handleGithubLoginCallback({
       githubUserId: true,
       githubLogin: true,
       githubOAuthScopes: true,
+      isSuspended: true,
+      systemRole: true,
     },
   });
 
   if (linkedUser) {
+    if (linkedUser.isSuspended) {
+      logAuthSecurityEvent(
+        "OAUTH_BLOCKED_SUSPENDED",
+        {
+          userId: linkedUser.id,
+          email: linkedUser.email,
+          ip,
+          githubUserId,
+        },
+        "warn",
+      );
+      throw new ServiceError(
+        AUTH_MESSAGES.ACCOUNT_SUSPENDED,
+        403,
+        AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
+      );
+    }
+
     const updatedUser = await prisma.user.update({
       where: { id: linkedUser.id },
       data: {
@@ -370,17 +390,24 @@ export async function handleGithubLoginCallback({
         githubUserId: true,
         githubLogin: true,
         githubOAuthScopes: true,
+        systemRole: true,
       },
     });
     const effectiveScopes = parseGithubScopes(
       updatedUser.githubOAuthScopes || serializedScopes,
     );
-    const { accessToken: sessionAccessToken, refreshToken, authProvider } =
-      await issueSessionTokensForUser(
-        updatedUser,
-        {},
-        { authProvider: AUTH_PROVIDERS.GITHUB },
-      );
+    const {
+      accessToken: sessionAccessToken,
+      refreshToken,
+      authProvider,
+      systemRole,
+      isAdmin,
+      isSuperAdmin,
+    } = await issueSessionTokensForUser(
+      updatedUser,
+      {},
+      { authProvider: AUTH_PROVIDERS.GITHUB },
+    );
     return {
       status: "AUTHENTICATED",
       authProvider,
@@ -390,6 +417,9 @@ export async function handleGithubLoginCallback({
       hasGithubRepoWriteScope: hasGithubRepoWriteScope(effectiveScopes),
       accessToken: sessionAccessToken,
       refreshToken,
+      systemRole,
+      isAdmin,
+      isSuperAdmin,
     };
   }
 
@@ -415,6 +445,8 @@ export async function handleGithubLoginCallback({
       avatarUrl: true,
       githubUserId: true,
       passwordHash: true,
+      isSuspended: true,
+      systemRole: true,
     },
   });
 
@@ -438,18 +470,25 @@ export async function handleGithubLoginCallback({
         githubUserId: true,
         githubLogin: true,
         githubOAuthScopes: true,
+        systemRole: true,
       },
     });
 
     const effectiveScopes = parseGithubScopes(
       createdUser.githubOAuthScopes || serializedScopes,
     );
-    const { accessToken: sessionAccessToken, refreshToken, authProvider } =
-      await issueSessionTokensForUser(
-        createdUser,
-        {},
-        { authProvider: AUTH_PROVIDERS.GITHUB },
-      );
+    const {
+      accessToken: sessionAccessToken,
+      refreshToken,
+      authProvider,
+      systemRole,
+      isAdmin,
+      isSuperAdmin,
+    } = await issueSessionTokensForUser(
+      createdUser,
+      {},
+      { authProvider: AUTH_PROVIDERS.GITHUB },
+    );
     return {
       status: "AUTHENTICATED",
       authProvider,
@@ -459,7 +498,28 @@ export async function handleGithubLoginCallback({
       hasGithubRepoWriteScope: hasGithubRepoWriteScope(effectiveScopes),
       accessToken: sessionAccessToken,
       refreshToken,
+      systemRole,
+      isAdmin,
+      isSuperAdmin,
     };
+  }
+
+  if (existingUser.isSuspended) {
+    logAuthSecurityEvent(
+      "OAUTH_BLOCKED_SUSPENDED",
+      {
+        userId: existingUser.id,
+        email: existingUser.email,
+        ip,
+        githubUserId,
+      },
+      "warn",
+    );
+    throw new ServiceError(
+      AUTH_MESSAGES.ACCOUNT_SUSPENDED,
+      403,
+      AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
+    );
   }
 
   // Conflict: email already belongs to a different GitHub identity
@@ -568,6 +628,8 @@ export async function confirmGithubAccountLink({
           githubUserId: true,
           failedLoginAttempts: true,
           lockedUntil: true,
+          isSuspended: true,
+          systemRole: true,
         },
       },
     },
@@ -587,6 +649,24 @@ export async function confirmGithubAccountLink({
       AUTH_MESSAGES.INVALID_LINK_TOKEN,
       400,
       AUTH_ERROR_CODES.INVALID_LINK_TOKEN,
+    );
+  }
+
+  if (targetUser.isSuspended) {
+    logAuthSecurityEvent(
+      "OAUTH_BLOCKED_SUSPENDED",
+      {
+        userId: targetUser.id,
+        email: targetUser.email,
+        ip,
+        context: "github_link_confirm",
+      },
+      "warn",
+    );
+    throw new ServiceError(
+      AUTH_MESSAGES.ACCOUNT_SUSPENDED,
+      403,
+      AUTH_ERROR_CODES.ACCOUNT_SUSPENDED,
     );
   }
 
@@ -705,16 +785,23 @@ export async function confirmGithubAccountLink({
         githubUserId: true,
         githubLogin: true,
         githubOAuthScopes: true,
+        systemRole: true,
       },
     });
   });
 
-  const { accessToken, refreshToken, authProvider } =
-    await issueSessionTokensForUser(
-      linkedUser,
-      {},
-      { authProvider: AUTH_PROVIDERS.GITHUB },
-    );
+  const {
+    accessToken,
+    refreshToken,
+    authProvider,
+    systemRole,
+    isAdmin,
+    isSuperAdmin,
+  } = await issueSessionTokensForUser(
+    linkedUser,
+    {},
+    { authProvider: AUTH_PROVIDERS.GITHUB },
+  );
 
   logAuthSecurityEvent(
     "GITHUB_LINK_CONFIRMED",
@@ -737,6 +824,9 @@ export async function confirmGithubAccountLink({
     hasGithubRepoWriteScope: hasGithubRepoWriteScope(scopes),
     accessToken,
     refreshToken,
+    systemRole,
+    isAdmin,
+    isSuperAdmin,
   };
 }
 

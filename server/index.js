@@ -19,11 +19,17 @@ try {
 
 import express from "express";
 import cors from "cors";
+import jwt from "jsonwebtoken";
 import { createServer } from "http";
 import { Server } from "socket.io";
 import {
-  refreshSocketAuthToken,
-  subscribeToUserRoom,
+  AUTH_ERROR_CODES,
+  AUTH_MESSAGES,
+} from "../shared/authValidation.js";
+import {
+  checkSocketUserActive,
+  refreshSocketAuthTokenWithSuspensionCheck,
+  subscribeToUserRoomWithSuspensionCheck,
 } from "./src/utils/socketSubscription.js";
 import authRoute from "./src/routes/auth.route.js";
 import refreshRoute from "./src/routes/refresh.route.js";
@@ -59,6 +65,7 @@ import {
   NOTIFICATION_EVENT,
 } from "./src/utils/eventDispatcher.js";
 import analyticsRoute from "./src/routes/analytics.route.js";
+import adminRoute from "./src/routes/admin.route.js";
 import codeHygieneRoute from "./src/routes/codeHygiene.route.js";
 import fileManagerRoute from "./src/routes/fileManager.route.js";
 import webhookRoute from "./src/routes/webhook.route.js";
@@ -196,6 +203,7 @@ app.use("/api/ai-tests", aiTestRoute);
 app.use("/api/files", fileRoutes);
 app.use("/api/notifications", notificationRoute);
 app.use("/api/analytics", analyticsRoute);
+app.use("/api/admin", adminRoute);
 app.use("/api/code-hygiene", codeHygieneRoute);
 app.use("/api/file-manager", fileManagerRoute);
 app.use("/api/git", gitRoute);
@@ -240,16 +248,46 @@ const __dirname = path.dirname(__filename);
 // });
 
 // Socket.IO connection handling
+io.use(async (socket, next) => {
+  const token = socket.handshake?.auth?.token;
+  if (typeof token !== "string" || !token.trim()) {
+    return next();
+  }
+  try {
+    const claims = jwt.verify(token, process.env.JWT_SECRET);
+    if (claims?.userId) {
+      const status = await checkSocketUserActive(claims.userId);
+      if (!status.active) {
+        if (status.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED) {
+          return next(
+            new Error(`Authentication blocked: ${AUTH_MESSAGES.ACCOUNT_SUSPENDED}`),
+          );
+        }
+        return next(new Error("Authentication required."));
+      }
+    }
+  } catch {
+    // Allow handshake to proceed so clients can recover via auth:refresh / auth:expired
+  }
+  return next();
+});
+
 io.on("connection", (socket) => {
   console.log(`[Socket.IO] User connected: ${socket.id}`);
 
-  socket.on("auth:refresh", (payload, ack) => {
-    const res = refreshSocketAuthToken(socket, payload?.token);
+  socket.on("auth:refresh", async (payload, ack) => {
+    const res = await refreshSocketAuthTokenWithSuspensionCheck(
+      socket,
+      payload?.token,
+    );
     if (typeof ack === "function") ack(res);
+    if (res?.code === AUTH_ERROR_CODES.ACCOUNT_SUSPENDED) {
+      setTimeout(() => socket.disconnect(true), 50);
+    }
   });
 
-  socket.on("subscribe_notifications", (userId) => {
-    subscribeToUserRoom(socket, userId);
+  socket.on("subscribe_notifications", async (userId) => {
+    await subscribeToUserRoomWithSuspensionCheck(socket, userId);
   });
 
   socket.on("disconnect", () => {

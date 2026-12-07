@@ -216,6 +216,8 @@ describe("GitHub OAuth Connect & Callback Routes", () => {
         name: "Regular User",
         avatarUrl: null,
         githubUserId: "777666",
+        isSuspended: false,
+        systemRole: "USER",
       });
       prismaMock.user.update.mockResolvedValue({
         id: "user-regular-1",
@@ -223,6 +225,7 @@ describe("GitHub OAuth Connect & Callback Routes", () => {
         name: "Regular User",
         avatarUrl: null,
         githubUserId: "777666",
+        systemRole: "USER",
       });
 
       const res = await request(app)
@@ -242,6 +245,8 @@ describe("GitHub OAuth Connect & Callback Routes", () => {
           githubUserId: true,
           githubLogin: true,
           githubOAuthScopes: true,
+          isSuspended: true,
+          systemRole: true,
         },
       });
       expect(prismaMock.user.create).not.toHaveBeenCalled();

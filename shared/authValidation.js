@@ -44,6 +44,7 @@ export const AUTH_ERROR_CODES = Object.freeze({
   AUTH_PROVIDER_MISMATCH: "AUTH_PROVIDER_MISMATCH",
   GITHUB_REPO_SCOPE_REQUIRED: "GITHUB_REPO_SCOPE_REQUIRED",
   GITHUB_TOKEN_REVOKED: "GITHUB_TOKEN_REVOKED",
+  ACCOUNT_SUSPENDED: "ACCOUNT_SUSPENDED",
 });
 
 export const AUTH_MESSAGES = Object.freeze({
@@ -79,6 +80,8 @@ export const AUTH_MESSAGES = Object.freeze({
     "Repository write permission ('repo' scope) is required to push or manage GitHub repositories. Please authorize repository access.",
   GITHUB_TOKEN_REVOKED:
     "Your GitHub access token has expired or been revoked. Please reconnect GitHub.",
+  ACCOUNT_SUSPENDED:
+    "Your account has been suspended. Please contact an administrator.",
 });
 
 export function formatLockoutMessage(retryAfterSeconds) {
