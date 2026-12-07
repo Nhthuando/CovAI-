@@ -68,6 +68,8 @@ jest.unstable_mockModule('../services/job.service.js', () => ({
     createSupertestCoverageJob: jest.fn(),
     createVitestCoverageJob: jest.fn(),
     createSystemTestAnalysisJob: mockCreateSystemTestAnalysisJob,
+    createUnitScanJob: jest.fn(),
+    createIntegrationScanJob: jest.fn(),
     addJobLog: jest.fn(),
     getJobById: jest.fn(),
     markJobRunning: jest.fn(),
@@ -382,6 +384,41 @@ describe('System Test Phase 4 Endpoints', () => {
                     runner: 'cypress',
                     executionMode: 'full',
                     testFile: 'cypress/e2e/checkout.cy.js',
+                    job: expect.objectContaining({
+                        id: 'job-system-test-123',
+                        type: 'SYSTEM_TEST_ANALYSIS',
+                    }),
+                }),
+            }));
+        });
+
+        it('TC_RUN_25: returns HTTP 202 with data.job.type equal to SYSTEM_TEST_ANALYSIS when framework is playwright', async () => {
+            prismaMock.projectSnapshot.findUnique.mockResolvedValueOnce({
+                id: 'snap_e2e',
+                projectId: 'p-1',
+                rootDir: '/repo',
+                project: { ownerId: 'user-1' },
+            });
+            const req = {
+                user: { id: 'user-1' },
+                params: { snapshotId: 'snap_e2e' },
+                body: { framework: 'playwright' },
+            };
+            const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+
+            await runSystemTestCoverage(req, res);
+
+            expect(res.status).toHaveBeenCalledWith(202);
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+                success: true,
+                jobId: 'job-system-test-123',
+                data: expect.objectContaining({
+                    jobId: 'job-system-test-123',
+                    runner: 'playwright',
+                    job: expect.objectContaining({
+                        id: 'job-system-test-123',
+                        type: 'SYSTEM_TEST_ANALYSIS',
+                    }),
                 }),
             }));
         });

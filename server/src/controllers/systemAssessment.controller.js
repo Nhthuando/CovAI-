@@ -20,7 +20,7 @@ import { ServiceError } from '../utils/serviceError.js';
 import { systemAssessmentEnabled, systemMeasuredCoverageEnabled, systemAiImprovementEnabled, systemMutationEnabled } from '../services/systemFeatureFlags.service.js';
 import { summarizeImprovementVerification } from '../services/systemImprovementFeedback.service.js';
 import { proposalProgress } from '../services/systemImprovementProgress.service.js';
-import { syncSystemScenarioCatalog, fullStackCatalog, createManualScenario, materializeManualScenario, updateScenarioDraft, reviewScenario, confirmScenarioExpected, evaluateRunReadiness } from '../services/systemScenarioCatalog.service.js';
+import { syncSystemScenarioCatalog, fullStackCatalog, createManualScenario, materializeManualScenario, updateScenarioDraft, reviewScenario, confirmScenarioExpected, evaluateRunReadiness, discoverSystemE2ETargets, readCachedSystemE2EDiscovery } from '../services/systemScenarioCatalog.service.js';
 import { scenarioDraftRequest, scenarioUpdateRequest, scenarioReviewRequest, scenarioExpectedConfirmationRequest, proposalReviewRequest } from '../validators/systemAssessment.validator.js';
 import { discoverScenarioFeatures } from '../services/systemScenarioFeatures.service.js';
 import { renderSystemTestPdf } from '../services/systemTestPdf.service.js';
@@ -84,19 +84,28 @@ export const createAssessmentControllers = ({ client = prisma, queue = async () 
         capabilities: handler(async (req, res) => { await owned(req); res.json({ success: true, data: assessmentCapabilities() }); }),
         catalog: handler(async (req, res) => {
             const snapshot = await owned(req);
-            if (snapshot.rootDir && fs.existsSync(snapshot.rootDir)) {
-                try {
-                    const synced = await syncSystemScenarioCatalog({ client, snapshotId: snapshot.id, rootDir: snapshot.rootDir, syncChangedFilesOnly: true });
-                    if (synced?.scenarios) {
-                        return res.json({ success: true, data: { scenarios: synced.scenarios, discoveryStatus: synced.scenarios.length ? 'DISCOVERED' : 'NOT_SCANNED' } });
-                    }
-                } catch (_) {}
-            }
             const scenarios = await client.systemScenario.findMany({ where: { snapshotId: snapshot.id }, orderBy: [{ filePath: 'asc' }, { title: 'asc' }] });
-            res.json({ success: true, data: { scenarios: fullStackCatalog(scenarios, snapshot.rootDir), discoveryStatus: scenarios.length ? 'DISCOVERED' : 'NOT_SCANNED' } });
+            const e2eDiscovery = snapshot.rootDir ? readCachedSystemE2EDiscovery({ snapshotId: snapshot.id, rootDir: snapshot.rootDir }) : null;
+            const discoveryStatus = scenarios.length || e2eDiscovery ? 'DISCOVERED' : 'NOT_SCANNED';
+            res.json({ success: true, data: { scenarios: fullStackCatalog(scenarios, snapshot.rootDir), discoveryStatus, e2eDiscovery } });
         }),
         catalogFeatures: handler(async (req, res) => { const snapshot = await owned(req); if (!snapshot.rootDir) throw new ServiceError('Snapshot source is not ready', 409); res.json({ success: true, data: { features: discoverScenarioFeatures(snapshot.rootDir) } }); }),
-        syncCatalog: handler(async (req, res) => { enabled(); const snapshot = await owned(req); if (!snapshot.rootDir) throw new ServiceError('Snapshot source is not ready', 409); res.json({ success: true, data: await withLease(snapshot.id, () => syncSystemScenarioCatalog({ client, snapshotId: snapshot.id, rootDir: snapshot.rootDir })) }); }),
+        syncCatalog: handler(async (req, res) => {
+            enabled();
+            const snapshot = await owned(req);
+            if (!snapshot.rootDir) throw new ServiceError('Snapshot source is not ready', 409);
+            const data = await withLease(snapshot.id, async () => {
+                const synced = await syncSystemScenarioCatalog({ client, snapshotId: snapshot.id, rootDir: snapshot.rootDir });
+                const specFilesCount = new Set((synced.scenarios || []).map(s => s.filePath).filter(Boolean)).size;
+                const e2eDiscovery = discoverSystemE2ETargets({ snapshotId: snapshot.id, rootDir: snapshot.rootDir, specFilesCount });
+                return {
+                    ...synced,
+                    discoveryStatus: (synced.scenarios?.length || e2eDiscovery) ? 'DISCOVERED' : synced.discoveryStatus,
+                    e2eDiscovery,
+                };
+            });
+            res.json({ success: true, data });
+        }),
         prepareCatalog: handler(async (req, res) => {
             enabled('coverageEnabled');
             const snapshot = await owned(req);

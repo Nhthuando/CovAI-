@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { CheckCheck, FileText, List, Plus, Save, Settings2, TriangleAlert, PenLine } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCheck, Download, FileText, List, Plus, Save, Settings2, TriangleAlert, PenLine, Upload } from 'lucide-react';
 import { Button } from '../../ui/button';
 import { Badge } from '../../ui/badge';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../../ui/sheet';
@@ -12,9 +12,29 @@ import { groupIcon } from './questionIcons';
 import { QuestionDetailHeader, QuestionFilters, QuestionListItem } from './questionUi';
 import QuestionPreview from './QuestionPreview';
 import ScenarioEditor, { RemoveQuestionButton } from './ScenarioEditor';
-import ScenarioProposals from './ScenarioProposals';
 
-import { normalizeModel, freshCase, modelOptions } from './questionEditorHelpers';
+import { normalizeModel, freshCase } from './questionEditorHelpers';
+import { downloadQuestionTemplate, readQuestionFile, recordsToCases } from './questionImport.js';
+
+const SCENARIO_TYPES = ['HAPPY_PATH', 'MULTI_TURN', 'OUT_OF_SCOPE', 'ADVERSARIAL'];
+
+function ChatbotModelValue({ audit }) {
+  const models = audit?.summary?.models || [];
+  const provider = (audit?.summary?.sdks || []).map(sdk => sdk.provider).find(name => name && name !== 'HTTP API');
+  if (!models.length && !provider) {
+    return <span className="text-[var(--color-text-secondary)]">Not detected</span>;
+  }
+  const title = models.map(model => `${model.id} (${model.origin})`).join('\n') || provider;
+  return (
+    <span className="flex min-w-0 flex-col" title={title}>
+      <span className="truncate">
+        {models[0]?.id || provider}
+        {models.length > 1 && <span className="ml-1 text-[var(--color-text-secondary)]">+{models.length - 1}</span>}
+      </span>
+      {models.length > 0 && provider && <span className="truncate text-xs text-[var(--color-text-secondary)]">{provider}</span>}
+    </span>
+  );
+}
 
 const shortGroupLabels = {
   HAPPY_PATH: 'Common',
@@ -85,10 +105,19 @@ function ProfileVersionEditor({
     limits: { ...version.definition.limits, delayMs: version.definition.limits?.delayMs ?? defaults.delayMs ?? 1000 },
     judge: {
       ...version.definition.judge,
-      generatorModel: version.definition.judge?.generatorModel || defaults.generatorModel || '',
-      model: version.definition.judge?.model || defaults.judgeModel || '',
+      generatorModel: defaults.generatorModel || version.definition.judge?.generatorModel || '',
+      model: defaults.judgeModel || version.definition.judge?.model || '',
     },
   }));
+  const [scenarioCountText, setScenarioCountText] = useState(() => String(definition.scenarioCount ?? ''));
+  const commitScenarioCount = () => {
+    const n = Number(scenarioCountText);
+    const value = scenarioCountText !== '' && Number.isFinite(n)
+      ? Math.min(60, Math.max(4, Math.round(n)))
+      : definition.scenarioCount;
+    setScenarioCountText(String(value));
+    setDefinition(current => ({ ...current, scenarioCount: value }));
+  };
   const [cases, setCases] = useState(() => version.cases.map(item => item.definition));
   const [confirmApproval, setConfirmApproval] = useState(false);
   const [revision, setRevision] = useState(version.revision);
@@ -100,14 +129,16 @@ function ProfileVersionEditor({
   const draft = version.status === 'DRAFT';
   const sameModel = !!normalizeModel(definition.judge.generatorModel) &&
     normalizeModel(definition.judge.generatorModel) === normalizeModel(definition.judge.model);
-  const models = modelOptions(capabilities.models);
-  const modelLabel = id => models.find(model => model.id === id)?.label || id || '—';
+  const designAudit = data.designAudit;
   const changeCase = (caseKey, value) => setCases(previous => previous.map(item => item.caseKey === caseKey ? value : item));
-  const save = () => api(`/profile-versions/${version.id}`, 'PATCH', {
+  const save = (nextCases = cases) => api(`/profile-versions/${version.id}`, 'PATCH', {
     revision,
     definition,
-    cases: cases.map(item => ({
+    cases: nextCases.map(item => ({
       ...item,
+      repetitions: SCENARIO_TYPES.includes(item.taskType)
+        ? (item.criteria || []).some(c => c?.rule?.type === 'consistency') ? Math.max(2, definition.repetitions) : definition.repetitions
+        : item.repetitions,
       criteria: item.criteria.map(rule => {
         if (rule.method !== 'rule' || !['containsAll', 'orderedSteps', 'forbiddenText'].includes(rule.rule?.type)) {
           return rule;
@@ -122,6 +153,39 @@ function ProfileVersionEditor({
     setRevision(saved.revision);
     return saved;
   });
+  const autoAddedRef = useRef('');
+  useEffect(() => {
+    const proposed = proposal?.data?.result?.cases || [];
+    if (!draft || !preparationId || proposal?.data?.status !== 'SUCCESS' ||
+      proposal.data.result?.revision !== version.revision || !proposed.length || autoAddedRef.current === preparationId) return;
+    autoAddedRef.current = preparationId;
+    act(async () => {
+      const keys = new Set(cases.map(item => item.caseKey));
+      const added = proposed.filter(item => !keys.has(item.caseKey));
+      const next = [...cases, ...added];
+      setCases(next);
+      setPreparationId('');
+      if (added[0]) { setSelectedKey(added[0].caseKey); setEditingKey(null); }
+      return save(next);
+    }, 'Questions added to the draft.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proposal?.data, preparationId, draft]);
+  const uploadRef = useRef(null);
+  const handleUpload = event => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    act(async () => {
+      const records = await readQuestionFile(file);
+      const { cases: imported, skipped } = recordsToCases(records, { existingCases: cases, repetitions: definition.repetitions });
+      if (!imported.length) throw new Error(skipped ? 'No new questions found (all rows were empty or duplicates).' : 'No questions found in the file.');
+      const next = [...cases, ...imported];
+      setCases(next);
+      setSelectedKey(imported[0].caseKey);
+      setEditingKey(null);
+      return save(next);
+    }, 'Questions uploaded.');
+  };
   const preparationProgress = ['SUCCESS', 'FAILED'].includes(proposal.data?.status)
     ? proposal.data
     : progress && (!preparationId || !progress.jobId || progress.jobId === preparationId)
@@ -134,6 +198,7 @@ function ProfileVersionEditor({
   );
   const renderGenerate = (variant, centered = false) => (
     <div className={`flex flex-col gap-2 ${centered ? 'items-center text-center' : 'items-start'}`}>
+    <div className="flex flex-wrap items-center gap-2">
     <Button variant={variant}
       disabled={busy || sameModel || missingDocuments || !definition.judge.generationConsent}
       title={!definition.judge.generationConsent ? 'Allow sending documents to AI in Settings → Privacy' : undefined}
@@ -144,6 +209,15 @@ function ProfileVersionEditor({
       }, 'Writing questions… they will appear below.')}>
       <PenLine aria-hidden="true" />Write questions with AI
     </Button>
+    {draft && <>
+      <input ref={uploadRef} type="file" accept=".csv,.json,.xlsx,.xls" className="sr-only" onChange={handleUpload} />
+      <Button variant="secondary" disabled={busy} onClick={() => uploadRef.current?.click()}>
+        <Upload aria-hidden="true" />Upload questions
+      </Button>
+      <Button variant="ghost" size="icon" disabled={busy} title="Download CSV template" aria-label="Download CSV template"
+        onClick={() => downloadQuestionTemplate()}><Download aria-hidden="true" /></Button>
+    </>}
+    </div>
     {(missingDocuments || !definition.judge.generationConsent) && (
       <p className="text-xs text-[var(--color-text-secondary)]">
         {missingDocuments ? 'Pick at least one document or chatbot profile in Settings → Documents.' : 'Allow AI to read your documents first.'}{' '}
@@ -176,11 +250,10 @@ function ProfileVersionEditor({
       {sameModel && <p role="alert" className="rounded-md border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-400">The AI that writes questions and the AI that grades must be different models. Change one in Settings.</p>}
 
       <div className="flex flex-wrap items-stretch overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
-        <div className="grid min-w-0 flex-1 grid-cols-2 divide-x divide-[var(--color-border)] md:grid-cols-4">
+        <div className="grid min-w-0 flex-1 grid-cols-2 divide-x divide-[var(--color-border)] md:grid-cols-3">
           <StatTile label="Questions"><span className="font-mono tabular-nums">{cases.length || definition.scenarioCount}</span>{!cases.length && <span className="text-[var(--color-text-muted)]"> to generate</span>}</StatTile>
           <StatTile label="Each asked"><span className="font-mono tabular-nums">{definition.repetitions}×</span></StatTile>
-          <StatTile label="Written by">{modelLabel(definition.judge.generatorModel)}</StatTile>
-          <StatTile label="Graded by">{modelLabel(definition.judge.model)}</StatTile>
+          <StatTile label="Chatbot model"><ChatbotModelValue audit={designAudit} /></StatTile>
         </div>
         <div className="flex items-center border-t border-[var(--color-border)] px-3 py-2 md:border-t-0 md:border-l">
           <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(true)}>
@@ -277,11 +350,6 @@ function ProfileVersionEditor({
         </p>
       )}
       {proposal.error && <p role="alert" className="text-sm text-rose-400">{proposal.error.message}</p>}
-      <ScenarioProposals proposal={proposal} version={version} draft={draft} busy={busy}
-        onAdd={proposed => {
-          setCases([...cases, ...proposed]);
-          setPreparationId('');
-        }} />
 
       {draft && !!cases.length && (
         <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-raised)] px-4 py-3">
@@ -317,25 +385,22 @@ function ProfileVersionEditor({
               </TabsList>
               <fieldset disabled={!draft || busy} className="min-w-0">
                 <TabsContent value="general" className="space-y-5">
-                  <Field label="AI that writes the questions">
-                    <ModelSelect value={definition.judge.generatorModel} models={models}
-                      onChange={value => setDefinition({ ...definition, judge: { ...definition.judge, generatorModel: value } })} />
-                  </Field>
-                  <Field label="AI that grades the answers" hint="Must be different from the writer.">
-                    <ModelSelect value={definition.judge.model} models={models}
-                      onChange={value => setDefinition({ ...definition, judge: { ...definition.judge, model: value } })} />
-                  </Field>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Number of questions">
-                      <input className={`${inputClass} font-mono tabular-nums`} type="number" min={4} max={60}
-                        value={definition.scenarioCount} onChange={event => setDefinition({
-                          ...definition, scenarioCount: Number(event.target.value),
-                        })} />
+                    <Field label="Number of questions" hint="Between 4 and 60.">
+                      <input className={`${inputClass} font-mono tabular-nums`} type="number" min={4} max={60} inputMode="numeric"
+                        value={scenarioCountText}
+                        onChange={event => {
+                          const raw = event.target.value.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '');
+                          setScenarioCountText(raw);
+                          const n = Number(raw);
+                          if (raw !== '' && n >= 4 && n <= 60) setDefinition(current => ({ ...current, scenarioCount: n }));
+                        }}
+                        onBlur={commitScenarioCount} />
                     </Field>
                     <Field label="Ask each question" hint="More than once checks consistency.">
                       <select className={`${inputClass} font-mono tabular-nums`} value={definition.repetitions}
                         onChange={event => setDefinition({ ...definition, repetitions: Number(event.target.value) })}>
-                        {definition.repetitions === 1 && <option value={1}>1 time (existing version)</option>}
+                        <option value={1}>1 time</option>
                         <option value={2}>2 times</option>
                         <option value={3}>3 times</option>
                       </select>
@@ -445,12 +510,3 @@ function ProfileVersionEditor({
   );
 }
 
-function ModelSelect({ value, models, onChange }) {
-  return (
-    <select className={inputClass} value={value} onChange={event => onChange(event.target.value)}>
-      <option value="" disabled>Select model</option>
-      {!models.some(model => model.id === value) && value && <option value={value}>{value}</option>}
-      {models.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
-    </select>
-  );
-}

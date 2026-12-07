@@ -156,11 +156,6 @@ function runEntry(report, time) {
   return report.locator("aside").getByRole("button").filter({ hasText: time });
 }
 
-function comparison(report) {
-  const summary = report.page().locator("summary").filter({ hasText: /^Compare runs$/ });
-  return report.locator("details").filter({ has: summary });
-}
-
 function resultTable(report) {
   return section(report, "Question results").getByRole("table");
 }
@@ -399,30 +394,6 @@ test("TC_TUI_16 selects the newly queued rerun", async ({ page }) => {
   await click(button(panel(page, "run"), "Run again"));
   await click(button(dialog(page, "Run again"), "Start run"));
   await expectQuery(page, { runId: next.id });
-});
-
-test("TC_TUI_17 flags comparisons between different test-set versions", async ({ page }) => {
-  await signIn(page, editor);
-  const runs = [
-    run("run-a", { createdAt: "2026-05-01T10:01:00Z" }),
-    run("run-b", { createdAt: "2026-05-01T10:02:00Z", profileVersionId: "profile-v2" }),
-  ];
-  await stubRuns(page, runs, { profiles: [{ ...profile, versions: [profileVersion, { ...profileVersion, id: "profile-v2", version: 2 }] }] });
-  await stub(page, "/comparisons", "POST", (route) => {
-    const { runIds } = route.request().postDataJSON();
-    if (JSON.stringify(runIds) !== JSON.stringify(["run-a", "run-b"])) return route.abort();
-    return ok(route, { runs, warning: true });
-  });
-  await go(page, "run");
-  const compare = comparison(panel(page, "run"));
-  await click(compare.locator("summary"));
-  for (const minute of ["01", "02"]) {
-    const checkbox = compare.getByRole("checkbox", { name: new RegExp("10:" + minute) });
-    await expect(checkbox).toBeEnabled(timeout);
-    await checkbox.check();
-  }
-  await click(button(compare, "Compare selected"));
-  await expect(compare.getByText("These runs used different settings, so compare with care.", { exact: true })).toBeVisible(timeout);
 });
 
 test("TC_TRV_01 shows Passed overall when only Key facts failed", async ({ page }) => {
@@ -717,26 +688,6 @@ test("TC_TUI_25 suggests the selected run ID in both export filenames", async ({
     await click(button(report, "Download " + format.toUpperCase()));
     expect((await download).suggestedFilename()).toBe("chatbot-evaluation-" + record.id + "." + format);
   }
-});
-
-test("TC_TUI_26 keeps only the four most recently selected runs", async ({ page }) => {
-  await signIn(page);
-  const minutes = ["01", "02", "03", "04", "05"];
-  await stubRuns(page, minutes.map((minute) => run("run-" + minute, {
-    createdAt: "2026-05-01T10:" + minute + ":00Z",
-  })));
-  await go(page, "run");
-  const compare = comparison(panel(page, "run"));
-  await click(compare.locator("summary"));
-  const choices = minutes.map((minute) => compare.getByRole("checkbox", {
-    name: new RegExp("10:" + minute + " · 01/05/2026"),
-  }));
-  for (const choice of choices) {
-    await expect(choice).toBeEnabled(timeout);
-    await choice.check();
-  }
-  await expect(choices[0]).not.toBeChecked(timeout);
-  for (const choice of choices.slice(1)) await expect(choice).toBeChecked(timeout);
 });
 
 test("TC_TUI_27 flags an unverified source quote in the trace", async ({ page }) => {

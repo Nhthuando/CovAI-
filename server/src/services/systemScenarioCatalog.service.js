@@ -7,6 +7,7 @@ import { scanSystemTestFiles } from '../utils/testFileParser.js';
 import { containedPath } from './fullSystemConfig.service.js';
 import { analyzeSystemTestFile, digest } from './systemTestStaticAnalysis.service.js';
 import { ServiceError } from '../utils/serviceError.js';
+import { collectSystemGenerationContext } from './systemGenerationContext.service.js';
 
 const nonempty = value => typeof value === 'string' && value.trim().length > 0;
 const scenarioIdentity = (filePath, title, occurrence) => digest(`${filePath.replaceAll('\\', '/')}\0${title}\0${occurrence}`);
@@ -79,6 +80,384 @@ export const discoverExecutionScenarios = ({rootDir,testFiles}) => testFiles.fla
         return {...row,scenarioHash:scenarioReviewHash(row)};
     });
 });
+
+const e2eDiscoveryCachePath = (rootDir, snapshotId) =>
+    rootDir && snapshotId ? path.join(rootDir, '.covai-temp', `e2e-discovery-${snapshotId}.json`) : null;
+
+export const readCachedSystemE2EDiscovery = ({ snapshotId, rootDir }) => {
+    try {
+        const cachePath = e2eDiscoveryCachePath(rootDir, snapshotId);
+        if (!cachePath || !fs.existsSync(cachePath)) return null;
+        return JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    } catch {
+        return null;
+    }
+};
+
+const SCREEN_PAGE_EXTENSIONS = new Set(['.html', '.htm', '.ejs', '.hbs', '.handlebars', '.njk']);
+const SPA_UI_EXTENSIONS = new Set(['.jsx', '.tsx', '.vue', '.svelte']);
+const SCRIPT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts']);
+
+const isTestOrIgnoredPath = (p = '') =>
+    /(^|\/)(?:node_modules|\.git|dist|build|out|\.cache|\.vercel|\.storybook|storybook-static|coverage|\.covai-temp|\.next|\.nuxt|playwright-report|test-results|tests?|__tests__|specs?|e2e|cypress|playwright|fixtures?|mocks?|demo|demos|examples?|samples?)(?:\/|$)/i.test(p) ||
+    /\.(?:test|spec|cy)\.[cm]?[jt]sx?$/i.test(p);
+
+const humanizeScreenName = (filePath = '') => {
+    const norm = String(filePath || '').replace(/\\/g, '/');
+    const base = path.posix.basename(norm, path.posix.extname(norm));
+    if (/^(?:index|app|main)$/i.test(base)) {
+        const parent = path.posix.basename(path.posix.dirname(norm));
+        if (parent && !['.', 'src', 'public', 'views', 'pages', 'client', 'frontend', 'app'].includes(parent.toLowerCase())) {
+            return parent;
+        }
+        return 'Home';
+    }
+    if (/^page$/i.test(base)) {
+        return path.posix.basename(path.posix.dirname(norm)) || 'Page';
+    }
+    return base;
+};
+
+const inferRouteForScreenFile = (filePath = '', content = '', allRoutes = ['/']) => {
+    const norm = String(filePath || '').replace(/\\/g, '/');
+    const base = path.posix.basename(norm, path.posix.extname(norm)).toLowerCase();
+    if (base === 'index' || base === 'app' || base === 'main') {
+        const parent = path.posix.basename(path.posix.dirname(norm)).toLowerCase();
+        if (['.', 'public', 'src', 'views', 'pages', 'client', 'frontend', 'app'].includes(parent)) return '/';
+    }
+    const pagesMatch = norm.match(/(?:^|\/)(?:pages|views|screens)\/(.+)\.[a-z0-9]+$/i);
+    if (pagesMatch?.[1]) {
+        const candidate = '/' + pagesMatch[1].replace(/\/index$/i, '');
+        return candidate === '/index' ? '/' : candidate;
+    }
+    const nextAppMatch = norm.match(/(?:^|\/)app\/(.+)\/page\.[cm]?[jt]sx?$/i);
+    if (nextAppMatch?.[1]) return '/' + nextAppMatch[1];
+    const cleanBase = base.replace(/(?:page|screen|view)$/i, '');
+    const matched = (allRoutes || []).find(r => r !== '/' && cleanBase && r.toLowerCase().includes(cleanBase));
+    if (matched) return matched;
+    if (SCREEN_PAGE_EXTENSIONS.has(path.posix.extname(norm).toLowerCase()) && base !== 'index') {
+        return '/' + base;
+    }
+    return '/';
+};
+
+const collectRelativeModuleImports = (filePath, content, fileMap) => {
+    const imports = [];
+    const re = /\b(?:import\s+[^"'`;()]+?\s+from\s*|(?:import|require)\s*\(\s*)["'](\.[^"']+)["']/g;
+    let m;
+    while ((m = re.exec(content || '')) !== null) {
+        const base = path.posix.normalize(path.posix.join(path.posix.dirname(filePath), m[1]));
+        const candidates = [
+            base,
+            ...[...SPA_UI_EXTENSIONS, ...SCRIPT_EXTENSIONS].map(ext => base + ext),
+            ...[...SPA_UI_EXTENSIONS, ...SCRIPT_EXTENSIONS].map(ext => path.posix.join(base, 'index' + ext)),
+        ];
+        const resolved = candidates.find(c => fileMap.has(c));
+        if (resolved) imports.push(resolved);
+    }
+    return imports;
+};
+
+const extractApiCallsFromText = (text = '') => {
+    const calls = [];
+    const seen = new Set();
+    const re = /(?:fetch|axios(?:\.(get|post|put|patch|delete))?)\s*\(\s*[`"']([^`"']+)[`"'](?:\s*,\s*\{[^}]*?method\s*:\s*["'`](GET|POST|PUT|PATCH|DELETE)["'`])?/gi;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+        const method = (m[1] || m[3] || 'GET').toUpperCase();
+        const url = m[2];
+        if (!url || (!url.startsWith('/api') && !url.startsWith('api/') && !url.includes('/api/'))) continue;
+        const cleanPath = url.split('?')[0];
+        const key = `${method} ${cleanPath}`;
+        if (!seen.has(key)) {
+            seen.add(key);
+            calls.push({ method, path: cleanPath });
+        }
+    }
+    return calls;
+};
+
+const extractModelsFromEndpoints = (endpoints = []) => {
+    const models = new Set();
+    for (const ep of endpoints) {
+        for (const m of ep?.databaseModels || []) models.add(m);
+        for (const m of ep?.requestProcessingChain?.dataAccess?.models || []) models.add(m);
+        const snippet = `${ep?.controllerSnippet || ''}\n${ep?.routeSnippet || ''}`;
+        const prismaRe = /\bprisma\.([a-zA-Z0-9_]+)\./g;
+        let pm;
+        while ((pm = prismaRe.exec(snippet)) !== null) models.add(pm[1]);
+    }
+    return [...models];
+};
+
+const extractControlsSummary = (content = '') => {
+    const controls = [];
+    const btnRe = /<button\b[^>]*>([\s\S]*?)<\/button>/gi;
+    let m;
+    while ((m = btnRe.exec(content)) !== null) {
+        const label = m[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+        if (label && label.length <= 36 && !/[{}]/.test(label) && !controls.includes(label)) controls.push(label);
+        if (controls.length >= 6) break;
+    }
+    const inputRe = /<(?:input|select|textarea)\b[^>]+(?:placeholder|name|id)=["']([^"']+)["'][^>]*>/gi;
+    while ((m = inputRe.exec(content)) !== null) {
+        const label = m[1].trim();
+        if (label && label.length <= 36 && !controls.includes(label)) controls.push(label);
+        if (controls.length >= 8) break;
+    }
+    return controls;
+};
+
+export const discoverSystemE2ETargets = ({ snapshotId, rootDir, specFilesCount = 0 } = {}) => {
+    if (!rootDir || !fs.existsSync(rootDir)) return null;
+    try {
+        const context = collectSystemGenerationContext(rootDir);
+        const rawSourceFiles = Array.isArray(context.sourceCode) ? context.sourceCode : [];
+        const fileMap = new Map();
+        for (const f of rawSourceFiles) {
+            if (!f?.path || typeof f.content !== 'string') continue;
+            const norm = String(f.path).replace(/\\/g, '/').replace(/^\.\//, '');
+            if (isTestOrIgnoredPath(norm)) continue;
+            fileMap.set(norm, { path: norm, content: f.content });
+        }
+
+        const extensionRoots = [...fileMap.entries()]
+            .filter(([p, { content }]) => path.posix.basename(p) === 'manifest.json' && /"manifest_version"\s*:/.test(content))
+            .map(([p]) => path.posix.dirname(p));
+        const inExtension = (p) => extensionRoots.some(r => r === '.' || p.startsWith(r + '/'));
+
+        const backendEndpoints = Array.isArray(context.backendEndpoints) ? context.backendEndpoints : [];
+        const matchBackendEndpoints = (apiCalls) => {
+            const matched = [];
+            const seen = new Set();
+            for (const call of apiCalls) {
+                for (const ep of backendEndpoints) {
+                    const epMethod = String(ep.method || 'GET').toUpperCase();
+                    const epPath = ep.fullPath || ep.path || '/';
+                    if (call.method !== epMethod) continue;
+                    const re = new RegExp('^' + epPath.replace(/:[^/]+/g, '[^/]+') + '$');
+                    if (re.test(call.path) || call.path === epPath) {
+                        const key = `${epMethod} ${epPath}`;
+                        if (!seen.has(key)) {
+                            seen.add(key);
+                            matched.push(ep);
+                        }
+                    }
+                }
+            }
+            return matched;
+        };
+
+        const screens = [];
+        const claimedFiles = new Set();
+
+        // 1. Identify HTML / Server-rendered template screens
+        const markupPages = [...fileMap.values()].filter(f =>
+            SCREEN_PAGE_EXTENSIONS.has(path.posix.extname(f.path).toLowerCase()) && !inExtension(f.path),
+        );
+        const frontendScripts = [...fileMap.values()].filter(f =>
+            SCRIPT_EXTENSIONS.has(path.posix.extname(f.path).toLowerCase()) &&
+            !inExtension(f.path) &&
+            !/(^|\/)(server|backend|routes?|controllers?|models?|services?|middleware|config)\//i.test(f.path) &&
+            !/(^|\/)(server|db|prisma)\.[cm]?[jt]s$/i.test(f.path),
+        );
+
+        // 2. Identify SPA page/screen files (pages/, views/, screens/, <Route .../> targets, or App entry)
+        const spaUiFiles = [...fileMap.values()].filter(f =>
+            SPA_UI_EXTENSIONS.has(path.posix.extname(f.path).toLowerCase()) &&
+            !inExtension(f.path) &&
+            !/(^|\/)(server|backend)\//i.test(f.path),
+        );
+        const routeReferencedComponents = new Set();
+        for (const f of spaUiFiles) {
+            for (const m of f.content.matchAll(/<Route\b[^>]*\belement=\{\s*<([A-Z][A-Za-z0-9_]*)\b/g)) {
+                routeReferencedComponents.add(m[1]);
+            }
+            for (const m of f.content.matchAll(/\bcomponent\s*:\s*([A-Z][A-Za-z0-9_]*)\b/g)) {
+                routeReferencedComponents.add(m[1]);
+            }
+        }
+        const spaScreenFiles = spaUiFiles.filter(f => {
+            const base = path.posix.basename(f.path, path.posix.extname(f.path));
+            return (
+                /(^|\/)(?:pages|views|screens)\//i.test(f.path) ||
+                /(^|\/)app\/.+\/page\.[cm]?[jt]sx?$/i.test(f.path) ||
+                routeReferencedComponents.has(base)
+            );
+        });
+        // If SPA exists without dedicated page/route components, treat App component as the screen
+        if (spaScreenFiles.length === 0 && spaUiFiles.length > 0) {
+            const appScreen = spaUiFiles.find(f => /^App$/i.test(path.posix.basename(f.path, path.posix.extname(f.path)))) || spaUiFiles[0];
+            if (appScreen) spaScreenFiles.push(appScreen);
+        }
+
+        // Build screens from SPA screen files (each distinct file = distinct screen, NEVER collapsed by /url)
+        for (const screenFile of spaScreenFiles) {
+            claimedFiles.add(screenFile.path);
+            const reachable = new Set([screenFile.path]);
+            const queue = [screenFile.path];
+            while (queue.length > 0) {
+                const cur = queue.shift();
+                const curFile = fileMap.get(cur);
+                if (!curFile) continue;
+                for (const imp of collectRelativeModuleImports(cur, curFile.content, fileMap)) {
+                    if (!reachable.has(imp)) {
+                        reachable.add(imp);
+                        queue.push(imp);
+                    }
+                }
+            }
+            const childComponents = [...reachable]
+                .filter(p => p !== screenFile.path)
+                .map(p => ({ name: path.posix.basename(p, path.posix.extname(p)), filePath: p }));
+            const combinedText = [...reachable].map(p => fileMap.get(p)?.content || '').join('\n');
+            const apiCalls = extractApiCallsFromText(combinedText);
+            const matchedEps = matchBackendEndpoints(apiCalls);
+            const models = extractModelsFromEndpoints(matchedEps);
+            const apis = matchedEps.length > 0
+                ? matchedEps.map(ep => ({ method: String(ep.method || 'GET').toUpperCase(), path: ep.fullPath || ep.path }))
+                : apiCalls;
+            const controls = extractControlsSummary(combinedText);
+            const route = inferRouteForScreenFile(screenFile.path, screenFile.content, context.routes);
+            screens.push({
+                id: `screen:${screenFile.path}`,
+                name: humanizeScreenName(screenFile.path),
+                screenFile: screenFile.path,
+                route,
+                components: childComponents,
+                apis,
+                models,
+                controls,
+            });
+        }
+
+        // Build screens from HTML / template pages (if SPA didn't already represent the entire app via Vite index.html)
+        const isSpaRootHtml = (htmlFile) =>
+            spaScreenFiles.length > 0 &&
+            /id=["'](?:root|app)["']/.test(htmlFile.content) &&
+            /src=["'][^"']*\/src\/main\.[jt]sx?["']/.test(htmlFile.content);
+
+        for (const htmlFile of markupPages) {
+            if (isSpaRootHtml(htmlFile)) continue;
+            claimedFiles.add(htmlFile.path);
+            const htmlDir = path.posix.dirname(htmlFile.path);
+            const linkedScripts = [];
+            for (const m of htmlFile.content.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
+                const rawSrc = m[1].split('?')[0].replace(/^\//, '');
+                const candidates = [
+                    path.posix.normalize(path.posix.join(htmlDir, rawSrc)),
+                    path.posix.normalize(rawSrc),
+                    path.posix.normalize(path.posix.join('public', rawSrc)),
+                ];
+                const found = candidates.find(c => fileMap.has(c));
+                if (found && !linkedScripts.includes(found)) linkedScripts.push(found);
+            }
+            // Also attach unclaimed frontend DOM scripts in the same folder (e.g. public/app.js for public/index.html)
+            for (const sf of frontendScripts) {
+                if (linkedScripts.includes(sf.path) || claimedFiles.has(sf.path)) continue;
+                const sameFolder = path.posix.dirname(sf.path) === htmlDir;
+                if (sameFolder && /\b(?:document|window|addEventListener|fetch)\b/.test(sf.content)) {
+                    linkedScripts.push(sf.path);
+                }
+            }
+            linkedScripts.forEach(s => claimedFiles.add(s));
+            const combinedText = [htmlFile.content, ...linkedScripts.map(s => fileMap.get(s)?.content || '')].join('\n');
+            const apiCalls = extractApiCallsFromText(combinedText);
+            const matchedEps = matchBackendEndpoints(apiCalls);
+            const models = extractModelsFromEndpoints(matchedEps);
+            const apis = matchedEps.length > 0
+                ? matchedEps.map(ep => ({ method: String(ep.method || 'GET').toUpperCase(), path: ep.fullPath || ep.path }))
+                : apiCalls;
+            const controls = extractControlsSummary(combinedText);
+            const route = inferRouteForScreenFile(htmlFile.path, htmlFile.content, context.routes);
+            screens.push({
+                id: `screen:${htmlFile.path}`,
+                name: humanizeScreenName(htmlFile.path),
+                screenFile: htmlFile.path,
+                route,
+                components: linkedScripts.map(s => ({ name: path.posix.basename(s), filePath: s })),
+                apis,
+                models,
+                controls,
+            });
+        }
+
+        // Fallback if there are DOM frontend scripts without any HTML/SPA file
+        if (screens.length === 0) {
+            for (const sf of frontendScripts) {
+                if (!/\b(?:document|addEventListener|fetch)\b/.test(sf.content)) continue;
+                const apiCalls = extractApiCallsFromText(sf.content);
+                const matchedEps = matchBackendEndpoints(apiCalls);
+                screens.push({
+                    id: `screen:${sf.path}`,
+                    name: humanizeScreenName(sf.path),
+                    screenFile: sf.path,
+                    route: '/',
+                    components: [{ name: path.posix.basename(sf.path), filePath: sf.path }],
+                    apis: matchedEps.length > 0
+                        ? matchedEps.map(ep => ({ method: String(ep.method || 'GET').toUpperCase(), path: ep.fullPath || ep.path }))
+                        : apiCalls,
+                    models: extractModelsFromEndpoints(matchedEps),
+                    controls: extractControlsSummary(sf.content),
+                });
+            }
+        }
+
+        // Collect lightweight route/component hints for existing E2E spec files so tests map cleanly into their Screens
+        const specScan = scanSystemTestFiles(rootDir, { includeDetails: false });
+        const specMappings = [];
+        for (const sf of specScan.allFiles || []) {
+            const relSpec = String(sf.filePath || '').replace(/\\/g, '/');
+            if (!relSpec) continue;
+            let content = '';
+            try {
+                content = fs.readFileSync(path.resolve(rootDir, relSpec), 'utf8');
+            } catch {
+                continue;
+            }
+            const visitedRoutes = [];
+            for (const m of content.matchAll(/(?:\.goto|cy\.visit)\s*\(\s*[`"']([^`"']+)[`"']/g)) {
+                const rawUrl = m[1].trim();
+                try {
+                    const pathname = /^https?:\/\//i.test(rawUrl) ? new URL(rawUrl).pathname : rawUrl.split(/[?#]/)[0];
+                    const cleanRoute = pathname.startsWith('/') ? pathname : `/${pathname}`;
+                    if (!visitedRoutes.includes(cleanRoute)) visitedRoutes.push(cleanRoute);
+                } catch {
+                    if (rawUrl.startsWith('/') && !visitedRoutes.includes(rawUrl)) visitedRoutes.push(rawUrl);
+                }
+            }
+            const specApis = extractApiCallsFromText(content).map(a => a.path);
+            specMappings.push({
+                filePath: relSpec,
+                routes: visitedRoutes.length > 0 ? visitedRoutes : ['/'],
+                apis: specApis,
+            });
+        }
+
+        const routes = Array.from(new Set(screens.map(s => s.route).filter(Boolean)));
+        const payload = {
+            scannedAt: new Date().toISOString(),
+            routes: routes.length > 0 ? routes : (Array.isArray(context.routes) ? context.routes : ['/']),
+            screens,
+            specMappings,
+            counts: {
+                screens: screens.length,
+                specs: Math.max(Number(specFilesCount || 0), specMappings.length),
+            },
+        };
+
+        const cachePath = e2eDiscoveryCachePath(rootDir, snapshotId);
+        if (cachePath) {
+            try {
+                fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+                fs.writeFileSync(cachePath, JSON.stringify(payload), 'utf8');
+            } catch { /* Non-fatal cache write failure */ }
+        }
+        return payload;
+    } catch {
+        return null;
+    }
+};
 
 export const syncSystemScenarioCatalog = async ({ client, snapshotId, rootDir, syncChangedFilesOnly = false }) => {
     const sources = new Map();

@@ -69,7 +69,7 @@ const tagAttributes = new RegExp(
   'g',
 );
 const actionEvents = {
-  click: 'onClick', submit: 'onSubmit', dblclick: 'onDoubleClick',
+  click: 'onClick', submit: 'onSubmit', dblclick: 'onDoubleClick', input: 'onInput', change: 'onChange',
 };
 
 const harvestComponentActions = (content, isSvelte) => {
@@ -108,7 +108,7 @@ const harvestComponentActions = (content, isSvelte) => {
 
 // Plain HTML + JavaScript apps attach behaviour with addEventListener instead of JSX props.
 const scriptExtensions = new Set(['.js', '.mjs', '.cjs', '.ts']);
-const domListener = /([A-Za-z_$][\w$]*|document\s*\.\s*(?:querySelector|getElementById)\(\s*(["'`])([^"'`]+)\2\s*\))\s*(?:\?\.|\.)\s*addEventListener\(\s*(["'`])(click|submit|dblclick)\4\s*,\s*(async\s+)?(?:function\s*([A-Za-z_$][\w$]*)?|([A-Za-z_$][\w$]*)\s*[,)])?/g;
+const domListener = /([A-Za-z_$][\w$]*|document\s*\.\s*(?:querySelector|getElementById)\(\s*(["'`])([^"'`]+)\2\s*\))\s*(?:\?\.|\.)\s*addEventListener\(\s*(["'`])(click|submit|dblclick|input|change)\4\s*,\s*(async\s+)?(?:function\s*([A-Za-z_$][\w$]*)?|([A-Za-z_$][\w$]*)\s*[,)])?/g;
 const toIdentifier = (text) => {
   const words = String(text || '').replace(/^[#.]/, '').split(/[^A-Za-z0-9]+/).filter(Boolean);
   return words.map(word => word[0].toUpperCase() + word.slice(1)).join('');
@@ -127,6 +127,7 @@ const harvestVanillaDomComponents = (files, alreadyHarvested) => {
     const actions = new Map();
     for (const match of content.matchAll(domListener)) {
       const [, target, , selector, , event, , namedFunction, reference] = match;
+      if (target === 'window') continue;
       const handler = reference || namedFunction || `${event}${toIdentifier(selector || target) || 'Page'}`;
       if (!/^[A-Za-z_$][\w$]*$/.test(handler) || actions.has(handler)) continue;
       actions.set(handler, { handler, event: actionEvents[event], label: selector ? cleanControlLabel(selector) : null });
@@ -159,7 +160,7 @@ const browserExtensionRoots = (files) => [...files]
   .map(([filePath]) => path.posix.dirname(filePath));
 const insideAny = (filePath, roots) => roots.some(root => root === '.' || filePath.startsWith(root + '/'));
 
-const harvestMarkupComponents = (files, { scriptHandlesSubmit = false } = {}) => {
+const harvestMarkupComponents = (files, { scriptHandlesSubmit = false, hasVanillaComponents = false } = {}) => {
   const components = [];
   const extensionRoots = browserExtensionRoots(files);
   for (const [filePath, { content, path: sourcePath }] of files) {
@@ -180,12 +181,22 @@ const harvestMarkupComponents = (files, { scriptHandlesSubmit = false } = {}) =>
       const handler = `submit${toIdentifier(action && !/[{}<%]/.test(action) ? action : '') || 'Form'}`;
       if (!actions.has(handler)) actions.set(handler, { handler, event: 'onSubmit', label: action && !/[{}<%]/.test(action) ? cleanControlLabel(action) : null });
     }
+    const controls = [];
+    for (const [, body] of content.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/gi)) {
+      const label = cleanControlLabel(body.replace(/<[^>]+>/g, ''));
+      if (label && !controls.includes(label)) controls.push(label);
+      if (controls.length >= 6) break;
+    }
+    if (!actions.size && !hasVanillaComponents && /<(?:input|textarea|select|button)\b/i.test(content)) {
+      const controlHandler = controls[0] ? `interact${toIdentifier(controls[0]) || 'Page'}` : 'interactPageControls';
+      actions.set(controlHandler, { handler: controlHandler, event: 'onClick', label: controls[0] || null });
+    }
     if (!actions.size) continue;
     components.push({
       name: path.posix.basename(filePath, path.posix.extname(filePath)),
       filePath: sourcePath,
       handlers: [...new Set([...actions.values()].map(action => action.event))].sort(),
-      controls: [],
+      controls,
       actions: [...actions.values()].slice(0, 12),
       hasForm: /<(?:input|textarea|select|form)\b/i.test(content),
       mutationApi: mutatingForm || /name\s*=\s*["']_method["']/i.test(content) || mutationCall.test(content),
@@ -298,6 +309,7 @@ const harvestInteractiveComponents = (sourceCode) => {
     components.push(...vanilla);
     components.push(...harvestMarkupComponents(files, {
       scriptHandlesSubmit: vanilla.some(component => component.actions.some(action => action.event === 'onSubmit')),
+      hasVanillaComponents: vanilla.length > 0,
     }));
   }
   nameCounts.clear();

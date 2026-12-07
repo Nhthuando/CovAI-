@@ -6,7 +6,7 @@ import prisma from "../config/prisma.js";
 import { resolveProjectAccess, resolveJobAccess, withProjectGuard } from "../services/projectAccess.service.js";
 import { registerProjectStream } from "../services/projectStreamRegistry.service.js";
 import { scanArchiveBomb } from "../middlewares/upload.middleware.js";
-import { addJobToQueue } from "../services/queue.service.js";
+import { addJobToQueue, ensureQueuedJobDelivery } from "../services/queue.service.js";
 import { createSnapshotIngestJob, cleanupAllStaleJobs, cancelJob, pauseJob, resumeJob } from "../services/job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 
@@ -49,19 +49,55 @@ const toMs = (value) => {
   return Number.isFinite(result) ? result : 0;
 };
 
+const payloadFor = (job) => {
+  try {
+    return job?.payloadJson
+      ? typeof job.payloadJson === "string"
+        ? JSON.parse(job.payloadJson)
+        : job.payloadJson
+      : {};
+  } catch (error) {
+    console.warn(`[job.controller] Could not parse job payload for ${job?.id}:`, error?.message || error);
+    return {};
+  }
+};
+
+const estimateKeyFor = (job) => {
+  if (job?.type !== "AI_TESTS") return job?.type;
+  const payload = payloadFor(job);
+  if (payload.systemGenerationDraft === true || ["PLAYWRIGHT_E2E", "PLAYWRIGHT", "CYPRESS"].includes(String(payload.mode || "").toUpperCase())) {
+    return "AI_TESTS:SYSTEM";
+  }
+  if (String(payload.mode || "").toUpperCase().startsWith("INTEGRATION")) {
+    return "AI_TESTS:INTEGRATION";
+  }
+  return "AI_TESTS:OTHER";
+};
+
 const decorateJobsWithEta = (jobs = []) => {
   const rows = Array.isArray(jobs) ? jobs.map((job) => ({ ...job })) : [];
   const terminal = rows.filter((job) => ["SUCCESS", "FAILED"].includes(job.status) && Number(job.computeTimeMs) > 0);
   const durationByType = new Map();
   for (const job of terminal) {
-    const list = durationByType.get(job.type) || [];
+    const list = durationByType.get(estimateKeyFor(job)) || [];
     list.push(Number(job.computeTimeMs));
-    durationByType.set(job.type, list);
+    durationByType.set(estimateKeyFor(job), list);
   }
   const estimateFor = (job) => {
-    const samples = durationByType.get(job.type) || [];
+    const estimateKey = estimateKeyFor(job);
+    if (
+      ["AI_TESTS:SYSTEM", "AI_TESTS:INTEGRATION"].includes(estimateKey) &&
+      payloadFor(job).fastGeneration === true
+    ) {
+      return 120_000;
+    }
+    const samples = durationByType.get(estimateKey) || [];
     if (samples.length > 0) return Math.round(samples.reduce((sum, item) => sum + item, 0) / samples.length);
-    return DEFAULT_JOB_ESTIMATES_MS[job.type] || 60_000;
+    return estimateKey === "AI_TESTS:SYSTEM"
+      ? 120_000
+      : estimateKey === "AI_TESTS:INTEGRATION"
+        ? 120_000
+        : DEFAULT_JOB_ESTIMATES_MS[job.type] || 60_000;
   };
   const active = rows
     .filter((job) => ["QUEUED", "RUNNING"].includes(job.status))
@@ -80,9 +116,9 @@ const decorateJobsWithEta = (jobs = []) => {
     job.estimatedDurationMs = estimatedDurationMs;
     job.estimatedRemainingMs = remainingMs;
     job.estimatedFinishAt = new Date(startAt + remainingMs).toISOString();
-    job.etaConfidence = (durationByType.get(job.type) || []).length >= 3
+    job.etaConfidence = (durationByType.get(estimateKeyFor(job)) || []).length >= 3
       ? "HIGH"
-      : (durationByType.get(job.type) || []).length > 0 ? "MEDIUM" : "LOW";
+      : (durationByType.get(estimateKeyFor(job)) || []).length > 0 ? "MEDIUM" : "LOW";
     if (job.status === "QUEUED") {
       queuedPosition += 1;
       job.queuePosition = queuedPosition;
@@ -166,10 +202,30 @@ export const listProjectJobs = async (req, res) => {
       })
     );
 
+    // A Redis reconnect can lose a BullMQ delivery while the PostgreSQL row
+    // remains QUEUED. Repair that narrow state before returning the queue so
+    // the UI never shows a job that cannot actually be consumed.
+    await Promise.all(
+      jobs
+        .filter((job) => job.status === "QUEUED")
+        .slice(0, 20)
+        .map(async (job) => {
+          try {
+            await ensureQueuedJobDelivery({
+              jobId: job.id,
+              type: job.type,
+              payloadJson: job.payloadJson,
+            });
+          } catch (error) {
+            console.error(`[listProjectJobs] Could not recover delivery for ${job.id}:`, error);
+          }
+        })
+    );
+
     return res.status(200).json({
       success: true,
       message: "Job retrieved successfully!",
-      jobs: decorateJobsWithEta(attachJobMode(jobs)),
+      jobs: attachJobMode(decorateJobsWithEta(jobs)),
     });
   } catch (error) {
     console.error("[listProjectJobs] Error:", error.message || error);
@@ -210,7 +266,7 @@ export const listUserJobs = async (req, res) => {
     );
     return res
       .status(200)
-      .json({ message: "All jobs retrieved successfully!", jobs: decorateJobsWithEta(attachJobMode(jobs)) });
+      .json({ message: "All jobs retrieved successfully!", jobs: attachJobMode(decorateJobsWithEta(jobs)) });
   } catch (error) {
     console.error("[listUserJobs] Error:", error.message || error);
     return res.status(500).json({ message: "Internal server error!" });

@@ -88,38 +88,38 @@ export const isTestFilePath = (filePath = "") => {
  * @param {string[]|Set<string>} configExclusions - Additional excluded paths/patterns from runner config
  * @returns {boolean}
  */
-export const isBusinessLogicSourceFile = (filePath = "", configExclusions = []) => {
-    if (!filePath || typeof filePath !== "string" || isCovaiJestArtifact(filePath)) return false;
+const matchesCommonUnitExclusions = (filePath = "", configExclusions = []) => {
+    if (!filePath || typeof filePath !== "string" || isCovaiJestArtifact(filePath)) return null;
     const cleanStorage = cleanStoragePath(filePath);
     const cleanP = (cleanStorage || filePath).replace(/\\/g, "/");
     const norm = cleanP.toLowerCase();
     const rawBase = path.basename(cleanP);
     const base = rawBase.toLowerCase();
 
-    // 1. Must be JavaScript or TypeScript
-    if (!/\.[cm]?[jt]s$/i.test(norm)) return false;
+    // 1. Must be JavaScript or TypeScript (including JSX/TSX)
+    if (!/\.[cm]?[jt]sx?$/i.test(norm)) return null;
 
     // 2. Reject TypeScript declaration files
-    if (/\.d\.ts$/i.test(norm)) return false;
+    if (/\.d\.ts$/i.test(norm)) return null;
 
     // 3. Reject tests, specs, and test directories
     if (isTestFilePath(cleanP)) {
-        return false;
+        return null;
     }
 
     // 4. Reject dependencies, build outputs, coverage reports, and caches
     if (/(^|\/)(node_modules|coverage|lcov-report|\.nyc_output|dist|build|out|\.next|\.nuxt|\.turbo|\.git|\.cache|\.covai-temp|\.covai_journal)\//i.test(norm)) {
-        return false;
+        return null;
     }
 
     // Reject direct internal server storage paths
     if (/(?:^|\/)storage\/projects\//i.test(norm) || /(?:^|\/)server\/storage\//i.test(norm)) {
-        return false;
+        return null;
     }
 
     // 5. Reject examples, demos, and samples
     if (/(^|\/)(examples?|demos?|samples?)\//i.test(norm)) {
-        return false;
+        return null;
     }
 
     // 6. Reject setup, workspace, helper, and config files
@@ -131,7 +131,7 @@ export const isBusinessLogicSourceFile = (filePath = "", configExclusions = []) 
         /\.config\.[a-z0-9]+$/i.test(base) ||
         /(tsup|vite|vitest|jest|playwright|cypress|webpack|rollup|babel|eslint|prettier|tailwind|postcss)\.(?:config|workspace)/i.test(norm)
     ) {
-        return false;
+        return null;
     }
 
     // 7. Reject pure type definitions and static preset data catalogs (e.g. presets/tier10-chat.ts)
@@ -142,8 +142,67 @@ export const isBusinessLogicSourceFile = (filePath = "", configExclusions = []) 
         /(^|\/)presets\/tier[0-9]+[a-z0-9_-]*\.[cm]?[jt]s$/i.test(norm) ||
         /(^|\/)presets\/(data|catalogs?|fixtures?|definitions?)\//i.test(norm)
     ) {
-        return false;
+        return null;
     }
+
+    // 8. Reject files explicitly excluded in test runner coverage configurations (e.g. vitest.config.ts exclude)
+    if (configExclusions && (Array.isArray(configExclusions) || configExclusions instanceof Set)) {
+        for (const exc of configExclusions) {
+            if (!exc) continue;
+            const cleanExc = String(exc)
+                .replace(/\\/g, "/")
+                .toLowerCase()
+                .replace(/^\.?\//, "")
+                .replace(/\/+$/, "");
+            if (!cleanExc) continue;
+            if (
+                norm === cleanExc ||
+                norm.startsWith(`${cleanExc}/`) ||
+                norm.endsWith(`/${cleanExc}`) ||
+                norm.includes(`/${cleanExc}/`)
+            ) {
+                return null;
+            }
+        }
+    }
+
+    return { norm, rawBase };
+};
+
+/**
+ * Checks whether a given file path is a valid user source file for deep Unit Function scanning
+ * (includes entrypoints, routes, and client/public JS/TS modules as long as they contain functions
+ * and are not test, build, config, or type-only files).
+ */
+export const isUnitScanSourceFile = (filePath = "", configExclusions = []) => {
+    return matchesCommonUnitExclusions(filePath, configExclusions) !== null;
+};
+
+/**
+ * Checks whether a given file path represents genuine backend/core Business Logic
+ * for Unit Test coverage and analysis.
+ *
+ * Strictly filters out:
+ * - Unit and integration test files (*.test.*, *.spec.*, test-*, *-test.*, tests/, __tests__/)
+ * - Build artifacts and package manager caches (node_modules/, coverage/, dist/, build/, .next/, .nuxt/, etc.)
+ * - Example and demo files (examples/, demo/, samples/)
+ * - Build and bundler configurations (*.config.*, tsup.config.*, vite.config.*, etc.)
+ * - TypeScript type definition files (*.d.ts, types.ts, *.types.ts, types/)
+ * - Frontend and UI components/hooks/i18n (components/, views/, pages/, hooks/, context/, i18n/, etc.)
+ * - HTTP routes and top-level entrypoints (routes/, endpoints/, app.js, server.js, index.js, main.js)
+ * - Test runner specific coverage exclusions (from jest.config or vitest.config)
+ *
+ * @param {string} filePath - Absolute or relative file path
+ * @param {string[]|Set<string>} configExclusions - Additional excluded paths/patterns from runner config
+ * @returns {boolean}
+ */
+export const isBusinessLogicSourceFile = (filePath = "", configExclusions = []) => {
+    const matched = matchesCommonUnitExclusions(filePath, configExclusions);
+    if (!matched) return false;
+    const { norm, rawBase } = matched;
+
+    // Backend-only mode excludes JSX/TSX
+    if (!/\.[cm]?[jt]s$/i.test(norm)) return false;
 
     // 8. Reject frontend UI code, hooks, context, and translations
     if (
@@ -162,27 +221,6 @@ export const isBusinessLogicSourceFile = (filePath = "", configExclusions = []) 
         isTopLevelEntry;
     if (isRouteOrEntry) {
         return false;
-    }
-
-    // 10. Reject files explicitly excluded in test runner coverage configurations (e.g. vitest.config.ts exclude)
-    if (configExclusions && (Array.isArray(configExclusions) || configExclusions instanceof Set)) {
-        for (const exc of configExclusions) {
-            if (!exc) continue;
-            const cleanExc = String(exc)
-                .replace(/\\/g, "/")
-                .toLowerCase()
-                .replace(/^\.?\//, "")
-                .replace(/\/+$/, "");
-            if (!cleanExc) continue;
-            if (
-                norm === cleanExc ||
-                norm.startsWith(`${cleanExc}/`) ||
-                norm.endsWith(`/${cleanExc}`) ||
-                norm.includes(`/${cleanExc}/`)
-            ) {
-                return false;
-            }
-        }
     }
 
     return true;

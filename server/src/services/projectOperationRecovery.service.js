@@ -1,6 +1,75 @@
 import prisma from '../config/prisma.js';
 import {publishProjectEvent,deliverProjectEvent} from './projectEvent.service.js';
 
+const ACTIVE_OPERATION_STATUSES = ['ADMITTED', 'QUEUED', 'RUNNING'];
+
+const parseJobPayload = payloadJson => {
+    if (!payloadJson) return {};
+    try { return typeof payloadJson === 'string' ? JSON.parse(payloadJson) : payloadJson; }
+    catch (error) {
+        console.error('[ProjectOperationRecovery] Could not parse persisted job payload:', error);
+        return {};
+    }
+};
+
+// A BullMQ redelivery is not proof that the whole server restarted. If the
+// durable operation is still RUNNING, reset both database records to QUEUED
+// and let the normal worker path execute it again from a clean workspace.
+export const requeueInterruptedProjectOperation = async ({jobId, db = prisma}) => {
+    if (!jobId) return {requeued: false};
+    const operation = await db.projectOperation.findUnique({
+        where: {primaryJobId: jobId},
+        select: {id: true, projectId: true, status: true, primaryJobId: true},
+    });
+    if (!operation) return {requeued: false};
+
+    return db.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${operation.projectId}, 0))`;
+        const current = await tx.projectOperation.findUnique({
+            where: {id: operation.id},
+            select: {id: true, projectId: true, status: true, primaryJobId: true},
+        });
+        const job = await tx.job.findUnique({
+            where: {id: jobId},
+            select: {id: true, type: true, status: true, payloadJson: true},
+        });
+        if (!current || !job || !ACTIVE_OPERATION_STATUSES.includes(current.status)) {
+            return {requeued: false};
+        }
+        // PUBLISHING is intentionally excluded: publication may already have
+        // committed results and must not be started a second time.
+        if (job.status !== 'RUNNING' || current.status === 'PUBLISHING') {
+            return {requeued: false};
+        }
+
+        await tx.projectOperation.update({where: {id: current.id}, data: {status: 'QUEUED'}});
+        await tx.job.update({
+            where: {id: job.id},
+            data: {
+                status: 'QUEUED',
+                progress: 0,
+                startedAt: null,
+                finishedAt: null,
+                computeTimeMs: null,
+                errorMessage: null,
+            },
+        });
+        await tx.jobLog.create({
+            data: {
+                jobId: job.id,
+                level: 'WARN',
+                message: 'Worker delivery was interrupted; the coverage operation was returned to the queue for retry.',
+            },
+        });
+        return {
+            requeued: true,
+            jobId: job.id,
+            type: job.type,
+            payload: parseJobPayload(job.payloadJson),
+        };
+    }, {maxWait: 10000, timeout: 15000});
+};
+
 // Trusted queue recovery, never an HTTP/user authorization shortcut. A stalled
 // delivery lost queue ownership: fence the old writer rather than reuse its
 // half-computed workspace. Retain all files/journals for normal guarded recovery.
@@ -27,13 +96,38 @@ export const failInterruptedProjectOperation = async ({jobId,db = prisma}) => {
 
 // Admission commits before enqueue. A transport outage leaves durable QUEUED
 // rows; retry their original primary job identities instead of creating jobs.
-export const recoverQueuedProjectOperations = async ({limit = 50} = {}) => {
-    const operations = await prisma.projectOperation.findMany({where:{status:'QUEUED',primaryJobId:{not:null}},orderBy:{createdAt:'asc'},take:limit,
+export const recoverQueuedProjectOperations = async ({limit = 50, recoverRunning = false} = {}) => {
+    const statuses = recoverRunning ? ['QUEUED', 'RUNNING'] : ['QUEUED'];
+    const operations = await prisma.projectOperation.findMany({where:{status:{in:statuses},primaryJobId:{not:null}},orderBy:{createdAt:'asc'},take:limit,
         include:{primaryJob:{select:{id:true,type:true,status:true,snapshotId:true}}}});
     const { addJobToQueue, isJobActivelyExecuting } = await import('./queue.service.js');
     const results = [];
     for (const operation of operations) {
-        if (!operation.primaryJob || operation.primaryJob.status !== 'QUEUED') {
+        if (!operation.primaryJob) {
+            await prisma.projectOperation.updateMany({where:{id:operation.id,status:operation.status},data:{status:'FAILED'}});
+            continue;
+        }
+
+        if (operation.status === 'RUNNING' && operation.primaryJob.status === 'RUNNING') {
+            let recovery;
+            try {
+                recovery = await requeueInterruptedProjectOperation({jobId:operation.primaryJob.id});
+            } catch (error) {
+                console.error(`[ProjectOperationRecovery] Could not reset restarted operation ${operation.id}:`, error);
+                continue;
+            }
+            if (!recovery.requeued) continue;
+            try {
+                await addJobToQueue(recovery.type, recovery.jobId, recovery.payload || {});
+                results.push({operationId:operation.id,queued:true,recovered:true});
+            } catch(error) {
+                console.error(`[ProjectOperationRecovery] Could not enqueue restarted operation ${operation.id}:`, error);
+                results.push({operationId:operation.id,queued:false,code:error.code || 'DEPENDENCY_UNAVAILABLE'});
+            }
+            continue;
+        }
+
+        if (operation.status !== 'QUEUED' || operation.primaryJob.status !== 'QUEUED') {
             await prisma.projectOperation.updateMany({where:{id:operation.id,status:'QUEUED'},data:{status:operation.primaryJob?.status === 'CANCELED' ? 'CANCELED' : 'FAILED'}});
             continue;
         }

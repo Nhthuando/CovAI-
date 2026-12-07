@@ -1,13 +1,14 @@
 ﻿import { Clock3, ListChecks, Repeat2, Scale } from 'lucide-react';
-import { BarList, CategoryBar, ProgressCircle } from '../../ui/tremor';
+import { CategoryBar, ProgressCircle } from '../../ui/tremor';
 import { Hint } from '../../ui/tooltip';
 import { cn } from '../../../lib/utils';
 import RunDiagnostics from './RunDiagnostics';
-import { numberText, percentText, interactive } from './evaluationTheme';
+import { numberText, percentText } from './evaluationTheme';
 import { criterionLabel } from './criterionLabels';
 import { questionGroup, questionResult, reportVerdict, representativeScore, seconds, verdictChecks } from './reportHelpers';
 import { ReportMetric } from './reportUi';
 import { groupIcon } from './questionIcons';
+import { TechnicalDetails } from './ErrorNotice';
 
 const pct = value => `${numberText(value * 100)}%`;
 const toneColor = { emerald: 'success', rose: 'danger', amber: 'warning' };
@@ -17,36 +18,37 @@ const heroTone = {
   amber: 'border-amber-500/25',
 };
 // Healthy rows stay neutral so color only marks what needs attention.
-const barTone = value => (value >= 80 ? 'bg-[var(--color-surface-secondary)]' : value >= 50 ? 'bg-amber-500/15' : 'bg-rose-500/15');
+const rateTone = value => (value >= 80 ? 'bg-emerald-500' : value >= 50 ? 'bg-amber-500' : 'bg-rose-500');
 
-function passRate(statuses) {
+function passCounts(statuses) {
   const graded = statuses.filter(status => status === 'PASSED' || status === 'FAILED');
-  return graded.length ? graded.filter(status => status === 'PASSED').length / graded.length * 100 : null;
+  const passed = graded.filter(status => status === 'PASSED').length;
+  return { passed, total: graded.length, value: graded.length ? passed / graded.length * 100 : null };
 }
 
-function OracleAgreement({ agreement }) {
-  if (!agreement?.n) return null;
-  const agreed = agreement.confusion.tp + agreement.confusion.tn;
+function RateList({ rows }) {
+  if (!rows.length) return <p className="text-sm text-[var(--color-text-muted)]">No scores available.</p>;
   return (
-    <section className="space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
-      <div className="flex items-center gap-2">
-        <Scale className="size-4 text-[var(--color-text-muted)]" aria-hidden="true" />
-        <h2 className="text-sm font-semibold tracking-tight">Rules vs grading AI</h2>
-      </div>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="font-mono text-2xl font-semibold tabular-nums">{Number.isFinite(agreement.agreement) ? pct(agreement.agreement) : '—'}</span>
-        <span className="text-sm text-[var(--color-text-muted)]">
-          agreement on <span className="font-mono tabular-nums">{agreed}</span> of <span className="font-mono tabular-nums">{agreement.n}</span> questions with exact facts
-          {Number.isFinite(agreement.kappa) && <> · kappa <span className="font-mono tabular-nums">{numberText(agreement.kappa, 2)}</span></>}
-        </span>
-      </div>
-      {agreement.confusion.fp > 0 && (
-        <p className="rounded-md border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-sm text-amber-400">
-          The grading AI passed <span className="font-mono tabular-nums">{agreement.confusion.fp}</span> answer(s) where the rule check found a wrong or missing number.
-        </p>
-      )}
-      <p className="text-xs text-[var(--color-text-muted)]">The rule check reads prices, days and hotlines without AI, so it shows where the grading AI may be too lenient.</p>
-    </section>
+    <ul className="space-y-4">
+      {rows.map(row => {
+        const graded = Number.isFinite(row.value);
+        return (
+          <li key={row.key} className="space-y-1.5">
+            <div className="flex items-center gap-2 text-sm">
+              {row.icon && <row.icon className="size-4 shrink-0 text-[var(--color-text-muted)]" aria-hidden="true" />}
+              <span className="min-w-0 flex-1 truncate text-[var(--color-text)]">{row.name}</span>
+              {row.total > 0 && <span className="font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{row.passed}/{row.total}</span>}
+              <span className={cn('min-w-12 text-right font-mono tabular-nums', graded ? 'text-[var(--color-text)]' : 'text-xs text-[var(--color-text-muted)]')}>
+                {graded ? `${numberText(row.value, 0)}%` : 'Not graded'}
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--color-surface-muted)]">
+              {graded && <div className={cn('h-full rounded-full transition-[width] duration-300', rateTone(row.value))} style={{ width: `${Math.max(row.value, 2)}%` }} />}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -75,12 +77,10 @@ export default function RunReport({ run, api, act, busy, actions, notices }) {
   const score = gradedChecks > 0 ? scoreInfo.value : null;
 
   const groupRows = (summary.tasks || []).map(row => {
-    const value = passRate(cases.filter(item => questionGroup(item.testCase?.taskType) === questionGroup(row.taskType)).map(questionResult));
-    return { key: row.taskType, name: questionGroup(row.taskType), value, icon: groupIcon(row.taskType), emptyLabel: 'Not graded', barClassName: Number.isFinite(value) ? barTone(value) : undefined };
+    return { key: row.taskType, name: questionGroup(row.taskType), icon: groupIcon(row.taskType), ...passCounts(cases.filter(item => questionGroup(item.testCase?.taskType) === questionGroup(row.taskType)).map(questionResult)) };
   });
   const checkRows = checkKeys.map(key => {
-    const value = passRate(cases.flatMap(item => item.criteria || []).filter(check => check.criterionKey === key).map(check => check.status));
-    return { key, name: criterionLabel(key), value, emptyLabel: 'Not graded', barClassName: Number.isFinite(value) ? barTone(value) : undefined };
+    return { key, name: criterionLabel(key), ...passCounts(cases.flatMap(item => item.criteria || []).filter(check => check.criterionKey === key).map(check => check.status)) };
   });
   const corrected = checkKeys.map(key => [key, corrections[key]]).filter(([, item]) => item?.status === 'CORRECTED');
 
@@ -94,9 +94,10 @@ export default function RunReport({ run, api, act, busy, actions, notices }) {
         <div className="min-w-[220px] flex-1 space-y-1.5">
           <h2 className="text-lg font-semibold tracking-tight">{verdict.title}</h2>
           <p className="max-w-2xl break-words text-sm text-[var(--color-text-muted)]">{verdict.body}</p>
+          <TechnicalDetails text={verdict.detail} />
           <p className="text-xs text-[var(--color-text-muted)]">Pass mark <span className="font-mono tabular-nums text-[var(--color-text-secondary)]">{verdict.passMark ?? '—'}</span></p>
           {scoreInfo.partial && (
-            <p className="text-xs text-amber-400">
+            <p className="text-xs text-amber-700 dark:text-amber-400">
               {score == null ? 'Not scored yet: only ' : 'Partial score: '}
               <span className="font-mono tabular-nums">{scoreInfo.scored}</span> of{' '}
               <span className="font-mono tabular-nums">{scoreInfo.applicable}</span> checks graded.
@@ -146,16 +147,14 @@ export default function RunReport({ run, api, act, busy, actions, notices }) {
             <h2 className="text-sm font-semibold tracking-tight">By question group</h2>
             <span className="text-xs text-[var(--color-text-muted)]">Pass rate</span>
           </div>
-          {groupRows.length ? <BarList data={groupRows} valueFormatter={value => `${numberText(value, 0)}%`} />
-            : <p className="text-sm text-[var(--color-text-muted)]">No scores available.</p>}
+          <RateList rows={groupRows} />
         </section>
         <section className="space-y-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
           <div className="flex items-baseline justify-between">
             <h2 className="text-sm font-semibold tracking-tight">By check</h2>
             <span className="text-xs text-[var(--color-text-muted)]">Pass rate</span>
           </div>
-          {checkRows.length ? <BarList data={checkRows} valueFormatter={value => `${numberText(value, 0)}%`} />
-            : <p className="text-sm text-[var(--color-text-muted)]">No scores available.</p>}
+          <RateList rows={checkRows} />
           {corrected.length > 0 && (
             <div className="space-y-1.5 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-text-muted)]">
               <p className="font-medium text-[var(--color-text-secondary)]">Corrected for grading-AI mistakes</p>
@@ -176,22 +175,6 @@ export default function RunReport({ run, api, act, busy, actions, notices }) {
       </div>
 
       <RunDiagnostics run={run} api={api} act={act} busy={busy} />
-      <OracleAgreement agreement={run.oracleAgreement} />
-
-      <details className="group rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4">
-        <summary className={`cursor-pointer list-none rounded-md text-sm font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] ${interactive}`}>
-          Notes and limitations
-        </summary>
-        <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-[var(--color-text-muted)]">
-          <li>Questions written by AI and grades from the grading AI are a reference, not a replacement for an expert check.</li>
-          {run.groundingMode !== 'BEHAVIOR' && (
-            <li><span className="font-mono tabular-nums">{run.unverifiedReferenceCount ?? 0}</span> questions use a quote that wasn't found word for word in your documents.</li>
-          )}
-          <li><span className="font-mono tabular-nums">{verdict.errors}</span> checks couldn't be graded.</li>
-          {run.knowledgeProbeSkipped && <li>The document readiness check was skipped for this run.</li>}
-          {(run.limitations || []).map((limitation, index) => <li key={index}>{limitation}</li>)}
-        </ul>
-      </details>
     </div>
   );
 }

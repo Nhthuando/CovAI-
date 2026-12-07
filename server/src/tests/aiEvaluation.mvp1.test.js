@@ -737,9 +737,15 @@ describe('Chatbot Evaluation MVP-1: Ephemeral Vault, DOCX Extraction, Layer 1 De
         );
 
         await expect(exportRunReport(db, project.id, activeRun.id, 'json')).rejects.toMatchObject({ code: 'RUN_ACTIVE' });
-        const exportHttpRes = await request(app)
+        const viewerExportRes = await request(app)
             .get(`/api/projects/${project.id}/ai-evaluations/runs/${activeRun.id}/report?format=json`)
             .set('x-test-user', viewer.id);
+        expect(viewerExportRes.status).toBe(403);
+        expect(viewerExportRes.body.code).toBe('CAPABILITY_DENIED');
+
+        const exportHttpRes = await request(app)
+            .get(`/api/projects/${project.id}/ai-evaluations/runs/${activeRun.id}/report?format=json`)
+            .set('x-test-user', editor.id);
         expect(exportHttpRes.status).toBe(422);
         expect(exportHttpRes.body.code).toBe('RUN_ACTIVE');
     }, 60000);

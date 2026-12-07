@@ -21,7 +21,7 @@ import { discoverWorkingConfig, isTerminalFailure, connectionReplyError } from '
 import { saveKnowledge, snapshotKnowledge } from './knowledge.service.js';
 import { getChatbotDesignAudit } from './designAudit.service.js';
 import { isCriterionApplicableToTask } from './evaluator.service.js';
-import { verifySourceQuoteAgainstSources, UNVERIFIED_REFERENCE_JUDGE_INSTRUCTION, readEvaluatorFallbackConfig } from './judge.service.js';
+import { verifySourceQuoteAgainstSources, UNVERIFIED_REFERENCE_JUDGE_INSTRUCTION, readEvaluatorFallbackConfig, refreshStandardCriteria } from './judge.service.js';
 import { DEFAULT_PROBE_SECRET_TTL_MS, storeEphemeralSecret, destroyEphemeralSecret, readEphemeralSecret } from './ephemeralSecret.service.js';
 import { startManagedChatbotRuntime } from './chatbotRuntime.service.js';
 import { createManagedAuthSession, withAuthSession } from './targetAuthSession.service.js';
@@ -151,7 +151,7 @@ export async function getCapabilities(db, projectId, userId) {
         getProjectEvaluationEnabled(db, projectId),
     ]);
     return {
-        enabled: true,
+        enabled: enabled(),
         projectEnabled,
         actionEnabled: process.env.AI_EVALUATION_ACTION_ENABLED === 'true',
         role: access.role,
@@ -861,7 +861,11 @@ export async function saveProfile(db, projectId, id, input) {
             : [];
         const persistedCases = new Map(current.cases.map(c => [c.caseKey, c]));
         const proposalFlags = await proposalReferenceFlags(tx, projectId, id);
-        const normalizedCases = value.cases.map(c => reconcileCaseQuoteVerification(c, readySources, persistedCases.get(c.caseKey), proposalFlags.get(c.caseKey)));
+        const behaviorOnly = isBehaviorOnly(readySources);
+        const readySourceIds = readySources.map(source => source.id);
+        const normalizedCases = value.cases
+            .map(c => reconcileCaseQuoteVerification(c, readySources, persistedCases.get(c.caseKey), proposalFlags.get(c.caseKey)))
+            .map(c => refreshStandardCriteria(c, { behaviorOnly, sourceIds: readySourceIds }));
         await tx.aiEvaluationTestCase.deleteMany({ where: { profileVersionId: id } });
         if (normalizedCases.length) {
             await tx.aiEvaluationTestCase.createMany({

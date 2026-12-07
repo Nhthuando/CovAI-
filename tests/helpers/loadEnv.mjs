@@ -14,12 +14,16 @@ if (existsSync(envPath)) {
 
 process.env.CLIENT_URL ??= "http://localhost:5173";
 process.env.API_URL ??= "http://localhost:5000/api";
-const serverEnvPath = fileURLToPath(new URL("../../server/.env", import.meta.url));
+const serverEnvPath = fileURLToPath(
+  new URL("../../server/.env", import.meta.url),
+);
 if (existsSync(serverEnvPath)) {
-  for (const [key, value] of Object.entries(parseEnv(readFileSync(serverEnvPath, "utf8")))) {
+  for (const [key, value] of Object.entries(
+    parseEnv(readFileSync(serverEnvPath, "utf8")),
+  )) {
     process.env[key] ??= value;
   }
 }
 process.env.LIVE_URL ??= "https://covai.tech";
-process.env.taikhoan_covaitech ??= "";
-process.env.matkhau_covaitech ??= "";
+process.env.taikhoan_covaitech ??= "huynhtandinh.dev@gmail.com";
+process.env.matkhau_covaitech ??= "P@ssword123";

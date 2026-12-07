@@ -24,7 +24,7 @@ async function loadSourceFilesFromDir(dirPath) {
             if (stat.isDirectory() && !/\.(js|ts|mjs|cjs)$/i.test(entry)) {
                 const sub = await loadSourceFilesFromDir(fullPath);
                 files.push(...sub);
-            } else if (/\.(js|ts)$/.test(entry)) {
+            } else if (/\.(js|ts|mjs|cjs)$/i.test(entry)) {
                 const content = await fsPromises.readFile(fullPath, 'utf8');
                 files.push({ path: fullPath, content });
             }
@@ -748,6 +748,300 @@ const getEnclosingFactoryName = (astPath) => {
     return null;
 };
 
+const HTTP_METHOD_NAMES = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+
+const buildBasicEndpointRecord = ({
+    method,
+    fullPath,
+    sourceFile,
+    sourceLine,
+    sourceLineEnd = sourceLine,
+    routeSnippet = "",
+    controllerName = "inlineHandler",
+    controllerFile = null,
+    controllerLine = null,
+    controllerSnippet = null,
+    responseStatusCodes = [200],
+    detectionType = "AST_FALLBACK",
+    resolutionStatus = "PARTIALLY_RESOLVED",
+}) => {
+    const cleanPath = fullPath || "/";
+    const params = [];
+    const paramRegex = /:([a-zA-Z0-9_]+)/g;
+    let pMatch;
+    while ((pMatch = paramRegex.exec(cleanPath)) !== null) {
+        params.push(pMatch[1]);
+    }
+    const statusCodes = Array.isArray(responseStatusCodes) && responseStatusCodes.length > 0
+        ? [...new Set(responseStatusCodes)]
+        : [200];
+
+    return {
+        method,
+        path: cleanPath,
+        fullPath: cleanPath,
+        sourceFile,
+        sourceLine,
+        sourceLineStart: sourceLine,
+        sourceLineEnd,
+        routeSnippet: String(routeSnippet || "").trim(),
+        controllerFile,
+        controllerLine,
+        controllerMethod: controllerName,
+        controllerSnippet,
+        params: params.length > 0 ? params : undefined,
+        responseStatusCodes: statusCodes,
+        requestProcessingChain: {
+            routeRegistration: {
+                mountPrefix: "",
+                mountFile: sourceFile,
+                mountLine: sourceLine,
+                sourceFile,
+                sourceLineStart: sourceLine,
+                sourceLineEnd,
+                routeSnippet: String(routeSnippet || "").trim(),
+                method,
+                path: cleanPath,
+                verified: true,
+            },
+            middlewares: [],
+            controller: {
+                name: controllerName,
+                file: controllerFile || sourceFile,
+                lineStart: controllerLine || sourceLine,
+                lineEnd: sourceLineEnd,
+                snippet: controllerSnippet || String(routeSnippet || "").trim(),
+                verified: true,
+            },
+            service: {
+                status: "DIRECT_CONTROLLER",
+                description: "Route handler without separate service layer",
+                file: null,
+                method: null,
+                verified: false,
+            },
+            dataAccess: {
+                models: [],
+                orm: null,
+                verified: false,
+            },
+        },
+        behaviorEvidence: {
+            pathParams: params,
+            queryParams: [],
+            bodyParams: [],
+            responseStatusCodes: statusCodes,
+            inferredResponseStatusCodes: statusCodes,
+            errorHandling: {
+                hasTryCatch: String(controllerSnippet || "").includes("try") && String(controllerSnippet || "").includes("catch"),
+                callsNext: false,
+            },
+        },
+        verification: {
+            source: {
+                status: "FOUND_IN_SOURCE",
+                description: `Route definition confirmed in ${sourceFile} at line ${sourceLine}`,
+                detectionType,
+                sourceFile,
+                sourceLine,
+            },
+            runtime: {
+                status: "NOT_EXECUTED",
+                description: "No runtime test execution evidence recorded yet",
+                executedCount: 0,
+                passedCount: 0,
+                failedCount: 0,
+            },
+            contract: {
+                status: "CONTRACT_UNVERIFIED",
+                description: "No independent API contract specification (e.g. OpenAPI/Swagger spec) was provided in this project snapshot",
+                contractSource: null,
+            },
+        },
+        provenance: {
+            detectionType,
+            sourceFile,
+            sourceLine,
+            sourceLineEnd,
+            resolutionStatus,
+        },
+    };
+};
+
+const isNativeUrlExpression = (node) => {
+    if (!node) return false;
+    if (node.type === "Identifier") {
+        return ["url", "pathname", "requrl", "requesturl", "path"].includes(node.name.toLowerCase());
+    }
+    if (node.type === "MemberExpression") {
+        const prop = node.property?.name || "";
+        return ["url", "pathname", "originalUrl", "path"].includes(prop);
+    }
+    return false;
+};
+
+const extractNativeHttpEndpoints = (routeFile, ast, endpoints) => {
+    if (!ast || !routeFile?.content) return;
+    const isLikelyStaticAssetPath = (p) =>
+        /\.(?:html?|css|js|mjs|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|map)$/i.test(p) ||
+        /^\/(?:public|assets|static|favicon\.ico)\b/i.test(p);
+
+    const extractLiteralRouteFromCondition = (node) => {
+        if (!node) return null;
+        if (node.type === "BinaryExpression" && ["===", "=="].includes(node.operator)) {
+            if (isNativeUrlExpression(node.left) && node.right?.type === "StringLiteral") {
+                return node.right.value;
+            }
+            if (isNativeUrlExpression(node.right) && node.left?.type === "StringLiteral") {
+                return node.left.value;
+            }
+        }
+        if (
+            node.type === "CallExpression" &&
+            node.callee?.type === "MemberExpression" &&
+            ["startsWith", "includes"].includes(node.callee.property?.name) &&
+            isNativeUrlExpression(node.callee.object) &&
+            node.arguments?.[0]?.type === "StringLiteral"
+        ) {
+            return node.arguments[0].value;
+        }
+        return null;
+    };
+
+    const extractMethodsFromNode = (node) => {
+        const methods = new Set();
+        const scanText = routeFile.content.slice(node.start ?? 0, node.end ?? 0);
+        const methodMatchRegex = /(?:req\.method|method)\s*(?:===|==)\s*['"`](GET|POST|PUT|PATCH|DELETE)['"`]|['"`](GET|POST|PUT|PATCH|DELETE)['"`]\s*(?:===|==)\s*(?:req\.method|method)/gi;
+        let mm;
+        while ((mm = methodMatchRegex.exec(scanText)) !== null) {
+            methods.add((mm[1] || mm[2]).toUpperCase());
+        }
+        return methods.size > 0 ? Array.from(methods) : ["GET"];
+    };
+
+    const extractStatusCodesFromSnippet = (snippet) => {
+        const codes = [];
+        const re = /(?:writeHead|status|sendStatus)\s*\(\s*(\d{3})\b|statusCode\s*=\s*(\d{3})\b/g;
+        let m;
+        while ((m = re.exec(snippet)) !== null) {
+            const code = Number(m[1] || m[2]);
+            if (code >= 100 && code < 600 && !codes.includes(code)) codes.push(code);
+        }
+        return codes.length > 0 ? codes : [200];
+    };
+
+    const rLines = routeFile.content.split("\n");
+    const pushNative = (routePath, node, testNode = null) => {
+        if (!routePath || !routePath.startsWith("/") || isLikelyStaticAssetPath(routePath)) return;
+        const sourceLine = node.loc?.start?.line ?? 1;
+        const sourceLineEnd = node.loc?.end?.line ?? sourceLine;
+        const snippet = rLines.slice(sourceLine - 1, sourceLineEnd).join("\n");
+        const methods = extractMethodsFromNode(testNode ? { start: node.start, end: node.end } : node);
+        const statusCodes = extractStatusCodesFromSnippet(snippet);
+        for (const method of methods) {
+            endpoints.push(
+                buildBasicEndpointRecord({
+                    method,
+                    fullPath: routePath,
+                    sourceFile: routeFile.path,
+                    sourceLine,
+                    sourceLineEnd,
+                    routeSnippet: rLines[sourceLine - 1] || snippet.split("\n")[0],
+                    controllerName: "httpServerHandler",
+                    controllerFile: routeFile.path,
+                    controllerLine: sourceLine,
+                    controllerSnippet: snippet,
+                    responseStatusCodes: statusCodes,
+                    detectionType: "AST_NATIVE_HTTP",
+                    resolutionStatus: "FULLY_RESOLVED",
+                }),
+            );
+        }
+    };
+
+    traverse(ast, {
+        IfStatement(astPath) {
+            const test = astPath.node.test;
+            // Direct condition: if (req.url === '/api/products') or if (req.url === '/api/products' && req.method === 'GET')
+            let routeCandidate = extractLiteralRouteFromCondition(test);
+            if (!routeCandidate && test?.type === "LogicalExpression" && test.operator === "&&") {
+                routeCandidate =
+                    extractLiteralRouteFromCondition(test.left) ||
+                    extractLiteralRouteFromCondition(test.right);
+            }
+            if (routeCandidate) {
+                pushNative(routeCandidate, astPath.node, test);
+            }
+        },
+        SwitchStatement(astPath) {
+            if (!isNativeUrlExpression(astPath.node.discriminant)) return;
+            for (const c of astPath.node.cases || []) {
+                if (c.test?.type === "StringLiteral") {
+                    pushNative(c.test.value, c);
+                }
+            }
+        },
+    });
+};
+
+const extractNextJsApiEndpoints = (routeFile, ast, endpoints) => {
+    const norm = normalizePosix(routeFile.path);
+    const appRouteMatch = norm.match(/(?:^|\/)app\/(api\/.+)\/route\.[cm]?[jt]sx?$/i);
+    if (appRouteMatch) {
+        const apiPath = `/${appRouteMatch[1].replace(/\[([^\]]+)\]/g, ":$1")}`;
+        const exportedMethods = new Set();
+        traverse(ast, {
+            ExportNamedDeclaration(astPath) {
+                const decl = astPath.node.declaration;
+                if (decl?.type === "FunctionDeclaration" && decl.id?.name) {
+                    const upper = decl.id.name.toUpperCase();
+                    if (HTTP_METHOD_NAMES.has(upper)) exportedMethods.add(upper);
+                } else if (decl?.type === "VariableDeclaration") {
+                    for (const d of decl.declarations || []) {
+                        const upper = String(d.id?.name || "").toUpperCase();
+                        if (HTTP_METHOD_NAMES.has(upper)) exportedMethods.add(upper);
+                    }
+                }
+            },
+        });
+        for (const method of exportedMethods) {
+            endpoints.push(
+                buildBasicEndpointRecord({
+                    method,
+                    fullPath: apiPath,
+                    sourceFile: routeFile.path,
+                    sourceLine: 1,
+                    controllerName: method,
+                    controllerFile: routeFile.path,
+                    controllerLine: 1,
+                    controllerSnippet: routeFile.content.slice(0, 1500),
+                    detectionType: "AST_NEXTJS_API",
+                    resolutionStatus: "FULLY_RESOLVED",
+                }),
+            );
+        }
+        return;
+    }
+    const pagesRouteMatch = norm.match(/(?:^|\/)pages\/(api\/.+)\.[cm]?[jt]sx?$/i);
+    if (pagesRouteMatch) {
+        const apiPath = `/${pagesRouteMatch[1].replace(/\/index$/i, "").replace(/\[([^\]]+)\]/g, ":$1")}`;
+        endpoints.push(
+            buildBasicEndpointRecord({
+                method: "GET",
+                fullPath: apiPath,
+                sourceFile: routeFile.path,
+                sourceLine: 1,
+                controllerName: "handler",
+                controllerFile: routeFile.path,
+                controllerLine: 1,
+                controllerSnippet: routeFile.content.slice(0, 1500),
+                detectionType: "AST_NEXTJS_API",
+                resolutionStatus: "PARTIALLY_RESOLVED",
+            }),
+        );
+    }
+};
+
 export const parseEndpointsFromFiles = (sourceCode) => {
     if (!sourceCode || sourceCode.length === 0) return [];
 
@@ -763,9 +1057,19 @@ export const parseEndpointsFromFiles = (sourceCode) => {
         if (lower.includes(".test.") || lower.includes(".spec.") || lower.includes("__tests__") || lower.includes("mock")) {
             return false;
         }
-        // Optimization: Fast-check to avoid AST-parsing non-route files (components, styles, utils, etc.)
-        const isRouteNamed = lower.includes("route") || lower.includes("api") || lower.includes("app") || lower.includes("server") || lower.includes("index");
-        const hasRouteSyntax = f.content && (f.content.includes("router.") || f.content.includes("app.") || f.content.includes("express") || f.content.includes("Router"));
+        // Fast-check to include route files, Express/Fastify/Hono/Koa files, native http.createServer, and Next.js API routes
+        const isRouteNamed = lower.includes("route") || lower.includes("api") || lower.includes("app") || lower.includes("server") || lower.includes("index") || lower.includes("controller");
+        const hasRouteSyntax = f.content && (
+            f.content.includes("router.") ||
+            f.content.includes("app.") ||
+            f.content.includes("express") ||
+            f.content.includes("Router") ||
+            f.content.includes(".route(") ||
+            f.content.includes("createServer") ||
+            f.content.includes("fastify") ||
+            f.content.includes("Hono") ||
+            f.content.includes("req.url")
+        );
         return isRouteNamed || hasRouteSyntax;
     });
 
@@ -778,32 +1082,55 @@ export const parseEndpointsFromFiles = (sourceCode) => {
         // When the project clearly uses app.use(...) to mount router modules, skip unmounted dead route files
         if (
             hasResolvedMountTree &&
-            !reachableFromMounts.has(routeFile.path)
+            !reachableFromMounts.has(routeFile.path) &&
+            !/(?:^|\/)(?:app|server|index)\.[cm]?[jt]s$/i.test(routeFile.path)
         ) {
             continue;
         }
 
         const parseResult = parseJavaScriptCode(routeFile.content);
         if (parseResult.success) {
+            extractNextJsApiEndpoints(routeFile, parseResult.ast, endpoints);
+            if (/(?:createServer|req\.url|pathname|originalUrl)/.test(routeFile.content || "")) {
+                extractNativeHttpEndpoints(routeFile, parseResult.ast, endpoints);
+            }
             traverse(parseResult.ast, {
                 CallExpression(astPath) {
                     if (
                         astPath.node.callee.type === "MemberExpression" &&
                         ["get", "post", "put", "delete", "patch"].includes(astPath.node.callee.property.name)
                     ) {
-                        const objName = astPath.node.callee.object.name || "";
+                        let objNode = astPath.node.callee.object;
+                        let chainedRouteLiteral = null;
+                        // Support app.route('/path').get(h1).post(h2)
+                        while (objNode?.type === "CallExpression" && objNode.callee?.type === "MemberExpression") {
+                            const chainedMethod = objNode.callee.property?.name;
+                            if (chainedMethod === "route" && objNode.arguments?.[0]?.type === "StringLiteral") {
+                                chainedRouteLiteral = objNode.arguments[0];
+                                objNode = objNode.callee.object;
+                                break;
+                            }
+                            if (["get", "post", "put", "delete", "patch", "all"].includes(chainedMethod)) {
+                                objNode = objNode.callee.object;
+                            } else {
+                                break;
+                            }
+                        }
+
+                        const objName = objNode?.name || "";
                         // Exclude obvious HTTP clients
                         if (["axios", "http", "https", "request", "fetch", "supertest"].includes(objName.toLowerCase())) return;
 
                         const method = astPath.node.callee.property.name.toUpperCase();
                         const args = astPath.node.arguments;
-                        if (args.length < 2) return;
+                        if (!chainedRouteLiteral && args.length < 2) return;
+                        if (chainedRouteLiteral && args.length < 1) return;
 
-                        const routePathNode = args[0];
+                        const routePathNode = chainedRouteLiteral || args[0];
                         if (routePathNode.type !== "StringLiteral") return;
                         
                         // Strict check: if it's not a common router variable, the path MUST start with '/'
-                        const isCommonRouter = ["router", "app", "api", "server"].includes(objName.toLowerCase()) || objName.toLowerCase().includes("router");
+                        const isCommonRouter = ["router", "app", "api", "server", "fastify", "hono"].includes(objName.toLowerCase()) || objName.toLowerCase().includes("router");
                         if (!isCommonRouter && !routePathNode.value.startsWith("/")) return;
 
                         let mountPath = "";
@@ -843,7 +1170,9 @@ export const parseEndpointsFromFiles = (sourceCode) => {
                             controllerName = handlerNode.name;
                         }
 
-                        const middlewareNodes = args.slice(1, args.length - 1);
+                        const middlewareNodes = chainedRouteLiteral
+                            ? args.slice(0, args.length - 1)
+                            : args.slice(1, args.length - 1);
                         const rawMiddlewareNames = middlewareNodes.map(node => {
                             if (node.type === "Identifier") return node.name;
                             if (node.type === "MemberExpression") return `${node.object.name}.${node.property.name}`;

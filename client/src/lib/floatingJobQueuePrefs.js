@@ -190,6 +190,24 @@ export const JOB_TYPE_META = Object.freeze({
 });
 
 export function getJobTypeMeta(type, job = null) {
+  if (type === "AI_TESTS") {
+    let mode = job?.mode || null;
+    if (!mode && job?.payloadJson) {
+      try {
+        const parsed = typeof job.payloadJson === "string" ? JSON.parse(job.payloadJson) : job.payloadJson;
+        mode = parsed?.mode || null;
+      } catch (err) {
+        console.warn("[floatingJobQueuePrefs] Failed parsing AI test job payloadJson:", err);
+      }
+    }
+    if (["PLAYWRIGHT_E2E", "PLAYWRIGHT", "CYPRESS"].includes(String(mode || "").toUpperCase())) {
+      return {
+        domain: "system",
+        label: "System Test Generation",
+        description: "Generating System Test scenarios",
+      };
+    }
+  }
   if (type === "PARSE_COVERAGE") {
     let mode = job?.mode || null;
     if (!mode && job?.payloadJson) {
@@ -215,6 +233,13 @@ export function getJobTypeMeta(type, job = null) {
         domain: "unit",
         label: "Scan Unit Functions",
         description: "Scanning source files and extracting business logic functions",
+      };
+    }
+    if (String(mode || "").toUpperCase() === "SYSTEM_SCAN_SCREENS") {
+      return {
+        domain: "system",
+        label: "Scan System Screens",
+        description: "Scanning screens, components, routes, and E2E specs",
       };
     }
   }

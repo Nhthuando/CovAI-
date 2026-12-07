@@ -907,6 +907,38 @@ export function buildStandardCriteriaForScenario({
     }));
 }
 
+const isPlaceholderCriteria = (criteria = []) => criteria.length === 1
+    && criteria[0]?.key === 'correctness'
+    && criteria[0]?.method === 'rule'
+    && criteria[0]?.rule?.type === 'containsAll'
+    && (!Array.isArray(criteria[0].rule.expected) || criteria[0].rule.expected.every(value => !String(value ?? '').trim()));
+
+// Rebuilds criteria for scenario cases that still use the editor placeholder or untouched standard criteria,
+// so ground truth follows the case's current expected answer and key facts. Custom criteria are kept.
+export function refreshStandardCriteria(testCase, { behaviorOnly = false, sourceIds = [] } = {}) {
+    if (!CRITERIA_APPLICABILITY_MATRIX[testCase?.taskType]) return testCase;
+    const build = () => buildStandardCriteriaForScenario({
+        taskType: testCase.taskType,
+        expectedBehavior: testCase.expectedBehavior || '',
+        expectedFacts: testCase.expectedFacts || [],
+        sourceQuote: testCase.sourceQuote || '',
+        sourceIds,
+        referenceUnverified: !!testCase.referenceUnverified,
+        behaviorOnly,
+    });
+    const criteria = testCase.criteria || [];
+    if (isPlaceholderCriteria(criteria)) return { ...testCase, criteria: build() };
+    const standard = build();
+    const untouched = criteria.length === standard.length && criteria.every(criterion => {
+        const match = standard.find(item => item.key === criterion.key);
+        return match && criterion.method === 'semantic' && criterion.rubric === match.rubric;
+    });
+    return untouched ? { ...testCase, criteria: standard.map(item => {
+        const old = criteria.find(criterion => criterion.key === item.key);
+        return { ...item, enabled: old.enabled, weight: old.weight, threshold: old.threshold ?? item.threshold };
+    }) } : testCase;
+}
+
 export async function generateChatbotScenarios(
     judgeConfig,
     {

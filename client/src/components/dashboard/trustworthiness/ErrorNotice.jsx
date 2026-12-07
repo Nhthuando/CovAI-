@@ -1,0 +1,28 @@
+import { ChevronRight, CircleAlert } from 'lucide-react';
+import { cn } from '../../../lib/utils';
+
+export function TechnicalDetails({ text, className }) {
+  if (!text) return null;
+  return (
+    <details className={cn('group', className)}>
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md text-xs text-[var(--color-text-muted)] transition-colors duration-150 hover:text-[var(--color-text)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50">
+        <ChevronRight className="size-3.5 transition-transform duration-150 group-open:rotate-90" aria-hidden="true" />Technical details
+      </summary>
+      <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-3 font-mono text-xs leading-relaxed text-[var(--color-text-muted)]">{text}</pre>
+    </details>
+  );
+}
+
+export default function ErrorNotice({ error, compact = false, className }) {
+  if (!error) return null;
+  return (
+    <div role="alert" className={cn('flex gap-3 rounded-lg border border-rose-500/25 bg-rose-500/[0.06]', compact ? 'px-3 py-2.5' : 'p-4', className)}>
+      <CircleAlert className="mt-0.5 size-4 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="text-sm font-medium text-[var(--color-text)]">{error.title}</p>
+        {error.hint && <p className="text-sm leading-relaxed text-[var(--color-text-secondary)]">{error.hint}</p>}
+        <TechnicalDetails text={error.detail} className="pt-1" />
+      </div>
+    </div>
+  );
+}

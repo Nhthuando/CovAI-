@@ -274,10 +274,10 @@ async function startServer() {
         .catch(error => console.warn('[System Test] Orphan sweep failed:', error.message));
     }
     startInvitationDeliveryWorker();
-    const recover = () => recoverQueuedProjectOperations().catch(() => console.error('[operations] Queue recovery unavailable; retrying'));
-    const recoveryTimer = setInterval(recover, 30000);
+    const recover = (recoverRunning = false) => recoverQueuedProjectOperations({recoverRunning}).catch(() => console.error('[operations] Queue recovery unavailable; retrying'));
+    const recoveryTimer = setInterval(() => recover(false), 30000);
     recoveryTimer.unref();
-    void recover();
+    void recover(true);
     console.log("Database connected successfully.");
 
     httpServer.listen(PORT, isCollaborationLocalTest() ? '127.0.0.1' : undefined, () => {

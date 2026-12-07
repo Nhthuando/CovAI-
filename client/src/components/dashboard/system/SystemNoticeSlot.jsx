@@ -1,4 +1,4 @@
-import { CheckCircle2, X, FileCheck2 } from "lucide-react";
+import { CheckCircle2, X } from "lucide-react";
 import { Button } from "../../ui/button.jsx";
 import { ExternalServicesBanner } from "./ExternalTestKeyNotices.jsx";
 import GenerationProgressStrip from "./GenerationProgressStrip.jsx";
@@ -14,7 +14,7 @@ export default function SystemNoticeSlot({ generation, error, draft, external })
   }
   if (error.message) return <SystemTestErrorNotice {...error} />;
 
-  const { latest, count, applying, onApply, canUseAi, filling, onFillMissing } = draft;
+  const { latest, applying, onApply, canUseAi, filling, onFillMissing } = draft;
   const hasPendingDraft =
     latest &&
     !latest.applied &&
@@ -23,7 +23,11 @@ export default function SystemNoticeSlot({ generation, error, draft, external })
     ["GENERATED", "REVIEWED", "PENDING", "DRAFT"].includes(
       String(latest.state || latest.status || "DRAFT").toUpperCase(),
     );
-  const applyDraft = hasPendingDraft ? () => onApply(latest) : undefined;
+  const applyReady =
+    hasPendingDraft &&
+    (String(latest.generationMode || "").toUpperCase() !== "FAST_DRAFT" ||
+      String(latest.runtimeVerification?.status || "").toUpperCase() === "PASSED");
+  const applyDraft = applyReady ? () => onApply(latest) : undefined;
   const missing = summarizeSystemTestPlan(latest?.testPlan)?.missing || 0;
   const fillAction = hasPendingDraft && canUseAi && missing > 0 && (
     <Button size="sm" variant="secondary" loading={filling} disabled={applying || filling} onClick={() => onFillMissing(latest)}>
@@ -43,17 +47,6 @@ export default function SystemNoticeSlot({ generation, error, draft, external })
         applying={applying || filling}
         fillAction={task.state === "SUCCEEDED" && task.draftId === latest?.aiTestId ? fillAction : null}
       />
-    );
-  }
-  if (hasPendingDraft) {
-    return (
-      <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-sm">
-        <FileCheck2 size={16} className="shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-        <p className="min-w-0 flex-1">Draft ready · {count} {count === 1 ? "test" : "tests"}</p>
-        <Button size="sm" variant="outline" onClick={onReview}>Review</Button>
-        {fillAction}
-        <Button size="sm" onClick={applyDraft} loading={applying} disabled={filling}>Apply</Button>
-      </div>
     );
   }
   return <ExternalServicesBanner {...external} />;

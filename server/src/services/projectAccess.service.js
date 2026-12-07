@@ -177,7 +177,13 @@ export async function resolveSnapshotAccess({ projectId, snapshotId, userId, cap
             where: { ...(snapshotId ? { id: snapshotId } : {}), ...(projectId ? { projectId } : {}) },
             orderBy: snapshotId ? undefined : { createdAt: 'desc' },
         });
-        if (!snapshot) throw failure('Snapshot not found', 404, 'RESOURCE_NOT_FOUND');
+        if (!snapshot) {
+            throw failure(
+                projectId ? 'Snapshot not found for this project' : 'Snapshot not found',
+                404,
+                'RESOURCE_NOT_FOUND',
+            );
+        }
         const value = { ...await resolveProjectAccess({ projectId: snapshot.projectId, userId, capability, db }), snapshot };
         if (cacheKey) {
             if (readAccessCache.size > 500) readAccessCache.clear();

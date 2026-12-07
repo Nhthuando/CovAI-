@@ -29,12 +29,15 @@ import {
   exportUnifiedDashboardReport,
 } from "../../../../services/unifiedDashboard/unifiedDashboard.export.js";
 import { activateProjectSnapshotApi } from "../../../../services/project.service.js";
+import { resolveEffectiveSnapshots } from "../../../../services/unifiedDashboard/unifiedDashboard.adapter.js";
 
 export function GlobalCommandHeader({
   vm,
   loading = false,
   fallbackProject = null,
+  fallbackProjectId = "",
   fallbackSnapshotId = "",
+  fallbackSnapshots: propFallbackSnapshots = [],
   onSelectSnapshot,
   runAllState,
   onAskAi = null,
@@ -146,18 +149,32 @@ export function GlobalCommandHeader({
     }
   };
 
-  const fallbackSnapshots = fallbackProject?.snapshots || [];
-  const fallbackSnap = fallbackSnapshots.find(
-    (s) => s.id === fallbackSnapshotId,
+  const fallbackSnapshots = resolveEffectiveSnapshots(
+    propFallbackSnapshots,
+    fallbackProject?.snapshots || [],
   );
-  const context = vm?.context || {
-    projectId: fallbackProject?.id || "",
+  const mergedSnapshots = resolveEffectiveSnapshots(
+    vm?.context?.snapshots,
+    fallbackSnapshots,
+  );
+  const activeSnapshotId = fallbackSnapshotId || vm?.context?.snapshotId || "";
+  const fallbackSnap = mergedSnapshots.find(
+    (s) => s.id === activeSnapshotId,
+  );
+  const baseContext = vm?.context || {
+    projectId: fallbackProject?.id || fallbackProjectId || "",
     projectName: fallbackProject?.name || "CovAI Platform",
-    snapshotId: fallbackSnapshotId || "",
+    snapshotId: activeSnapshotId,
     snapshotLabel: fallbackSnap?.label || "",
-    snapshots: fallbackSnapshots,
-    branch: fallbackProject?.branch || "main",
+    branch: fallbackProject?.defaultBranch || fallbackProject?.branch || "main",
     updatedAt: null,
+  };
+  const context = {
+    ...baseContext,
+    projectId: baseContext.projectId || fallbackProject?.id || fallbackProjectId || "",
+    snapshotId: activeSnapshotId,
+    snapshotLabel: baseContext.snapshotLabel || fallbackSnap?.label || "",
+    snapshots: mergedSnapshots,
   };
 
   return (

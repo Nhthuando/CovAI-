@@ -57,10 +57,8 @@ import {
   HardDriveDownload,
   Printer,
   Download,
-  SlidersHorizontal,
   Code2,
   FileCheck,
-  ShieldCheck,
   Activity,
   ExternalLink,
   Network,
@@ -91,6 +89,10 @@ import {
   getEpIdentityKey,
   getScenarioIdentityKey,
 } from "./integration/integrationCaseCoverage.js";
+import {
+  hasDetectedRunnableIntegrationTests,
+  shouldShowIntegrationRunCoverageButton,
+} from "./integration/integrationRunButton.js";
 
 import {
   API_BASE,
@@ -256,93 +258,6 @@ function useLiveJobLogs(jobId, onComplete, onError, onCanceled) {
   return { logs, logsEndRef };
 }
 
-function IntegrationCockpitSkeleton() {
-  return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--color-bg)] font-sans select-none overflow-hidden animate-in fade-in duration-150">
-      {/* Top Header Skeleton */}
-      <header className="shrink-0 bg-[var(--color-surface)] border-b border-[var(--color-border)] px-5 py-2.5">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-5 w-48 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-4 w-16 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-4 w-20 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="h-7 w-28 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-7 w-32 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-7 w-24 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-          </div>
-        </div>
-      </header>
-
-      {/* KPI Cards Skeleton */}
-      <div className="px-5 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/25">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="p-2.5 rounded-[var(--radius-sm)] bg-[var(--color-surface)] border border-[var(--color-border)] shadow-2xs space-y-2"
-            >
-              <div className="h-2.5 w-20 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-              <div className="flex items-baseline justify-between">
-                <div className="h-5 w-16 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-                <div className="h-4 w-14 rounded-full bg-[var(--color-surface-secondary)] animate-pulse" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Tabs Skeleton */}
-      <div className="px-5 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
-        <div className="inline-flex items-center gap-1 p-0.5 rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] border border-[var(--color-border)]">
-          {[24, 28, 22, 32, 26].map((w, i) => (
-            <div
-              key={i}
-              className="h-6 rounded-[var(--radius-sm)] bg-[var(--color-surface)]/80 animate-pulse"
-              style={{ width: `${w * 4}px` }}
-            />
-          ))}
-        </div>
-      </div>
-
-      {/* Content Skeleton: Table Rows */}
-      <div className="flex-1 overflow-hidden p-5 space-y-3">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div className="h-8 w-64 rounded bg-[var(--color-surface)] border border-[var(--color-border)] animate-pulse" />
-          <div className="flex items-center gap-2">
-            <div className="h-7 w-24 rounded bg-[var(--color-surface)] border border-[var(--color-border)] animate-pulse" />
-            <div className="h-7 w-20 rounded bg-[var(--color-surface)] border border-[var(--color-border)] animate-pulse" />
-          </div>
-        </div>
-
-        <div className="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs overflow-hidden divide-y divide-[var(--color-border)]">
-          <div className="p-3 bg-[var(--color-surface-secondary)]/40 flex items-center justify-between">
-            <div className="h-3.5 w-32 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-            <div className="h-3.5 w-24 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-          </div>
-          {[1, 2, 3, 4, 5, 6].map((row) => (
-            <div
-              key={row}
-              className="p-3 flex items-center justify-between gap-4"
-            >
-              <div className="flex items-center gap-3">
-                <div className="h-4 w-12 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-                <div className="h-4 w-48 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="h-5 w-20 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-                <div className="h-6 w-6 rounded bg-[var(--color-surface-secondary)] animate-pulse" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function IntegrationWorkspace({
   onChatContextChange,
   projectId,
@@ -377,13 +292,6 @@ export default function IntegrationWorkspace({
     ),
   );
   const [error, setError] = useState("");
-
-  // Smart Coverage & 100% API Test Suite Setup Modal State
-  const [setupModalOpen, setSetupModalOpen] = useState(false);
-  const [setupFramework, setSetupFramework] = useState("SUPERTEST");
-  const [setupAutoRun, setSetupAutoRun] = useState(true);
-  const [isRunningSetupFlow, setIsRunningSetupFlow] = useState(false);
-  const autoRunAfterGenerateRef = useRef(false);
 
   // Active Jobs State
   const [activeJobId, setActiveJobId] = useState(null);
@@ -621,7 +529,6 @@ export default function IntegrationWorkspace({
         if (detectionRes.status === "fulfilled") {
           const det = detectionRes.value.data || detectionRes.value;
           setDetectionInfo(det);
-          setSetupFramework("SUPERTEST");
         }
 
         if (reportRes.status === "fulfilled" && reportRes.value?.data) {
@@ -723,6 +630,19 @@ export default function IntegrationWorkspace({
     load();
   }, [load]);
 
+  // API discovery is queued automatically after ingest. Keep the workspace
+  // synchronized while that background job is pending, but stop polling as
+  // soon as the endpoint inventory is available.
+  useEffect(() => {
+    if (!snapshotId || hasScannedRef.current) return undefined;
+    const timer = window.setInterval(() => {
+      if (!activeJobIdRef.current && !hasScannedRef.current) {
+        void load({ scan: false });
+      }
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [snapshotId, load, hasScanned]);
+
   // Sync upwards context
   useEffect(() => {
     if (onContextChange && snapshotId && projectId) {
@@ -788,9 +708,7 @@ export default function IntegrationWorkspace({
         showToast({
           type: "success",
           title: "100% API Test Suite Generated",
-          message: autoRunAfterGenerateRef.current
-            ? "Test scenarios ready. Starting coverage execution automatically..."
-            : "New test scenarios generated and ready in Endpoints Matrix.",
+          message: "New test scenarios generated and ready in Endpoints Matrix.",
         });
       } else if (completedType === "ANALYZE") {
         setIsScanningEndpoints(false);
@@ -807,37 +725,12 @@ export default function IntegrationWorkspace({
         err,
       );
     } finally {
-      const shouldAutoRun =
-        completedType === "GENERATE" && autoRunAfterGenerateRef.current;
-      autoRunAfterGenerateRef.current = false;
-      setTimeout(async () => {
+      setTimeout(() => {
         setActiveJobId(null);
         setActiveJobType(null);
         setActiveJobStatus("SUCCESS");
         setIsCancelling(false);
         setPendingAction(null);
-        if (shouldAutoRun && snapshotId) {
-          try {
-            const response = await runCoverageByType(snapshotId, "integration");
-            const nextJobId =
-              response?.data?.job?.id ||
-              response?.data?.jobId ||
-              response?.jobId;
-            if (nextJobId) {
-              setActiveJobId(nextJobId);
-              setActiveJobType("EXECUTE");
-              setActiveJobStatus("RUNNING");
-            }
-          } catch (runErr) {
-            console.error(
-              "[IntegrationWorkspace] Auto-run after generation failed:",
-              runErr,
-            );
-            setError(
-              runErr.message || "Failed to auto-run coverage after generation.",
-            );
-          }
-        }
       }, 450);
     }
   }, [load, snapshotId, activeJobType, showToast]);
@@ -1114,8 +1007,8 @@ export default function IntegrationWorkspace({
     }
   }, [snapshotId, workspace?.endpoints]);
 
-  // Run All Approved Tests (or Open Smart Setup Modal if missing tests/dependencies)
-  const handleRunApprovedTests = async (forceDirectRun = false) => {
+  // Run All Approved Tests
+  const handleRunApprovedTests = async () => {
     if (!projectAccess.can("tests.run")) return;
     if (!snapshotId || pendingAction) return;
     if (
@@ -1150,23 +1043,6 @@ export default function IntegrationWorkspace({
         (r) => `${t.id}::${r.scenarioId || r.testName}`,
       );
     });
-    const epScenarioCount = (workspace?.endpoints || []).reduce(
-      (sum, ep) => sum + ((ep.scenarios || []).length || 0),
-      0,
-    );
-    const hasProjectTests =
-      (detectionInfo?.testFiles || []).length > 0 ||
-      (detectionInfo?.supertestFiles || []).length > 0 ||
-      epScenarioCount > 0;
-    const hasAnyRunnableTests = allScenarioIds.length > 0 || hasProjectTests;
-
-    // Only open Smart Setup & 100% API Suite Modal when zero tests exist anywhere in the project;
-    // when existing or approved tests already exist, Run Coverage always executes them directly.
-    if (!forceDirectRun && !hasAnyRunnableTests) {
-      setSetupAutoRun(true);
-      setSetupModalOpen(true);
-      return;
-    }
 
     setPendingAction("RUN");
     try {
@@ -1189,77 +1065,6 @@ export default function IntegrationWorkspace({
     } catch (err) {
       setError(err.message || "Failed to start integration test run.");
     } finally {
-      setPendingAction(null);
-    }
-  };
-
-  // Execute Smart Setup Flow: Install missing libraries (if needed) + Generate 100% API Suite + Auto-Run Coverage
-  const handleConfirmSetupAndRun = async ({
-    generateSuite = true,
-    autoRun = true,
-  } = {}) => {
-    if (!snapshotId || isRunningSetupFlow) return;
-    setIsRunningSetupFlow(true);
-    setError("");
-    setCancellationNotice("");
-    try {
-      // Step 1: Ensure endpoints are scanned first if not yet scanned
-      if (!hasScanned && (workspace?.endpoints || []).length === 0) {
-        await handleScanEndpoints();
-      }
-
-      // Step 2: Install missing test libraries if needed
-      if (
-        detectionInfo?.needsDependencyInstall &&
-        projectAccess.can("integrations.write")
-      ) {
-        setIsInstallingDeps(true);
-        try {
-          await installIntegrationDependencies(snapshotId);
-        } finally {
-          setIsInstallingDeps(false);
-        }
-      }
-
-      setSetupModalOpen(false);
-
-      // Step 3: Either generate 100% API test suite (with optional auto-run) or run existing tests directly
-      if (generateSuite) {
-        autoRunAfterGenerateRef.current = Boolean(autoRun);
-        setPendingAction("GENERATE");
-        const res = await generateIntegrationTests(snapshotId, {
-          framework: "SUPERTEST",
-          force: true,
-        });
-        const jId =
-          res?.data?.job?.id ||
-          res?.data?.jobId ||
-          res?.data?.job?.jobId ||
-          res?.jobId;
-        if (jId) {
-          setActiveJobId(jId);
-          setActiveJobType("GENERATE");
-          setActiveJobStatus("RUNNING");
-          showToast({
-            type: "info",
-            title: "Generating 100% API Test Suite",
-            message:
-              "Synthesizing Supertest + Jest scenarios for all discovered endpoints...",
-          });
-        } else {
-          await load({ scan: true });
-          if (autoRun) {
-            await handleRunApprovedTests(true);
-          }
-        }
-      } else {
-        await handleRunApprovedTests(true);
-      }
-    } catch (err) {
-      autoRunAfterGenerateRef.current = false;
-      setError(err.message || "Failed to complete integration test setup.");
-    } finally {
-      setIsRunningSetupFlow(false);
       setPendingAction(null);
     }
   };
@@ -2600,11 +2405,6 @@ export default function IntegrationWorkspace({
     (file) => file.line > 0,
   ).length;
 
-  // Loading State with Authentic Skeleton
-  if (loading && !workspace) {
-    return <IntegrationCockpitSkeleton />;
-  }
-
   // Empty Snapshot State
   if (!snapshotId && !workspace) {
     return (
@@ -2630,6 +2430,12 @@ export default function IntegrationWorkspace({
     workspace?.qualityClassification?.testScriptErrors || 0,
     suiteLoadErrors.length,
   );
+
+  const hasDetectedTests = hasDetectedRunnableIntegrationTests(detectionInfo);
+  const showRunCoverageButton = shouldShowIntegrationRunCoverageButton({
+    hasScanned,
+    detectionInfo,
+  });
 
   const WORKSPACE_TABS = [
     {
@@ -2676,73 +2482,57 @@ export default function IntegrationWorkspace({
             </h1>
           </div>
 
-          {/* Right: Header Utilities (Initial Scan, Framework Setup, History) */}
+          {/* Right: Header Utilities (Initial Scan, Run Coverage, History) */}
           <div className="flex items-center gap-2 flex-wrap">
-            {!hasScanned ? (
+            <button
+              type="button"
+              onClick={() => load({ scan: false })}
+              disabled={refreshing || isJobActive}
+              className={TEST_UI.btnSecondary}
+              title="Refresh the current API discovery and coverage data"
+            >
+              <RefreshCw size={12} className={refreshing ? "animate-spin" : ""} />
+              <span>Refresh</span>
+            </button>
+
+            {!hasScanned && (
+              <span
+                data-guide="int-scan-primary"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-sky-500/20 bg-sky-500/10 text-xs font-medium text-sky-400"
+                title="API discovery runs automatically in the background after project import"
+              >
+                <Loader2 size={12} className="animate-spin" />
+                <span>Discovering API routes...</span>
+              </span>
+            )}
+
+            {showRunCoverageButton && (
               <button
                 type="button"
-                data-guide="int-scan-primary"
-                onClick={handleScanEndpoints}
-                disabled={isScanningEndpoints || isJobActive}
+                data-guide="int-run"
+                onClick={() => handleRunApprovedTests()}
+                disabled={
+                  !projectAccess.can("tests.run") ||
+                  isJobActive ||
+                  pendingAction === "RUN"
+                }
                 className={TEST_UI.btnPrimary}
-                title="Scan Express/Node AST to discover API routes and controllers"
+                title="Select all API endpoints and run integration test coverage"
               >
-                <RefreshCw
-                  size={12}
-                  className={isScanningEndpoints ? "animate-spin" : ""}
-                />
+                {pendingAction === "RUN" ||
+                (isJobActive && activeJobType === "EXECUTE") ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Play size={12} fill="currentColor" />
+                )}
                 <span>
-                  {isScanningEndpoints ? "Scanning APIs..." : "Scan APIs"}
+                  {pendingAction === "RUN"
+                    ? "Starting..."
+                    : isJobActive && activeJobType === "EXECUTE"
+                      ? "Running Coverage..."
+                      : "Run Coverage"}
                 </span>
               </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  data-guide="int-setup"
-                  onClick={() => {
-                    setCancellationNotice("");
-                    setSetupAutoRun(false);
-                    setSetupModalOpen(true);
-                  }}
-                  disabled={!projectAccess.can("ai.use") || isJobActive}
-                  className={TEST_UI.btnSecondary}
-                  title="Configure Supertest + Jest runner and dependencies"
-                >
-                  <SlidersHorizontal
-                    size={13}
-                    className="text-[var(--color-text-muted)]"
-                  />
-                  <span>Test Setup</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-guide="int-run"
-                  onClick={() => handleRunApprovedTests(false)}
-                  disabled={
-                    !projectAccess.can("tests.run") ||
-                    isJobActive ||
-                    pendingAction === "RUN"
-                  }
-                  className={TEST_UI.btnPrimary}
-                  title="Select all API endpoints and run integration test coverage"
-                >
-                  {pendingAction === "RUN" ||
-                  (isJobActive && activeJobType === "EXECUTE") ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : (
-                    <Play size={12} fill="currentColor" />
-                  )}
-                  <span>
-                    {pendingAction === "RUN"
-                      ? "Starting..."
-                      : isJobActive && activeJobType === "EXECUTE"
-                        ? "Running Coverage..."
-                        : "Run Coverage"}
-                  </span>
-                </button>
-              </>
             )}
 
             {/* Version History & Diff Drawer Button */}
@@ -3168,11 +2958,7 @@ export default function IntegrationWorkspace({
                   (workspace?.execution?.totalTests || 0) > 0,
                 )}
                 isScanning={isScanningEndpoints}
-                onScanEndpoints={handleScanEndpoints}
-                onOpenSetupModal={() => {
-                  setSetupAutoRun(true);
-                  setSetupModalOpen(true);
-                }}
+                onScanEndpoints={null}
                 onGenerateTest={(ep) =>
                   handleGenerateClick([
                     `${(ep.method || "GET").toUpperCase()} ${ep.fullPath || ep.path || ep.route || "/"}`,
@@ -3311,11 +3097,8 @@ export default function IntegrationWorkspace({
                   overallStats.failedScenariosCount >
                   0
               }
-              onScanApis={() => {
-                setActiveTab("routes");
-                handleScanEndpoints();
-              }}
-              onRunCoverage={() => handleRunApprovedTests(false)}
+              onScanApis={null}
+              onRunCoverage={() => handleRunApprovedTests()}
               onNavigateTab={setActiveTab}
               onGenerateEndpoint={(key) => handleGenerateClick([key])}
               loading={loading}
@@ -3396,255 +3179,7 @@ export default function IntegrationWorkspace({
         </div>
       )}
 
-      {/* 4. SMART COVERAGE & 100% API TEST SUITE SETUP MODAL */}
-      {setupModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 no-print"
-          onClick={() => !isRunningSetupFlow && setSetupModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-xl bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg overflow-hidden shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div className="px-5 py-4 bg-[var(--color-surface-secondary)] border-b border-[var(--color-border)] flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] flex items-center justify-center text-[var(--color-text-secondary)]">
-                  <ShieldCheck size={16} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-[var(--color-text)] m-0">
-                    100% API Integration Test & Coverage Setup
-                  </h3>
-                  <p className="text-[11px] text-[var(--color-text-muted)] m-0 mt-0.5">
-                    Select testing library, auto-install missing packages, and
-                    synthesize standard 5-layer API tests
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSetupModalOpen(false)}
-                disabled={isRunningSetupFlow}
-                className="p-1 rounded text-[var(--color-text-secondary)] hover:text-[var(--color-text)] cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-5 space-y-4 text-xs">
-              {/* 1. Dependency / Environment Status */}
-              <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="font-semibold text-[var(--color-text)] flex items-center gap-2">
-                    <span>Project Environment Status</span>
-                    {detectionInfo?.needsDependencyInstall ? (
-                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
-                        Missing Test Libraries
-                      </span>
-                    ) : (
-                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
-                        Dependencies Ready
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-[var(--color-text-secondary)]">
-                    {detectionInfo?.needsDependencyInstall ? (
-                      <>
-                        Missing packages:{" "}
-                        <code className="font-mono text-amber-400">
-                          {(
-                            detectionInfo?.missingPackages || [
-                              "jest",
-                              "supertest",
-                            ]
-                          ).join(", ")}
-                        </code>
-                        . CovAI will install them automatically before running.
-                      </>
-                    ) : (
-                      <>
-                        Discovered{" "}
-                        <strong className="font-mono text-[var(--color-text)]">
-                          {endpoints.length}
-                        </strong>{" "}
-                        API endpoints and{" "}
-                        <strong className="font-mono text-[var(--color-text)]">
-                          {overallStats.totalScenariosCount}
-                        </strong>{" "}
-                        existing test scenarios.
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* 2. Integration Test Runner */}
-              <div className="space-y-2">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  Integration Test Runner
-                </label>
-                <div className="grid grid-cols-1 gap-2.5">
-                  {[
-                    {
-                      id: "SUPERTEST",
-                      title: "Supertest + Jest",
-                      badge: "Active Runner",
-                      desc: "In-memory Express app testing with fast HTTP status/body assertions and V8/Istanbul line coverage.",
-                    },
-                  ].map((fw) => {
-                    const selected = setupFramework === fw.id;
-                    return (
-                      <button
-                        key={fw.id}
-                        type="button"
-                        onClick={() => setSetupFramework(fw.id)}
-                        className={`p-3 rounded-md border text-left transition-colors cursor-pointer ${
-                          selected
-                            ? "bg-[var(--color-surface-secondary)] border-[var(--color-border-strong)] text-[var(--color-text)]"
-                            : "bg-[var(--color-bg)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)]"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-mono font-bold text-xs text-[var(--color-text)]">
-                            {fw.title}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.2 rounded text-[9px] font-mono ${
-                              selected
-                                ? "bg-[var(--color-text)] text-[var(--color-bg)]"
-                                : "bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)]"
-                            }`}
-                          >
-                            {fw.badge}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
-                          {fw.desc}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 3. Standard 100% API Coverage Matrix Blueprint */}
-              <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text)]">
-                    Standard 5-Layer API Test Blueprint (100% Route Coverage)
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--color-text-secondary)] font-medium">
-                    {endpoints.length > 0
-                      ? `${endpoints.length} APIs Targeted`
-                      : "Auto-Scan Included"}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[10px] font-mono">
-                  <span className="px-2 py-1 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] text-center">
-                    2xx Happy Path
-                  </span>
-                  <span className="px-2 py-1 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] text-center">
-                    400 Validation
-                  </span>
-                  <span className="px-2 py-1 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] text-center">
-                    401/403 Auth
-                  </span>
-                  <span className="px-2 py-1 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] text-center">
-                    404 Not Found
-                  </span>
-                  <span className="px-2 py-1 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] text-center">
-                    500 Resiliency
-                  </span>
-                </div>
-              </div>
-
-              {/* 4. Auto-Run Coverage Checkbox */}
-              <label className="flex items-center gap-2.5 p-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={setupAutoRun}
-                  onChange={(e) => setSetupAutoRun(e.target.checked)}
-                  className="rounded border-[var(--color-border)] accent-[var(--color-text)] focus:ring-0"
-                />
-                <span className="text-xs text-[var(--color-text)] font-medium">
-                  Automatically execute coverage runner immediately after
-                  generating 100% API test suite
-                </span>
-              </label>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-5 py-3 bg-[var(--color-surface-secondary)] border-t border-[var(--color-border)] flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setSetupModalOpen(false)}
-                disabled={isRunningSetupFlow}
-                className="px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text-secondary)] border border-[var(--color-border)] cursor-pointer"
-              >
-                Cancel
-              </button>
-
-              <div className="flex items-center gap-2">
-                {(overallStats.totalScenariosCount > 0 ||
-                  (detectionInfo?.testFiles || []).length > 0 ||
-                  (detectionInfo?.supertestFiles || []).length > 0) && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleConfirmSetupAndRun({
-                        generateSuite: false,
-                        autoRun: true,
-                      })
-                    }
-                    disabled={isRunningSetupFlow}
-                    className="px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] border border-[var(--color-border)] cursor-pointer"
-                  >
-                    Run Existing Tests Only (
-                    {overallStats.totalScenariosCount ||
-                      (detectionInfo?.supertestFiles || []).length ||
-                      (detectionInfo?.testFiles || []).length}
-                    )
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleConfirmSetupAndRun({
-                      generateSuite: true,
-                      autoRun: setupAutoRun,
-                    })
-                  }
-                  disabled={isRunningSetupFlow}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md text-xs font-semibold bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-50"
-                >
-                  {isRunningSetupFlow ? (
-                    <>
-                      <Loader2 size={13} className="animate-spin" />
-                      <span>Configuring & Starting...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play size={12} fill="currentColor" />
-                      <span>
-                        {detectionInfo?.needsDependencyInstall
-                          ? "Install & Generate 100% API Tests"
-                          : setupAutoRun
-                            ? "Generate 100% API Suite & Run Coverage"
-                            : "Generate 100% API Suite"}
-                      </span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 5. OTHER MODALS */}
+      {/* 4. OTHER MODALS */}
       <SourceCodeViewerModal
         isOpen={sourceViewerOpen}
         onClose={() => setSourceViewerOpen(false)}
@@ -3665,7 +3200,7 @@ export default function IntegrationWorkspace({
         onAppliedSuccess={() => load({ scan: false })}
         onTriggerRerun={() => {
           setApplyModalOpen(false);
-          handleRunApprovedTests(true);
+          handleRunApprovedTests();
         }}
       />
 

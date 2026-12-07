@@ -11,6 +11,9 @@ import {
   markJobFailed,
   getJobById,
   createAnalysisJob,
+  createUnitScanJob,
+  createIntegrationScanJob,
+  createSystemDiscoveryJob,
 } from "./job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
@@ -27,14 +30,46 @@ const assertStringField = (value, fieldName) => {
 
 const enqueuePostIngestJobs = async ({ projectId, snapshotId, userId }) => {
   const { addJobToQueue } = await import("./queue.service.js");
-  // Only analyze repository structure after upload; CFG & test suites are triggered on demand by their own actions.
-  try {
-    const analysisJob = await createAnalysisJob({ projectId, snapshotId, userId });
-    if (!analysisJob?.reused) {
-      await addJobToQueue("ANALYSIS", analysisJob.id);
+  // Keep ingest responsive: all static discovery runs after the snapshot is ready
+  // and is independently retryable through the existing Job Queue.
+  const postIngestJobs = [
+    {
+      label: "project structure analysis",
+      type: "ANALYSIS",
+      create: () => createAnalysisJob({ projectId, snapshotId, userId }),
+      queuePayload: undefined,
+    },
+    {
+      label: "unit function discovery",
+      type: "PARSE_COVERAGE",
+      create: () => createUnitScanJob({ projectId, snapshotId, userId }),
+      queuePayload: { projectId, snapshotId },
+    },
+    {
+      label: "API endpoint discovery",
+      type: "PARSE_COVERAGE",
+      create: () => createIntegrationScanJob({ projectId, snapshotId, userId }),
+      queuePayload: { projectId, snapshotId },
+    },
+    {
+      label: "System screen discovery",
+      type: "PARSE_COVERAGE",
+      create: () => createSystemDiscoveryJob({ projectId, snapshotId, userId }),
+      queuePayload: { projectId, snapshotId },
+    },
+  ];
+
+  for (const task of postIngestJobs) {
+    try {
+      const job = await task.create();
+      if (!job?.reused) {
+        await addJobToQueue(task.type, job.id, task.queuePayload);
+      }
+    } catch (error) {
+      // Discovery is best-effort and must not turn a successful ingest into a
+      // failed ingest. The dashboard can surface the failed job and retry it.
+      console.error(`[Ingest] Could not enqueue automatic ${task.label}:`, error);
     }
-  } catch (error) {
-    console.error("[Ingest] Could not enqueue automatic project analysis:", error);
   }
 };
 

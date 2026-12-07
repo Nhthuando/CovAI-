@@ -24,7 +24,7 @@ import { withGeminiChannel } from './geminiTokenTracker.service.js';
 import { ensureFullSystemSetup } from './fullSystemSetup.service.js';
 import { startFullSystem } from './fullSystemLifecycle.service.js';
 import { captureLivePageSnapshots } from './livePageSnapshot.service.js';
-import { clearAppliedSystemGenerationTask, startSystemGenerationTask } from './systemGenerationTask.service.js';
+import { clearAppliedSystemGenerationTask, enqueueSystemGenerationTask, startSystemGenerationTask } from './systemGenerationTask.service.js';
 
 export const systemDraftModuleExtension = code => {
     const source = String(code || '');
@@ -57,7 +57,8 @@ export const saveSystemGenerationDraft = async (tx, data) => {
 
 export const createSystemGenerationDraft = async ({signal=AbortSignal.timeout(20*60*1000),onProgress=()=>{},...options}) => {
     const deadlineAt = Date.now() + 15*60*1000;
-    const createDraft = () => prepareSystemGenerationDraft({...options,signal,deadlineAt,onProgress});
+    const fastGeneration = options.fastGeneration ?? String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? 'true').toLowerCase() !== 'false';
+    const createDraft = () => prepareSystemGenerationDraft({...options,fastGeneration,signal,deadlineAt,onProgress});
     return currentAiJobBudget() ? createDraft() : withAiJobBudget(createAiJobBudget({maxRequests:30,signal}),createDraft);
 };
 
@@ -89,17 +90,29 @@ export const startFillMissingSystemDraft = async ({snapshotId,draftId,userId,db=
     const baseline = await captureSystemSuiteManifest({rootDir:projectEditableWorkspaceRoot(snapshot)});
     const revision = await db.systemRequirementRevision.findFirst({where:{snapshotId,status:'CONFIRMED'},orderBy:{revisionNumber:'desc'}});
     assertCurrentSystemDraft(meta,project,baseline,revision);
-    return startSystemGenerationTask({
+    if (dependencies.generate || dependencies.setup || dependencies.verify) {
+        return startSystemGenerationTask({
+            snapshotId,
+            framework: meta.framework,
+            run: ({ signal, onProgress }) => createSystemGenerationDraft({
+                snapshotId, draftId, userId, db, dependencies, signal, onProgress,
+                framework: meta.framework, executionMode: meta.executionMode, model: meta.model, targetRoutes: meta.targetRoutes,
+            }),
+        });
+    }
+    return enqueueSystemGenerationTask({
         snapshotId,
+        projectId: snapshot.projectId,
+        userId,
         framework:meta.framework,
-        run:({signal,onProgress}) => createSystemGenerationDraft({
-            snapshotId,draftId,userId,db,dependencies,signal,onProgress,
-            framework:meta.framework,executionMode:meta.executionMode,model:meta.model,targetRoutes:meta.targetRoutes,
-        }),
+        draftId,
+        executionMode:meta.executionMode,
+        model:meta.model,
+        targetRoutes:meta.targetRoutes,
     });
 };
 
-const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework,targetRoutes,executionMode,model,signal,deadlineAt,onProgress=()=>{},db=prisma,dependencies={}}) => {
+const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework,targetRoutes,executionMode,model,fastGeneration=false,signal,deadlineAt,onProgress=()=>{},db=prisma,dependencies={}}) => {
     executionMode=requireFullStackMode(executionMode);
     if(signal?.aborted)throw new ServiceError('Generation canceled',409);
     const {snapshot,project} = await resolveSnapshotAccess({snapshotId,userId,capability:'ai.use',db});
@@ -129,14 +142,14 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
             : (model ? (prompt, instruction, config) => withGeminiChannel("E2E_TEST", () => generateText(prompt, model, instruction, config)) : ((...args) => withGeminiChannel("E2E_TEST", () => generateText(...args))));
         signal?.throwIfAborted();
         onProgress({stage:'PREPARING',message:'Preparing your project',percent:5});
-        const setup = executionMode === 'full' ? await (dependencies.setup || ensureFullSystemSetup)({ rootDir, model, dependencies: { generate: aiGenerate } }) : null;
+        const setup = executionMode === 'full' && !fastGeneration ? await (dependencies.setup || ensureFullSystemSetup)({ rootDir, model, dependencies: { generate: aiGenerate } }) : null;
         signal?.throwIfAborted();
         let stack;
         let stackError;
         let generated;
         let verification;
         try {
-            if(executionMode==='full' && framework!=='cypress' && !dependencies.run){
+            if(!fastGeneration && executionMode==='full' && framework!=='cypress' && !dependencies.run){
                 onProgress({stage:'PREPARING',message:'Starting your app',percent:8});
                 try {
                     stack = await startFullSystem({
@@ -152,6 +165,7 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
             if(!stack) reportDrafting();
             generated = await (dependencies.generate || generateColdStartSystemTests)({
                 rootDir,framework,targetRoutes,executionMode,model,signal,deadlineAt,requirements:revision?.contentJson||null,
+                fastGeneration,
                 dependencies:{generate:dependencies.generateText,collect:dependencies.collect},
                 ...(fill && {
                     missingPlan:fill.missingPlan,
@@ -167,7 +181,7 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
                     return snapshots;
                 } : undefined,
             });
-            verification = executionMode==='full' && framework!=='cypress'
+            verification = !fastGeneration && executionMode==='full' && framework!=='cypress'
                 ? await (dependencies.verify || verifyAndRepairSystemDraft)({
                     rootDir,code:generated.code,generate:aiGenerate,signal,deadlineAt,stack,stackError,dependencies:{run:dependencies.run},
                     ...(fill && {preserveTitles:new Set(extractSystemTestBlocks(fill.draft.content).map(({title})=>title))}),
@@ -231,7 +245,7 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
         } : item);
     }
     const allExternalRequirements = [...requirementsById.values()];
-    const meta = {kind:'SYSTEM_GENERATION_DRAFT',framework,executionMode,promptVersion:SYSTEM_PROMPT_VERSION,model:model||null,targetRoutes,contextHash:generated.contextHash||null,attempts:generated.generationAttempts||null,testDesign:generated.testDesign||null,testPlan,liveSnapshotCount:generated.liveSnapshotCount||0,aiUsage:currentAiJobBudget()?.snapshot()||null,sourceHash:baseline.sourceHash,suiteHash:baseline.suiteHash,workspaceRevision:project.workspaceRevision,setupChanges,scenarioCount,scenarios,metadataStatus:generated.generationMetadata?.metadataStatus||'CODE_ONLY',requirementRevisionId:revision?.id||null,applied:false,verificationStatus:allExternalRequirements.length ? 'NEEDS_EXTERNAL_CONFIG' : verificationStatus === 'VERIFIED' && retainedFailures.length ? 'PARTIAL' : verificationStatus,droppedScenarios:[...retainedFailures,...droppedScenarios],verificationError,externalRequirements:allExternalRequirements};
+    const meta = {kind:'SYSTEM_GENERATION_DRAFT',framework,executionMode,generationMode:fastGeneration ? 'FAST_DRAFT' : 'VERIFIED',promptVersion:SYSTEM_PROMPT_VERSION,model:model||null,targetRoutes,contextHash:generated.contextHash||null,attempts:generated.generationAttempts||null,testDesign:generated.testDesign||null,testPlan,liveSnapshotCount:generated.liveSnapshotCount||0,aiUsage:currentAiJobBudget()?.snapshot()||null,sourceHash:baseline.sourceHash,suiteHash:baseline.suiteHash,workspaceRevision:project.workspaceRevision,setupChanges,scenarioCount,scenarios,metadataStatus:generated.generationMetadata?.metadataStatus||'CODE_ONLY',requirementRevisionId:revision?.id||null,applied:false,verificationStatus:allExternalRequirements.length ? 'NEEDS_EXTERNAL_CONFIG' : verificationStatus === 'VERIFIED' && retainedFailures.length ? 'PARTIAL' : verificationStatus,droppedScenarios:[...retainedFailures,...droppedScenarios],verificationError,externalRequirements:allExternalRequirements};
         onProgress({stage:'SAVING',message:'Saving the draft',percent:92});
         await stagePreparedPublication(async tx=>{
             signal?.throwIfAborted();
@@ -296,19 +310,27 @@ export const applySystemGenerationDraft = async ({snapshotId,draftId,userId,inpu
     if(input.expectedCandidateHash!==suiteDigest(draft.content)||!input.reviewed)throw new ServiceError('Review the exact generated tests before applying',409);
     if(meta.applied)return {aiTestId:draft.id,versionId:meta.versionId,reused:true};
     if(draft.status!=='DRAFT')throw new ServiceError('This proposal is no longer a generation draft',409);
-    if(project.workspaceRevision!==meta.workspaceRevision)throw new ServiceError('Workspace changed after generation. Generate a new draft.',409);
+    const runtimeVerification = meta.runtimeVerification || null;
+    if(meta.generationMode === 'FAST_DRAFT' && runtimeVerification?.status !== 'PASSED') {
+        throw new ServiceError('Run the generated System Test draft successfully before applying it.',409);
+    }
+    const verifiedWorkspaceRevision = runtimeVerification?.workspaceRevision ?? meta.workspaceRevision;
+    if(project.workspaceRevision!==verifiedWorkspaceRevision)throw new ServiceError('Workspace changed after the last successful draft run. Run the draft again.',409);
     if(meta.setupChanges.length && !input.approveSharedSetup)throw new ServiceError('Review and approve shared test configuration separately',409);
     const latestRevision=await db.systemRequirementRevision.findFirst({where:{snapshotId,status:'CONFIRMED'},orderBy:{revisionNumber:'desc'}});
-    if((latestRevision?.id||null)!==meta.requirementRevisionId)throw new ServiceError('Confirmed requirements changed after generation. Generate a new draft.',409);
+    const verifiedRequirementRevisionId = runtimeVerification?.requirementRevisionId ?? meta.requirementRevisionId;
+    if((latestRevision?.id||null)!==verifiedRequirementRevisionId)throw new ServiceError('Confirmed requirements changed after the last successful draft run. Run the draft again.',409);
     validateGeneratedTestCode(draft.content);
     if(meta.executionMode==='full')validateFullSystemTest(draft.content);
     const baseline = await captureSystemSuiteManifest({rootDir:projectEditableWorkspaceRoot(snapshot)});
     const state=await db.systemSuiteState.findUnique({where:{snapshotId}});
     const head=state?.headVersionId?await db.systemSuiteVersion.findUnique({where:{id:state.headVersionId}}):null;
     if(head && head.suiteHash!==baseline.suiteHash)throw new ServiceError('Record your current test changes before applying another draft.',409);
-    if(baseline.sourceHash!==meta.sourceHash||baseline.suiteHash!==meta.suiteHash)throw new ServiceError('Source or tests changed after generation',409);
+    const verifiedSourceHash = runtimeVerification?.sourceHash ?? meta.sourceHash;
+    const verifiedSuiteHash = runtimeVerification?.suiteHash ?? meta.suiteHash;
+    if(baseline.sourceHash!==verifiedSourceHash||baseline.suiteHash!==verifiedSuiteHash)throw new ServiceError('Source or tests changed after the last successful draft run. Run the draft again.',409);
     let version;
-    const result = await withPreparedProjectWorkspace({projectId:snapshot.projectId,snapshotId,userId,capability:'evidence.approve',expectedWorkspaceRevision:meta.workspaceRevision,type:'SYSTEM_TEST_GENERATION_APPLY',input:{draftId,expectedCandidateHash:input.expectedCandidateHash}},async context=>{
+    const result = await withPreparedProjectWorkspace({projectId:snapshot.projectId,snapshotId,userId,capability:'evidence.approve',expectedWorkspaceRevision:verifiedWorkspaceRevision,type:'SYSTEM_TEST_GENERATION_APPLY',input:{draftId,expectedCandidateHash:input.expectedCandidateHash}},async context=>{
         const target = containedPath(context.rootDir,draft.filePath);
         await fs.mkdir(path.dirname(target),{recursive:true});
         try{await fs.writeFile(target,draft.content,{flag:'wx'});}catch(error){if(error.code==='EEXIST')throw new ServiceError('Generated test path already exists. Generate a new draft.',409);throw error;}

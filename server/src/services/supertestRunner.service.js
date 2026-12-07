@@ -274,11 +274,17 @@ export const runSupertest = async (
   const tempEsmPkgMarkers = [];
   try {
     if (!options?.databaseUrl && options?.useLiveDatabase !== false) {
+      const databaseStageStartedAt = Date.now();
       dbSession = await prepareIntegrationDatabase({
         jobId,
         rootDir: resolvedRoot,
         signal: abortSignal,
       });
+      await addJobLog(
+        jobId,
+        "INFO",
+        `[SUPERTEST] Integration database preparation completed in ${Date.now() - databaseStageStartedAt}ms (${dbSession?.mode || "none"}).`,
+      ).catch(() => {});
       if (dbSession?.active && dbSession.environment) {
         Object.assign(env, dbSession.environment);
       }
@@ -425,8 +431,10 @@ export const runSupertest = async (
       "[SUPERTEST] Starting isolated integration tests.",
     ).catch(() => {});
 
-    // Automatically generate Prisma Client if project uses Prisma and schema sync didn't already run it
-    if (!dbSession?.prismaSynced) {
+    // Dependency preparation already runs Prisma generate for this pipeline.
+    // Keep this fallback for direct callers, but do not generate a second time
+    // during the normal coverage job.
+    if (!options?.skipPrismaGenerate && !dbSession?.prismaSynced) {
       try {
         const { detectAndRunPrismaGenerate } =
           await import("./runTestsJob.service.js");
@@ -440,7 +448,9 @@ export const runSupertest = async (
       result = await dockerRunner.run({
         snapshotPath: resolvedRoot,
         command: jestCmd,
-        timeoutMs: SUPERTEST_TIMEOUT_MS,
+        timeoutMs: Number.isFinite(options?.timeoutMs)
+          ? Math.max(30_000, Math.min(SUPERTEST_TIMEOUT_MS, options.timeoutMs))
+          : SUPERTEST_TIMEOUT_MS,
         jobId,
         env,
         signal: abortSignal,

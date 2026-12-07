@@ -152,7 +152,7 @@ function BrowserViewer({ canvasRef, checkpoint, live, ended }) {
   );
 }
 
-function RunScenarios({ scenarios, events, preparationLogs, finished }) {
+function RunScenarios({ scenarios, events, preparationLogs, finished, screenByScenario }) {
   const panel = useRef(null);
   const runningRow = useRef(null);
   const log = useRef(null);
@@ -181,29 +181,64 @@ function RunScenarios({ scenarios, events, preparationLogs, finished }) {
     <div className="relative min-w-0 lg:col-span-4">
       <aside ref={panel} className="max-h-[70vh] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] lg:absolute lg:inset-0 lg:max-h-none">
         <h2 className="px-3 py-2.5 text-sm font-semibold">Scenarios</h2>
-        {scenarios.length > 0 ? (
-          <ul className="space-y-0.5 px-2 pb-2">
-            {scenarios.map(row => {
-              const status = finished && row.status === 'running' ? 'pending' : row.status;
-              const duration = row.duration ?? (row.endedAt && row.startedAt ? new Date(row.endedAt) - new Date(row.startedAt) : undefined);
-              const active = row.key === activeKey;
-              return (
-                <li key={row.key} ref={active ? runningRow : null} className={`flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-xs ${active ? 'bg-[var(--color-primary)]/10' : ''}`}>
-                  <span className="grid size-4 shrink-0 place-items-center" role="img" aria-label={status}>
-                    {status === 'running' && <Loader2 size={14} className="animate-spin text-[var(--color-primary)]" />}
-                    {status === 'passed' && <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400" />}
-                    {status === 'failed' && <XCircle size={14} className="text-[var(--color-danger)]" />}
-                    {status === 'pending' && <span className="size-1.5 rounded-full bg-[var(--color-text-muted)]" />}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate" title={row.title}>{row.title}</span>
-                  {Number.isFinite(duration) && duration >= 0 && (
-                    <span className="shrink-0 tabular-nums text-[var(--color-text-muted)]">{duration < 1000 ? `${duration} ms` : `${(duration / 1000).toFixed(1)} s`}</span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        ) : <p className="px-3 pb-3 text-xs text-[var(--color-text-muted)]">No scenarios recorded yet.</p>}
+        {scenarios.length > 0 ? (() => {
+          const groupedByScreen = [];
+          const groupMap = new Map();
+          for (const row of scenarios) {
+            const screenLabel =
+              row.screenLabel
+              || screenByScenario?.get(`${row.filePath || ''}::${row.title}`)
+              || screenByScenario?.get(row.title)
+              || row.filePath
+              || 'Scenarios';
+            let bucket = groupMap.get(screenLabel);
+            if (!bucket) {
+              bucket = { screenLabel, rows: [] };
+              groupMap.set(screenLabel, bucket);
+              groupedByScreen.push(bucket);
+            }
+            bucket.rows.push(row);
+          }
+
+          return (
+            <div className="space-y-2.5 px-2 pb-2">
+              {groupedByScreen.map(bucket => {
+                const passedCount = bucket.rows.filter(r => r.status === 'passed').length;
+                return (
+                  <div key={bucket.screenLabel} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 rounded bg-[var(--color-canvas)]/70 px-2 py-1 text-[11px] font-medium text-[var(--color-text-secondary)]">
+                      <span className="min-w-0 truncate" title={bucket.screenLabel}>{bucket.screenLabel}</span>
+                      <span className="shrink-0 font-mono tabular-nums text-[var(--color-text-muted)]">
+                        {passedCount}/{bucket.rows.length}
+                      </span>
+                    </div>
+                    <ul className="space-y-0.5 pl-1">
+                      {bucket.rows.map(row => {
+                        const status = finished && row.status === 'running' ? 'pending' : row.status;
+                        const duration = row.duration ?? (row.endedAt && row.startedAt ? new Date(row.endedAt) - new Date(row.startedAt) : undefined);
+                        const active = row.key === activeKey;
+                        return (
+                          <li key={row.key} ref={active ? runningRow : null} className={`flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-xs ${active ? 'bg-[var(--color-primary)]/10' : ''}`}>
+                            <span className="grid size-4 shrink-0 place-items-center" role="img" aria-label={status}>
+                              {status === 'running' && <Loader2 size={14} className="animate-spin text-[var(--color-primary)]" />}
+                              {status === 'passed' && <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400" />}
+                              {status === 'failed' && <XCircle size={14} className="text-[var(--color-danger)]" />}
+                              {status === 'pending' && <span className="size-1.5 rounded-full bg-[var(--color-text-muted)]" />}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate" title={row.title}>{row.title}</span>
+                            {Number.isFinite(duration) && duration >= 0 && (
+                              <span className="shrink-0 font-mono tabular-nums text-[var(--color-text-muted)]">{duration < 1000 ? `${duration} ms` : `${(duration / 1000).toFixed(1)} s`}</span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })() : <p className="px-3 pb-3 text-xs text-[var(--color-text-muted)]">No scenarios recorded yet.</p>}
         <details className="group border-t border-[var(--color-border)]" onToggle={event => setLogOpen(event.currentTarget.open)}>
           <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs font-medium [&::-webkit-details-marker]:hidden">
             <ChevronDown size={14} className="-rotate-90 text-[var(--color-text-muted)] group-open:rotate-0" aria-hidden="true" />
@@ -262,17 +297,20 @@ export default function SystemTestLiveRun({
   jobExecuting = false,
   specGroups = [],
   runningTests = false,
+  watchMode = undefined,
+  onWatchModeChange = null,
   onRunScenario = null,
 }) {
   const access = useProjectAccess(projectId);
   const { userId } = useAuth();
-  const [speed, setSpeed] = useState(() => {
+  const [localSpeed, setLocalSpeed] = useState(() => {
     try {
-      return localStorage.getItem(liveRunSpeedKey) === 'fast' ? 'fast' : 'watch';
+      return localStorage.getItem(liveRunSpeedKey) === 'watch' ? 'watch' : 'fast';
     } catch {
-      return 'watch';
+      return 'fast';
     }
   });
+  const speed = watchMode === undefined ? localSpeed : (watchMode ? 'watch' : 'fast');
   const [selectedCaseKey, setSelectedCaseKey] = useState('');
   const [jobActor, setJobActor] = useState(null);
   const [jobTestResult, setJobTestResult] = useState(null);
@@ -557,25 +595,36 @@ export default function SystemTestLiveRun({
   };
 
   const changeSpeed = nextSpeed => {
-    setSpeed(nextSpeed);
+    setLocalSpeed(nextSpeed);
     try {
       localStorage.setItem(liveRunSpeedKey, nextSpeed);
     } catch {
       // Keep the selected speed for this session.
     }
+    onWatchModeChange?.(nextSpeed === 'watch');
   };
 
-  // Live Run executes on the real stack only: frontend-only specs (API mocks) cannot run here.
   const liveScenarios = [];
-  const frontendOnlySpecs = (specGroups || []).filter(g => g.fullStackCompatible === false && g.filePath);
+  const screenByScenario = new Map();
   for (const g of specGroups || []) {
-    if (g.fullStackCompatible === false) continue;
+    const screenLabel = g.isScreenRow
+      ? `${g.displayName || g.screenName || g.filePath}${g.targetRoute ? ` (${g.targetRoute})` : ''}`
+      : (g.filePath || g.displayName || 'Spec');
     for (const sc of g.scenarios || []) {
       const title = sc.title || sc.testName;
-      if (!title || sc.origin === 'AI_DRAFT') continue;
+      if (!title) continue;
+      const specPath = sc.testFile || g.filePath || '';
+      const isAi =
+        ['AI', 'AI_GENERATED', 'AI_DRAFT'].includes(String(sc.origin || '').toUpperCase()) ||
+        /(?:^|\/)covai-[a-f0-9]+\.(?:spec|cy)\./i.test(specPath);
+      const originLabel = isAi ? 'AI' : 'PROJECT_EXISTING';
+      screenByScenario.set(`${specPath}::${title}`, screenLabel);
+      if (!screenByScenario.has(title)) screenByScenario.set(title, screenLabel);
       liveScenarios.push({
-        key: `${g.filePath}::${title}`,
-        filePath: sc.testFile || g.filePath,
+        key: `${specPath || g.filePath || g.id}::${title}`,
+        filePath: specPath,
+        screenName: screenLabel,
+        originLabel,
         title,
         status: sc.status,
         group: g,
@@ -652,7 +701,7 @@ export default function SystemTestLiveRun({
                 className="h-8 min-w-0 max-w-full truncate rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-xs text-[var(--color-text)] outline-none focus-visible:border-[var(--color-primary)] disabled:opacity-50 sm:max-w-[260px]"
               >
                 {liveScenarios.map(item => (
-                  <option key={item.key} value={item.key}>{item.filePath} › {item.title}</option>
+                  <option key={item.key} value={item.key}>[{item.originLabel}] {item.screenName || item.filePath} › {item.title}</option>
                 ))}
               </select>
               <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)]">
@@ -697,14 +746,6 @@ export default function SystemTestLiveRun({
         </div>
       </div>
 
-      {frontendOnlySpecs.length > 0 && (
-        <p className="text-xs text-[var(--color-text-muted)]">
-          {liveScenarios.length === 0
-            ? 'No test case can run on the real stack yet: your specs mock the API. Generate Full Stack tests, review and apply them to run them live.'
-            : `${frontendOnlySpecs.length} frontend-only spec${frontendOnlySpecs.length > 1 ? 's' : ''} (API mocks) hidden — they can't run on the real stack.`}
-        </p>
-      )}
-
       {run.total > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <div
@@ -739,7 +780,7 @@ export default function SystemTestLiveRun({
           live={live}
           ended={isAllFinished && !accessRevoked}
         />
-        <RunScenarios scenarios={run.rows} events={events} preparationLogs={preparationLogs} finished={isAllFinished} />
+        <RunScenarios scenarios={run.rows} events={events} preparationLogs={preparationLogs} finished={isAllFinished} screenByScenario={screenByScenario} />
       </div>
     </section>
   );

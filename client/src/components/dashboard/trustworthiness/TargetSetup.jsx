@@ -1,18 +1,14 @@
 import { useState } from 'react';
-import { CircleCheck, CircleX, FolderGit2, Globe, Settings2, Plug } from 'lucide-react';
+import { CircleCheck, FolderGit2, Globe, Settings2, Plug } from 'lucide-react';
 import { Button } from '../../ui/button';
 import { Badge } from '../../ui/badge';
 import { Panel, Field, JsonEditor, SecretInput, CopyCommand } from './ui';
 import { buttonClass, inputClass, interactive } from './evaluationTheme';
+import ErrorNotice from './ErrorNotice';
+import { explainError } from './errorExplain';
 
 const keyHint =
   "Your chatbot needs this to answer. It's used only during the test and never saved.";
-
-function probeErrorText(failure) {
-  const message = typeof failure?.message === 'string' ? failure.message.trim() : '';
-  if (message && (['TARGET_HTTP_ERROR', 'TARGET_RATE_LIMIT'].includes(failure?.code) || message.startsWith('Your chatbot returned HTTP'))) return message;
-  return message || 'Check the chatbot URL and test credentials.';
-}
 
 function detectedPatch(auto) {
   return {
@@ -147,7 +143,7 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
       setProbe({ targetId, result });
       return result;
     } catch (failure) {
-      setProbe({ targetId, error: probeErrorText(failure) });
+      setProbe({ targetId, error: explainError({ message: failure?.message, code: failure?.code }, { fallbackTitle: "Couldn't connect to your chatbot", fallbackHint: 'Check the chatbot URL and test credentials.' }) });
       throw failure;
     } finally {
       setLlmApiKey('');
@@ -200,11 +196,12 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
             </div>
           )}
           {probe?.targetId === target.id && (<>
-            <p role="status" className={`flex flex-wrap items-center gap-2 rounded-md border px-4 py-3 text-sm ${probe.error ? 'border-rose-500/20 bg-rose-500/10 text-rose-400' : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-400'}`}>
-              {probe.error ? <><CircleX className="size-4" aria-hidden="true" />Couldn&apos;t connect: {probe.error}</>
-                : <><CircleCheck className="size-4" aria-hidden="true" />Connected{probe.result.latencyMs != null && <> · <span className="font-mono tabular-nums">{probe.result.latencyMs} ms</span></>}
-                  {probe.result.adapted && <span> · Settings updated automatically: question field <code>{probe.result.adapted.questionField || '(root)'}</code>, reply field <code>{probe.result.adapted.replyField || '(root)'}</code></span>}</>}
-            </p>
+            {probe.error ? <ErrorNotice error={probe.error} /> : (
+              <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border px-4 py-3 text-sm border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+                <><CircleCheck className="size-4" aria-hidden="true" />Connected{probe.result.latencyMs != null && <> · <span className="font-mono tabular-nums">{probe.result.latencyMs} ms</span></>}
+                  {probe.result.adapted && <span> · Settings updated automatically: question field <code>{probe.result.adapted.questionField || '(root)'}</code>, reply field <code>{probe.result.adapted.replyField || '(root)'}</code></span>}</>
+              </p>
+            )}
             {probe.result?.multiTurn === 'FAILED' && <p className="text-sm text-amber-400">Connected, but the chatbot rejected a follow-up question with history.</p>}
           </>)}
         </div>

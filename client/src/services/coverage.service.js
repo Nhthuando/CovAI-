@@ -1,5 +1,11 @@
 import { editorAwareFetch } from "./editorAwareRequest";
 import { getAIModelHeaders } from "./aiModel.service.js";
+import {
+  beginJobAdmission,
+  extractJobId,
+  failJobAdmission,
+  resolveJobAdmission,
+} from "./jobAdmission.js";
 import { DEPENDENCY_INSTALL_REQUEST_TIMEOUT_MS } from "../../../shared/unitTestRuntime.js";
 import {
   API_BASE,
@@ -135,6 +141,28 @@ export async function runCoverageByType(
   executionMode,
   options = {},
 ) {
+  const admissionId = `coverage-${coverageType}-${snapshotId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const projectId = options?.projectId || (typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("projectId")
+    : null);
+  const admissionDetail = {
+    admissionId,
+    projectId: projectId || null,
+    snapshotId,
+    coverageType,
+    jobType: coverageType === "unit"
+      ? "RUN_TESTS"
+      : coverageType === "integration"
+        ? "SUPERTEST_COVERAGE"
+        : "SYSTEM_TEST_ANALYSIS",
+  };
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("covai:job-admission-started", {
+      detail: admissionDetail,
+    }));
+  }
+
   const headers = getAuthHeaders();
   const isRestart = Boolean(options?.restart);
   const useHermeticMock = Boolean(options?.useHermeticMock);
@@ -173,14 +201,29 @@ export async function runCoverageByType(
   const url = isRestart
     ? `${BASE_URL}/coverage/${snapshotId}/${coverageType}/run?restart=true`
     : `${BASE_URL}/coverage/${snapshotId}/${coverageType}/run`;
-  const res = await editorAwareFetch(url, {
-    method: "POST",
-    headers: hasBody
-      ? { ...headers, "Content-Type": "application/json" }
-      : headers,
-    body: hasBody ? JSON.stringify(bodyPayload) : undefined,
-  });
-  return handleResponse(res);
+  try {
+    const res = await editorAwareFetch(url, {
+      method: "POST",
+      headers: hasBody
+        ? { ...headers, "Content-Type": "application/json" }
+        : headers,
+      body: hasBody ? JSON.stringify(bodyPayload) : undefined,
+    });
+    const result = await handleResponse(res);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("covai:job-admission-resolved", {
+        detail: { ...admissionDetail, jobId: result?.jobId || result?.data?.jobId || null },
+      }));
+    }
+    return result;
+  } catch (error) {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("covai:job-admission-failed", {
+        detail: { ...admissionDetail, message: error?.message || "Coverage request failed" },
+      }));
+    }
+    throw error;
+  }
 }
 
 export async function getSystemTestEvidence(snapshotId, scenarioId, signal) {
@@ -283,21 +326,32 @@ export async function suggestUnitTestcase(
   validationMode = "fast",
   asyncMode = false,
 ) {
-  const res = await editorAwareFetch(
-    `${BASE_URL}/coverage/${snapshotId}/suggest-testcase`,
-    {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        filePath,
-        projectId,
-        validationMode,
-        ...(asyncMode ? { async: true } : {}),
-        ...(framework ? { framework } : {}),
-      }),
-    },
-  );
-  return handleResponse(res);
+  const admissionId = asyncMode
+    ? beginJobAdmission({ type: "UNIT_TEST_SUGGEST", label: "Submitting unit test generation" })
+    : null;
+  try {
+    const res = await editorAwareFetch(
+      `${BASE_URL}/coverage/${snapshotId}/suggest-testcase`,
+      {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          filePath,
+          projectId,
+          validationMode,
+          ...(asyncMode ? { async: true } : {}),
+          ...(framework ? { framework } : {}),
+        }),
+      },
+    );
+    const result = await handleResponse(res);
+    const jobId = extractJobId(result);
+    if (jobId) resolveJobAdmission(admissionId, { jobId, type: "UNIT_TEST_SUGGEST" });
+    return result;
+  } catch (error) {
+    failJobAdmission(admissionId, error, { type: "UNIT_TEST_SUGGEST" });
+    throw error;
+  }
 }
 
 export async function suggestAllUnitTestcases(
@@ -310,21 +364,32 @@ export async function suggestAllUnitTestcases(
     async: asyncMode = true,
   } = {},
 ) {
-  const res = await editorAwareFetch(
-    `${BASE_URL}/coverage/${snapshotId}/suggest-testcase-all`,
-    {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        filePaths,
-        projectId,
-        validationMode,
-        async: Boolean(asyncMode),
-        ...(framework ? { framework } : {}),
-      }),
-    },
-  );
-  return handleResponse(res);
+  const admissionId = asyncMode
+    ? beginJobAdmission({ type: "UNIT_TEST_SUGGEST", label: "Submitting unit test generation" })
+    : null;
+  try {
+    const res = await editorAwareFetch(
+      `${BASE_URL}/coverage/${snapshotId}/suggest-testcase-all`,
+      {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          filePaths,
+          projectId,
+          validationMode,
+          async: Boolean(asyncMode),
+          ...(framework ? { framework } : {}),
+        }),
+      },
+    );
+    const result = await handleResponse(res);
+    const jobId = extractJobId(result);
+    if (jobId) resolveJobAdmission(admissionId, { jobId, type: "UNIT_TEST_SUGGEST" });
+    return result;
+  } catch (error) {
+    failJobAdmission(admissionId, error, { type: "UNIT_TEST_SUGGEST" });
+    throw error;
+  }
 }
 
 export async function getCoverageFunctions(
@@ -569,15 +634,27 @@ export async function generateIntegrationTests(
   snapshotId,
   { framework = "supertest", targetEndpoints = [], force = false } = {},
 ) {
-  const res = await editorAwareFetch(
-    `${BASE_URL}/coverage/${snapshotId}/integration/generate-tests`,
-    {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ framework, targetEndpoints, force }),
-    },
-  );
-  return handleResponse(res);
+  const admissionId = beginJobAdmission({
+    type: "INTEGRATION_GENERATION",
+    label: "Submitting integration test generation",
+  });
+  try {
+    const res = await editorAwareFetch(
+      `${BASE_URL}/coverage/${snapshotId}/integration/generate-tests`,
+      {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ framework, targetEndpoints, force }),
+      },
+    );
+    const result = await handleResponse(res);
+    const jobId = extractJobId(result);
+    if (jobId) resolveJobAdmission(admissionId, { jobId, type: "INTEGRATION_GENERATION" });
+    return result;
+  } catch (error) {
+    failJobAdmission(admissionId, error, { type: "INTEGRATION_GENERATION" });
+    throw error;
+  }
 }
 
 export async function regenerateIntegrationScenario(

@@ -20,6 +20,7 @@ export const detectSupertest = async (rootDir) => {
     return {
         detected,
         version,
+        hasDependencies: Boolean(integration.hasDependencies),
         framework: integration.runner || (detected ? "jest" : null),
         pathway: supertestFiles.length > 0 ? "BROWNFIELD" : "GREENFIELD",
         testFiles: integration.testFiles || [],

@@ -356,6 +356,8 @@ export const createSystemTestAnalysisJob = ({
   testFile = null,
   selectedFiles = [],
   selectedTitles = [],
+  draftId = null,
+  expectedCandidateHash = null,
   headed = false,
   watch,
 }) => {
@@ -380,6 +382,8 @@ export const createSystemTestAnalysisJob = ({
       testFile: testFile ? String(testFile).trim() : null,
       ...(Array.isArray(selectedFiles) && selectedFiles.length > 0 ? { selectedFiles } : {}),
       ...(Array.isArray(selectedTitles) && selectedTitles.length > 0 ? { selectedTitles } : {}),
+      ...(draftId ? { draftId: String(draftId) } : {}),
+      ...(expectedCandidateHash ? { expectedCandidateHash: String(expectedCandidateHash) } : {}),
       ...(headed ? { headed: true } : {}),
       ...(watch !== undefined ? { watch } : {}),
     },
@@ -402,9 +406,10 @@ export const createPerformanceAnalysisJob = createTypedJob("PERFORMANCE_ANALYSIS
 export const createAiSuggestJob = createTypedJob("AI_SUGGEST");
 export const createCodeHygieneJob = createTypedJob("CODE_HYGIENE");
 
-export const createAiTestsJob = async ({ projectId, snapshotId, userId, mode = "SKELETON", executionMode = "full", targetEndpoints = null, model, aiTestId, scenarioId, expectedVersion, requestId }) => {
+export const createAiTestsJob = async ({ projectId, snapshotId, userId, mode = "SKELETON", executionMode = "full", targetEndpoints = null, targetRoutes = null, model, aiTestId, scenarioId, expectedVersion, draftId, systemGenerationDraft = false, requestId }) => {
   validateSelectedAiModel(model);
   if (["PLAYWRIGHT_E2E","PLAYWRIGHT"].includes(mode) && executionMode !== "full") throw new ServiceError("System Test generation requires full-system execution.",400);
+  if (systemGenerationDraft && executionMode !== "full") throw new ServiceError("System Test generation requires full-system execution.",400);
   if (!["frontend", "full"].includes(executionMode)) throw new ServiceError("Invalid executionMode", 400);
   return createSnapshotJob({
     projectId,
@@ -412,7 +417,9 @@ export const createAiTestsJob = async ({ projectId, snapshotId, userId, mode = "
     userId,
     type: "AI_TESTS",
     payloadJson: { snapshotId, mode, executionMode, targetEndpoints, model:model || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-      ...(aiTestId ? { aiTestId } : {}), ...(scenarioId ? { scenarioId } : {}), ...(expectedVersion ? { expectedVersion } : {}) },
+      ...(Array.isArray(targetRoutes) ? { targetRoutes } : {}),
+      ...(systemGenerationDraft ? { systemGenerationDraft: true } : {}),
+      ...(aiTestId ? { aiTestId } : {}), ...(draftId ? { draftId } : {}), ...(scenarioId ? { scenarioId } : {}), ...(expectedVersion ? { expectedVersion } : {}) },
     ...(requestId ? { requestId } : {}),
   });
 };
@@ -503,6 +510,9 @@ export const createUnitScanJob = ({ projectId, snapshotId, userId }) =>
 
 export const createIntegrationScanJob = ({ projectId, snapshotId, userId }) =>
   createWorkspaceScanJob({ projectId, snapshotId, userId, mode: "INTEGRATION_SCAN_APIS" });
+
+export const createSystemDiscoveryJob = ({ projectId, snapshotId, userId }) =>
+  createWorkspaceScanJob({ projectId, snapshotId, userId, mode: "SYSTEM_SCAN_SCREENS" });
 
 // ---------------------------------------------------------------------------
 // Create jobs
