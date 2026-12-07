@@ -156,13 +156,14 @@ export default function AuthForm({
       await queryClient.cancelQueries();
       queryClient.clear();
       const normalizedEmail = formData.email.trim().toLowerCase();
-
+      let authRole = "USER";
       if (isLogin) {
         const data = await loginApi({
           email: normalizedEmail,
           password: formData.password,
         });
         persistAuthSessionPayload(data, normalizedEmail, true);
+        authRole = data.systemRole || "USER";
       } else {
         const data = await registerApi({
           name: formData.name.trim(),
@@ -170,11 +171,17 @@ export default function AuthForm({
           password: formData.password,
         });
         persistAuthSessionPayload(data, normalizedEmail, false);
+        authRole = data.systemRole || "USER";
       }
 
       const targetPath = consumeAuthReturn();
       setStatus("success");
-      navigate(targetPath, { replace: true });
+      const nextPath =
+        targetPath === "/projects" &&
+        (authRole === "SUPERADMIN" || authRole === "ADMIN" || authRole === "OPERATOR")
+          ? "/admin"
+          : targetPath;
+      navigate(nextPath, { replace: true });
       window.dispatchEvent(new Event("covai:auth-change"));
     } catch (err) {
       submittingRef.current = false;

@@ -22,6 +22,7 @@ import {
 } from "../services/portfolioDashboard/portfolioLifecycleCache";
 import ImportLayout from "../components/dashboard/import/ImportLayout";
 import { useAuth } from "../hooks/useAuth";
+import { isAdminRole } from "../shared/adminRoles";
 import ThemeSelector from "../components/common/ThemeSelector";
 import ConfirmDialog from "../components/common/ConfirmDialog";
 import { NotificationCenter } from "../components/NotificationCenter";
@@ -258,7 +259,7 @@ export default function ProjectSelectionPage() {
 
         {/* Header Right Actions */}
         <div className="flex items-center gap-2">
-          {isAdmin && (
+          {(isAdmin || isAdminRole(user?.systemRole)) && (
             <Link
               to="/admin"
               data-testid="nav-admin-link"
@@ -307,6 +308,18 @@ export default function ProjectSelectionPage() {
               <PanelRightOpen size={14} />
             )}
           </button>
+
+          {/* Admin Console Shortcut for Administrator Roles */}
+          {isAdminRole(user?.systemRole) && (
+            <Link
+              to="/admin"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-md)] bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/30 text-xs font-mono font-semibold transition-colors"
+              title="Access CovAI Mission Control Admin Console"
+            >
+              <ShieldAlert size={13} className="text-emerald-400" />
+              <span className="hidden sm:inline">Admin Console</span>
+            </Link>
+          )}
 
           <div className="h-4 w-px bg-[var(--color-border)] mx-0.5" />
 

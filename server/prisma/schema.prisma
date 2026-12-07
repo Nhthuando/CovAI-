@@ -335,7 +335,7 @@ model User {
   githubLogin                String?
   githubOAuthScopes          String?
   lastAuthProvider           String?
-  AdminAuditLog              AdminAuditLog[]
+  adminAuditLogs             AdminAuditLog[]             @relation("AdminAuditActor")
   aiContextSettings          AiContextSettings[]
   aiQuotaReservations        AiQuotaReservation[]
   sentChatMessages           ChatMessage[]               @relation("ChatSender")
@@ -364,6 +364,27 @@ model User {
   vcsBranchesCreated         SnapshotVcsBranch[]         @relation("VcsBranchCreator")
   vcsTagsCreated             SnapshotVcsTag[]            @relation("VcsTagCreator")
   vcsStagedFiles             SnapshotVcsStaging[]
+}
+
+model AdminAuditLog {
+  id             String      @id @default(cuid())
+  actorId        String?
+  action         String
+  targetModel    String
+  targetId       String?
+  beforeSnapshot Json?
+  afterSnapshot  Json?
+  diff           Json?
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime    @default(now())
+
+  actor          User?       @relation("AdminAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([targetModel, targetId])
+  @@index([actorId])
+  @@index([createdAt])
+  @@index([action])
 }
 
 model Project {
@@ -1456,26 +1477,6 @@ model GithubPendingLink {
 
   @@index([userId, expiresAt])
   @@index([expiresAt])
-}
-
-model AdminAuditLog {
-  id             String   @id
-  actorId        String?
-  action         String
-  targetModel    String
-  targetId       String?
-  beforeSnapshot Json?
-  afterSnapshot  Json?
-  diff           Json?
-  ipAddress      String?
-  userAgent      String?
-  createdAt      DateTime @default(now())
-  User           User?    @relation(fields: [actorId], references: [id])
-
-  @@index([action])
-  @@index([actorId])
-  @@index([createdAt])
-  @@index([targetModel, targetId])
 }
 
 enum ProjectLifecycleStatus {

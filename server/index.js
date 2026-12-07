@@ -4,10 +4,13 @@ dns.setDefaultResultOrder('ipv4first');
 import projectEditorRoutes from './src/routes/projectEditor.route.js';
 let attachProjectEditorGateway;
 try {
-  const mod = await import('./src/realtime/projectEditor.gateway.js');
+  const mod = await import("./src/realtime/projectEditor.gateway.js");
   attachProjectEditorGateway = mod.attachProjectEditorGateway;
 } catch (err) {
-  console.warn('[Server] Project editor gateway deferred (run npm install):', err.message);
+  console.warn(
+    "[Server] Project editor gateway deferred (run npm install):",
+    err.message,
+  );
 }
 import dotenv from "dotenv";
 dotenv.config();
@@ -65,7 +68,6 @@ import {
   NOTIFICATION_EVENT,
 } from "./src/utils/eventDispatcher.js";
 import analyticsRoute from "./src/routes/analytics.route.js";
-import adminRoute from "./src/routes/admin.route.js";
 import codeHygieneRoute from "./src/routes/codeHygiene.route.js";
 import fileManagerRoute from "./src/routes/fileManager.route.js";
 import webhookRoute from "./src/routes/webhook.route.js";
@@ -74,6 +76,7 @@ import gitRoute from "./src/routes/git.route.js";
 import snapshotVcsRoute from "./src/routes/snapshotVcs.route.js";
 import portfolioRoute from "./src/routes/portfolio.route.js";
 import aiQuotaSettingsRoute from "./src/routes/aiQuotaSettings.route.js";
+import adminRoute from "./src/routes/admin/index.js";
 import { globalLimiter } from "./src/middlewares/rateLimit.middleware.js";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -152,7 +155,10 @@ app.use('/api/ai-evaluation-gateway', aiEvaluationGatewayRoutes);
 app.set('trust proxy', 1);
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
-app.use('/invitations', (_req, res, next) => { res.setHeader('Referrer-Policy', 'no-referrer'); next(); });
+app.use("/invitations", (_req, res, next) => {
+  res.setHeader("Referrer-Policy", "no-referrer");
+  next();
+});
 
 // Global rate limiter
 app.use(globalLimiter);
@@ -203,7 +209,6 @@ app.use("/api/ai-tests", aiTestRoute);
 app.use("/api/files", fileRoutes);
 app.use("/api/notifications", notificationRoute);
 app.use("/api/analytics", analyticsRoute);
-app.use("/api/admin", adminRoute);
 app.use("/api/code-hygiene", codeHygieneRoute);
 app.use("/api/file-manager", fileManagerRoute);
 app.use("/api/git", gitRoute);
@@ -222,6 +227,7 @@ app.use(
 app.use("/api/portfolio", portfolioRoute);
 app.use("/api/settings/ai-quotas", aiQuotaSettingsRoute);
 app.use("/api/reports", reportRoute);
+app.use("/api/admin", adminRoute);
 app.use("/webhook", webhookRoute);
 // Same router under /api so the client (same-origin /api proxy) can manage webhooks
 app.use("/api/webhook", webhookRoute);
@@ -295,16 +301,25 @@ io.on("connection", (socket) => {
   });
 });
 
+import { attachAdminGateway } from "./src/realtime/admin.gateway.js";
+
 // Make io available globally for services
 global.io = io;
 attachProjectSubscriptions(io);
-if (typeof attachProjectEditorGateway === 'function') {
+if (typeof attachProjectEditorGateway === "function") {
   attachProjectEditorGateway(io);
 }
+attachAdminGateway(io);
 
 async function startServer() {
   try {
-    if (process.env.COLLABORATION_E2E_ENABLED === 'true' && !isCollaborationLocalTest()) throw new Error('Collaboration E2E profile requires isolated localhost database and non-production mode');
+    if (
+      process.env.COLLABORATION_E2E_ENABLED === "true" &&
+      !isCollaborationLocalTest()
+    )
+      throw new Error(
+        "Collaboration E2E profile requires isolated localhost database and non-production mode",
+      );
     await prisma.$connect();
     if (process.env.COVAI_USE_DOCKER_DB === 'true') {
       sweepOrphanedSystemContainers()
@@ -318,11 +333,15 @@ async function startServer() {
     void recover(true);
     console.log("Database connected successfully.");
 
-    httpServer.listen(PORT, isCollaborationLocalTest() ? '127.0.0.1' : undefined, () => {
-      console.log("-----------------------------------------------");
-      console.log("CovAI server is running on port: " + PORT);
-      console.log("-----------------------------------------------");
-    });
+    httpServer.listen(
+      PORT,
+      isCollaborationLocalTest() ? "127.0.0.1" : undefined,
+      () => {
+        console.log("-----------------------------------------------");
+        console.log("CovAI server is running on port: " + PORT);
+        console.log("-----------------------------------------------");
+      },
+    );
   } catch (error) {
     console.error("Failed to connect to the database:", error);
     process.exit(1);
@@ -330,5 +349,3 @@ async function startServer() {
 }
 
 startServer();
-
-
