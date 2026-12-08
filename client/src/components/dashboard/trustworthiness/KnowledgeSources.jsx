@@ -58,7 +58,7 @@ export default function KnowledgeSources({ data, api, act, busy }) {
               </span>
               {isProfile && <Badge variant="outline">Profile</Badge>}
               <Badge variant={statusMeta.variant}>
-                {statusMeta.isProcessing && <span aria-hidden="true" className="size-1.5 animate-ping rounded-full bg-sky-400" />}
+                {statusMeta.isProcessing && <span aria-hidden="true" className="size-1.5 rounded-sm bg-[var(--color-info)]" />}
                 {statusMeta.label}
               </Badge>
               {!statusMeta.isProcessing && (
@@ -69,7 +69,7 @@ export default function KnowledgeSources({ data, api, act, busy }) {
                 </Button>
               )}
               {statusMeta.isFailed && statusMeta.errorMessage && (
-                <p className="w-full break-words text-sm text-rose-400">{statusMeta.errorMessage}</p>
+                <p className="w-full break-words text-sm text-[var(--color-danger)]">{statusMeta.errorMessage}</p>
               )}
             </li>
           );
@@ -218,7 +218,7 @@ export default function KnowledgeSources({ data, api, act, busy }) {
                         if (next.has(key)) next.delete(key); else next.add(key);
                         return next;
                       })}
-                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors duration-150 active:scale-[0.98] disabled:cursor-default ${checked
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors duration-150 disabled:cursor-default ${checked
                         ? 'border-[var(--color-primary)]/50 bg-[var(--color-primary)]/10 text-[var(--color-text)]'
                         : 'border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:border-[var(--color-text-muted)]'}`}>
                       {checked ? <Check aria-hidden="true" className="size-3.5 text-[var(--color-primary)]" /> : <span aria-hidden="true" className="size-3.5" />}

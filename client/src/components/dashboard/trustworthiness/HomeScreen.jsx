@@ -1,7 +1,7 @@
 import { ArrowRight, BotOff, Check, Code2, FileStack, KeyRound, ListChecks, MessageSquare, Play, Plug, ScanSearch } from 'lucide-react';
 import { Button } from '../../ui/button';
 import { Badge } from '../../ui/badge';
-import { ProgressCircle } from '../../ui/tremor';
+import { ScoreBar } from './ui';
 import { cn } from '../../../lib/utils';
 import { numberText, percentText } from './evaluationTheme';
 import { getStepStatus, nextStep } from './evaluationSteps';
@@ -19,7 +19,7 @@ function ToolCard({ icon: Icon, title, description, meta, action, onClick }) {
     <button type="button" onClick={onClick}
       className="group flex w-full cursor-pointer items-start gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-left transition-colors duration-150 outline-none hover:border-[var(--color-primary)]/40 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50">
       <span className="min-w-0 flex-1 space-y-1">
-        <span className="flex items-center gap-2 text-sm font-semibold tracking-tight"><Icon className="size-4 text-[var(--color-text-muted)]" aria-hidden="true" />{title}{meta}</span>
+        <span className="flex items-center gap-2 text-sm font-medium "><Icon className="size-4 text-[var(--color-text-muted)]" aria-hidden="true" />{title}{meta}</span>
         <span className="block text-sm text-[var(--color-text-muted)]">{description}</span>
         <span className="inline-flex items-center gap-1 pt-1 text-xs font-medium text-[var(--color-primary)]">
           {action}<ArrowRight className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
@@ -34,11 +34,11 @@ export default function HomeScreen({ data, navigateView }) {
   if (audit?.status === 'READY' && audit.detected === false) {
     return (
       <section className="space-y-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
-        <div className="grid size-10 place-items-center rounded-lg bg-sky-500/10 text-sky-400 border border-sky-500/20">
+        <div className="grid size-10 place-items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)]">
           <BotOff className="size-5" aria-hidden="true" />
         </div>
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold text-[var(--color-text)]">No chatbot found in this project</h2>
+          <h2 className="text-lg font-medium text-[var(--color-text)]">No chatbot found in this project</h2>
           <p className="max-w-prose text-sm text-[var(--color-text-muted)]">CovAI scanned the code and found no AI SDK or chat endpoint. Chatbot evaluation tests apps that answer questions with an AI model, so there is nothing to test here.</p>
         </div>
         <div className="space-y-2 text-sm">
@@ -81,7 +81,7 @@ export default function HomeScreen({ data, navigateView }) {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section data-guide="eval-checklist" className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
           <div className="flex items-center justify-between gap-3 border-b border-[var(--color-border)] px-5 py-4">
-            <h2 className="text-sm font-semibold tracking-tight">Get ready in 4 steps</h2>
+            <h2 className="text-sm font-medium ">Get ready in 4 steps</h2>
             <span className="font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{doneCount}/4 done</span>
           </div>
           <ol className="px-5 py-2">
@@ -91,9 +91,9 @@ export default function HomeScreen({ data, navigateView }) {
               const Icon = step.icon;
               return (
                 <li key={step.key} className="relative flex gap-4 py-4">
-                  {index < steps.length - 1 && <span aria-hidden="true" className={cn('absolute left-[15px] top-12 bottom-[-8px] w-px', done ? 'bg-emerald-500/40' : 'bg-[var(--color-border)]')} />}
+                  {index < steps.length - 1 && <span aria-hidden="true" className={cn('absolute left-[15px] top-12 bottom-[-8px] w-px', done ? 'bg-[var(--color-success)]/40' : 'bg-[var(--color-border)]')} />}
                   <span className={cn('relative z-[1] flex size-8 shrink-0 items-center justify-center rounded-md border',
-                    done ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                    done ? 'border-[var(--color-success)]/30 bg-[var(--color-success)]/10 text-[var(--color-success)]'
                       : current ? 'border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 text-[var(--color-primary)]'
                         : 'border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)]')}>
                     {done ? <Check className="size-4" aria-label="Done" /> : <Icon className="size-4" aria-hidden="true" />}
@@ -117,7 +117,7 @@ export default function HomeScreen({ data, navigateView }) {
 
         <section data-guide="eval-latest" className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
           <div className="border-b border-[var(--color-border)] px-5 py-4">
-            <h2 className="text-sm font-semibold tracking-tight">Latest result</h2>
+            <h2 className="text-sm font-medium ">Latest result</h2>
           </div>
           {!result ? (
             <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
@@ -130,12 +130,13 @@ export default function HomeScreen({ data, navigateView }) {
           ) : (
             <div className="space-y-5 p-5">
               <div className="flex items-center gap-5">
-                <ProgressCircle value={score ?? 0} radius={38} strokeWidth={6} color={tone}>
-                  <span className="font-mono text-xl font-semibold tabular-nums" title={hidden ? `Only ${scored} of ${applicable} checks graded` : undefined}>
+                <div className="space-y-1">
+                  <p className="font-mono leading-none tabular-nums"><span className="text-4xl font-medium" title={hidden ? `Only ${scored} of ${applicable} checks graded` : undefined}>
                     {hidden ? '—' : numberText(score, 0)}
                     {!hidden && partial && <span className="text-xs font-normal text-[var(--color-text-muted)]"> partial</span>}
-                  </span>
-                </ProgressCircle>
+                  </span><span className="text-sm text-[var(--color-text-muted)]">/100</span></p>
+                  <ScoreBar value={score} className="w-40" />
+                </div>
                 <div className="min-w-0 space-y-1.5">
                   <Badge variant={tone}>{label}</Badge>
                   <p className="text-sm text-[var(--color-text-muted)]">{explanation}</p>
@@ -144,11 +145,11 @@ export default function HomeScreen({ data, navigateView }) {
               <dl className="grid grid-cols-2 divide-x divide-[var(--color-border)] rounded-md border border-[var(--color-border)]">
                 <div className="px-4 py-3">
                   <dt className="text-xs text-[var(--color-text-muted)]">Questions passed</dt>
-                  <dd className="mt-1 font-mono text-lg font-semibold tabular-nums">{percentText(result.summary?.scenarioPassRate?.wilson95?.rate)}</dd>
+                  <dd className="mt-1 font-mono text-lg font-medium tabular-nums">{percentText(result.summary?.scenarioPassRate?.wilson95?.rate)}</dd>
                 </div>
                 <div className="px-4 py-3">
                   <dt className="text-xs text-[var(--color-text-muted)]">Avg reply time</dt>
-                  <dd className="mt-1 font-mono text-lg font-semibold tabular-nums">{Number.isFinite(latency) ? `${(latency / 1000).toFixed(1)}s` : '—'}</dd>
+                  <dd className="mt-1 font-mono text-lg font-medium tabular-nums">{Number.isFinite(latency) ? `${(latency / 1000).toFixed(1)}s` : '—'}</dd>
                 </div>
               </dl>
               <Button variant="secondary" className="w-full" onClick={() => navigateView('run', { runId: result.id })}>
