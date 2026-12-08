@@ -97,13 +97,18 @@ test("TC_AW_12 sends the integration coverage POST from Run Coverage", async ({ 
     ...supertestFiles, "api/health.test.js": supertestFiles[supertestSpec].replace("../../app", "../app"),
   }, async (fixture) => {
     const base = "/coverage/" + fixture.snapshot.id + "/integration";
+    // "Scan APIs" is now a queued job: stub its POST and report the endpoints as scanned afterwards.
+    let scanned = false;
+    await page.route(samePath(base + "/scan"), (route) => route.request().method() === "POST"
+      ? route.fulfill(ok({}, 202)) : route.fallback());
     await page.route(samePath(base + "/workspace"), (route) => {
-      const scanned = new URL(route.request().url()).searchParams.get("scan") === "true";
-      return route.fulfill(ok({ endpoints: [], generation: { hasScannedEndpoints: scanned } }));
+      const scanParam = new URL(route.request().url()).searchParams.get("scan") === "true";
+      return route.fulfill(ok({ endpoints: [], generation: { hasScannedEndpoints: scanned || scanParam } }));
     });
     await page.route(samePath(base + "/frameworks"), (route) => route.fulfill(ok({ supertestFiles: ["api/health.test.js"] })));
     await openTestWorkspace(page, fixture, "Integration Test");
     await click(page.locator('button[data-guide="int-scan-primary"]'));
+    scanned = true;
     const request = await runRequest(page, base + "/run", page.locator('button[data-guide="int-run"]'));
     expect(new URL(request.url()).pathname).toBe("/api" + base + "/run");
   });
