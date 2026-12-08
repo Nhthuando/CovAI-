@@ -24,7 +24,7 @@ echo "📊 TRẠNG THÁI HỆ THỐNG:"
 docker compose -f docker-compose.prod.yml ps
 
 echo "✅ TRIỂN KHAI THÀNH CÔNG!"
-echo "🌐 Truy cập giao diện tại: http://covai-capstone.eastasia.cloudapp.azure.com"
+echo "🌐 Truy cập giao diện tại: https://covai.tech"
 echo "📜 Để xem log server: docker compose -f docker-compose.prod.yml logs -f server"
 echo "💾 Để xem tình trạng server: docker stats --no-stream"
 echo "❌ Để tắt server: docker compose -f docker-compose.prod.yml down"
