@@ -25,6 +25,7 @@ router.post(
   projectController.validateArchive,
 );
 router.get("/:id", projectController.getProjectById);
+router.post("/:id/warmup", projectController.warmupWorkspace.bind(projectController));
 router.patch("/:id/status", projectController.updateProjectStatus);
 router.get("/:id/export", downloadProjectExport);
 router.get("/:id/snapshots", projectController.listSnapshots);

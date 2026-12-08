@@ -4,6 +4,7 @@ import {
   ListOrdered,
   GripVertical,
   X,
+  EyeOff,
   RefreshCw,
   Loader2,
 } from "lucide-react";
@@ -273,7 +274,6 @@ export default function FloatingJobQueue() {
   // Global pointer drag handling
   const handlePointerDown = (e) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
-    if (e.target.closest("[data-hide-floating-queue='true']")) return;
     e.preventDefault();
     dragStateRef.current = {
       active: true,
@@ -396,18 +396,6 @@ export default function FloatingJobQueue() {
               {primaryEtaLabel}
             </span>
           )}
-
-          <button
-            type="button"
-            data-hide-floating-queue="true"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={handleHideFloatingButton}
-            className="ml-0.5 rounded p-0.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-secondary)] hover:text-[var(--color-text)] cursor-pointer transition-colors duration-150"
-            title="Hide floating Job Queue button (re-enable in Settings → Appearance)"
-            aria-label="Hide floating Job Queue button"
-          >
-            <X size={13} />
-          </button>
         </div>
       )}
 
@@ -441,6 +429,18 @@ export default function FloatingJobQueue() {
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                {visible && (
+                  <button
+                    type="button"
+                    onClick={handleHideFloatingButton}
+                    title="Hide floating Job Queue widget (re-enable in Settings → Appearance)"
+                    aria-label="Hide floating Job Queue widget"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-text)] cursor-pointer transition-colors duration-150 active:scale-[0.98]"
+                  >
+                    <EyeOff size={12} />
+                    <span>Hide Widget</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => fetchJobs(false)}

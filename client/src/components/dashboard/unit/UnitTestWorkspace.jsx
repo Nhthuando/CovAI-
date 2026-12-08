@@ -55,6 +55,7 @@ import {
   matchesStagedTarget,
   extractBlockTitle,
 } from "../../../lib/stagedScenarioOps.js";
+import TestSetupStatus from "../TestSetupStatus.jsx";
 import {
   cancelJobApi,
   getJobDetailApi,
@@ -377,6 +378,7 @@ export default function UnitTestWorkspace({
   const testSuites = dashboardData?.testSuites || [];
 
   const unitPermutation = frameworks?.unitPermutation || null;
+  const unitGenerationSetup = frameworks?.generationSetups?.unit || null;
   const detectedUnitFrameworks = useMemo(() => {
     const supported = Array.isArray(frameworks?.supported?.unit)
       ? frameworks.supported.unit
@@ -1457,13 +1459,23 @@ export default function UnitTestWorkspace({
     if (!snapshotId || isJobActive) return;
     setError("");
     setNotice("");
-    const paths =
-      Array.isArray(targetFilePaths) && targetFilePaths.length > 0
-        ? targetFilePaths
-        : rawFiles.filter(needsUnitTestSuggestion).map((f) => f.filePath);
+    const hasExplicitTargets =
+      Array.isArray(targetFilePaths) && targetFilePaths.length > 0;
+    // The first dashboard response is intentionally paginated while the full
+    // inventory is loaded in the background. For "Generate Uncovered", an
+    // incomplete rawFiles array would silently limit generation to page one.
+    // An empty filePaths payload tells the server to resolve the complete
+    // candidate inventory from the snapshot instead.
+    const paths = hasExplicitTargets ? targetFilePaths : [];
+    const visibleCandidateCount = rawFiles.filter(needsUnitTestSuggestion).length;
 
-    if (paths.length === 0) {
+    if (hasExplicitTargets && paths.length === 0) {
       setNotice("All analyzed source files already meet target unit coverage.");
+      return;
+    }
+
+    if (!hasExplicitTargets && visibleCandidateCount === 0 && !dashboardData?.hasScannedUnit) {
+      setNotice("Unit function discovery is still running. Try again when the scan completes.");
       return;
     }
 
@@ -1492,12 +1504,12 @@ export default function UnitTestWorkspace({
         filePaths: paths,
         projectId,
         framework: frameworkToSend,
-        validationMode: "fast",
+        validationMode: "full",
         async: true,
       });
       const payload = res?.data || res;
       if (payload?.queued && payload?.job?.id) {
-        setActiveJobTotal(paths.length);
+        setActiveJobTotal(hasExplicitTargets ? paths.length : null);
         setActiveJobId(payload.job.id);
         setActiveJobType("GENERATE");
       } else if (Array.isArray(payload?.suggestions)) {
@@ -2200,6 +2212,7 @@ export default function UnitTestWorkspace({
                 </span>
               )}
             </button>
+            <TestSetupStatus setup={unitGenerationSetup} compact />
 
             <button
               type="button"
@@ -2232,10 +2245,15 @@ export default function UnitTestWorkspace({
                   disabled={
                     !projectAccess.can("tests.run") ||
                     isJobActive ||
-                    pendingAction === "RUN"
+                    pendingAction === "RUN" ||
+                    Boolean(unitGenerationSetup && !unitGenerationSetup.readyForExecution)
                   }
                   className={TEST_UI.btnPrimary}
-                  title="Run Jest / Vitest unit test suite and measure code coverage"
+                  title={
+                    unitGenerationSetup && !unitGenerationSetup.readyForExecution
+                      ? "Complete the detected test setup before running coverage"
+                      : "Run Jest / Vitest unit test suite and measure code coverage"
+                  }
                 >
                   {pendingAction === "RUN" ||
                   (isJobActive && activeJobType === "RUN") ? (

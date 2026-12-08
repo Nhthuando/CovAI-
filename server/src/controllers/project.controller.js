@@ -21,6 +21,7 @@ import {
   detectSystemTestFrameworks,
   detectSystemTestFrameworksForSnapshot,
 } from "../services/systemTestFrameworkDetection.service.js";
+import { resolveTestGenerationSetup } from "../services/testScenarioGenerationCore.service.js";
 import prisma from "../config/prisma.js";
 import { resolveProjectAccess, membershipWhere } from '../services/projectAccess.service.js';
 import * as projectAccessModule from '../services/projectAccess.service.js';
@@ -63,6 +64,7 @@ import {
   selectTestingFramework,
 } from "../services/frameworkRecommendation.service.js";
 import { detectMissingTests } from "../services/missingTestDetection.service.js";
+import { ensureProjectWarmup } from "../services/projectWarmup.service.js";
 
 const queueSystemTestAnalysis = async ({
   projectId,
@@ -243,6 +245,32 @@ class ProjectController {
         success: false,
         message: "Failed to get project",
       });
+    }
+  }
+
+  /**
+   * POST /projects/:id/warmup
+   * Starts/reuses lightweight static discovery jobs for the active snapshot.
+   */
+  async warmupWorkspace(req, res) {
+    try {
+      const data = await ensureProjectWarmup({
+        projectId: req.params.id,
+        snapshotId: req.body?.snapshotId || null,
+        userId: req.user.id,
+      });
+      return res.status(202).json({ success: true, data });
+    } catch (error) {
+      console.error("[ProjectController] Workspace warmup failed:", error);
+      if (error instanceof ServiceError) {
+        return res.status(error.statusCode).json({
+          success: false,
+          message: error.message,
+          code: error.code,
+          details: error.details,
+        });
+      }
+      return res.status(500).json({ success: false, message: "Failed to warm up project workspace." });
     }
   }
 
@@ -1319,7 +1347,17 @@ class ProjectController {
         snapshot,
       );
 
-      return res.status(200).json({ success: true, data: detection });
+      return res.status(200).json({
+        success: true,
+        data: {
+          ...detection,
+          generationSetup: resolveTestGenerationSetup({
+            layer: "SYSTEM",
+            requestedFramework: detection?.recommendedFramework,
+            detection,
+          }),
+        },
+      });
     } catch (error) {
       console.error("[detectSystemTestFrameworks] Error:", error);
 

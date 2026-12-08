@@ -60,6 +60,19 @@ export async function getProjectsApi() {
   return handleResponse(res);
 }
 
+/**
+ * Starts or reuses the lightweight workspace indexes for a project snapshot.
+ * The server only queues static discovery work; it never runs tests here.
+ */
+export async function warmProjectWorkspaceApi(projectId, snapshotId = null) {
+  const res = await editorAwareFetch(`${BASE_URL}/projects/${projectId}/warmup`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(snapshotId ? { snapshotId } : {}),
+  });
+  return handleResponse(res);
+}
+
 export async function deleteProjectApi(projectId) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 185000);

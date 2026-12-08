@@ -6,6 +6,7 @@
  */
 
 import { invalidatePortfolioCache } from "../services/portfolioDashboard.service.js";
+import { getPortfolioActiveJobLabel } from "../../../shared/portfolioGovernance.js";
 
 function getIo() {
   return global.io || null;
@@ -19,18 +20,19 @@ export function emitPortfolioRunStarted({
   snapshotId,
   jobId,
   jobType,
-  pillar = "unit",
+  pillar,
   userId = null,
 }) {
   const io = getIo();
   if (!io) return;
 
+  const resolvedPillar = pillar || getPortfolioActiveJobLabel(jobType);
   const payload = {
     projectId,
     snapshotId,
     jobId,
     jobType,
-    pillar,
+    pillar: resolvedPillar,
     status: "RUNNING",
     progress: 0,
     startedAt: new Date().toISOString(),
@@ -51,7 +53,7 @@ export function emitPortfolioRunProgress({
   snapshotId,
   jobId,
   jobType,
-  pillar = "unit",
+  pillar,
   progress = 0,
   elapsedMs = 0,
   activeWorkers = 3,
@@ -61,12 +63,13 @@ export function emitPortfolioRunProgress({
   const io = getIo();
   if (!io) return;
 
+  const resolvedPillar = pillar || getPortfolioActiveJobLabel(jobType);
   const payload = {
     projectId,
     snapshotId,
     jobId,
     jobType,
-    pillar,
+    pillar: resolvedPillar,
     progress: Math.min(100, Math.max(0, Number(progress) || 0)),
     elapsedMs,
     activeWorkers,
@@ -87,7 +90,7 @@ export function emitPortfolioRunCompleted({
   snapshotId,
   jobId,
   jobType,
-  pillar = "unit",
+  pillar,
   status = "SUCCESS",
   durationMs = 0,
   userId = null,
@@ -96,12 +99,13 @@ export function emitPortfolioRunCompleted({
   const io = getIo();
   if (!io) return;
 
+  const resolvedPillar = pillar || getPortfolioActiveJobLabel(jobType);
   const payload = {
     projectId,
     snapshotId,
     jobId,
     jobType,
-    pillar,
+    pillar: resolvedPillar,
     status,
     durationMs,
     completedAt: new Date().toISOString(),

@@ -1045,15 +1045,38 @@ export const generateColdStartSystemTests = async ({
     liveSnapshots,
   };
   const prompt = buildColdStartSystemPrompt({ ...promptArgs, testPlan });
-  const buildChunkPrompt = (items) => `${buildColdStartSystemPrompt({
-    ...promptArgs,
-    ...(missingPlan && {
-      context: { ...context, testDesign: (context.testDesign || []).filter(({ id }) =>
-        items.some(({ checklistId }) => checklistId === id)) },
-    }),
-    testPlan: { ...testPlan, items },
-  })}
+  const buildChunkPrompt = (items) => {
+    const chunkRoutes = [...new Set(items.map(({ route }) => route).filter(Boolean))];
+    const chunkReferences = [...new Set(items.map(({ filePath }) => filePath).filter(Boolean))];
+    const focused = focusTestContext(
+      context,
+      JSON.stringify({
+        routes: chunkRoutes,
+        references: chunkReferences,
+        gaps: items.map(({ id, checklistId, filePath, route }) => ({
+          criterionId: checklistId || id,
+          filePath,
+          kind: route || "system-test-plan",
+        })),
+      }),
+      fastGeneration ? 36000 : 48000,
+    );
+    const chunkContext = {
+      ...context,
+      sourceCode: focused.sourceCode,
+      omittedFiles: focused.omittedFiles,
+      testDesign: (context.testDesign || []).filter(({ id }) =>
+        items.some(({ checklistId }) => checklistId === id),
+      ),
+    };
+    return `${buildColdStartSystemPrompt({
+      ...promptArgs,
+      targetRoutes: chunkRoutes.length ? chunkRoutes : promptArgs.targetRoutes,
+      context: chunkContext,
+      testPlan: { ...testPlan, items },
+    })}
 Keep any setup and helper functions inside each test so its block can be moved into the existing suite.`;
+  };
 
   let code = "";
   const fallbackUsed = false;
@@ -1399,7 +1422,10 @@ Keep any setup and helper functions inside each test so its block can be moved i
   const generateChunk = async (chunkPrompt, items) => {
     let correction = chunkPrompt;
     let previousCode = "";
-    for (let attempt = 0; attempt < (fastGeneration ? 1 : 2); attempt++) {
+    // A fast draft still gets one bounded retry. The previous implementation
+    // allowed only one provider call in fast mode, so a transient Gemini
+    // timeout failed the whole System generation job immediately.
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const result = await requestGeneration(correction, { maxOutputTokens: fastGeneration ? 16000 : 24000 });
         const response = readResponse(result);
@@ -1437,7 +1463,11 @@ Previous candidate (untrusted code): ${previousCode}`;
     }
   };
 
-  const chunked = Boolean(missingPlan) || (!fastGeneration && testPlan.items.length > PLAN_CHUNK_SIZE);
+  // Always use the mergeable chunk path for at least one plan item. A single
+  // all-context Gemini request is the source of the observed ~3 minute
+  // timeout, and a failed request should not discard the other generated
+  // scenario groups.
+  const chunked = Boolean(missingPlan) || testPlan.items.length > 0;
   for (let attempt = 0; !chunked && attempt < (fastGeneration ? 1 : 2); attempt++) {
     const titles = validationError?.expectedTitles;
     const repairInstruction = titles

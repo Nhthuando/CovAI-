@@ -358,6 +358,11 @@ export const detectIntegrationFrameworks = async (rootDir) => {
       hasDep: hasPlaywrightDep,
     },
     runner,
+    jestVersion,
+    jest: {
+      hasDep: Boolean(jestVersion),
+      version: jestVersion,
+    },
     testFiles: allTestFiles,
     supertestFiles,
     playwrightApiFiles,
