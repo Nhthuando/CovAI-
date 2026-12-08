@@ -84,6 +84,8 @@ export function detectCoverageFrameworks(rootDir) {
   const all = [];
   const installedUnitLibs = [];
   const configUnitLibs = [];
+  const installedSystemLibs = [];
+  const configSystemLibs = [];
   const unitSyntaxLibs = [];
   let unitTestFilesFound = 0;
 
@@ -99,9 +101,15 @@ export function detectCoverageFrameworks(rootDir) {
       if (framework === "jest" || framework === "vitest") {
         if (!installedUnitLibs.includes(framework)) installedUnitLibs.push(framework);
       }
+      if (framework === "playwright" || framework === "cypress") {
+        if (!installedSystemLibs.includes(framework)) installedSystemLibs.push(framework);
+      }
     }
     if (configured && (framework === "jest" || framework === "vitest")) {
       if (!configUnitLibs.includes(framework)) configUnitLibs.push(framework);
+    }
+    if (configured && (framework === "playwright" || framework === "cypress")) {
+      if (!configSystemLibs.includes(framework)) configSystemLibs.push(framework);
     }
     if (installed || configured || scripted) all.push(framework);
   }
@@ -264,6 +272,35 @@ export function detectCoverageFrameworks(rootDir) {
     };
   }
 
+  const hasSystemTests = hasPlaywrightTestFiles || hasCypressTestFiles;
+  const declaredSystemLibs = Array.from(new Set([...installedSystemLibs, ...configSystemLibs]));
+  const systemResolvedFramework =
+    testScriptFramework && declaredSystemLibs.includes(testScriptFramework)
+      ? testScriptFramework
+      : declaredSystemLibs.includes("playwright")
+        ? "playwright"
+        : declaredSystemLibs.includes("cypress")
+          ? "cypress"
+          : hasPlaywrightTestFiles
+            ? "playwright"
+            : hasCypressTestFiles
+              ? "cypress"
+              : "playwright";
+  const systemPermutation = {
+    permutation: declaredSystemLibs.length > 0
+      ? hasSystemTests ? "HAS_TESTS_AND_DEPS" : "HAS_DEPS_NO_TESTS"
+      : hasSystemTests ? "HAS_TESTS_NO_DEPS" : "ZERO_TESTS_NO_DEPS",
+    needsUserSelection: declaredSystemLibs.length === 0,
+    detectionSource: declaredSystemLibs.length > 0
+      ? "package_json"
+      : hasSystemTests ? "test_syntax" : "user_selection_required",
+    installedFrameworks: installedSystemLibs,
+    configuredFrameworks: configSystemLibs,
+    inferredFramework: hasSystemTests ? systemResolvedFramework : null,
+    resolvedFramework: systemResolvedFramework,
+    proposedFrameworks: ["playwright", "cypress"],
+  };
+
   // Default unit test fallback: if no unit test framework was detected,
   // allow unit test analysis (defaulting to "jest") so that projects without
   // tests yet can run analysis, view logic files, and suggest unit tests.
@@ -290,6 +327,7 @@ export function detectCoverageFrameworks(rootDir) {
     testScriptFramework,
     recommended: unitPermutation.resolvedFramework,
     unitPermutation,
+    systemPermutation,
   };
 }
 

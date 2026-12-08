@@ -24,6 +24,7 @@ import {
   computeNormalizedWeightedAverage,
   computePassRatePct,
   computeProjectHealthAndCoverage,
+  getPortfolioActiveJobLabel,
   isKpiIncludedLifecycleStatus,
   roundMetric,
   safeParseMetaJson,
@@ -1017,14 +1018,7 @@ async function executeBuildPortfolioOverview({
     );
 
     const currentJobPillar = currentActiveJob
-      ? currentActiveJob.type.includes("SUPERTEST") ||
-        currentActiveJob.type.includes("PLAYWRIGHT_API")
-        ? "Integration"
-        : currentActiveJob.type.includes("SYSTEM") ||
-            currentActiveJob.type.includes("PLAYWRIGHT") ||
-            currentActiveJob.type.includes("CYPRESS")
-          ? "System E2E"
-          : "Unit"
+      ? getPortfolioActiveJobLabel(currentActiveJob.type)
       : null;
 
     const vNum =

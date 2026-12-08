@@ -79,6 +79,7 @@ import {
   detectCoverageFrameworks,
   selectCoverageFramework,
 } from "../services/coverageFramework.service.js";
+import { resolveTestGenerationSetup } from "../services/testScenarioGenerationCore.service.js";
 import {
   buildIntegrationWorkspace,
   getIntegrationHistoryService,
@@ -409,14 +410,46 @@ export const getCoverageFrameworks = async (req, res) => {
     );
 
     if (frameworksCache.has(snapshot.id)) {
+      const cached = frameworksCache.get(snapshot.id);
+      const cachedData = cached?.generationSetups
+        ? cached
+        : {
+            ...cached,
+            generationSetups: {
+              unit: resolveTestGenerationSetup({ layer: "UNIT", rootDir: resolvedRootDir, detection: cached }),
+              integration: resolveTestGenerationSetup({ layer: "INTEGRATION", rootDir: resolvedRootDir, detection: cached }),
+              system: resolveTestGenerationSetup({ layer: "SYSTEM", rootDir: resolvedRootDir, detection: cached }),
+            },
+          };
+      frameworksCache.set(snapshot.id, cachedData);
       return res.json({
         success: true,
-        data: frameworksCache.get(snapshot.id),
+        data: cachedData,
       });
     }
     const data = detectCoverageFrameworks(resolvedRootDir);
-    frameworksCache.set(snapshot.id, data);
-    return res.json({ success: true, data });
+    const enriched = {
+      ...data,
+      generationSetups: {
+        unit: resolveTestGenerationSetup({
+          layer: "UNIT",
+          rootDir: resolvedRootDir,
+          detection: data,
+        }),
+        integration: resolveTestGenerationSetup({
+          layer: "INTEGRATION",
+          rootDir: resolvedRootDir,
+          detection: data,
+        }),
+        system: resolveTestGenerationSetup({
+          layer: "SYSTEM",
+          rootDir: resolvedRootDir,
+          detection: data,
+        }),
+      },
+    };
+    frameworksCache.set(snapshot.id, enriched);
+    return res.json({ success: true, data: enriched });
   } catch (error) {
     return res
       .status(error.statusCode || 500)
@@ -511,6 +544,20 @@ export const runCoverageByType = async (req, res) => {
           hasJest && hasVitest ? "jest & vitest" : hasVitest ? "vitest" : "jest";
       }
       if (!framework) framework = "jest";
+      const unitSetup = resolveTestGenerationSetup({
+        layer: "UNIT",
+        rootDir: resolvedRootDir,
+        requestedFramework: requestedUnitFramework === "auto" ? null : requestedUnitFramework,
+        detection,
+      });
+      if (!unitSetup.readyForExecution) {
+        return res.status(409).json({
+          success: false,
+          code: "TEST_SETUP_NOT_READY",
+          message: "Unit test generation is available, but the selected test setup is not ready for execution.",
+          data: { generationSetup: unitSetup },
+        });
+      }
 
       const targetFiles = Array.isArray(req.body?.targetFiles)
         ? req.body.targetFiles.filter((f) => typeof f === "string" && f.trim())
@@ -751,6 +798,20 @@ export const runCoverageByType = async (req, res) => {
         }
       } else {
         const runner = framework === "cypress" ? "cypress" : "playwright";
+        const systemSetup = resolveTestGenerationSetup({
+          layer: "SYSTEM",
+          rootDir: resolvedRootDir,
+          requestedFramework: runner,
+          detection,
+        });
+        if (!systemSetup.readyForExecution) {
+          return res.status(409).json({
+            success: false,
+            code: "TEST_SETUP_NOT_READY",
+            message: "System test generation is available, but the selected test setup is not ready for execution.",
+            data: { generationSetup: systemSetup },
+          });
+        }
         job = await createSystemTestAnalysisJob({
           projectId: snapshot.projectId,
           snapshotId,
@@ -3973,7 +4034,16 @@ export const getIntegrationDetectionController = async (req, res) => {
       userId,
     });
 
-    return res.status(200).json({ success: true, data: detection });
+    return res.status(200).json({
+      success: true,
+      data: {
+        ...detection,
+        generationSetup: resolveTestGenerationSetup({
+          layer: "INTEGRATION",
+          detection,
+        }),
+      },
+    });
   } catch (error) {
     console.error("[getIntegrationDetectionController] Error:", error);
     return res.status(error.statusCode || 500).json({

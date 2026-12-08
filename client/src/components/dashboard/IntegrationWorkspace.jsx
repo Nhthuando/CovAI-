@@ -77,6 +77,7 @@ import IntegrationHistoryPane from "./integration/IntegrationHistoryPane.jsx";
 import BeforeAfterComparisonView from "./integration/BeforeAfterComparisonView.jsx";
 import MetricProvenancePopover from "./integration/MetricProvenancePopover.jsx";
 import IntegrationErrorBoundary from "./integration/IntegrationErrorBoundary.jsx";
+import TestSetupStatus from "./TestSetupStatus.jsx";
 import IntegrationApplyTestsModal from "./integration/IntegrationApplyTestsModal.jsx";
 import IntegrationScenarioEditorModal from "./integration/IntegrationScenarioEditorModal.jsx";
 import SourceCodeViewerModal from "./integration/SourceCodeViewerModal.jsx";
@@ -84,6 +85,7 @@ import IntegrationSimulationStudioModal from "./integration/IntegrationSimulatio
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
 import { TEST_UI, calmProgressFillClass } from "./shared/testingUiTokens.js";
 import { useGlobalJobIndicator } from "../../hooks/useGlobalJobIndicator.js";
+import { queryClient } from "../../lib/queryClient.js";
 import {
   getEndpointCaseCoverage,
   getEpIdentityKey,
@@ -113,6 +115,19 @@ async function handleResponse(res) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || "Failed API call");
   return data;
+}
+
+function getFreshIntegrationWorkspace(snapshotId) {
+  if (!snapshotId) return null;
+  const entries = queryClient.getQueriesData({
+    queryKey: ["integrationWorkspace", snapshotId],
+  });
+  for (const [queryKey, data] of entries) {
+    if (!data) continue;
+    const queryState = queryClient.getQueryState(queryKey);
+    if (!queryState?.isInvalidated) return data;
+  }
+  return null;
 }
 
 async function approveIntegrationTestsApi(snapshotId, approvedTestIds) {
@@ -277,8 +292,9 @@ export default function IntegrationWorkspace({
   const navigate = useNavigate();
   const location = useLocation();
 
+  const cachedWorkspace = getFreshIntegrationWorkspace(snapshotId);
   const [workspace, setWorkspace] = useState(
-    initialContext?.cachedWorkspace || null,
+    initialContext?.cachedWorkspace || cachedWorkspace || null,
   );
   const [reportData, setReportData] = useState(null);
   const [detectionInfo, setDetectionInfo] = useState(null);
@@ -422,14 +438,20 @@ export default function IntegrationWorkspace({
 
       const shouldScanNow = Boolean(loadOptions.scan);
       const shouldSkipAutoScan = !shouldScanNow && !hasScannedRef.current;
+      const cached = getFreshIntegrationWorkspace(snapshotId);
+      const forceRefresh = Boolean(loadOptions.forceRefresh);
+      const useCachedWorkspace = loadOptions.useCache === true;
+      const workspaceRequest = useCachedWorkspace && !shouldScanNow && !forceRefresh && cached
+        ? Promise.resolve({ data: cached, fromCache: true })
+        : getIntegrationWorkspace(snapshotId, {
+            skipAutoScan: shouldSkipAutoScan,
+            scan: shouldScanNow,
+          });
 
       try {
         const [workspaceRes, detectionRes, reportRes] =
           await Promise.allSettled([
-            getIntegrationWorkspace(snapshotId, {
-              skipAutoScan: shouldSkipAutoScan,
-              scan: shouldScanNow,
-            }),
+            workspaceRequest,
             getIntegrationDetection(snapshotId),
             projectId
               ? fetchIntegrationReport(projectId)
@@ -439,6 +461,10 @@ export default function IntegrationWorkspace({
         if (workspaceRes.status === "fulfilled") {
           const wsData = workspaceRes.value.data;
           setWorkspace(wsData);
+          queryClient.setQueriesData(
+            { queryKey: ["integrationWorkspace", snapshotId] },
+            wsData,
+          );
 
           if (
             shouldScanNow ||
@@ -627,7 +653,7 @@ export default function IntegrationWorkspace({
   }, [snapshotId, isScanningEndpoints, load]);
 
   useEffect(() => {
-    load();
+    load({ useCache: true });
   }, [load]);
 
   // API discovery is queued automatically after ingest. Keep the workspace
@@ -693,7 +719,7 @@ export default function IntegrationWorkspace({
     setActiveJobStatus("SUCCESS");
     const completedType = activeJobType;
     try {
-      await load();
+      await load({ forceRefresh: true });
       if (snapshotId) {
         invalidateCoverageQueries(snapshotId);
       }
@@ -775,6 +801,28 @@ export default function IntegrationWorkspace({
         "covai:integration-updated",
         onIntegrationUpdated,
       );
+  }, [load, snapshotId]);
+
+  // A run can finish after the page was refreshed, so there may be no local
+  // EventSource job id to invoke handleJobComplete. The dashboard socket is
+  // the fallback signal that refreshes the manual Integration workspace state.
+  useEffect(() => {
+    const onIntegrationRunStatus = (event) => {
+      const detail = event?.detail || {};
+      const pillar = String(detail.pillar || "").toLowerCase();
+      const status = String(detail.status || "").toUpperCase();
+      if (
+        detail.snapshotId === snapshotId &&
+        pillar === "integration" &&
+        ["SUCCESS", "FAILED", "CANCELED"].includes(status)
+      ) {
+        void load({ forceRefresh: true });
+      }
+    };
+
+    window.addEventListener("covai:dashboard-run-status", onIntegrationRunStatus);
+    return () =>
+      window.removeEventListener("covai:dashboard-run-status", onIntegrationRunStatus);
   }, [load, snapshotId]);
 
   const handleCancelActiveJob = useCallback(
@@ -2480,6 +2528,7 @@ export default function IntegrationWorkspace({
             <h1 className="text-sm font-semibold text-[var(--color-text)] tracking-tight m-0">
               Integration Test Coverage
             </h1>
+            <TestSetupStatus setup={detectionInfo?.generationSetup} compact />
           </div>
 
           {/* Right: Header Utilities (Initial Scan, Run Coverage, History) */}
@@ -2514,7 +2563,8 @@ export default function IntegrationWorkspace({
                 disabled={
                   !projectAccess.can("tests.run") ||
                   isJobActive ||
-                  pendingAction === "RUN"
+                  pendingAction === "RUN" ||
+                  Boolean(detectionInfo?.generationSetup && !detectionInfo.generationSetup.readyForExecution)
                 }
                 className={TEST_UI.btnPrimary}
                 title="Select all API endpoints and run integration test coverage"
