@@ -781,7 +781,7 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                     const batchId = `cycle-${generationCycles}-batch-${Math.floor(i / CHUNK_SIZE) + 1}`;
                     await addJobLog(jobId, "INFO", JSON.stringify({ 
                         stage: 'BUILD_CONTEXT', 
-                        label: `Calling Gemini for batch ${batchId} (${chunkEndpoints.length} endpoints)...`, 
+                        label: `Built context & calling Gemini for batch ${batchId} (${chunkEndpoints.length} endpoints)...`, 
                         progress: chunkProgress 
                     }));
 
@@ -881,6 +881,11 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                         ));
                         
                         if (supertestResponseText) {
+                            await addJobLog(jobId, "INFO", JSON.stringify({
+                                stage: 'VALIDATE_SCENARIOS',
+                                label: `Validating syntax & assertions for batch ${batchId}...`,
+                                progress: Math.min(84, chunkProgress + 5),
+                            }));
                             try {
                                 const backendSubdir = detectBackendSubdir(payload?.sourceCode || [], payload?.testFiles || []);
                                 const { allTests, suggestions, summary } = processSupertestTests(supertestResponseText, {
@@ -1168,9 +1173,17 @@ const processAiTestsJobInWorkspace = async (jobId) => {
             }
 
             if (allTestsCombined.length > 0) {
-                await addJobLog(jobId, "INFO", `Successfully generated ${allTestsCombined.length} Supertest test files.`);
+                await addJobLog(jobId, "INFO", JSON.stringify({
+                    stage: 'COMPLETE',
+                    label: `Successfully generated ${allTestsCombined.length} Supertest test files.`,
+                    progress: 100,
+                }));
             } else {
-                await addJobLog(jobId, "INFO", "No Supertest integration test files were generated.");
+                await addJobLog(jobId, "INFO", JSON.stringify({
+                    stage: 'COMPLETE',
+                    label: "No Supertest integration test files were generated.",
+                    progress: 100,
+                }));
             }
 
             invalidateEndpointCache(snapshotId, job.snapshot?.rootDir);

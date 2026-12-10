@@ -53,6 +53,9 @@ import {
   countStagedOps,
   matchesStagedTarget,
   extractBlockTitle,
+  loadHiddenProjectTests,
+  saveHiddenProjectTests,
+  hideProjectTestEntries,
 } from "../../../lib/stagedScenarioOps.js";
 import { openFloatingJobQueue } from "../../../lib/floatingJobQueuePrefs.js";
 import {
@@ -191,16 +194,24 @@ export default function SystemTestWorkspace({
   const [pendingSystemOps, setPendingSystemOps] = useState(() =>
     loadStagedOps("system", snapshotId),
   );
+  const [hiddenSystemTests, setHiddenSystemTests] = useState(() =>
+    loadHiddenProjectTests("system", snapshotId),
+  );
   const [isApplyingPending, setIsApplyingPending] = useState(false);
 
   if (prevSnapshotId !== snapshotId) {
     setPrevSnapshotId(snapshotId);
     setPendingSystemOps(loadStagedOps("system", snapshotId));
+    setHiddenSystemTests(loadHiddenProjectTests("system", snapshotId));
   }
 
   useEffect(() => {
     saveStagedOps("system", snapshotId, pendingSystemOps);
   }, [snapshotId, pendingSystemOps]);
+
+  useEffect(() => {
+    saveHiddenProjectTests("system", snapshotId, hiddenSystemTests);
+  }, [snapshotId, hiddenSystemTests]);
 
   const pendingOpsCount = countStagedOps(pendingSystemOps);
 
@@ -1022,9 +1033,13 @@ export default function SystemTestWorkspace({
             testFile: sc.testFile || g.filePath,
             testName: sc.title || sc.testName,
           };
-          return !(pendingSystemOps.deletes || []).some((d) =>
+          const stagedDeleted = (pendingSystemOps.deletes || []).some((d) =>
             matchesStagedTarget(d, t),
           );
+          const hiddenInWorkspace = (hiddenSystemTests || []).some((h) =>
+            matchesStagedTarget(h, t),
+          );
+          return !stagedDeleted && !hiddenInWorkspace;
         })
         .map((sc) => {
           const t = {
@@ -1051,6 +1066,8 @@ export default function SystemTestWorkspace({
           title: a.testName || a.title,
           testFile: g.filePath,
           code: a.code,
+          targetRoute: a.targetRoute || null,
+          screenKey: a.screenKey || null,
           status: "NOT_RUN",
           origin: "PROJECT_EXISTING",
           stagedTemp: true,
@@ -1074,6 +1091,8 @@ export default function SystemTestWorkspace({
           title: a.testName || a.title,
           testFile: nf,
           code: a.code,
+          targetRoute: a.targetRoute || null,
+          screenKey: a.screenKey || null,
           status: "NOT_RUN",
           origin: "PROJECT_EXISTING",
           stagedTemp: true,
@@ -1084,7 +1103,7 @@ export default function SystemTestWorkspace({
         filePath: nf,
         testPlan: plansByFile.get(nf),
         featureName: "",
-        routes: [],
+        routes: a.targetRoute ? [a.targetRoute] : [],
         scenarios,
         hasDraft: false,
         hasDraftOnly: false,
@@ -1148,6 +1167,12 @@ export default function SystemTestWorkspace({
       const pathLower = rgPath.toLowerCase();
 
       let score = 0;
+      if (
+        (sc.screenKey && (screen.key === sc.screenKey || `screen::${screen.route || "/"}::${screen.name || ""}` === sc.screenKey)) ||
+        (sc.targetRoute && sc.targetRoute === screenRoute)
+      ) {
+        score += 50;
+      }
       for (const api of screen.apis || []) {
         const apiPath = String(api?.path || "")
           .replace(/^https?:\/\/[^/]+/i, "")
@@ -1708,11 +1733,17 @@ export default function SystemTestWorkspace({
     ],
   );
 
-  // Sync spec catalog & scan distinct Screens for E2E
+  // Sync spec catalog & scan distinct Screens for E2E (restores workspace-hidden project tests)
   const handleSyncCatalog = async () => {
     if (!snapshotId || syncingCatalog) return;
     setSyncingCatalog(true);
     setError(null);
+    setHiddenSystemTests([]);
+    saveHiddenProjectTests("system", snapshotId, []);
+    setPendingSystemOps((prev) => {
+      if (!prev?.deletes?.length) return prev;
+      return { ...prev, deletes: [] };
+    });
     try {
       const synced = await systemEvidenceRequest(snapshotId, "catalog/sync", {
         method: "POST",
@@ -1794,30 +1825,131 @@ export default function SystemTestWorkspace({
     }
   };
 
-  // Delete single test scenario instantaneously in temporary UI state until user clicks Apply
-  const handleDeleteScenario = async (sc, group) => {
-    const testFile = sc.testFile || group?.filePath;
-    const testName = sc.title || sc.testName;
-    if (!snapshotId || !testFile || !testName) return;
-
-    setError(null);
-    setPendingSystemOps((prev) =>
-      stageDeleteOp(prev, {
-        key: sc.id || `${testFile}::${testName}`,
-        id: sc.id,
-        testFile,
-        testName,
-        title: testName,
-      }),
-    );
-    setNotice(
-      `Removed "${testName}" in UI (Temp). Click Apply Changes to update ${testFile}.`,
+  const isAiSystemDraftScenario = (sc) => {
+    if (!sc) return false;
+    const upper = String(sc.origin || "").toUpperCase();
+    return Boolean(
+      sc.stagedTemp ||
+        upper.startsWith("AI") ||
+        String(sc.id || "").startsWith("ai::"),
     );
   };
 
-  const handleDeleteSelectedScenarios = (entries = []) => {
+  // Delete single or multiple scenarios without touching main repository spec files on disk
+  const handleDeleteScenariosBatch = async (entries = []) => {
+    if (!snapshotId || !Array.isArray(entries) || entries.length === 0) return;
+    setError(null);
+
+    const draftTitlesToRemove = [];
+    const stagedAddItems = [];
+    const projectItemsToHide = [];
+
+    for (const entry of entries) {
+      const sc = entry?.scenario || entry?.sc;
+      const group = entry?.group;
+      if (!sc) continue;
+      const testFile = sc.testFile || group?.filePath;
+      const testName = sc.title || sc.testName;
+      if (!testFile || !testName) continue;
+
+      if (sc.stagedTemp || String(sc.origin || "").toUpperCase() === "STAGED_ADD") {
+        stagedAddItems.push({ sc, testFile, testName });
+      } else if (isAiSystemDraftScenario(sc)) {
+        const draftPath = normalizeSpecPath(
+          latestDraft?.filePath ||
+            (Array.isArray(latestDraft?.files) ? latestDraft.files[0]?.filePath : ""),
+        );
+        const matchesActiveDraft =
+          latestDraft?.aiTestId &&
+          (!draftPath ||
+            normalizeSpecPath(testFile) === draftPath ||
+            String(sc.id || "").startsWith("ai::"));
+        if (matchesActiveDraft) {
+          draftTitlesToRemove.push(testName);
+        } else {
+          projectItemsToHide.push({ sc, testFile, testName });
+        }
+      } else {
+        projectItemsToHide.push({ sc, testFile, testName });
+      }
+    }
+
+    if (stagedAddItems.length > 0) {
+      setPendingSystemOps((prev) => {
+        let next = prev;
+        for (const item of stagedAddItems) {
+          next = stageDeleteOp(next, {
+            key: item.sc.id || `${item.testFile}::${item.testName}`,
+            id: item.sc.id,
+            testFile: item.testFile,
+            testName: item.testName,
+            title: item.testName,
+          });
+        }
+        return next;
+      });
+    }
+
+    if (draftTitlesToRemove.length > 0 && latestDraft?.aiTestId) {
+      try {
+        await systemEvidenceRequest(
+          snapshotId,
+          `generation-drafts/${latestDraft.aiTestId}/remove-scenarios`,
+          {
+            method: "POST",
+            data: { titles: draftTitlesToRemove },
+          },
+        );
+        refreshData();
+      } catch (err) {
+        setError(
+          err.response?.data?.message ||
+            err.message ||
+            "Failed to delete AI draft scenarios.",
+        );
+        return;
+      }
+    }
+
+    if (projectItemsToHide.length > 0) {
+      setHiddenSystemTests((prev) =>
+        hideProjectTestEntries(
+          prev,
+          projectItemsToHide.map((item) => ({
+            key: item.sc.id || `${item.testFile}::${item.testName}`,
+            id: item.sc.id,
+            testFile: item.testFile,
+            testName: item.testName,
+            title: item.testName,
+          })),
+        ),
+      );
+    }
+
+    const aiRemovedCount = draftTitlesToRemove.length + stagedAddItems.length;
+    if (aiRemovedCount > 0 && projectItemsToHide.length === 0) {
+      setNotice(
+        `Removed ${aiRemovedCount} AI-generated system test scenario${aiRemovedCount === 1 ? "" : "s"}.`,
+      );
+    } else if (projectItemsToHide.length > 0) {
+      setNotice(
+        `Removed ${projectItemsToHide.length} project test${projectItemsToHide.length === 1 ? "" : "s"} from draft view (main spec files untouched; Rescan E2E to restore).`,
+      );
+    }
+  };
+
+  const handleDeleteScenario = async (sc, group) => {
+    await handleDeleteScenariosBatch([{ sc, group }]);
+  };
+
+  const handleDeleteSelectedScenarios = (entries = [], meta = {}) => {
     if (!entries.length) return;
-    setPendingConfirmAction({ kind: "delete-bulk", items: entries });
+    setPendingConfirmAction({
+      kind: "delete-bulk",
+      items: entries,
+      isProjectOnly: Boolean(meta?.isProjectOnly),
+      protectedCount: Number(meta?.protectedCount || 0),
+    });
   };
 
   // AI Fix single failing scenario
@@ -2066,7 +2198,7 @@ export default function SystemTestWorkspace({
               type="button"
               aria-label="Refresh"
               title="Refresh system test data"
-              onClick={() => void handleSyncCatalog()}
+              onClick={() => refreshData()}
               disabled={loading || runningTests}
               className={TEST_UI.btnSecondary}
             >
@@ -2311,13 +2443,20 @@ export default function SystemTestWorkspace({
               runningTarget={runningTarget}
               fixingTarget={fixingTarget}
               deletingTarget={deletingTarget}
-              canRunTests={projectAccess.can("tests.run")}
+              canRunTests={!projectAccess.access || projectAccess.can("tests.run")}
               canEditTests={
-                projectAccess.can("tests.edit") ||
+                !projectAccess.access ||
+                projectAccess.can("files.write") ||
                 projectAccess.can("tests.run")
               }
-              canUseAi={projectAccess.can("ai.use")}
-              onSyncCatalog={null}
+              canUseAi={!projectAccess.access || projectAccess.can("ai.use")}
+              onSyncCatalog={handleSyncCatalog}
+              onGenerateAll={() =>
+                openGenerator({
+                  initialView: "generate",
+                  initialRoutes: ["/"],
+                })
+              }
               onGenerateSelected={(selectedItems) => {
                 const selectedRoutes = Array.from(
                   new Set(
@@ -2433,16 +2572,26 @@ export default function SystemTestWorkspace({
                   targetLabel: sc.title || sc.testName,
                 })
               }
-              onOpenAddTest={(group) =>
+              onOpenAddTest={(group) => {
+                const slug = String(group?.screenName || group?.displayName || group?.targetRoute || "user-flow")
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/^-+|-+$/g, "") || "user-flow";
+                const fallbackSpec =
+                  activeFramework === "cypress"
+                    ? `cypress/e2e/${slug}.cy.js`
+                    : `tests/e2e/${slug}.spec.js`;
                 setEditorModal({
                   open: true,
                   mode: "add",
                   defaultTestFile: group?.isScreenRow
-                    ? group.specFiles?.[0] || ""
-                    : group?.filePath || "",
+                    ? group.specFiles?.[0] || fallbackSpec
+                    : group?.filePath || fallbackSpec,
                   scenario: null,
-                })
-              }
+                  targetRoute: group?.targetRoute || group?.routes?.[0] || null,
+                  screenKey: group?.key || null,
+                });
+              }}
               onOpenEditScenario={(sc, group) =>
                 setEditorModal({
                   open: true,
@@ -2452,7 +2601,12 @@ export default function SystemTestWorkspace({
                 })
               }
               onDeleteScenario={(sc, group) =>
-                setPendingConfirmAction({ kind: "delete", sc, group })
+                setPendingConfirmAction({
+                  kind: "delete",
+                  sc,
+                  group,
+                  isProjectOnly: !isAiSystemDraftScenario(sc),
+                })
               }
               onDeleteSelectedScenarios={handleDeleteSelectedScenarios}
               onAIFixScenario={handleAIFixScenario}
@@ -2581,6 +2735,8 @@ export default function SystemTestWorkspace({
                   title: resolvedTitle,
                   code,
                   framework: fw,
+                  targetRoute: editorModal.targetRoute || null,
+                  screenKey: editorModal.screenKey || null,
                 }),
               );
             } else {
@@ -2716,17 +2872,16 @@ export default function SystemTestWorkspace({
       <ConfirmDialog
         isOpen={Boolean(pendingConfirmAction)}
         onClose={() => setPendingConfirmAction(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!pendingConfirmAction) return;
           if (pendingConfirmAction.kind === "delete") {
-            handleDeleteScenario(
+            await handleDeleteScenario(
               pendingConfirmAction.sc,
               pendingConfirmAction.group,
             );
           } else if (pendingConfirmAction.kind === "delete-bulk") {
-            for (const entry of pendingConfirmAction.items || []) {
-              handleDeleteScenario(entry.scenario, entry.group);
-            }
+            await handleDeleteScenariosBatch(pendingConfirmAction.items || []);
+            matrixRef.current?.clearSelection?.();
           } else if (pendingConfirmAction.kind === "discard") {
             const cleared = { deletes: [], updates: [], adds: [] };
             setPendingSystemOps(cleared);
@@ -2736,18 +2891,26 @@ export default function SystemTestWorkspace({
           setPendingConfirmAction(null);
         }}
         title={
-            pendingConfirmAction?.kind === "discard"
+          pendingConfirmAction?.kind === "discard"
             ? "Discard Pending System Test Changes"
-              : pendingConfirmAction?.kind === "delete-bulk"
-                ? "Delete Selected System Test Scenarios"
+            : pendingConfirmAction?.kind === "delete-bulk"
+              ? pendingConfirmAction.isProjectOnly
+                ? `Remove ${pendingConfirmAction.items?.length || 0} Project Test${pendingConfirmAction.items?.length === 1 ? "" : "s"} from Draft`
+                : `Delete ${pendingConfirmAction.items?.length || 0} System Test Scenarios`
+              : pendingConfirmAction?.isProjectOnly
+                ? "Remove Project Test from Draft"
                 : "Delete System Test Scenario"
         }
         message={
-            pendingConfirmAction?.kind === "discard"
+          pendingConfirmAction?.kind === "discard"
             ? `Discard ${pendingOpsCount} staged system test ${pendingOpsCount === 1 ? "change" : "changes"}? This cannot be undone.`
-              : pendingConfirmAction?.kind === "delete-bulk"
-                ? `Remove ${pendingConfirmAction.items?.length || 0} selected system test scenarios? Changes will be staged until you click Apply Changes.`
-            : "Remove this system test scenario? Changes will be staged until you click Apply Changes."
+            : pendingConfirmAction?.kind === "delete-bulk"
+              ? pendingConfirmAction.isProjectOnly
+                ? `Hide ${pendingConfirmAction.items?.length || 0} existing project system test${pendingConfirmAction.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository spec files will NOT be modified and will reappear on Rescan.`
+                : `Delete ${pendingConfirmAction.items?.length || 0} AI-generated system test scenario${pendingConfirmAction.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingConfirmAction.protectedCount ? ` (${pendingConfirmAction.protectedCount} project test${pendingConfirmAction.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
+              : pendingConfirmAction?.isProjectOnly
+                ? "Hide this existing project system test from the workspace draft? Main repository spec files will NOT be modified and will reappear on Rescan."
+                : "Delete this AI-generated system test scenario?"
         }
         confirmText={
             pendingConfirmAction?.kind === "discard"

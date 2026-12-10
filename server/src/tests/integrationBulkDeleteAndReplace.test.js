@@ -7,6 +7,8 @@ const mockAiTestDelete = jest.fn();
 const mockTestScenarioDeleteMany = jest.fn();
 const mockProjectUpdate = jest.fn();
 const mockResolveProjectAccess = jest.fn();
+const mockStructureAnalysisFindUnique = jest.fn();
+const mockStructureAnalysisUpsert = jest.fn();
 
 const mockTx = {
   aiTest: {
@@ -15,6 +17,10 @@ const mockTx = {
   },
   testScenario: {
     deleteMany: mockTestScenarioDeleteMany,
+  },
+  projectStructureAnalysis: {
+    findUnique: mockStructureAnalysisFindUnique,
+    upsert: mockStructureAnalysisUpsert,
   },
   project: {
     update: mockProjectUpdate,
@@ -51,6 +57,8 @@ describe('Integration bulk scenario delete', () => {
     mockSnapshotFindUnique.mockResolvedValue({ id: 'snap-1', projectId: 'proj-1' });
     mockResolveProjectAccess.mockResolvedValue({ role: 'OWNER' });
     mockTestScenarioDeleteMany.mockResolvedValue({ count: 0 });
+    mockStructureAnalysisFindUnique.mockResolvedValue({ schemaVersion: 1, resultJson: '{}' });
+    mockStructureAnalysisUpsert.mockResolvedValue({ snapshotId: 'snap-1' });
     mockProjectUpdate.mockResolvedValue({ id: 'proj-1', workspaceRevision: 2 });
   });
 
@@ -192,5 +200,37 @@ describe('Integration bulk scenario delete', () => {
         origin: 'PROJECT_EXISTING',
       }),
     ]);
+  });
+
+  it('hides project-existing scenarios in workspace metadata when includeProjectScenarios is true', async () => {
+    mockAiTestFindMany.mockResolvedValue([]);
+
+    const res = await bulkDeleteScenariosService({
+      snapshotId: 'snap-1',
+      userId: 'user-1',
+      includeProjectScenarios: true,
+      scenarios: [
+        {
+          aiTestId: 'existing_test_0',
+          scenarioId: 'proj-sc-1',
+          testName: 'GET /health returns 200',
+          filePath: 'server/tests/health.test.js',
+          origin: 'PROJECT_EXISTING',
+        },
+      ],
+    });
+
+    expect(res.deletedCount).toBe(1);
+    expect(res.deletedProjectScenariosCount).toBe(1);
+    expect(mockStructureAnalysisUpsert).toHaveBeenCalledTimes(1);
+    const saved = JSON.parse(mockStructureAnalysisUpsert.mock.calls[0][0].update.resultJson);
+    expect(saved.deletedIntegrationScenarios).toEqual([
+      expect.objectContaining({
+        scenarioId: 'proj-sc-1',
+        testName: 'GET /health returns 200',
+        filePath: 'server/tests/health.test.js',
+      }),
+    ]);
+    expect(mockTestScenarioDeleteMany).toHaveBeenCalledTimes(1);
   });
 });

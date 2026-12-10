@@ -5340,19 +5340,17 @@ export const deleteScenario = async (req, res) => {
       String(aiTestId).startsWith("existing_test_") ||
       origin === "PROJECT_EXISTING";
 
-    // Integration delete is reserved for AI-generated drafts. Existing
-    // project tests are visible in the same matrix, but must remain intact.
     if (isExistingProjectId) {
-      return res.status(200).json({
-        success: true,
-        data: {
-          deleted: false,
-          skippedExisting: true,
-          message: "Existing project scenarios are protected.",
-          filePath: filePath || null,
-          testName: testName || decodedScenarioId,
-        },
+      const deletedResult = await deleteProjectScenarioService({
+        snapshotId,
+        userId: req.user.id,
+        aiTestId,
+        scenarioId: decodedScenarioId,
+        filePath,
+        testName,
       });
+      if (snapshotId) invalidateEndpointCache(snapshotId);
+      return res.status(200).json({ success: true, data: deletedResult });
     }
 
     let dbAiTest = null;
@@ -5408,7 +5406,7 @@ export const deleteScenario = async (req, res) => {
 export const bulkDeleteIntegrationScenarios = async (req, res) => {
   try {
     const { snapshotId } = req.params;
-    const { scenarios } = req.body || {};
+    const { scenarios, includeProjectScenarios = false } = req.body || {};
     if (!Array.isArray(scenarios)) {
       return res.status(400).json({
         success: false,
@@ -5420,6 +5418,7 @@ export const bulkDeleteIntegrationScenarios = async (req, res) => {
       snapshotId,
       userId: req.user.id,
       scenarios,
+      includeProjectScenarios: Boolean(includeProjectScenarios),
     });
     return res.status(200).json({ success: true, data: result });
   } catch (error) {

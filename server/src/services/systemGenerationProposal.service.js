@@ -391,3 +391,108 @@ export const applySystemGenerationDraft = async ({snapshotId,draftId,userId,inpu
     clearAppliedSystemGenerationTask(snapshotId,draftId);
     return {...result,aiTestId:draftId,versionId:version.id,applied:true};
 };
+
+/**
+ * Removes selected scenario titles from an unapplied System Test AI generation draft.
+ * If no scenarios remain in the draft, marks the draft SUPERSEDED.
+ */
+export const removeSystemDraftScenarios = async ({
+    snapshotId,
+    draftId,
+    userId,
+    titles = [],
+    db = prisma,
+}) => {
+    await resolveSnapshotAccess({ snapshotId, userId, capability: 'files.write', db });
+    const draft = await db.aiTest.findFirst({ where: { id: draftId, snapshotId } });
+    if (!draft) throw new ServiceError('Generation draft not found', 404);
+
+    let meta = {};
+    try {
+        meta = JSON.parse(draft.metaJson || '{}');
+    } catch {
+        meta = {};
+    }
+    if (meta.kind !== 'SYSTEM_GENERATION_DRAFT' || draft.status !== 'DRAFT' || meta.applied) {
+        throw new ServiceError('This proposal is no longer an active generation draft', 409);
+    }
+
+    const titleSet = new Set(
+        (Array.isArray(titles) ? titles : [])
+            .map((t) => String(t || '').trim().toLowerCase())
+            .filter(Boolean),
+    );
+    if (titleSet.size === 0) {
+        return {
+            aiTestId: draft.id,
+            deletedCount: 0,
+            remainingCount: Array.isArray(meta.scenarios) ? meta.scenarios.length : 0,
+            superseded: false,
+        };
+    }
+
+    const originalContent = String(draft.content || '');
+    const blocks = extractSystemTestBlocks(originalContent);
+    const matchingBlocks = blocks
+        .filter((b) => titleSet.has(String(b.title || '').trim().toLowerCase()))
+        .sort((a, b) => b.start - a.start);
+
+    let nextContent = originalContent;
+    for (const block of matchingBlocks) {
+        let start = block.start;
+        let end = block.end;
+        while (start > 0 && (nextContent[start - 1] === ' ' || nextContent[start - 1] === '\t')) {
+            start--;
+        }
+        while (end < nextContent.length && (nextContent[end] === '\r' || nextContent[end] === '\n')) {
+            end++;
+            if (nextContent[end - 1] === '\n') break;
+        }
+        nextContent = nextContent.slice(0, start) + nextContent.slice(end);
+    }
+    nextContent = nextContent.replace(/\n{3,}/g, '\n\n');
+
+    const remainingBlocks = extractSystemTestBlocks(nextContent);
+    const nextScenarios = Array.isArray(meta.scenarios)
+        ? meta.scenarios.filter((s) => !titleSet.has(String(s?.title || s?.name || '').trim().toLowerCase()))
+        : [];
+    const remainingCount = remainingBlocks.length > 0 ? remainingBlocks.length : nextScenarios.length;
+    const deletedCount = matchingBlocks.length || (Array.isArray(meta.scenarios) ? meta.scenarios.length - nextScenarios.length : 0);
+
+    const nextTestPlan = meta.testPlan && Array.isArray(meta.testPlan.items)
+        ? {
+            ...meta.testPlan,
+            items: meta.testPlan.items.filter(
+                (item) => !titleSet.has(String(item?.testTitle || item?.title || '').trim().toLowerCase()),
+            ),
+        }
+        : meta.testPlan;
+
+    const nextMeta = {
+        ...meta,
+        scenarios: nextScenarios,
+        scenarioCount: remainingCount,
+        ...(nextTestPlan ? { testPlan: nextTestPlan } : {}),
+    };
+
+    const superseded = remainingCount === 0;
+    await db.aiTest.update({
+        where: { id: draft.id },
+        data: {
+            content: nextContent,
+            status: superseded ? 'SUPERSEDED' : 'DRAFT',
+            metaJson: JSON.stringify(nextMeta),
+        },
+    });
+
+    if (superseded) {
+        clearAppliedSystemGenerationTask(snapshotId, draft.id);
+    }
+
+    return {
+        aiTestId: draft.id,
+        deletedCount,
+        remainingCount,
+        superseded,
+    };
+};

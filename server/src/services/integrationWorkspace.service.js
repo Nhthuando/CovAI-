@@ -1229,7 +1229,7 @@ const loadIntegrationScanFromDb = (structureAnalysisRow) => {
 
 const saveIntegrationScanToDb = async (
   snapshotId,
-  { discoveredEndpoints, sourceFilesCount },
+  { discoveredEndpoints, sourceFilesCount, resetDeletedProjectScenarios = false },
 ) => {
   if (
     !snapshotId ||
@@ -1256,6 +1256,7 @@ const saveIntegrationScanToDb = async (
     }
     const nextJson = JSON.stringify({
       ...baseObj,
+      ...(resetDeletedProjectScenarios ? { deletedIntegrationScenarios: [] } : {}),
       integrationScan: {
         explicitlyScanned: true,
         scannedAt: new Date().toISOString(),
@@ -1602,6 +1603,7 @@ const executeBuildIntegrationWorkspace = async (
         await saveIntegrationScanToDb(snapshotId, {
           discoveredEndpoints,
           sourceFilesCount,
+          resetDeletedProjectScenarios: true,
         });
       }
 
@@ -1870,9 +1872,9 @@ const executeBuildIntegrationWorkspace = async (
     runtimeEvidenceCache.set(firebaseCacheKey, runtimeEvidences);
   }
 
-  // Extract staged workspace scenario deletions so deleted repo/orphan scenarios stay hidden in Workspace until Apply
+  // Extract staged workspace scenario deletions so deleted repo/orphan scenarios stay hidden in Workspace until Rescan
   const stagedDeletedScenarios = (() => {
-    if (!structureAnalysis?.resultJson) return [];
+    if (options.scanNow || !structureAnalysis?.resultJson) return [];
     try {
       const parsed =
         typeof structureAnalysis.resultJson === "string"

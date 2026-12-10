@@ -42,6 +42,7 @@ import {
   getUnitTestVersions,
   installMissingDependencies,
   runCoverageByType,
+  scanUnitFunctionsApi,
   suggestAllUnitTestcases,
   switchUnitTestVersion,
 } from "../../../services/coverage.service.js";
@@ -54,6 +55,9 @@ import {
   countStagedOps,
   matchesStagedTarget,
   extractBlockTitle,
+  loadHiddenProjectTests,
+  saveHiddenProjectTests,
+  hideProjectTestEntries,
 } from "../../../lib/stagedScenarioOps.js";
 import ProjectFrameworkBadge from "../shared/ProjectFrameworkBadge.jsx";
 import {
@@ -247,16 +251,24 @@ export default function UnitTestWorkspace({
   const [pendingUnitOps, setPendingUnitOps] = useState(() =>
     loadStagedOps("unit", snapshotId),
   );
+  const [hiddenUnitTests, setHiddenUnitTests] = useState(() =>
+    loadHiddenProjectTests("unit", snapshotId),
+  );
   const [isApplyingPending, setIsApplyingPending] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
   useEffect(() => {
     setPendingUnitOps(loadStagedOps("unit", snapshotId));
+    setHiddenUnitTests(loadHiddenProjectTests("unit", snapshotId));
   }, [snapshotId]);
 
   useEffect(() => {
     saveStagedOps("unit", snapshotId, pendingUnitOps);
   }, [snapshotId, pendingUnitOps]);
+
+  useEffect(() => {
+    saveHiddenProjectTests("unit", snapshotId, hiddenUnitTests);
+  }, [snapshotId, hiddenUnitTests]);
 
   const pendingOpsCount = countStagedOps(pendingUnitOps);
   const [unitTestVersions, setUnitTestVersions] = useState({});
@@ -553,6 +565,10 @@ export default function UnitTestWorkspace({
 
       try {
         if (finishedType === "SCAN" && completedJobId) {
+          setHiddenUnitTests([]);
+          saveHiddenProjectTests("unit", snapshotId, []);
+          invalidateCoverageQueries(snapshotId);
+          await refetch();
           const detail = await getJobDetailApi(completedJobId).catch(() => null);
           const resultData = parseJobResultPayload(detail);
           const fileCount = Number(resultData?.fileCount ?? 0);
@@ -1227,9 +1243,13 @@ export default function UnitTestWorkspace({
               testFile: tc.testFile,
               testName: tc.title || tc.testName,
             };
-            return !(pendingUnitOps.deletes || []).some((d) =>
+            const stagedDeleted = (pendingUnitOps.deletes || []).some((d) =>
               matchesStagedTarget(d, t),
             );
+            const hiddenInWorkspace = (hiddenUnitTests || []).some((h) =>
+              matchesStagedTarget(h, t),
+            );
+            return !stagedDeleted && !hiddenInWorkspace;
           })
           .map((tc) => {
             const t = {
@@ -1495,7 +1515,7 @@ export default function UnitTestWorkspace({
 
       return Array.from(byTestFile.values());
     },
-    [inlineSuggestions, pendingUnitOps, activeFramework],
+    [inlineSuggestions, pendingUnitOps, hiddenUnitTests, activeFramework],
   );
 
   // Select all business logic files & their existing tests when top Run Coverage is clicked (mirrors Integration)
@@ -1861,6 +1881,31 @@ export default function UnitTestWorkspace({
     }
   };
 
+  const handleScanFunctions = async () => {
+    if (!snapshotId || isJobActive) return;
+    setError("");
+    setNotice("");
+    setHiddenUnitTests([]);
+    saveHiddenProjectTests("unit", snapshotId, []);
+    setPendingUnitOps((prev) => {
+      if (!prev?.deletes?.length) return prev;
+      return { ...prev, deletes: [] };
+    });
+    try {
+      const res = await scanUnitFunctionsApi(snapshotId);
+      const payload = res?.data || res;
+      if (payload?.jobId || payload?.job?.id) {
+        setActiveJobId(payload.jobId || payload.job.id);
+        setActiveJobType("SCAN");
+      } else {
+        invalidateCoverageQueries(snapshotId);
+        await refetch();
+      }
+    } catch (err) {
+      setError(err.message || "Failed to start unit function scan.");
+    }
+  };
+
   const handleDeleteTestCase = async (tc, entry) => {
     if (!snapshotId) return;
     setError("");
@@ -1950,18 +1995,36 @@ export default function UnitTestWorkspace({
       return;
     }
 
-    setPendingUnitOps((prev) =>
-      stageDeleteOp(prev, {
-        key: tc.id,
-        id: tc.id,
-        sourceFile: entry?.filePath || "",
-        testFile: tc.testFile,
-        testName: tc.title || tc.testName,
-        title: tc.title || tc.testName,
-      }),
+    if (tc.origin === "STAGED_ADD" || tc.stagedTemp) {
+      setPendingUnitOps((prev) =>
+        stageDeleteOp(prev, {
+          key: tc.id,
+          id: tc.id,
+          sourceFile: entry?.filePath || "",
+          testFile: tc.testFile,
+          testName: tc.title || tc.testName,
+          title: tc.title || tc.testName,
+        }),
+      );
+      setNotice(`Removed temporary unit test "${tc.title}".`);
+      return;
+    }
+
+    // Hide project-owned test in draft workspace only (never mutate main source/test files)
+    setHiddenUnitTests((prev) =>
+      hideProjectTestEntries(prev, [
+        {
+          key: tc.id,
+          id: tc.id,
+          sourceFile: entry?.filePath || "",
+          testFile: tc.testFile,
+          testName: tc.title || tc.testName,
+          title: tc.title || tc.testName,
+        },
+      ]),
     );
     setNotice(
-      `Removed "${tc.title}" in UI (Temp). Click Apply Changes to update source files.`,
+      `Removed "${tc.title}" from draft view (main code untouched; Rescan Functions to restore).`,
     );
   };
 
@@ -1974,117 +2037,136 @@ export default function UnitTestWorkspace({
       return;
     setError("");
     const draftItems = [];
+    const stagedAddItems = [];
     const existingItems = [];
     for (const tc of selectedItems) {
       if (tc?.origin === "AI_DRAFT" && !tc?.isApplied) draftItems.push(tc);
+      else if (tc?.origin === "STAGED_ADD" || tc?.stagedTemp) stagedAddItems.push(tc);
       else if (tc) existingItems.push(tc);
     }
 
-    if (draftItems.length > 0) {
-      setInlineSuggestions((prev) => {
-        const next = { ...prev };
-        for (const tc of draftItems) {
-          const key = cleanDisplayPath(tc.sourceFile || "");
-          const list = Array.isArray(next[key]) ? next[key] : [];
-          const targetTitleNorm = String(tc.title || tc.testName || "")
-            .trim()
-            .toLowerCase();
-          const targetSugId =
-            tc.suggestionObj?.suggestionId || tc.suggestionObj?.id;
-          const updatedList = [];
-          for (const s of list) {
-            const sid = s?.suggestionId || s?.id;
-            if (targetSugId && sid && sid !== targetSugId) {
-              updatedList.push(s);
-              continue;
-            }
-            const codeStr =
-              s.fullUpdatedContent ||
-              s.suggestedTestCode ||
-              s.generatedCode ||
-              s.testCode ||
-              "";
-            const blocks = extractTestCasesFromCode(codeStr);
-            const targetBlock = blocks.find(
-              (b) =>
-                String(b.title || "")
-                  .trim()
-                  .toLowerCase() === targetTitleNorm,
-            );
-            const nextFull = targetBlock
-              ? (
-                  codeStr.slice(0, targetBlock.startIndex) +
-                  codeStr.slice(targetBlock.endIndex)
-                ).replace(/\n{3,}/g, "\n\n")
-              : codeStr;
-            const nextTestCases = Array.isArray(s.testCases)
-              ? s.testCases.filter(
-                  (item) =>
-                    String(item.title || item.testName || "")
-                      .trim()
-                      .toLowerCase() !== targetTitleNorm,
-                )
-              : [];
-            const origTitles = new Set(
-              extractTestCasesFromCode(s.originalCode || "").map((b) =>
-                String(b.title || "")
-                  .trim()
-                  .toLowerCase(),
-              ),
-            );
-            const remainingAiBlocks = extractTestCasesFromCode(nextFull).filter(
-              (b) =>
-                !origTitles.has(
+    const aiCount = draftItems.length + stagedAddItems.length;
+    if (aiCount > 0) {
+      if (draftItems.length > 0) {
+        setInlineSuggestions((prev) => {
+          const next = { ...prev };
+          for (const tc of draftItems) {
+            const key = cleanDisplayPath(tc.sourceFile || "");
+            const list = Array.isArray(next[key]) ? next[key] : [];
+            const targetTitleNorm = String(tc.title || tc.testName || "")
+              .trim()
+              .toLowerCase();
+            const targetSugId =
+              tc.suggestionObj?.suggestionId || tc.suggestionObj?.id;
+            const updatedList = [];
+            for (const s of list) {
+              const sid = s?.suggestionId || s?.id;
+              if (targetSugId && sid && sid !== targetSugId) {
+                updatedList.push(s);
+                continue;
+              }
+              const codeStr =
+                s.fullUpdatedContent ||
+                s.suggestedTestCode ||
+                s.generatedCode ||
+                s.testCode ||
+                "";
+              const blocks = extractTestCasesFromCode(codeStr);
+              const targetBlock = blocks.find(
+                (b) =>
+                  String(b.title || "")
+                    .trim()
+                    .toLowerCase() === targetTitleNorm,
+              );
+              const nextFull = targetBlock
+                ? (
+                    codeStr.slice(0, targetBlock.startIndex) +
+                    codeStr.slice(targetBlock.endIndex)
+                  ).replace(/\n{3,}/g, "\n\n")
+                : codeStr;
+              const nextTestCases = Array.isArray(s.testCases)
+                ? s.testCases.filter(
+                    (item) =>
+                      String(item.title || item.testName || "")
+                        .trim()
+                        .toLowerCase() !== targetTitleNorm,
+                  )
+                : [];
+              const origTitles = new Set(
+                extractTestCasesFromCode(s.originalCode || "").map((b) =>
                   String(b.title || "")
                     .trim()
                     .toLowerCase(),
                 ),
-            );
-            if (remainingAiBlocks.length === 0 && nextTestCases.length === 0)
-              continue;
-            updatedList.push({
-              ...s,
-              fullUpdatedContent: nextFull,
-              suggestedTestCode: nextFull,
-              generatedCode: nextFull,
-              testCode: nextFull,
-              ...(Array.isArray(s.testCases)
-                ? { testCases: nextTestCases }
-                : {}),
+              );
+              const remainingAiBlocks = extractTestCasesFromCode(nextFull).filter(
+                (b) =>
+                  !origTitles.has(
+                    String(b.title || "")
+                      .trim()
+                      .toLowerCase(),
+                  ),
+              );
+              if (remainingAiBlocks.length === 0 && nextTestCases.length === 0)
+                continue;
+              updatedList.push({
+                ...s,
+                fullUpdatedContent: nextFull,
+                suggestedTestCode: nextFull,
+                generatedCode: nextFull,
+                testCode: nextFull,
+                ...(Array.isArray(s.testCases)
+                  ? { testCases: nextTestCases }
+                  : {}),
+              });
+            }
+            next[key] = updatedList;
+          }
+          return next;
+        });
+      }
+
+      if (stagedAddItems.length > 0) {
+        setPendingUnitOps((prev) => {
+          let next = prev;
+          for (const tc of stagedAddItems) {
+            next = stageDeleteOp(next, {
+              key: tc.id,
+              id: tc.id,
+              sourceFile: tc.sourceFile || "",
+              testFile: tc.testFile,
+              testName: tc.title || tc.testName,
+              title: tc.title || tc.testName,
             });
           }
-          next[key] = updatedList;
-        }
-        return next;
-      });
+          return next;
+        });
+      }
+
+      setNotice(
+        `Removed ${aiCount} AI draft${aiCount === 1 ? "" : "s"}${existingItems.length > 0 ? `; kept ${existingItems.length} existing project test${existingItems.length === 1 ? "" : "s"}.` : "."}`,
+      );
+      return;
     }
 
     if (existingItems.length > 0) {
-      setPendingUnitOps((prev) => {
-        let next = prev;
-        for (const tc of existingItems) {
-          next = stageDeleteOp(next, {
+      setHiddenUnitTests((prev) =>
+        hideProjectTestEntries(
+          prev,
+          existingItems.map((tc) => ({
             key: tc.id,
             id: tc.id,
             sourceFile: tc.sourceFile || "",
             testFile: tc.testFile,
             testName: tc.title || tc.testName,
             title: tc.title || tc.testName,
-          });
-        }
-        return next;
-      });
-    }
-
-    const parts = [];
-    if (draftItems.length > 0) parts.push(`${draftItems.length} AI draft(s)`);
-    if (existingItems.length > 0)
-      parts.push(
-        `${existingItems.length} existing test(s) staged for deletion`,
+          })),
+        ),
       );
-    setNotice(
-      `Removed ${parts.join(" and ")}.${existingItems.length > 0 ? " Click Apply Changes to update source files." : ""}`,
-    );
+      setNotice(
+        `Removed ${existingItems.length} project test${existingItems.length === 1 ? "" : "s"} from draft view (main code untouched; Rescan Functions to restore).`,
+      );
+    }
   };
 
   const handleSwitchVersion = async (payload) => {
@@ -2928,7 +3010,7 @@ export default function UnitTestWorkspace({
               isScanning={
                 isJobActive && activeJobType === "SCAN"
               }
-              onScanFunctions={null}
+              onScanFunctions={handleScanFunctions}
               onSuggestSelected={(paths) => handleSuggestFiles(paths)}
               onSuggestAllUncovered={() => handleSuggestFiles(null)}
               onApplySelected={(sugs) => handleApplySuggestions(sugs)}

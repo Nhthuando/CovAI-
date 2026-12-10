@@ -21,13 +21,20 @@ export function mutateIntegrationScenarioApi({ snapshotId, aiTestId, scenarioId,
   });
 }
 
-export function bulkDeleteIntegrationScenariosApi(snapshotId, scenarios = []) {
+export function bulkDeleteIntegrationScenariosApi(
+  snapshotId,
+  scenarios = [],
+  options = {},
+) {
   return collaborationRequest(
     `/coverage/${encodeURIComponent(snapshotId)}/integration/scenarios/bulk-delete`,
     {
       method: "POST",
       headers: getAIModelHeaders(),
-      body: { scenarios },
+      body: {
+        scenarios,
+        includeProjectScenarios: Boolean(options?.includeProjectScenarios),
+      },
     },
   );
 }

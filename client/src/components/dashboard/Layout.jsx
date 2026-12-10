@@ -67,8 +67,10 @@ import {
   Network,
   Layers,
   FileText,
+  Loader2,
 } from "lucide-react";
 import CovaiLogo from "../common/CovaiLogo";
+import TestWorkspaceKpiSkeleton from "./shared/TestWorkspaceKpiSkeleton.jsx";
 import "./portfolio/portfolio.css";
 
 import { useAuth } from "../../hooks/useAuth";
@@ -106,6 +108,49 @@ import {
 const INITIAL_TABS = [];
 const DEFAULT_SIDEBAR_WIDTH = 260;
 const DEFAULT_AI_PANEL_WIDTH = 380;
+
+function SystemWorkspaceLoading() {
+  return (
+    <div
+      className="flex h-full min-h-[400px] flex-col gap-4 bg-[var(--color-bg)] px-5 py-4 text-[var(--color-text)]"
+      aria-busy="true"
+      aria-label="Loading System Test workspace"
+    >
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--color-border)] pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex size-7 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]">
+            <Layers size={15} aria-hidden="true" />
+          </div>
+          <h1 className="text-sm font-semibold tracking-tight">System Test Coverage</h1>
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-2 py-1 text-[10px] font-mono text-[var(--color-text-muted)]">
+            <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+            Loading
+          </span>
+        </div>
+        <span className="flex items-center gap-1.5 text-xs font-mono text-[var(--color-text-muted)]">
+          <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+          Loading system data...
+        </span>
+      </header>
+
+      <TestWorkspaceKpiSkeleton />
+
+      <div className="min-h-[240px] flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
+        <div className="mb-4 flex items-center justify-between border-b border-[var(--color-border)] pb-3">
+          <div className="h-3 w-36 animate-pulse rounded-sm bg-[var(--color-surface-secondary)]" />
+          <div className="h-5 w-20 animate-pulse rounded-md bg-[var(--color-surface-secondary)]" />
+        </div>
+        <div className="space-y-3" aria-hidden="true">
+          {["w-5/6", "w-2/3", "w-3/4", "w-1/2"].map((width) => (
+            <div key={width} className="h-8 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/45">
+              <div className={`h-full ${width} animate-pulse rounded-md bg-[var(--color-surface-secondary)]`} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const COVERAGE_TEST_TABS = [
   { key: "unit", label: "Unit Test", shortLabel: "Unit", icon: FlaskConical },
@@ -2299,12 +2344,7 @@ function LayoutInner() {
                         onOpenFile={handleOpenFileByPath}
                       />
                     ) : (
-                      <div
-                        className="flex min-h-[400px] items-center justify-center text-sm text-[var(--color-text-secondary)]"
-                        aria-busy="true"
-                      >
-                        Loading project...
-                      </div>
+                      <SystemWorkspaceLoading />
                     )}
                   </RetainedPanel>
                 </div>

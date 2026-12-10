@@ -19,7 +19,6 @@ import {
   Trash2,
   CheckCircle2,
   XCircle,
-  Clock,
   Loader2,
   ChevronsUpDown,
   Check,
@@ -512,6 +511,29 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
     return list;
   }, [enrichedEntries, selectedFiles, selectedTestIds]);
 
+  const isDraftOrTempUnitCase = (testCase) =>
+    (testCase?.origin === "AI_DRAFT" && !testCase?.isApplied) ||
+    testCase?.origin === "STAGED_ADD" ||
+    Boolean(testCase?.stagedTemp);
+
+  const selectedDraftTestCases = useMemo(
+    () => selectedTestCasesList.filter(isDraftOrTempUnitCase),
+    [selectedTestCasesList],
+  );
+
+  const selectedProjectTestCases = useMemo(
+    () => selectedTestCasesList.filter((tc) => !isDraftOrTempUnitCase(tc)),
+    [selectedTestCasesList],
+  );
+
+  // Two-step deletion: delete AI drafts first; once only project tests remain, hide them in workspace draft view.
+  const deletableSelectedTestCases =
+    selectedDraftTestCases.length > 0
+      ? selectedDraftTestCases
+      : selectedProjectTestCases;
+  const isProjectOnlyBulkDelete =
+    selectedDraftTestCases.length === 0 && selectedProjectTestCases.length > 0;
+
   const selectedDraftTestCount = useMemo(
     () =>
       selectedTestCasesList.filter(
@@ -661,28 +683,85 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                   onClick={onScanFunctions}
                   disabled={isScanning || isRunning || isGenerating || isApplying}
                   title="Rescan source files and unit functions via AST"
-                  className={TEST_UI.btnSecondary}
+                  className={TEST_UI.btnWhite}
                 >
                   <RefreshCw
                     size={12}
-                    className={isScanning ? "animate-spin text-[var(--color-primary)]" : "text-[var(--color-text-muted)]"}
+                    className={isScanning ? "animate-spin" : ""}
                   />
                   <span>{isScanning ? "Scanning..." : "Rescan Functions"}</span>
                 </button>
               )}
 
-              {onSuggestAllUncovered &&
-                selectedFileList.length === 0 &&
-                selectedTestCasesList.length === 0 && (
+              {selectedFileList.length === 0 && onSuggestAllUncovered ? (
                 <button
                   type="button"
                   onClick={onSuggestAllUncovered}
                   disabled={isGenerating || isApplying || isRunning}
-                  className={TEST_UI.btnSecondary}
+                  className={TEST_UI.btnWhite}
                   title="Generate AI unit test drafts for uncovered source files"
                 >
                   {isGenerating ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
                   <span>{isGenerating ? "Generating..." : "Generate All"}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onSuggestSelected?.(selectedFileList)}
+                  disabled={!onSuggestSelected || selectedFileList.length === 0 || isGenerating || isApplying || isRunning}
+                  title="Generate AI unit test drafts for selected source files"
+                  className={TEST_UI.btnWhite}
+                >
+                  {isGenerating ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
+                  <span className="tabular-nums">Generate Selected ({selectedFileList.length})</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => onRunSelectedTests?.(selectedTestCasesList)}
+                disabled={!onRunSelectedTests || selectedTestCasesList.length === 0 || isRunning}
+                title={
+                  selectedDraftTestCount > 0
+                    ? "Run selected tests, including unapplied drafts, in an isolated workspace before Apply"
+                    : "Run the selected unit tests"
+                }
+                className={TEST_UI.btnWhite}
+              >
+                <Play size={11} fill="currentColor" />
+                <span className="tabular-nums">
+                  {selectedDraftTestCount > 0 ? "Run Draft Preview" : "Run Selected Tests"} ({selectedTestCasesList.length})
+                </span>
+              </button>
+
+              {selectedFileList.length === 0 &&
+              selectedTestCasesList.length === 0 &&
+              totalPendingDrafts > 0 &&
+              onApplySelected ? (
+                <button
+                  type="button"
+                  onClick={() => onApplySelected(selectedDraftSuggestions)}
+                  disabled={isApplying || isRunning}
+                  className={TEST_UI.btnWhite}
+                  title="Verify & apply all pending AI draft unit tests to disk"
+                >
+                  {isApplying ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                  <span className="tabular-nums">Apply All Drafts ({totalPendingDrafts})</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onApplySelected?.(selectedDraftSuggestions)}
+                  disabled={!onApplySelected || selectedDraftSuggestions.length === 0 || isApplying || isRunning}
+                  title={
+                    selectedDraftSuggestions.length > 0
+                      ? `Apply ${selectedDraftSuggestions.length} selected verified AI draft(s) to disk`
+                      : "Select verified AI unit test drafts to apply"
+                  }
+                  className={TEST_UI.btnWhite}
+                >
+                  {isApplying ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                  <span className="tabular-nums">Apply Selected Drafts ({selectedDraftSuggestions.length})</span>
                 </button>
               )}
 
@@ -691,97 +770,43 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                   type="button"
                   onClick={onApplyPendingChanges}
                   disabled={isApplyingPending || isApplying || isRunning}
-                  className={TEST_UI.btnPrimary}
-                  title="Write temporary unit test additions, edits, and deletions to source files"
+                  className={TEST_UI.btnWhite}
+                  title="Write temporary unit test additions and edits to source files"
                 >
                   {isApplyingPending ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
-                  <span>{isApplyingPending ? "Applying..." : `Apply Changes (${pendingOpsCount})`}</span>
-                </button>
-              )}
-
-              {totalPendingDrafts > 0 &&
-                onApplySelected &&
-                selectedFileList.length === 0 &&
-                selectedTestCasesList.length === 0 && (
-                <button
-                  type="button"
-                  onClick={() => onApplySelected(selectedDraftSuggestions)}
-                  disabled={isApplying || isRunning}
-                  className={TEST_UI.btnPrimary}
-                  title="Verify & apply all pending AI draft unit tests to disk"
-                >
-                  {isApplying ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
-                  <span>Apply All Drafts ({totalPendingDrafts})</span>
-                </button>
-              )}
-
-              {selectedFileList.length > 0 && onSuggestSelected && (
-                  <button
-                    type="button"
-                    onClick={() => onSuggestSelected(selectedFileList)}
-                    disabled={isGenerating || isApplying || isRunning}
-                    className={TEST_UI.btnSecondary}
-                  >
-                    <Plus size={12} />
-                    <span>Generate Selected ({selectedFileList.length})</span>
-                  </button>
-              )}
-
-              {(selectedFileList.length > 0 || selectedTestCasesList.length > 0) &&
-                selectedDraftSuggestions.length > 0 &&
-                onApplySelected && (
-                <button
-                  type="button"
-                  onClick={() => onApplySelected(selectedDraftSuggestions)}
-                  disabled={isApplying || isRunning}
-                  className={TEST_UI.btnSecondary}
-                >
-                  <Check size={12} className="text-[var(--color-text-muted)]" />
-                  <span>Apply Selected Drafts ({selectedDraftSuggestions.length})</span>
-                </button>
-              )}
-
-              {selectedTestCasesList.length > 0 && onRunSelectedTests && (
-                <button
-                  type="button"
-                  onClick={() => onRunSelectedTests(selectedTestCasesList)}
-                  disabled={isRunning}
-                  title={
-                    selectedDraftTestCount > 0
-                      ? "Run selected tests, including unapplied drafts, in an isolated workspace before Apply"
-                      : "Run the selected unit tests"
-                  }
-                  className={TEST_UI.btnPrimary}
-                >
-                  <Play size={11} fill="currentColor" />
-                  <span>
-                    {selectedDraftTestCount > 0 ? "Run Draft Preview" : "Run Selected Tests"} ({selectedTestCasesList.length})
-                  </span>
-                </button>
-              )}
-
-              {selectedTestCasesList.length > 0 && onBulkDeleteTestCases && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPendingDelete({
-                      kind: "bulk",
-                      items: selectedTestCasesList,
-                    })
-                  }
-                  disabled={isRunning || isApplying}
-                  className={TEST_UI.btnDangerSubtle}
-                  title="Delete all selected unit test cases"
-                >
-                  <Trash2 size={11} />
-                  <span>Delete ({selectedTestCasesList.length})</span>
+                  <span className="tabular-nums">{isApplyingPending ? "Applying..." : `Apply Changes (${pendingOpsCount})`}</span>
                 </button>
               )}
 
               <button
                 type="button"
+                onClick={() =>
+                  setPendingDelete({
+                    kind: "bulk",
+                    items: deletableSelectedTestCases,
+                    protectedCount:
+                      selectedDraftTestCases.length > 0
+                        ? selectedProjectTestCases.length
+                        : 0,
+                    isProjectOnly: isProjectOnlyBulkDelete,
+                  })
+                }
+                disabled={!onBulkDeleteTestCases || deletableSelectedTestCases.length === 0 || isRunning || isApplying}
+                className={TEST_UI.btnWhite}
+                title={
+                  isProjectOnlyBulkDelete
+                    ? `Remove ${deletableSelectedTestCases.length} project unit test(s) from draft view (source files untouched)`
+                    : `Delete ${deletableSelectedTestCases.length} AI-generated unit test draft(s)`
+                }
+              >
+                <Trash2 size={12} />
+                <span className="tabular-nums">Delete ({deletableSelectedTestCases.length})</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={expandedPaths.size > 0 ? collapseAll : expandAll}
-                className={TEST_UI.btnSecondary}
+                className={TEST_UI.btnWhite}
               >
                 <ChevronsUpDown size={12} />
                 <span>{expandedPaths.size > 0 ? "Collapse all" : "Expand all"}</span>
@@ -1376,9 +1401,7 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                               <XCircle size={14} className="text-[var(--color-text)] shrink-0" />
                                             ) : isDraft ? (
                                               <FileCode size={14} className="text-[var(--color-text-muted)] shrink-0" />
-                                            ) : (
-                                              <Clock size={14} className="text-[var(--color-text-muted)] shrink-0" />
-                                            )}
+                                            ) : null}
 
                                             <div className="min-w-0 flex-1">
                                               <div className="text-xs font-medium text-[var(--color-text)] truncate">
@@ -1501,11 +1524,16 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                                     kind: "single",
                                                     tc,
                                                     entry,
+                                                    isProjectOnly: !isDraftOrTempUnitCase(tc),
                                                   })
                                                 }
                                                 disabled={isRunning}
                                                 className="p-1 rounded text-[var(--color-text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50"
-                                                title="Delete this unit test case"
+                                                title={
+                                                  isDraftOrTempUnitCase(tc)
+                                                    ? "Delete this AI unit test draft"
+                                                    : "Remove project test from draft view"
+                                                }
                                               >
                                                 <Trash2 size={12} />
                                               </button>
@@ -1640,13 +1668,21 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
         }}
         title={
           pendingDelete?.kind === "bulk"
-            ? `Delete ${pendingDelete.items?.length || 0} Unit Test Cases`
-            : "Delete Unit Test Case"
+            ? pendingDelete.isProjectOnly
+              ? `Remove ${pendingDelete.items?.length || 0} Project Test${pendingDelete.items?.length === 1 ? "" : "s"} from Draft`
+              : `Delete ${pendingDelete.items?.length || 0} Unit Test Draft${pendingDelete.items?.length === 1 ? "" : "s"}`
+            : pendingDelete?.isProjectOnly
+              ? "Remove Project Test from Draft"
+              : "Delete Unit Test Draft"
         }
         message={
           pendingDelete?.kind === "bulk"
-            ? "Are you sure you want to remove the selected unit test cases? Changes take effect when applied to test files."
-            : "Are you sure you want to remove this unit test case?"
+            ? pendingDelete.isProjectOnly
+              ? `Hide ${pendingDelete.items?.length || 0} existing project unit test${pendingDelete.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository test files will NOT be modified and will reappear on Rescan.`
+              : `Delete ${pendingDelete.items?.length || 0} AI-generated unit test draft${pendingDelete.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingDelete.protectedCount ? ` (${pendingDelete.protectedCount} project test${pendingDelete.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
+            : pendingDelete?.isProjectOnly
+              ? "Hide this existing project unit test from the workspace draft? Main repository test files will NOT be modified and will reappear on Rescan."
+              : "Delete this AI-generated unit test draft?"
         }
         confirmText="Delete"
         variant="danger"

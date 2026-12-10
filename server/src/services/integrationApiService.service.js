@@ -2070,9 +2070,9 @@ const applyIntegrationTestsInWorkspace = async ({
     totalScenarios += scenariosWritten;
   }
 
-  const flushedDeletes = await (await import("./scenarioManager.service.js"))
-    .flushStagedIntegrationDeletesToDisk({ snapshotId, userId })
-    .catch(() => ({ appliedDeletions: 0, filesUpdated: [] }));
+  // Workspace deletions of project-existing scenarios are draft-only so main repository
+  // test files stay intact and reappear on Rescan.
+  const flushedDeletes = { appliedDeletions: 0, filesUpdated: [] };
 
   if (
     appliedFiles.length === 0 &&

@@ -6,6 +6,8 @@
 
 export const TEST_UI = {
   // Buttons
+  btnWhite:
+    "inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 border border-transparent text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap",
   btnPrimary:
     "inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:pointer-events-none",
   btnSecondary:
@@ -17,12 +19,12 @@ export const TEST_UI = {
   btnDangerSubtle:
     "inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] hover:border-[var(--color-border-strong)] text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:pointer-events-none",
 
-  // Shared one-line matrix action row for Unit, Integration, and System.
+  // Shared matrix action row for Unit, Integration, and System.
   actionRow:
-    "pt-2 border-t border-[var(--color-border)] flex items-center justify-between gap-2 overflow-x-auto text-xs",
+    "pt-2 border-t border-[var(--color-border)] flex flex-wrap items-center justify-between gap-2 text-xs",
   actionSummary:
     "flex items-center gap-2 shrink-0 text-[var(--color-text-secondary)] font-mono tabular-nums",
-  actionGroup: "flex items-center gap-2 shrink-0 whitespace-nowrap",
+  actionGroup: "flex flex-wrap items-center justify-end gap-2",
 
   // Underline navigation tabs
   tabBase:

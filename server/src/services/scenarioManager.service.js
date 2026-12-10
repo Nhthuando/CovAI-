@@ -858,7 +858,10 @@ export const deleteProjectScenarioService = async ({
   });
 
   // 1. Check if this scenario actually lives inside an AiTest record in DB (e.g. stale aiTestId on executed scenario)
-  const dbAiTests = await prisma.aiTest.findMany({ where: { snapshotId } });
+  const dbAiTests = await prisma.aiTest.findMany({
+    where: { snapshotId },
+    select: { id: true, content: true, metaJson: true },
+  });
   for (const row of dbAiTests) {
     let reqs = [];
     try {
@@ -1678,14 +1681,18 @@ export const addScenarioService = (id, code, endpoint, options) =>
   );
 
 /**
- * Batch-delete multiple selected AI-generated integration scenarios in a single
- * pass per AiTest without hitting per-scenario version conflicts. Existing and
- * user-owned project scenarios are deliberately protected at this server boundary.
+ * Batch-delete multiple selected integration scenarios in a single transaction.
+ * By default (`includeProjectScenarios: false`), only AI-generated scenarios are
+ * deleted and existing/user-owned project scenarios are preserved. When
+ * `includeProjectScenarios: true` is explicitly passed (second-step workspace
+ * delete), project scenarios are hidden in workspace metadata (`deletedIntegrationScenarios`)
+ * without mutating main repository files on disk so Rescan restores them.
  */
 export const bulkDeleteScenariosService = async ({
   snapshotId,
   userId,
   scenarios = [],
+  includeProjectScenarios = false,
 }) => {
   if (!userId)
     throw new ServiceError("Authentication required", 401, "AUTH_REQUIRED");
@@ -1712,10 +1719,25 @@ export const bulkDeleteScenariosService = async ({
     capability: "files.write",
   });
 
-  const dbAiTests = await prisma.aiTest.findMany({ where: { snapshotId } });
+  const dbAiTests = await prisma.aiTest.findMany({
+    where: { snapshotId },
+    select: { id: true, content: true, metaJson: true },
+  });
   const dbMap = new Map(dbAiTests.map((t) => [t.id, t]));
   const aiTargetsByTestId = new Map();
+  const projectTargetsToHide = [];
   let skippedExistingCount = 0;
+
+  const queueProjectWorkspaceHide = (item) => {
+    const scenarioId = item.scenarioId || item.id || null;
+    const testName = item.testName || item.title || null;
+    const filePath = item.filePath || item.testFile || null;
+    if (!scenarioId && !testName) {
+      skippedExistingCount++;
+      return;
+    }
+    projectTargetsToHide.push({ scenarioId, testName, filePath });
+  };
 
   for (const rawItem of scenarios) {
     if (!rawItem || typeof rawItem !== "object") continue;
@@ -1733,18 +1755,26 @@ export const bulkDeleteScenariosService = async ({
       ].includes(rawItem.aiTestId);
 
     if (isExistingHint) {
-      skippedExistingCount++;
+      if (includeProjectScenarios) {
+        queueProjectWorkspaceHide(rawItem);
+      } else {
+        skippedExistingCount++;
+      }
       continue;
     }
 
     // A title/path-only request is ambiguous because project tests and AI
     // drafts can share an endpoint. Only an explicit AI identity or a real
-    // persisted AiTest id is eligible for deletion.
+    // persisted AiTest id is eligible for deletion unless project delete is explicit.
     const hasExplicitAiIdentity =
       origin.startsWith("AI") ||
       Boolean(rawItem.aiTestId && !String(rawItem.aiTestId).startsWith("existing_test_"));
     if (!hasExplicitAiIdentity) {
-      skippedExistingCount++;
+      if (includeProjectScenarios) {
+        queueProjectWorkspaceHide(rawItem);
+      } else {
+        skippedExistingCount++;
+      }
       continue;
     }
 
@@ -1798,22 +1828,44 @@ export const bulkDeleteScenariosService = async ({
 
       // Do not infer deletability from aiTestId alone. A single AI artifact can
       // contain both generated scenarios and project-owned scenarios.
-      if (!matchedRequest || isUserOwnedIntegrationScenario(matchedRequest)) {
-        skippedExistingCount++;
+      if (!matchedRequest) {
+        if (includeProjectScenarios) {
+          queueProjectWorkspaceHide(rawItem);
+        } else {
+          skippedExistingCount++;
+        }
         continue;
+      }
+      if (isUserOwnedIntegrationScenario(matchedRequest)) {
+        if (!includeProjectScenarios) {
+          skippedExistingCount++;
+          continue;
+        }
+        queueProjectWorkspaceHide(rawItem);
       }
       const bucket = aiTargetsByTestId.get(matchedRow.id) || [];
       bucket.push({ scenarioId, testName });
       aiTargetsByTestId.set(matchedRow.id, bucket);
     } else if (scenarioId || testName || filePath) {
-      // Unknown/orphaned targets are ambiguous. Treat them as protected rather
-      // than risking a deletion in a project-owned test file.
-      skippedExistingCount++;
+      if (includeProjectScenarios) {
+        queueProjectWorkspaceHide(rawItem);
+      } else {
+        // Unknown/orphaned targets are ambiguous. Treat them as protected rather
+        // than risking a deletion in a project-owned test file.
+        skippedExistingCount++;
+      }
     }
   }
 
   let deletedCount = 0;
+  let deletedProjectScenariosCount = 0;
   const deletedAiTestIds = [];
+  const aiTestUpdates = [];
+  const allRemovedTestNames = new Set();
+
+  for (const target of projectTargetsToHide) {
+    if (target.testName) allRemovedTestNames.add(target.testName);
+  }
 
   for (const [aiTestId, targets] of aiTargetsByTestId.entries()) {
     const row = dbMap.get(aiTestId);
@@ -1850,8 +1902,14 @@ export const bulkDeleteScenariosService = async ({
         deletedCount++;
       }
       if (target.scenarioId) removedScenarioIds.add(target.scenarioId);
-      if (resolvedName) removedTestNames.add(resolvedName);
-      if (target.testName) removedTestNames.add(target.testName);
+      if (resolvedName) {
+        removedTestNames.add(resolvedName);
+        allRemovedTestNames.add(resolvedName);
+      }
+      if (target.testName) {
+        removedTestNames.add(target.testName);
+        allRemovedTestNames.add(target.testName);
+      }
     }
 
     const remainingRequests = requests.filter((r) => {
@@ -1863,33 +1921,142 @@ export const bulkDeleteScenariosService = async ({
       return true;
     });
 
-    const { code: finalCode } = generate(ast);
-    meta.userModified = true;
-    meta.requests = remainingRequests;
+    if (remainingRequests.length === 0) {
+      deletedAiTestIds.push(aiTestId);
+    } else {
+      const { code: finalCode } = generate(ast);
+      meta.userModified = true;
+      meta.requests = remainingRequests;
+      aiTestUpdates.push({
+        id: aiTestId,
+        content: finalCode,
+        metaJson: JSON.stringify(meta),
+      });
+    }
+  }
 
+  if (
+    deletedAiTestIds.length > 0 ||
+    aiTestUpdates.length > 0 ||
+    projectTargetsToHide.length > 0
+  ) {
+    // Batch all AiTest deletions/updates, workspace-only project tombstones, TestScenario
+    // cleanup, and Project revision bump into a single transaction.
     await prisma.$transaction(async (tx) => {
-      if (remainingRequests.length === 0) {
-        await tx.aiTest.delete({ where: { id: aiTestId } });
-        deletedAiTestIds.push(aiTestId);
-      } else {
-        await tx.aiTest.update({
-          where: { id: aiTestId },
-          data: {
-            content: finalCode,
-            metaJson: JSON.stringify(meta),
-          },
-        });
+      if (deletedAiTestIds.length === 1) {
+        await tx.aiTest.delete({ where: { id: deletedAiTestIds[0] } });
+      } else if (deletedAiTestIds.length > 1) {
+        if (typeof tx.aiTest?.deleteMany === "function") {
+          await tx.aiTest.deleteMany({
+            where: { id: { in: deletedAiTestIds } },
+          });
+        } else {
+          await Promise.all(
+            deletedAiTestIds.map((id) => tx.aiTest.delete({ where: { id } })),
+          );
+        }
       }
 
-      if (removedTestNames.size > 0 && tx.testScenario?.deleteMany) {
+      if (aiTestUpdates.length > 0) {
+        await Promise.all(
+          aiTestUpdates.map((item) =>
+            tx.aiTest.update({
+              where: { id: item.id },
+              data: {
+                content: item.content,
+                metaJson: item.metaJson,
+              },
+            }),
+          ),
+        );
+      }
+
+      if (projectTargetsToHide.length > 0) {
+        const saDb =
+          typeof tx?.projectStructureAnalysis?.findUnique === "function"
+            ? tx
+            : prisma;
+        if (typeof saDb?.projectStructureAnalysis?.findUnique === "function") {
+          const analysisRow = await saDb.projectStructureAnalysis
+            .findUnique({
+              where: { snapshotId },
+              select: { schemaVersion: true, resultJson: true },
+            })
+            .catch(() => null);
+          let baseObj = {};
+          if (analysisRow?.resultJson) {
+            try {
+              baseObj =
+                typeof analysisRow.resultJson === "string"
+                  ? JSON.parse(analysisRow.resultJson)
+                  : analysisRow.resultJson || {};
+            } catch (_) {
+              baseObj = {};
+            }
+          }
+          const prevList = Array.isArray(baseObj.deletedIntegrationScenarios)
+            ? baseObj.deletedIntegrationScenarios
+            : [];
+          const nextList = [...prevList];
+          const deletedAt = new Date().toISOString();
+          for (const target of projectTargetsToHide) {
+            const normFile = target.filePath
+              ? String(target.filePath).replace(/\\/g, "/").replace(/^\/+/, "")
+              : null;
+            const entry = {
+              scenarioId: target.scenarioId || null,
+              testName: target.testName || null,
+              filePath: normFile,
+              deletedAt,
+            };
+            const alreadyRecorded = nextList.some(
+              (item) =>
+                (entry.testName &&
+                  item.testName === entry.testName &&
+                  (!entry.filePath ||
+                    !item.filePath ||
+                    item.filePath === entry.filePath)) ||
+                (entry.scenarioId &&
+                  item.scenarioId === entry.scenarioId &&
+                  (!entry.testName || item.testName === entry.testName)),
+            );
+            if (!alreadyRecorded && (entry.testName || entry.scenarioId)) {
+              nextList.push(entry);
+              deletedProjectScenariosCount++;
+            }
+          }
+          if (deletedProjectScenariosCount > 0) {
+            const nextJson = JSON.stringify({
+              ...baseObj,
+              deletedIntegrationScenarios: nextList,
+            });
+            await saDb.projectStructureAnalysis.upsert({
+              where: { snapshotId },
+              create: {
+                snapshotId,
+                schemaVersion: analysisRow?.schemaVersion || 1,
+                resultJson: nextJson,
+              },
+              update: { resultJson: nextJson },
+            });
+          }
+        }
+      }
+
+      if (allRemovedTestNames.size > 0 && tx.testScenario?.deleteMany) {
         await tx.testScenario
           .deleteMany({
             where: {
-              title: { in: Array.from(removedTestNames) },
+              title: { in: Array.from(allRemovedTestNames) },
               testRun: { snapshotId, type: "SUPERTEST" },
             },
           })
-          .catch(() => {});
+          .catch((err) => {
+            console.warn(
+              "[bulkDeleteScenariosService] testScenario cleanup failed:",
+              err?.message,
+            );
+          });
       }
 
       await tx.project.update({
@@ -1901,9 +2068,9 @@ export const bulkDeleteScenariosService = async ({
 
   invalidateEndpointCache(snapshotId);
   return {
-    deletedCount,
+    deletedCount: deletedCount + deletedProjectScenariosCount,
     deletedAiTestIds,
-    deletedProjectScenariosCount: 0,
+    deletedProjectScenariosCount,
     skippedExistingCount,
   };
 };
