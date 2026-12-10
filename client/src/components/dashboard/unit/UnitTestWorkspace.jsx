@@ -1687,18 +1687,6 @@ export default function UnitTestWorkspace({
     setError("");
     setNotice("");
 
-    const unverifiedDrafts = suggestionsToApply.filter(
-      (suggestion) =>
-        String(suggestion?.validation?.status || "").toUpperCase() !==
-        "VERIFIED_DRAFT",
-    );
-    if (unverifiedDrafts.length > 0) {
-      setError(
-        `${unverifiedDrafts.length} unit test draft(s) have not passed isolated preview. Run Draft Preview or regenerate them before applying.`,
-      );
-      return;
-    }
-
     setPendingAction("APPLY");
     try {
       const cleaned = suggestionsToApply.map((s) => ({

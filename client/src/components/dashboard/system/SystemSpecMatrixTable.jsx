@@ -1,7 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { Skeleton } from "../../common/Skeleton.jsx";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../ui/dropdown-menu.jsx";
-import { Hint } from "../../ui/tooltip.jsx";
 import {
   loadMatrixSelection,
   saveMatrixSelection,
@@ -15,7 +13,6 @@ import {
   ChevronDown,
   Play,
   Plus,
-  Ellipsis,
   ScanSearch,
   Edit3,
   Code2,
@@ -468,7 +465,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                 type="button"
                 onClick={onSyncCatalog}
                 disabled={syncingCatalog}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-semibold bg-[var(--color-primary)]/90 hover:bg-[var(--color-primary)] text-[var(--color-primary-foreground)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                className={TEST_UI.btnWhite}
               >
                 {syncingCatalog ? (
                   <>
@@ -772,19 +769,25 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                     <React.Fragment key={group.key}>
                       <tr
                         onClick={() => toggleExpand(group.key)}
-                        className="group cursor-pointer transition-colors hover:bg-[var(--color-surface-secondary)]/45"
+                        className={`group transition-colors cursor-pointer ${
+                          isExpanded
+                            ? "bg-[var(--color-surface-secondary)]/50"
+                            : isFileSelected
+                              ? "bg-[var(--color-surface-secondary)]/45"
+                              : "hover:bg-[var(--color-surface-secondary)]/30"
+                        }`}
                       >
-                        <td className="py-3 pl-4 pr-2 align-top" onClick={(e) => e.stopPropagation()}>
+                        <td className="py-3.5 pl-4 pr-2 align-top" onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"
                             checked={isFileSelected}
                             onChange={() => group.filePath && toggleSelectFile(group.filePath)}
-                            className="mt-0.5 size-3.5 cursor-pointer rounded accent-[var(--color-text)]"
+                            className="mt-0.5 rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)] cursor-pointer"
                             aria-label={`Select ${group.displayName || group.filePath}`}
                           />
                         </td>
 
-                        <td className="py-3 px-3 align-top">
+                        <td className="py-3.5 px-3 align-top">
                           <div className="flex items-start gap-2 min-w-0">
                             <span className="mt-0.5 shrink-0 text-[var(--color-text-muted)]" aria-hidden="true">
                               {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -838,11 +841,11 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                           )}
                         </td>
 
-                        <td className="py-3 px-3 align-top">
+                        <td className="py-3.5 px-3 align-top">
                           <div className="pt-0.5">
                             {group.groupStatus === "PASS" ? (
                               <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-secondary)]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/75" />
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/65" />
                                 Covered
                               </span>
                             ) : group.groupStatus === "PARTIAL" ? (
@@ -851,8 +854,8 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                 Partial ({group.caseCov?.passedCasesCount || 0}/{group.caseCov?.totalRequired || 0})
                               </span>
                             ) : group.groupStatus === "FAIL" ? (
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-300/90">
-                                <span className="w-1.5 h-1.5 rounded-full bg-rose-400/80" />
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-300/85">
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-400/75" />
                                 Failed
                               </span>
                             ) : group.groupStatus === "FLAKY" ? (
@@ -869,7 +872,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                           </div>
                         </td>
 
-                        <td className="py-3 px-3 text-right font-mono tabular-nums text-[11px] align-top">
+                        <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[11px] align-top">
                           <div className="pt-0.5">
                             {scenarioCount === 0 ? (
                               <span className="text-[var(--color-text-muted)]">—</span>
@@ -881,8 +884,8 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                           </div>
                         </td>
 
-                        <td className="py-3 pl-3 pr-4 text-right align-top" onClick={(e) => e.stopPropagation()}>
-                          <div className="inline-flex items-center justify-end gap-1 opacity-85 group-hover:opacity-100 transition-opacity">
+                        <td className="py-3.5 pl-3 pr-4 text-right align-top" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center justify-end gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
                             {onOpenAddTest && (
                               <button
                                 type="button"
@@ -909,9 +912,9 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                     ? "Run this screen's System Tests"
                                     : "You do not have permission to run tests"
                                 }
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[11px] font-medium text-[var(--color-text)] transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none"
                               >
-                                {isRunningGroup ? <Loader2 size={11} className="animate-spin" /> : <Play size={11} />}
+                                {isRunningGroup ? <Loader2 size={11} className="animate-spin" /> : <Play className="w-3 h-3" />}
                                 <span>Run</span>
                               </button>
                             ) : null}
@@ -923,7 +926,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                       {isExpanded && (
                         <tr className="bg-[var(--color-bg)]">
                           <td colSpan={6} className="p-0">
-                            <div className="px-6 py-4 border-l-2 border-[var(--color-primary)] space-y-3.5">
+                            <div className="px-6 py-4 border-l-2 border-[var(--color-border-strong)] space-y-3.5">
                               {/* Case Coverage & Execution Readiness Strip */}
                               <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[11px] font-mono">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -939,7 +942,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                           : "bg-transparent text-[var(--color-text-muted)] border-[var(--color-border)] border-dashed"
                                       }`}
                                     >
-                                      <span className={c.covered ? "text-emerald-500/80" : "text-[var(--color-text-muted)]"}>
+                                      <span className={c.covered ? "text-emerald-500/75" : "text-[var(--color-text-muted)]"}>
                                         {c.covered ? "✓" : "○"}
                                       </span>
                                       <span>{c.label}</span>
@@ -958,7 +961,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                     <span>
                                       <span className="text-[var(--color-text-secondary)]">{passedCount} passed</span>
                                       {failedCount > 0 && (
-                                        <span className="text-rose-300/90"> · {failedCount} failed</span>
+                                        <span className="text-rose-300/85"> · {failedCount} failed</span>
                                       )}
                                       {notRunCount > 0 && (
                                         <span className="text-[var(--color-text-muted)]"> · {notRunCount} pending</span>
@@ -991,7 +994,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                   </div>
                                 </div>
                               ) : (
-                                <ul className="divide-y divide-[var(--color-border)]/70 overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-surface)]">
+                                <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] divide-y divide-[var(--color-border)]/70">
                                   {group.annotatedScenarios.map((sc, idx) => {
                                     const st = normalizeStatus(sc.status);
                                     const selKey = scenarioSelectionKey(sc, group);
@@ -1011,60 +1014,50 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                     const duration = formatDuration(sc.durationMs);
                                     const title = sc.title || sc.testName;
                                     const isAiOrigin = sc.origin === "AI";
-                                    const hasMenu =
-                                      (canEditTests && (onOpenEditScenario || onDeleteScenario)) ||
-                                      onOpenSpecFile ||
-                                      (hasEvidence && onInspectScenario);
 
                                     return (
-                                      <li
+                                      <div
                                         key={`${selKey}-${idx}`}
-                                        className={`group/row px-3.5 py-2.5 transition-colors duration-150 ${
-                                          st === "FAIL"
-                                            ? "bg-rose-500/[0.03]"
-                                            : isChecked
-                                              ? "bg-emerald-500/[0.03]"
-                                              : "hover:bg-[var(--color-surface-secondary)]/40"
-                                        }`}
+                                        className="px-3.5 py-2.5 space-y-1.5"
                                       >
-                                        <div className="flex items-start justify-between gap-3">
-                                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                             <input
                                               type="checkbox"
                                               checked={isChecked}
                                               disabled={Boolean(sc.isBlueprintOnly)}
                                               onChange={() => toggleSelectScenario(sc, group)}
-                                              className="mt-0.5 size-3.5 shrink-0 cursor-pointer rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)]"
+                                              className="rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)] cursor-pointer shrink-0"
                                               aria-label={`Select scenario ${title}`}
                                             />
                                             {(st === "PASS" || st === "FAIL" || st === "FLAKY") && (
-                                              <span className="mt-0.5 shrink-0" aria-label={st.toLowerCase()}>
+                                              <span className="shrink-0" aria-label={st.toLowerCase()}>
                                                 {st === "PASS" ? (
-                                                  <CheckCircle2 size={14} className="text-emerald-500/80" />
+                                                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--color-text-secondary)] shrink-0" />
                                                 ) : st === "FAIL" ? (
-                                                  <XCircle size={14} className="text-rose-400/85" />
+                                                  <XCircle className="w-3.5 h-3.5 text-[var(--color-text)] shrink-0" />
                                                 ) : (
-                                                  <AlertTriangle size={14} className="text-[var(--color-text-secondary)]" />
+                                                  <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-text-secondary)] shrink-0" />
                                                 )}
                                               </span>
                                             )}
 
                                             <div className="min-w-0 flex-1">
-                                              <div className="text-xs font-medium text-[var(--color-text)] truncate" title={title}>
+                                              <div className="text-xs font-medium text-[var(--color-text)] break-words" title={title}>
                                                 {title}
                                               </div>
                                               <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-mono">
                                                 {tag && (
-                                                  <span className="px-1.5 py-0.5 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text-secondary)]">
+                                                  <span className="px-1.5 py-0.2 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text-secondary)] font-medium">
                                                     {tag}
                                                   </span>
                                                 )}
                                                 <span
-                                                  className={`px-1.5 py-0.5 rounded border font-medium ${
+                                                  className={`px-1.5 py-0.2 rounded border font-medium ${
                                                     st === "PASS"
                                                       ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
                                                       : st === "FAIL"
-                                                        ? "bg-rose-500/[0.07] text-rose-300/90 border-rose-500/20"
+                                                        ? "bg-rose-500/[0.06] text-rose-300/85 border-rose-500/20"
                                                         : st === "FLAKY"
                                                           ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
                                                           : "bg-[var(--color-bg)] text-[var(--color-text-muted)] border-[var(--color-border)]"
@@ -1081,11 +1074,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                                 {/* Exactly 2 origin statuses: PROJECT_EXISTING vs AI (no Draft) */}
                                                 <span
                                                   title={isAiOrigin ? "Generated by CovAI" : "Existing / user-uploaded project test"}
-                                                  className={`px-1.5 py-0.5 rounded border font-medium ${
-                                                    isAiOrigin
-                                                      ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)] border-[var(--color-primary)]/30"
-                                                      : "bg-[var(--color-bg)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
-                                                  }`}
+                                                  className="px-1.5 py-0.2 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-muted)]"
                                                 >
                                                   {isAiOrigin ? "AI" : "PROJECT_EXISTING"}
                                                 </span>
@@ -1108,69 +1097,79 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                             </div>
                                           </div>
 
-                                          <div className="flex shrink-0 items-center gap-1 opacity-80 group-hover/row:opacity-100 transition-opacity">
+                                          {/* Quiet Ghost Scenario Actions (matches Integration Test) */}
+                                          <div className="flex items-center gap-1 shrink-0">
                                             {failed && canUseAi && onAIFixScenario && (
                                               <button
                                                 type="button"
                                                 onClick={() => onAIFixScenario(sc, group)}
                                                 disabled={isFixingThis}
                                                 title="Ask AI to diagnose and repair this failing scenario"
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors cursor-pointer disabled:opacity-50"
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
                                               >
-                                                {isFixingThis ? <Loader2 size={11} className="animate-spin" /> : <Wrench size={11} />}
+                                                {isFixingThis ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Wrench className="w-2.5 h-2.5" />}
                                                 <span>AI Fix</span>
                                               </button>
                                             )}
-                                            {canRunTests && onRunScenario && (
-                                              <Hint text="Run this test">
-                                                <button
-                                                  type="button"
-                                                  aria-label={`Run ${title}`}
-                                                  onClick={() => onRunScenario(sc, group)}
-                                                  className="p-1.5 rounded text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
-                                                >
-                                                  <Play size={12} />
-                                                </button>
-                                              </Hint>
+
+                                            {hasEvidence && onInspectScenario && (
+                                              <button
+                                                type="button"
+                                                onClick={() => onInspectScenario(sc)}
+                                                title="Inspect execution screenshot & DOM snapshot"
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                              >
+                                                <Camera className="w-2.5 h-2.5" />
+                                                <span>Evidence</span>
+                                              </button>
                                             )}
-                                            {hasMenu && (
-                                              <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                  <button
-                                                    type="button"
-                                                    aria-label={`More actions for ${title}`}
-                                                    className="p-1.5 rounded text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
-                                                  >
-                                                    {isDeletingThis ? <Loader2 size={12} className="animate-spin" /> : <Ellipsis size={12} />}
-                                                  </button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent align="end">
-                                                  {hasEvidence && onInspectScenario && (
-                                                    <DropdownMenuItem onSelect={() => onInspectScenario(sc)}>
-                                                      <Camera size={14} /> View evidence
-                                                    </DropdownMenuItem>
-                                                  )}
-                                                  {canEditTests && onOpenEditScenario && (
-                                                    <DropdownMenuItem onSelect={() => onOpenEditScenario(sc, group)}>
-                                                      <Edit3 size={14} /> Edit
-                                                    </DropdownMenuItem>
-                                                  )}
-                                                  {onOpenSpecFile && (
-                                                    <DropdownMenuItem onSelect={() => onOpenSpecFile(sc.testFile || group.filePath, sc)}>
-                                                      <Code2 size={14} /> Open code
-                                                    </DropdownMenuItem>
-                                                  )}
-                                                  {canEditTests && onDeleteScenario && (
-                                                    <DropdownMenuItem
-                                                      disabled={isDeletingThis}
-                                                      onSelect={() => onDeleteScenario(sc, group)}
-                                                      className="text-rose-500 focus:text-rose-500"
-                                                    >
-                                                      <Trash2 size={14} /> Delete
-                                                    </DropdownMenuItem>
-                                                  )}
-                                                </DropdownMenuContent>
-                                              </DropdownMenu>
+
+                                            {canRunTests && onRunScenario && (
+                                              <button
+                                                type="button"
+                                                onClick={() => onRunScenario(sc, group)}
+                                                title={`Run ${title}`}
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                              >
+                                                <Play className="w-2.5 h-2.5" />
+                                                <span>Run</span>
+                                              </button>
+                                            )}
+
+                                            {canEditTests && onOpenEditScenario && (
+                                              <button
+                                                type="button"
+                                                onClick={() => onOpenEditScenario(sc, group)}
+                                                title="Edit scenario code"
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                              >
+                                                <Edit3 className="w-2.5 h-2.5 text-[var(--color-primary)]" />
+                                                <span>Edit</span>
+                                              </button>
+                                            )}
+
+                                            {onOpenSpecFile && (
+                                              <button
+                                                type="button"
+                                                onClick={() => onOpenSpecFile(sc.testFile || group.filePath, sc)}
+                                                title="Open spec code"
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                              >
+                                                <Code2 className="w-2.5 h-2.5" />
+                                                <span>Code</span>
+                                              </button>
+                                            )}
+
+                                            {canEditTests && onDeleteScenario && (
+                                              <button
+                                                type="button"
+                                                onClick={() => onDeleteScenario(sc, group)}
+                                                disabled={isDeletingThis}
+                                                title="Delete this scenario"
+                                                className="p-1 rounded text-[var(--color-text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-45"
+                                              >
+                                                {isDeletingThis ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                                              </button>
                                             )}
                                           </div>
                                         </div>
@@ -1190,10 +1189,10 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                             )}
                                           </div>
                                         )}
-                                      </li>
+                                      </div>
                                     );
                                   })}
-                                </ul>
+                                </div>
                               )}
                             </div>
                           </td>

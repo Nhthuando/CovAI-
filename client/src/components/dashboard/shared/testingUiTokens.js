@@ -7,7 +7,7 @@
 export const TEST_UI = {
   // Buttons
   btnWhite:
-    "inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 border border-transparent text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap",
+    "inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 border border-transparent text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:pointer-events-none whitespace-nowrap",
   btnPrimary:
     "inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:pointer-events-none",
   btnSecondary:

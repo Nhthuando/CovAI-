@@ -24,7 +24,7 @@ export default function SystemTestGeneratorModal({
   onClose,
   snapshotId,
   projectId,
-  executionMode = "frontend",
+  executionMode = "full",
   initialFramework = "playwright",
   frameworksData = null,
   initialView = "latest",

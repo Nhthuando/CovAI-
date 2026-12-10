@@ -137,9 +137,8 @@ export default function SystemTestWorkspace({
   const projectAccess = useProjectAccess(projectId);
 
   const [activeFramework, setActiveFramework] = useState("playwright");
-  // System Test is a browser/frontend flow. Backend-backed execution remains
-  // available only for legacy suites that explicitly request mode "full".
-  const executionMode = "frontend";
+  // System Test runs Full Stack against the real frontend + backend server.
+  const executionMode = "full";
   const [headedMode, setHeadedMode] = useState(false);
   const [watchMode, setWatchMode] = useState(() => {
     try {

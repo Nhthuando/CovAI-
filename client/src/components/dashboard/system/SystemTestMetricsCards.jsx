@@ -67,7 +67,7 @@ export default function SystemTestMetricsCards({ summary, coverageTiers }) {
           <div className="w-full h-1 rounded-md bg-[var(--color-surface-secondary)] overflow-hidden">
             <div
               className={`h-full transition-colors duration-300 ${
-                passRate !== null && passRate >= 90 ? "bg-emerald-500/65" : "bg-[var(--color-primary)]/75"
+                passRate !== null && passRate >= 90 ? "bg-emerald-500/65" : "bg-[var(--color-text)]/70"
               }`}
               style={{ width: `${passRate ?? 0}%` }}
             />
