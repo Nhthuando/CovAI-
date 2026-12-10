@@ -1,4 +1,4 @@
-import { attachSocketAuthRecovery, socketAuth } from "../../../lib/authSession.js";
+import { SOCKET_URL, attachSocketAuthRecovery, socketAuth } from "../../../lib/authSession.js";
 import { useState, useEffect, useCallback } from "react";
 import { io } from "socket.io-client";
 import { RefreshCw, RotateCcw } from "lucide-react";
@@ -9,8 +9,6 @@ import {
   resetAiQuotasApi,
 } from "../../../services/aiQuotaSettings.service";
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:5000";
-
 /**
  * Antigravity-style circular progress indicator
  */
@@ -20,13 +18,15 @@ function CircularProgress({ percent = 100, status = "ACTIVE", size = 26, strokeW
   const clamped = Math.max(0, Math.min(100, percent));
   const strokeDashoffset = circumference - (clamped / 100) * circumference;
 
-  let strokeColor = "#3fb950"; // healthy green
+  let strokeColor;
   if (status === "RATE_LIMITED" || status === "MISSING_KEY") {
-    strokeColor = "#f85149";
+    strokeColor = "rgb(244 63 94)";
   } else if (clamped <= 10) {
-    strokeColor = "#f85149"; // red
+    strokeColor = "rgb(244 63 94)";
   } else if (clamped <= 25) {
-    strokeColor = "#d29922"; // amber
+    strokeColor = "rgb(245 158 11)";
+  } else {
+    strokeColor = "rgb(52 211 153)";
   }
 
   return (
@@ -35,7 +35,7 @@ function CircularProgress({ percent = 100, status = "ACTIVE", size = 26, strokeW
         cx={size / 2}
         cy={size / 2}
         r={radius}
-        stroke="#21262d"
+        stroke="var(--color-border)"
         strokeWidth={strokeWidth}
         fill="transparent"
       />
@@ -100,17 +100,23 @@ export default function Usage({ isActive = true }) {
     [showToast]
   );
 
-  // 1. Initial mount
+  // 1. Initial mount & Auto-fetch when tab becomes active
   useEffect(() => {
-    fetchQuotas();
-  }, [fetchQuotas]);
-
-  // 2. Auto-fetch when tab becomes active
-  useEffect(() => {
-    if (isActive) {
-      fetchQuotas({ silent: true });
-    }
-  }, [isActive, fetchQuotas]);
+    let cancelled = false;
+    getAiQuotasApi()
+      .then((data) => {
+        if (!cancelled) setQuotaData(data);
+      })
+      .catch((err) => {
+        console.error("[Usage] Failed to load quota settings:", err);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isActive]);
 
   // 3. Auto-fetch on window focus / document visibility change
   useEffect(() => {
@@ -131,20 +137,14 @@ export default function Usage({ isActive = true }) {
   }, [isActive, fetchQuotas]);
 
   // 4. Minute ticker for relative reset time updates
-  const [, setTick] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    const interval = setInterval(() => setTick((t) => t + 1), 60000);
+    const interval = setInterval(() => setNowMs(Date.now()), 60000);
     return () => clearInterval(interval);
   }, []);
 
   // 5. Real-time WebSocket listener (silent background update)
   useEffect(() => {
-    let token = localStorage.getItem("token") || "";
-    try {
-      token ||= JSON.parse(localStorage.getItem("user") || "null")?.token || "";
-    } catch {
-      // ignore
-    }
     const socket = io(SOCKET_URL, {
       auth: socketAuth,
       transports: ["websocket", "polling"],
@@ -155,7 +155,10 @@ export default function Usage({ isActive = true }) {
 
     socket.on("ai_quotas:updated", (newSnapshot) => {
       if (newSnapshot) {
-        setQuotaData(newSnapshot);
+        setQuotaData((prev) => ({
+          ...newSnapshot,
+          permissions: prev?.permissions || newSnapshot.permissions,
+        }));
       }
     });
 
@@ -196,7 +199,7 @@ export default function Usage({ isActive = true }) {
   const formatRelativeTime = (isoString) => {
     if (!isoString) return "Never";
     const date = new Date(isoString);
-    const diffMs = Date.now() - date.getTime();
+    const diffMs = nowMs - date.getTime();
     if (diffMs < 0) return "Just now";
     const diffSec = Math.floor(diffMs / 1000);
     if (diffSec < 60) return `${diffSec}s ago`;
@@ -210,7 +213,7 @@ export default function Usage({ isActive = true }) {
   const formatTimeUntilReset = (isoString) => {
     if (!isoString) return "at midnight";
     const target = new Date(isoString).getTime();
-    const diffMs = target - Date.now();
+    const diffMs = target - nowMs;
     if (diffMs <= 0) return "in a few seconds";
     const diffMin = Math.floor(diffMs / (1000 * 60));
     const hours = Math.floor(diffMin / 60);
@@ -237,6 +240,8 @@ export default function Usage({ isActive = true }) {
 
   const summary = quotaData?.summary || {};
   const channels = quotaData?.channels || [];
+  const models = quotaData?.models || [];
+  const canManageQuotas = quotaData?.permissions?.canManageQuotas === true;
   const poolUsagePercent =
     summary.totalQuotaPool > 0
       ? Math.min(100, Number(((summary.totalEffectiveUsedTokens / summary.totalQuotaPool) * 100).toFixed(1)))
@@ -254,18 +259,18 @@ export default function Usage({ isActive = true }) {
               type="button"
               onClick={() => fetchQuotas({ isRefresh: true })}
               disabled={refreshing}
-              className="p-1 rounded-full text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer disabled:opacity-50"
+              className="p-1 rounded-md text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer disabled:opacity-50"
               title="Refresh usage"
             >
               <RefreshCw size={14} className={refreshing ? "animate-spin text-[var(--color-primary)]" : ""} />
             </button>
           </h1>
           <p className="text-xs text-[var(--color-text-secondary)] mt-1">
-            Manage your model quota and credits.
+            Manage your model quota, provider allocation, and per-model token consumption.
           </p>
         </div>
 
-        {summary.totalEffectiveUsedTokens > 0 && (
+        {canManageQuotas && summary.totalEffectiveUsedTokens > 0 && (
           <button
             type="button"
             onClick={() =>
@@ -275,7 +280,7 @@ export default function Usage({ isActive = true }) {
                 channelLabel: "All Channels",
               })
             }
-            className="text-xs text-[var(--color-text-muted)] hover:text-[#f85149] transition-colors cursor-pointer font-medium"
+            className="text-xs text-[var(--color-text-muted)] hover:text-rose-400 transition-colors cursor-pointer font-medium"
           >
             Reset usage counters
           </button>
@@ -338,13 +343,18 @@ export default function Usage({ isActive = true }) {
                   className="p-4 sm:p-4.5 flex items-center justify-between gap-4 hover:bg-[var(--color-surface-secondary)]/30 transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-[var(--color-text)]">
                         {ch.label}
                       </span>
                       {ch.keyMode === "DEDICATED" && (
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#3fb950]/10 text-[#3fb950] border border-[#3fb950]/25">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
                           Dedicated
+                        </span>
+                      )}
+                      {ch.lastModelUsed && (
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
+                          {ch.lastModelUsed}
                         </span>
                       )}
                     </div>
@@ -373,6 +383,72 @@ export default function Usage({ isActive = true }) {
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* Section 3: Usage by Model */}
+        <div>
+          <div className="flex items-center justify-between mb-2.5">
+            <span className="text-xs font-semibold text-[var(--color-text)]">
+              Usage by Model
+            </span>
+            <span className="text-[11px] font-mono tabular-nums text-[var(--color-text-muted)]">
+              {models.length} {models.length === 1 ? "model" : "models"} tracked today
+            </span>
+          </div>
+
+          <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] overflow-hidden">
+            {models.length === 0 ? (
+              <div className="p-5 text-xs text-[var(--color-text-muted)]">
+                No per-model requests recorded yet today. Trigger AI test generation or Chatbot Evaluation to inspect token distribution by model.
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--color-border)]">
+                {models.map((item) => (
+                  <div
+                    key={item.model}
+                    className="p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-[var(--color-text)] truncate">
+                          {item.model}
+                        </span>
+                        <span className="text-[10px] font-mono tabular-nums text-[var(--color-text-muted)]">
+                          {item.requestCount} {item.requestCount === 1 ? "call" : "calls"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--color-text-secondary)]">
+                        <span>In: {formatNumber(item.inputTokens)}</span>
+                        <span>Out: {formatNumber(item.outputTokens)}</span>
+                        {item.lastUsedAt && (
+                          <span className="text-[var(--color-text-muted)]">
+                            Active {formatRelativeTime(item.lastUsedAt)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="w-full sm:w-44 shrink-0 space-y-1">
+                      <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                        <span className="font-semibold text-[var(--color-text)]">
+                          {formatNumber(item.totalTokens)} tok
+                        </span>
+                        <span className="text-[var(--color-text-muted)]">
+                          {item.sharePct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-sm bg-[var(--color-surface-secondary)] overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--color-accent-primary)] transition-all duration-150"
+                          style={{ width: `${Math.min(100, Math.max(2, item.sharePct || 0))}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

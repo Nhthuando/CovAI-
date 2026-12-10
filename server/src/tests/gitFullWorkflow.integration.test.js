@@ -1154,4 +1154,63 @@ describe("Phase 1 Full Git & GitHub Workflow Integration", () => {
     expect(afterDeleted.active).toBe(false);
     expect(afterDeleted.generation).toBe(2);
   });
+
+  it("preserves exact binary bytes in resolveConflict(ours/theirs) and blocks unresolved conflict markers on manual save", async () => {
+    const ownerJwt = makeJwt(owner, AUTH_PROVIDERS.GITHUB);
+
+    await execFileAsync("git", ["init", "--initial-branch=main"], {
+      cwd: repoRoot,
+      windowsHide: true,
+    });
+    await configureLocalGitIdentity(repoRoot, "CovAI Test", "test@covai.local");
+
+    const baseBin = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+    const oursBin = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0x80]);
+    const theirsBin = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xfe, 0xed, 0xfa, 0xce]);
+
+    fs.writeFileSync(path.join(repoRoot, "logo.png"), baseBin);
+    fs.writeFileSync(path.join(repoRoot, "notes.txt"), "base line\n", "utf8");
+    await execFileAsync("git", ["add", "."], { cwd: repoRoot, windowsHide: true });
+    await execFileAsync("git", ["commit", "-m", "base"], { cwd: repoRoot, windowsHide: true });
+
+    await execFileAsync("git", ["checkout", "-b", "incoming-bin"], { cwd: repoRoot, windowsHide: true });
+    fs.writeFileSync(path.join(repoRoot, "logo.png"), theirsBin);
+    fs.writeFileSync(path.join(repoRoot, "notes.txt"), "theirs line\n", "utf8");
+    await execFileAsync("git", ["add", "."], { cwd: repoRoot, windowsHide: true });
+    await execFileAsync("git", ["commit", "-m", "theirs binary & text"], { cwd: repoRoot, windowsHide: true });
+
+    await execFileAsync("git", ["checkout", "main"], { cwd: repoRoot, windowsHide: true });
+    fs.writeFileSync(path.join(repoRoot, "logo.png"), oursBin);
+    fs.writeFileSync(path.join(repoRoot, "notes.txt"), "ours line\n", "utf8");
+    await execFileAsync("git", ["add", "."], { cwd: repoRoot, windowsHide: true });
+    await execFileAsync("git", ["commit", "-m", "ours binary & text"], { cwd: repoRoot, windowsHide: true });
+
+    const mergeRes = await request(app)
+      .post("/api/git/merge")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({ projectId: project.id, sourceBranch: "incoming-bin" });
+    expect(mergeRes.status).toBe(200);
+    expect(mergeRes.body.data.conflicted).toBe(true);
+
+    // 1. Resolve binary conflict with 'theirs' and verify exact raw bytes (no U+FFFD UTF-8 corruption)
+    const resolveBin = await request(app)
+      .post("/api/git/conflicts/resolve")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({ projectId: project.id, filePath: "logo.png", resolution: "theirs" });
+    expect(resolveBin.status).toBe(200);
+    expect(fs.readFileSync(path.join(repoRoot, "logo.png")).equals(theirsBin)).toBe(true);
+
+    // 2. Manual resolution containing unresolved conflict markers MUST be rejected with 400
+    const badManual = await request(app)
+      .post("/api/git/conflicts/resolve")
+      .set("Authorization", `Bearer ${ownerJwt}`)
+      .send({
+        projectId: project.id,
+        filePath: "notes.txt",
+        resolution: "manual",
+        manualContent: "<<<<<<< HEAD\nours line\n=======\ntheirs line\n>>>>>>> incoming-bin\n",
+      });
+    expect(badManual.status).toBe(400);
+    expect(badManual.body.code).toBe("UNRESOLVED_CONFLICT_MARKERS");
+  });
 });

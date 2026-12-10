@@ -890,6 +890,27 @@ export const generateMultimodalText = async (
               `[AI provider] provider=openai key=${slot.keyLabel} model=${slot.model} status=200 ` +
                 `requestId=${oaiResult.requestId || "none"} elapsedMs=${durationMs} fallbackReason=none`,
             );
+            try {
+              recordGeminiTokenUsage({
+                taskType:
+                  configuration.feature ||
+                  getCurrentGeminiChannel() ||
+                  "INTEGRATION_TEST",
+                apiKey: slot.apiKey,
+                modelName: `openai/${slot.model}`,
+                usageMetadata: {
+                  promptTokenCount: promptTokens,
+                  candidatesTokenCount: completionTokens,
+                  totalTokenCount: totalTokens,
+                },
+                promptText: prompt,
+                responseText: rawText,
+              });
+            } catch (trackErr) {
+              console.warn(
+                `[OpenAI Primary] Token tracking skipped: ${trackErr?.message || "unknown"}`,
+              );
+            }
 
             if (generationConfig?.userId) {
               import("./aiQuota.service.js")
