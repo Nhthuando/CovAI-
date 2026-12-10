@@ -35,6 +35,7 @@ import {
 import { useProjectAccess } from "../../hooks/useProjectAccess";
 import { useProjectEvents } from "../../hooks/useProjectEvents";
 import { useVcsSync } from "../../hooks/useVcsSync";
+import { useProjectWorkspaceWarmup } from "../../hooks/useProjectWorkspaceWarmup.js";
 import { VC_MODES } from "../../../../shared/versionControlMode.js";
 import UserProfile from "./settings/UserProfile";
 import Appearance from "./settings/Appearance";
@@ -456,6 +457,10 @@ function LayoutInner() {
       ? localStorage.getItem(`latestSnapshot_${project.id}`)
       : null) ||
     testPromptSnapshotId;
+  const workspaceWarmup = useProjectWorkspaceWarmup({
+    projectId: project?.id,
+    snapshotId: chatSnapshotId,
+  });
   const aiPanelScope = `${user?.id}:${project?.id}`;
   const isAiPanelVisible = aiPanelOpen && aiPanelOwner === aiPanelScope;
   const selectedChatTest = chatTestContext[coverageType];
@@ -1983,6 +1988,15 @@ function LayoutInner() {
           className="flex flex-1 min-w-0 min-h-0 relative"
           variants={panelVariants}
         >
+          {workspaceWarmup.isWarming && (
+            <div className="absolute right-3 top-3 z-30 flex items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3 py-2 text-xs text-[var(--color-text-secondary)] shadow-lg">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--color-accent)] opacity-60" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--color-accent)]" />
+              </span>
+              Preparing workspace data in the background
+            </div>
+          )}
           {(activeActivity === "settings" || visitedPanels.has("settings")) && (
             <div
               className={

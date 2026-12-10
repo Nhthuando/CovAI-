@@ -2,6 +2,11 @@ import { getAIModelHeaders } from "./aiModel.service.js";
 import axiosLibrary from "axios";
 import { prepareEditorRequest } from "./editorAwareRequest";
 import {
+  beginJobAdmission,
+  failJobAdmission,
+  resolveJobAdmission,
+} from "./jobAdmission.js";
+import {
   API_BASE as SESSION_API_BASE,
   getAccessToken,
   installAxiosAuthRefresh,
@@ -50,6 +55,8 @@ export const runSystemTest = async (
     testFile = null,
     selectedFiles = [],
     selectedTitles = [],
+    draftId = null,
+    expectedCandidateHash = null,
     headed = false,
     watch,
   } = {},
@@ -67,6 +74,8 @@ export const runSystemTest = async (
       ...(Array.isArray(selectedTitles) && selectedTitles.length > 0
         ? { selectedTitles }
         : {}),
+      ...(draftId ? { draftId } : {}),
+      ...(expectedCandidateHash ? { expectedCandidateHash } : {}),
       ...(headed ? { headed: true } : {}),
       ...(watch !== undefined ? { watch } : {}),
     },
@@ -152,6 +161,10 @@ export const generateColdStartSystemTests = async (
   { framework = "playwright", routes = ["/"], executionMode = "full" } = {},
 ) => {
   const headers = getAuthHeaders();
+  const admissionId = beginJobAdmission({
+    type: "SYSTEM_TEST_GENERATION",
+    label: "Submitting System Test generation",
+  });
   try {
     const response = await axios.post(
       `${API_BASE}/coverage/${snapshotId}/system/generate-tests`,
@@ -159,11 +172,11 @@ export const generateColdStartSystemTests = async (
       { headers },
     );
     const task = response.data.data;
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("covai:job-created", {
-        detail: { projectId: task?.projectId, jobId: task?.id, type: "AI_TESTS" },
-      }));
-    }
+    resolveJobAdmission(admissionId, {
+      projectId: task?.projectId,
+      jobId: task?.id,
+      type: "SYSTEM_TEST_GENERATION",
+    });
     return task;
   } catch (error) {
     const response = error.response;
@@ -171,8 +184,15 @@ export const generateColdStartSystemTests = async (
       response?.status === 409 &&
       response.data?.code === "GENERATION_IN_PROGRESS"
     ) {
-      return response.data.data;
+      const task = response.data.data;
+      resolveJobAdmission(admissionId, {
+        projectId: task?.projectId,
+        jobId: task?.id,
+        type: "SYSTEM_TEST_GENERATION",
+      });
+      return task;
     }
+    failJobAdmission(admissionId, error, { type: "SYSTEM_TEST_GENERATION" });
     throw error;
   }
 };
@@ -278,17 +298,26 @@ export const getSystemGenerationStatus = (snapshotId, signal) =>
   systemEvidenceRequest(snapshotId, "generate-tests/status", { signal });
 
 export const fillMissingSystemTests = async (snapshotId, draftId) => {
-  const task = await systemEvidenceRequest(
-    snapshotId,
-    `generation-drafts/${encodeURIComponent(draftId)}/fill-missing`,
-    { method: "POST" },
-  );
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("covai:job-created", {
-      detail: { projectId: task?.projectId, jobId: task?.id, type: "AI_TESTS" },
-    }));
+  const admissionId = beginJobAdmission({
+    type: "SYSTEM_TEST_GENERATION",
+    label: "Submitting missing System Test generation",
+  });
+  try {
+    const task = await systemEvidenceRequest(
+      snapshotId,
+      `generation-drafts/${encodeURIComponent(draftId)}/fill-missing`,
+      { method: "POST" },
+    );
+    resolveJobAdmission(admissionId, {
+      projectId: task?.projectId,
+      jobId: task?.id,
+      type: "SYSTEM_TEST_GENERATION",
+    });
+    return task;
+  } catch (error) {
+    failJobAdmission(admissionId, error, { type: "SYSTEM_TEST_GENERATION" });
+    throw error;
   }
-  return task;
 };
 
 export const cancelSystemGeneration = (snapshotId) =>

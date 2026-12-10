@@ -29,6 +29,7 @@ const parseJobResult = (resultJson) => {
 };
 
 const generationFramework = mode => String(mode || '').toUpperCase() === 'CYPRESS' ? 'cypress' : 'playwright';
+const fastScenarioGenerationEnabled = () => String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? 'true').toLowerCase() !== 'false';
 
 const persistedTaskView = job => {
     if (!job) return null;
@@ -107,7 +108,7 @@ export async function getPersistedSystemGenerationTask(snapshotId) {
 }
 
 /** Enqueues a durable System Test draft-generation task. */
-export async function enqueueSystemGenerationTask({ snapshotId, projectId, userId, framework, targetRoutes = [], executionMode = 'full', model = null, draftId = null }) {
+export async function enqueueSystemGenerationTask({ snapshotId, projectId, userId, framework, targetRoutes = [], executionMode = 'full', model = null, draftId = null, fastGeneration = fastScenarioGenerationEnabled() }) {
     const { createAiTestsJob } = await import('./job.service.js');
     const job = await createAiTestsJob({
         projectId,
@@ -118,6 +119,7 @@ export async function enqueueSystemGenerationTask({ snapshotId, projectId, userI
         targetRoutes,
         model,
         draftId,
+        fastGeneration,
         systemGenerationDraft: true,
     });
     if (!job.reused) {
@@ -167,6 +169,7 @@ export async function processSystemGenerationJob(jobId) {
             targetRoutes: Array.isArray(payload.targetRoutes) ? payload.targetRoutes : [],
             executionMode: payload.executionMode || 'full',
             model: payload.model || null,
+            fastGeneration: payload.fastGeneration !== false,
             signal,
             onProgress: async ({ stage, message, percent, attempt }) => {
                 if (signal.aborted || isJobCanceled(jobId)) return;

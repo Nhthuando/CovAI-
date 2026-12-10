@@ -1,25 +1,33 @@
 @startuml CovAI_System_Context_v2
 title CovAI System Context
+caption C4 Level 1 - people and external systems around CovAI (current implementation)
 skinparam monochrome true
 skinparam shadowing false
 skinparam linetype ortho
 skinparam defaultFontName Arial
 skinparam roundCorner 8
+skinparam nodesep 60
+skinparam ranksep 140
 left to right direction
-actor "Developer / QA / AI engineer" as User
-rectangle "CovAI System" as CovAI
-rectangle "GitHub" as GitHub <<external>>
-rectangle "Docker runtime" as Docker <<external>>
-rectangle "Project artifact storage\nFirebase or local driver" as Storage <<external>>
-rectangle "Gemini API" as Gemini <<external>>
-rectangle "Email / SMTP" as SMTP <<external>>
-rectangle "Target internal chatbot" as Chatbot <<external>>
-User --> CovAI : HTTPS / browser
-CovAI --> User : dashboards / Socket.IO
-CovAI <--> GitHub : REST / OAuth / webhook
-CovAI <--> Docker : runner commands / logs
-CovAI <--> Storage : archives / artifacts
-CovAI <--> Gemini : generation / judging
-CovAI --> SMTP : notifications
-CovAI <--> Chatbot : evaluation requests / traces
+
+actor "Developer / QA / AI engineer\n[Person]" as User
+rectangle "Target internal chatbot\n[External System]" as Chatbot <<external>>
+
+rectangle "CovAI System\n[Software System]\n\nProject snapshots, quality analysis, AI test generation,\nunit / integration / system tests and chatbot evaluation\n(knowledge, rules, evidence, scoring, human review)" as CovAI
+
+rectangle "GitHub\n[External System]" as GitHub <<external>>
+rectangle "Docker runtime (optional)\n[External System]" as Docker <<external>>
+rectangle "Project artifact storage\nFirebase or local driver\n[External System]" as Storage <<external>>
+rectangle "Gemini API\n[External System]" as Gemini <<external>>
+rectangle "Email / SMTP\n[External System]" as SMTP <<external>>
+
+User --> CovAI : [1] Manages projects, runs analysis\n(HTTPS / browser)
+CovAI --> User : [2] Dashboards, live job progress\n(Socket.IO / HTTPS)
+CovAI <--> GitHub : [3] OAuth, repo import, push / PR webhooks\n(HTTPS / REST / Webhook)
+CovAI <--> Docker : [4] Installs, tests, logs, coverage\n(Docker CLI / host)
+CovAI <--> Storage : [5] Snapshots, archives, artifacts\n(Storage adapter)
+CovAI <--> Gemini : [6] Generation and judging\n(HTTPS / Gemini API)
+CovAI --> SMTP : [7] Reset and invitation emails\n(SMTP / TLS)
+CovAI --> Chatbot : [8] Evaluation requests\n(HTTP / WebSocket)
+Chatbot --> CovAI : [9] Answers, traces\n(HTTP / WebSocket)
 @enduml

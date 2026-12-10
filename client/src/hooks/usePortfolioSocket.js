@@ -10,6 +10,7 @@ import {
   applyProjectPatchToPortfolioCache,
   applyProjectPatchToProjectsList,
 } from "../services/portfolioDashboard/portfolioLifecycleCache.js";
+import { getPortfolioActiveJobLabel } from "../../../shared/portfolioGovernance.js";
 
 /**
  * Throttle helper to limit high-frequency socket events
@@ -89,7 +90,7 @@ export function usePortfolioSocket(userId) {
               activeJob: {
                 id: jobId,
                 type: jobType,
-                pillar,
+                pillar: jobType ? getPortfolioActiveJobLabel(jobType) : (pillar || "Running"),
                 status: "RUNNING",
                 progress: 0,
                 startedAt: startedAt || new Date().toISOString(),
@@ -114,7 +115,7 @@ export function usePortfolioSocket(userId) {
 
     // 2. Run Progress (Throttled at 250ms per project)
     socket.on("portfolio:run_progress", (payload) => {
-      const { projectId, jobId, progress, elapsedMs, activeWorkers, queuedJobs } = payload || {};
+      const { projectId, jobId, jobType, pillar, progress, elapsedMs, activeWorkers, queuedJobs } = payload || {};
       if (!projectId) return;
 
       if (!throttleMapRef.current.has(projectId)) {
@@ -127,11 +128,14 @@ export function usePortfolioSocket(userId) {
           if (!old) return old;
           const updatedProjects = (old.projects || []).map((p) => {
             if (p.id === projectId && p.activeJob) {
+              const nextType = jobType || p.activeJob.type;
               return {
                 ...p,
                 activeJob: {
                   ...p.activeJob,
                   id: jobId || p.activeJob.id,
+                  type: nextType,
+                  pillar: nextType ? getPortfolioActiveJobLabel(nextType) : (pillar || p.activeJob.pillar),
                   progress: typeof progress === 'number' ? progress : p.activeJob.progress,
                   elapsedMs: elapsedMs ?? p.activeJob.elapsedMs,
                 },

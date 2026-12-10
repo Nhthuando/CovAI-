@@ -1,3 +1,123 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
-<title id="title">CovAI System Context</title><desc id="desc">C4 Level 1 — current implementation, with optional storage driver and chatbot evaluation scope</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#8090a0"/></marker></defs><style>.title{font:600 26px 'Segoe UI',Arial,sans-serif;fill:#17212b}.subtitle{font:400 14px 'Segoe UI',Arial,sans-serif;fill:#526272}.boundary-title{font:600 15px 'Segoe UI',Arial,sans-serif;fill:#526272}.edge-label{font:400 12px 'Segoe UI',Arial,sans-serif;fill:#526272}.tag{font:600 11px 'Segoe UI',Arial,sans-serif;fill:#526272}.section{font:600 16px 'Segoe UI',Arial,sans-serif;fill:#17212b}.small{font:400 12px 'Segoe UI',Arial,sans-serif;fill:#526272}.hairline{stroke:#bdc9d4;stroke-width:1}</style><rect width="100%" height="100%" fill="#f7f9fb"/><text x="48" y="50" class="title">CovAI System Context</text><text x="48" y="78" class="subtitle">C4 Level 1 — current implementation, with optional storage driver and chatbot evaluation scope</text><line x1="48" y1="100" x2="1552" y2="100" class="hairline"/><g><path d="M370 330 L560 390" fill="none" stroke="#8090a0" stroke-width="1.7" marker-end="url(#arrow)"/><rect x="414.75" y="339" width="100.5" height="22" rx="5" fill="#ffffff" opacity="0.94"/><text x="465" y="354" class="edge-label" text-anchor="middle">HTTPS / browser</text></g><g><path d="M1040 390 L1160 180" fill="none" stroke="#8090a0" stroke-width="1.7" marker-end="url(#arrow)"/><rect x="1062" y="264" width="76" height="22" rx="5" fill="#ffffff" opacity="0.94"/><text x="1100" y="279" class="edge-label" text-anchor="middle">HTTPS</text></g><g><path d="M1040 430 L1160 350" fill="none" stroke="#8090a0" stroke-width="1.7" marker-end="url(#arrow)"/><rect x="1043.05" y="369" width="113.9" height="22" rx="5" fill="#ffffff" opacity="0.94"/><text x="1100" y="384" class="edge-label" text-anchor="middle">Docker CLI / host</text></g><g><path d="M1040 470 L1160 520" fill="none" stroke="#8090a0" stroke-width="1.7" marker-end="url(#arrow)"/><rect x="1049.75" y="474" width="100.5" height="22" rx="5" fill="#ffffff" opacity="0.94"/><text x="1100" y="489" class="edge-label" text-anchor="middle">Storage adapter</text></g><g><path d="M1040 510 L1160 700" fill="none" stroke="#8090a0" stroke-width="1.7" marker-end="url(#arrow)"/><rect x="1062" y="584" width="76" height="22" rx="5" fill="#ffffff" opacity="0.94"/><text x="1100" y="599" class="edge-label" text-anchor="middle">SMTP / TLS</text></g><g><path d="M370 570 L560 480" fill="none" stroke="#8090a0" stroke-width="1.7" marker-end="url(#arrow)"/><rect x="414.75" y="504" width="100.5" height="22" rx="5" fill="#ffffff" opacity="0.94"/><text x="465" y="519" class="edge-label" text-anchor="middle">HTTPS / webhook</text></g><g><path d="M1040 550 L1160 650" fill="none" stroke="#8090a0" stroke-width="1.7" marker-end="url(#arrow)"/><rect x="1046.4" y="579" width="107.2" height="22" rx="5" fill="#ffffff" opacity="0.94"/><text x="1100" y="594" class="edge-label" text-anchor="middle">HTTP / WebSocket</text></g><g><circle cx="220" cy="236" r="16" fill="#dceeff" stroke="#4d86bd" stroke-width="1.5"/><path d="M198 286 Q220 258 242 286" fill="none" stroke="#4d86bd" stroke-width="2"/><line x1="220" y1="252" x2="220" y2="278" stroke="#4d86bd" stroke-width="2"/><text x="220" y="316" fill="#17212b" font-size="17" font-weight="600" text-anchor="middle"><tspan x="220" dy="0">Developer / QA / AI</tspan><tspan x="220" dy="20">engineer</tspan></text><text x="220" y="348" fill="#526272" font-size="13" font-weight="400" text-anchor="middle"><tspan x="220" dy="0">Creates projects, runs</tspan><tspan x="220" dy="18">analysis, reviews evidence,</tspan><tspan x="220" dy="18">and configures evaluations.</tspan></text></g><g><rect x="560" y="250" width="480" height="310" rx="10" fill="#dceeff" stroke="#4d86bd" stroke-width="1.5"/><text x="576" y="278" fill="#17212b" font-size="17" font-weight="600" text-anchor="start"><tspan x="576" dy="0">CovAI System</tspan></text><text x="576" y="308" fill="#526272" font-size="13" font-weight="400" text-anchor="start"><tspan x="576" dy="0">Web workspace and backend platform for project</tspan><tspan x="576" dy="18">snapshots, software quality analysis, AI-assisted</tspan><tspan x="576" dy="18">tests, system tests, and chatbot trustworthiness</tspan><tspan x="576" dy="18">evaluation.</tspan></text></g><g><rect x="1160" y="110" width="330" height="140" rx="10" fill="#e9eef3" stroke="#4d86bd" stroke-width="1.5"/><text x="1176" y="138" fill="#17212b" font-size="17" font-weight="600" text-anchor="start"><tspan x="1176" dy="0">GitHub</tspan></text><text x="1176" y="168" fill="#526272" font-size="13" font-weight="400" text-anchor="start"><tspan x="1176" dy="0">Repository source, OAuth callback,</tspan><tspan x="1176" dy="18">and signed push/webhook events.</tspan></text></g><g><rect x="1160" y="290" width="330" height="140" rx="10" fill="#fff0cf" stroke="#c89027" stroke-width="1.5"/><text x="1176" y="318" fill="#17212b" font-size="17" font-weight="600" text-anchor="start"><tspan x="1176" dy="0">Docker runtime</tspan></text><text x="1176" y="348" fill="#526272" font-size="13" font-weight="400" text-anchor="start"><tspan x="1176" dy="0">Optional isolated execution for</tspan><tspan x="1176" dy="18">dependency installation, tests, and</tspan><tspan x="1176" dy="18">AUT runtime resources.</tspan></text></g><g><rect x="1160" y="470" width="330" height="140" rx="10" fill="#dff4f0" stroke="#3b978b" stroke-width="1.5"/><text x="1176" y="498" fill="#17212b" font-size="17" font-weight="600" text-anchor="start"><tspan x="1176" dy="0">Project artifact storage</tspan></text><text x="1176" y="528" fill="#526272" font-size="13" font-weight="400" text-anchor="start"><tspan x="1176" dy="0">Firebase Storage in production or</tspan><tspan x="1176" dy="18">the validated local storage driver</tspan><tspan x="1176" dy="18">in development.</tspan></text></g><g><rect x="1160" y="650" width="330" height="140" rx="10" fill="#e9eef3" stroke="#4d86bd" stroke-width="1.5"/><text x="1176" y="678" fill="#17212b" font-size="17" font-weight="600" text-anchor="start"><tspan x="1176" dy="0">Email / SMTP</tspan></text><text x="1176" y="708" fill="#526272" font-size="13" font-weight="400" text-anchor="start"><tspan x="1176" dy="0">Password reset, invitations, and</tspan><tspan x="1176" dy="18">notification delivery.</tspan></text></g><g><rect x="70" y="500" width="300" height="140" rx="10" fill="#eee7fb" stroke="#8666b3" stroke-width="1.5"/><text x="86" y="528" fill="#17212b" font-size="17" font-weight="600" text-anchor="start"><tspan x="86" dy="0">Target internal chatbot</tspan></text><text x="86" y="558" fill="#526272" font-size="13" font-weight="400" text-anchor="start"><tspan x="86" dy="0">The project chatbot under</tspan><tspan x="86" dy="18">evaluation through HTTP or</tspan><tspan x="86" dy="18">WebSocket adapter.</tspan></text></g><g><path d="M370 560 L560 500" fill="none" stroke="#8090a0" stroke-width="1.7" marker-end="url(#arrow)"/><rect x="411.4" y="509" width="107.2" height="22" rx="5" fill="#ffffff" opacity="0.94"/><text x="465" y="524" class="edge-label" text-anchor="middle">HTTP / WebSocket</text></g><g><rect x="560" y="625" width="480" height="140" rx="10" fill="#eee7fb" stroke="#8666b3" stroke-width="1.5"/><text x="576" y="653" fill="#17212b" font-size="17" font-weight="600" text-anchor="start"><tspan x="576" dy="0">Evaluation boundary</tspan></text><text x="576" y="683" fill="#526272" font-size="13" font-weight="400" text-anchor="start"><tspan x="576" dy="0">Project knowledge, rules, expected outcomes, tool</tspan><tspan x="576" dy="18">calls, evidence, scoring, and human review are stored</tspan><tspan x="576" dy="18">inside CovAI.</tspan></text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1640" height="940" viewBox="0 0 1640 940" role="img" aria-labelledby="t d">
+<title id="t">CovAI System Context</title><desc id="d">C4 Level 1 system context of CovAI: one user, one chatbot under evaluation and five supporting external systems.</desc>
+<defs>
+
+<marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1a1a1a"/></marker>
+
+<marker id="s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1a1a1a"/></marker>
+
+</defs>
+
+<style>
+
+text{font-family:'Segoe UI',Arial,sans-serif;fill:#1a1a1a}
+
+.ti{font-size:26px;font-weight:700}.su{font-size:14px;fill:#555}
+
+.nm{font-size:17px;font-weight:700}.ty{font-size:12px;fill:#555}.ds{font-size:13px}
+
+.lb{font-size:13px}.pr{font-size:12px;fill:#555;font-style:italic}
+
+.num{font-size:12px;font-weight:700;fill:#fff}
+
+.ln{stroke:#1a1a1a;stroke-width:1.6;fill:none}
+
+</style>
+<rect width="1640" height="940" fill="#fff"/>
+<text class="ti" x="40" y="46">CovAI System Context</text>
+<text class="su" x="40" y="70">C4 Level 1 — people and external systems around CovAI, based on the current implementation</text>
+<line x1="40" y1="84" x2="1600" y2="84" stroke="#bbb"/>
+<rect x="590" y="110" width="420" height="780" rx="6" fill="#ececec" stroke="#1a1a1a" stroke-width="2.4"/>
+<text class="nm" x="800.0" y="140" text-anchor="middle">CovAI System</text>
+<text class="ty" x="800.0" y="158" text-anchor="middle">[Software System — system of interest]</text>
+<text class="ds" x="620" y="190">Web workspace and backend platform for:</text>
+<text class="ds" x="620" y="212"></text>
+<text class="ds" x="620" y="234">• project snapshots and GitHub import</text>
+<text class="ds" x="620" y="256">• software quality analysis (coverage, CFG,</text>
+<text class="ds" x="620" y="278">   cyclomatic complexity)</text>
+<text class="ds" x="620" y="300">• AI-assisted test generation</text>
+<text class="ds" x="620" y="322">• unit, integration and system tests</text>
+<text class="ds" x="620" y="344">• chatbot trustworthiness evaluation</text>
+<text class="ds" x="620" y="366"></text>
+<text class="ds" x="620" y="388">Chatbot evaluation boundary (inside CovAI):</text>
+<text class="ds" x="620" y="410">project knowledge, rules, expected outcomes,</text>
+<text class="ds" x="620" y="432">tool calls, evidence, scoring, human review.</text>
+<circle cx="220" cy="190" r="16" fill="#fff" stroke="#1a1a1a" stroke-width="1.6"/>
+<path d="M220 206V250M194 222H246M220 250L200 280M220 250L240 280" class="ln"/>
+<text class="nm" x="220" y="312" text-anchor="middle">Developer / QA / AI engineer</text>
+<text class="ty" x="220" y="330" text-anchor="middle">[Person]</text>
+<text class="ds" x="220" y="356" text-anchor="middle">Creates projects, runs analysis,</text>
+<text class="ds" x="220" y="374" text-anchor="middle">reviews evidence, configures evaluations.</text>
+<rect x="40" y="600" width="360" height="170" rx="6" fill="#fff" stroke="#1a1a1a" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text class="nm" x="220.0" y="630" text-anchor="middle">Target internal chatbot</text>
+<text class="ty" x="220.0" y="648" text-anchor="middle">[External System]</text>
+<text class="ds" x="220.0" y="676" text-anchor="middle">The project chatbot under evaluation,</text>
+<text class="ds" x="220.0" y="694" text-anchor="middle">reached through an HTTP or</text>
+<text class="ds" x="220.0" y="712" text-anchor="middle">WebSocket adapter.</text>
+<rect x="1230" y="110" width="360" height="130" rx="6" fill="#fff" stroke="#1a1a1a" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text class="nm" x="1410.0" y="140" text-anchor="middle">GitHub</text>
+<text class="ty" x="1410.0" y="158" text-anchor="middle">[External System]</text>
+<text class="ds" x="1410.0" y="186" text-anchor="middle">Repository source, OAuth callback</text>
+<text class="ds" x="1410.0" y="204" text-anchor="middle">and signed push / PR webhooks.</text>
+<rect x="1230" y="270" width="360" height="130" rx="6" fill="#fff" stroke="#1a1a1a" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text class="nm" x="1410.0" y="300" text-anchor="middle">Docker runtime</text>
+<text class="ty" x="1410.0" y="318" text-anchor="middle">[External System — optional]</text>
+<text class="ds" x="1410.0" y="346" text-anchor="middle">Isolated dependency install, tests and</text>
+<text class="ds" x="1410.0" y="364" text-anchor="middle">app runtime (host shell fallback).</text>
+<rect x="1230" y="430" width="360" height="130" rx="6" fill="#fff" stroke="#1a1a1a" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text class="nm" x="1410.0" y="460" text-anchor="middle">Project artifact storage</text>
+<text class="ty" x="1410.0" y="478" text-anchor="middle">[External System]</text>
+<text class="ds" x="1410.0" y="506" text-anchor="middle">Firebase Storage in production or the</text>
+<text class="ds" x="1410.0" y="524" text-anchor="middle">validated local driver in development.</text>
+<rect x="1230" y="590" width="360" height="130" rx="6" fill="#fff" stroke="#1a1a1a" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text class="nm" x="1410.0" y="620" text-anchor="middle">Gemini API</text>
+<text class="ty" x="1410.0" y="638" text-anchor="middle">[External System]</text>
+<text class="ds" x="1410.0" y="666" text-anchor="middle">LLM that generates tests, suggestions</text>
+<text class="ds" x="1410.0" y="684" text-anchor="middle">and acts as judge for evaluations.</text>
+<rect x="1230" y="750" width="360" height="130" rx="6" fill="#fff" stroke="#1a1a1a" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text class="nm" x="1410.0" y="780" text-anchor="middle">Email / SMTP</text>
+<text class="ty" x="1410.0" y="798" text-anchor="middle">[External System]</text>
+<text class="ds" x="1410.0" y="826" text-anchor="middle">Password reset, invitation and</text>
+<text class="ds" x="1410.0" y="844" text-anchor="middle">notification delivery.</text>
+<line x1="1010" y1="175.0" x2="1230" y2="175.0" class="ln" marker-start="url(#s)" marker-end="url(#e)"/>
+<text class="lb" x="1120.0" y="141.0" text-anchor="middle">[3] OAuth, repo import,</text>
+<text class="lb" x="1120.0" y="157.0" text-anchor="middle">push / PR webhooks</text>
+<text class="pr" x="1120.0" y="193.0" text-anchor="middle">HTTPS · REST · Webhook</text>
+<line x1="1010" y1="335.0" x2="1230" y2="335.0" class="ln" marker-start="url(#s)" marker-end="url(#e)"/>
+<text class="lb" x="1120.0" y="301.0" text-anchor="middle">[4] Run installs and tests;</text>
+<text class="lb" x="1120.0" y="317.0" text-anchor="middle">logs, coverage back</text>
+<text class="pr" x="1120.0" y="353.0" text-anchor="middle">Docker CLI · host</text>
+<line x1="1010" y1="495.0" x2="1230" y2="495.0" class="ln" marker-start="url(#s)" marker-end="url(#e)"/>
+<text class="lb" x="1120.0" y="461.0" text-anchor="middle">[5] Snapshots, archives,</text>
+<text class="lb" x="1120.0" y="477.0" text-anchor="middle">artifacts</text>
+<text class="pr" x="1120.0" y="513.0" text-anchor="middle">Storage adapter</text>
+<line x1="1010" y1="655.0" x2="1230" y2="655.0" class="ln" marker-start="url(#s)" marker-end="url(#e)"/>
+<text class="lb" x="1120.0" y="621.0" text-anchor="middle">[6] Generation and judging</text>
+<text class="lb" x="1120.0" y="637.0" text-anchor="middle">prompts / results</text>
+<text class="pr" x="1120.0" y="673.0" text-anchor="middle">HTTPS · Gemini API</text>
+<line x1="1010" y1="815.0" x2="1230" y2="815.0" class="ln" marker-end="url(#e)"/>
+<text class="lb" x="1120.0" y="781.0" text-anchor="middle">[7] Reset and invitation</text>
+<text class="lb" x="1120.0" y="797.0" text-anchor="middle">emails</text>
+<text class="pr" x="1120.0" y="833.0" text-anchor="middle">SMTP · TLS</text>
+<line x1="400" y1="250" x2="590" y2="250" class="ln" marker-end="url(#e)"/>
+<text class="lb" x="495.0" y="216" text-anchor="middle">[1] Manages projects,</text>
+<text class="lb" x="495.0" y="232" text-anchor="middle">runs analysis</text>
+<text class="pr" x="495.0" y="268" text-anchor="middle">HTTPS · browser</text>
+<line x1="590" y1="330" x2="400" y2="330" class="ln" marker-end="url(#e)"/>
+<text class="lb" x="495.0" y="350" text-anchor="middle">[2] Dashboards, live</text>
+<text class="lb" x="495.0" y="366" text-anchor="middle">job progress</text>
+<text class="pr" x="495.0" y="382" text-anchor="middle">Socket.IO · HTTPS</text>
+<line x1="590" y1="640" x2="400" y2="640" class="ln" marker-end="url(#e)"/>
+<text class="lb" x="495.0" y="606" text-anchor="middle">[8] Evaluation</text>
+<text class="lb" x="495.0" y="622" text-anchor="middle">requests</text>
+<text class="pr" x="495.0" y="658" text-anchor="middle">HTTP · WebSocket</text>
+<line x1="400" y1="720" x2="590" y2="720" class="ln" marker-end="url(#e)"/>
+<text class="lb" x="495.0" y="740" text-anchor="middle">[9] Answers,</text>
+<text class="lb" x="495.0" y="756" text-anchor="middle">traces</text>
+<text class="pr" x="495.0" y="772" text-anchor="middle">HTTP · WebSocket</text>
+<rect x="40" y="840" width="360" height="70" rx="4" fill="#fff" stroke="#bbb"/>
+<rect x="56" y="856" width="28" height="16" rx="3" fill="#ececec" stroke="#1a1a1a" stroke-width="2"/><text class="ds" x="96" y="869">System of interest</text>
+<rect x="56" y="880" width="28" height="16" rx="3" fill="#fff" stroke="#1a1a1a" stroke-dasharray="4 3"/><text class="ds" x="96" y="893">External system</text>
+<line x1="236" y1="864" x2="276" y2="864" class="ln" marker-end="url(#e)"/><text class="ds" x="286" y="869">Data flow</text>
+</svg>

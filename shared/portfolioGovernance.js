@@ -606,3 +606,70 @@ export function normalizePortfolioExportFormat(rawFormat) {
   const key = String(rawFormat).trim().toLowerCase();
   return PORTFOLIO_EXPORT_FORMATS.includes(key) ? key : null;
 }
+
+const PORTFOLIO_JOB_LABELS = Object.freeze({
+  INGEST: "Parsing",
+  PARSE_COVERAGE: "Parsing",
+  INSTALL_DEPS: "Setup",
+  ANALYSIS: "Analysis",
+  QUALITY_ANALYSIS: "Analysis",
+  SECURITY_ANALYSIS: "Analysis",
+  CODE_HYGIENE: "Analysis",
+  PERFORMANCE_ANALYSIS: "Analysis",
+  BUILD_CFG: "Analysis",
+  RUN_TESTS: "Unit",
+  RUN_VITEST_TESTS: "Unit",
+  VITEST_COVERAGE: "Unit",
+  UNIT_TEST_SUGGEST: "Unit",
+  UNIT_TEST_APPLY: "Unit",
+  AI_SUGGEST: "Unit",
+  SUPERTEST_COVERAGE: "Integration",
+  PLAYWRIGHT_API_COVERAGE: "Integration",
+  AI_TESTS: "Integration",
+  SYSTEM_TEST_ANALYSIS: "System E2E",
+  SYSTEM_TEST_ASSESSMENT: "System E2E",
+  SYSTEM_TEST_IMPROVEMENT: "System E2E",
+  SYSTEM_TEST_MUTATION: "System E2E",
+  CYPRESS_SYSTEM_TEST: "System E2E",
+  CYPRESS_SYSTEM_COVERAGE: "System E2E",
+  PLAYWRIGHT_SYSTEM_TEST: "System E2E",
+  PLAYWRIGHT_SYSTEM_COVERAGE: "System E2E",
+  AI_EVALUATION: "AI Eval",
+  AI_EVALUATION_PREPARE: "AI Eval",
+  GIT_PUSH: "Git Sync",
+  GIT_PULL: "Git Sync",
+  GIT_FETCH: "Git Sync",
+  GIT_PUBLISH_REPO: "Git Sync",
+  SNAPSHOT_CAS_GC: "Cleanup",
+});
+
+/**
+ * Resolve a human-readable portfolio card status label for a running background job.
+ */
+export function getPortfolioActiveJobLabel(jobType) {
+  const normalized = String(jobType || "").trim().toUpperCase();
+  if (!normalized) return "Running";
+  if (PORTFOLIO_JOB_LABELS[normalized]) {
+    return PORTFOLIO_JOB_LABELS[normalized];
+  }
+  if (normalized.includes("SUPERTEST") || normalized.includes("PLAYWRIGHT_API")) {
+    return "Integration";
+  }
+  if (
+    normalized.includes("SYSTEM") ||
+    normalized.includes("PLAYWRIGHT") ||
+    normalized.includes("CYPRESS")
+  ) {
+    return "System E2E";
+  }
+  if (normalized.includes("UNIT") || normalized.includes("VITEST") || normalized === "RUN_TESTS") {
+    return "Unit";
+  }
+  if (normalized.includes("INGEST") || normalized.includes("PARSE")) {
+    return "Parsing";
+  }
+  if (normalized.includes("ANALYSIS") || normalized.includes("HYGIENE") || normalized.includes("CFG")) {
+    return "Analysis";
+  }
+  return "Running";
+}

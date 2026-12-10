@@ -1,9 +1,9 @@
 import { Fragment, useState } from 'react';
 import { FileSearch, RefreshCcw } from 'lucide-react';
 import { Button } from '../../ui/button';
-import { CategoryBar, Legend, ProgressCircle } from '../../ui/tremor';
+import { CategoryBar, Legend } from '../../ui/tremor';
 import { downloadDesignAudit } from '../../../services/trustworthiness.service';
-import { Panel, EmptyState, StatusBadge } from './ui';
+import { Panel, EmptyState, StatusBadge, ScoreBar } from './ui';
 import { buttonClass, interactive } from './evaluationTheme';
 
 const severities = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
@@ -49,12 +49,12 @@ export default function DesignAuditScreen({ projectId, workspace, api, act, busy
     <div className="space-y-5">
       <section className="flex flex-wrap items-center gap-x-8 gap-y-5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
         <div className="flex items-center gap-5">
-          <ProgressCircle value={audit.designScore ?? 0} radius={42} strokeWidth={7}
-            color={(audit.designScore ?? 0) >= 80 ? 'success' : (audit.designScore ?? 0) >= 50 ? 'warning' : 'danger'}>
-            <span className="font-mono text-xl font-semibold tabular-nums">{audit.designScore ?? '—'}</span>
-          </ProgressCircle>
           <div className="space-y-1">
-            <h2 className="text-base font-semibold tracking-tight">Design score</h2>
+            <p className="font-mono leading-none tabular-nums"><span className="text-4xl font-medium">{audit.designScore ?? '—'}</span><span className="text-sm text-[var(--color-text-muted)]">/100</span></p>
+            <ScoreBar value={audit.designScore} className="w-40" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-base font-medium ">Design score</h2>
             <p className="text-sm text-[var(--color-text-muted)]">From reading your chatbot&apos;s source code</p>
           </div>
         </div>
@@ -67,7 +67,7 @@ export default function DesignAuditScreen({ projectId, workspace, api, act, busy
             value: summary.severityCounts?.[severity] ?? 0,
             color: severityColor[severity],
           }))} />
-          {summary.pythonParserLimitation && <p className="text-sm text-amber-400">{summary.pythonParserLimitation}</p>}
+          {summary.pythonParserLimitation && <p className="text-sm text-[var(--color-warning)]">{summary.pythonParserLimitation}</p>}
         </div>
         <Button variant="secondary" loading={busy} onClick={scan}><RefreshCcw aria-hidden="true" />Re-scan</Button>
       </section>
@@ -149,7 +149,7 @@ export default function DesignAuditScreen({ projectId, workspace, api, act, busy
                       <td className="p-3"><StatusBadge value={finding.severity} /></td>
                       <td className="p-3 whitespace-nowrap font-mono">{finding.ruleId}</td>
                       <td className="p-3 min-w-48">
-                        <button className={`text-left font-medium rounded-md ${interactive} active:scale-[0.98]`}
+                        <button className={`text-left font-medium rounded-md ${interactive} `}
                           aria-expanded={!!expanded[index]} aria-controls={`finding-${index}`}
                           onClick={() => setExpanded(previous => ({ ...previous, [index]: !previous[index] }))}>
                           {finding.title}

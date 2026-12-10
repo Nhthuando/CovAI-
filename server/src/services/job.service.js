@@ -356,6 +356,8 @@ export const createSystemTestAnalysisJob = ({
   testFile = null,
   selectedFiles = [],
   selectedTitles = [],
+  draftId = null,
+  expectedCandidateHash = null,
   headed = false,
   watch,
 }) => {
@@ -380,6 +382,8 @@ export const createSystemTestAnalysisJob = ({
       testFile: testFile ? String(testFile).trim() : null,
       ...(Array.isArray(selectedFiles) && selectedFiles.length > 0 ? { selectedFiles } : {}),
       ...(Array.isArray(selectedTitles) && selectedTitles.length > 0 ? { selectedTitles } : {}),
+      ...(draftId ? { draftId: String(draftId) } : {}),
+      ...(expectedCandidateHash ? { expectedCandidateHash: String(expectedCandidateHash) } : {}),
       ...(headed ? { headed: true } : {}),
       ...(watch !== undefined ? { watch } : {}),
     },

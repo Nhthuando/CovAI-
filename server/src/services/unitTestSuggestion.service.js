@@ -6,6 +6,7 @@ import {
   detectCoverageFrameworks,
   resolveUnitFrameworkForFile,
 } from "./coverageFramework.service.js";
+import { resolveTestGenerationSetup } from "./testScenarioGenerationCore.service.js";
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
 import { normalizeDiskPath } from "../utils/snapshotWorkspace.js";
 import { normalizeTestFrameworkCode } from "./testFrameworkNormalization.service.js";
@@ -2445,12 +2446,15 @@ const suggestUnitTestcasesInternal = async ({
 
   // 1. Detect Unit Test framework(s) (Jest and/or Vitest)
   let supportedFrameworks = ["jest"];
+  let frameworkDetection = null;
   try {
     const detection = detectCoverageFrameworks(snapshot.rootDir);
+    frameworkDetection = detection;
     supportedFrameworks = detection.supported?.unit?.length
       ? detection.supported.unit
       : ["jest"];
-  } catch {
+  } catch (error) {
+    console.warn(`[unitTestSuggestion] Framework detection failed: ${error.message}`);
     supportedFrameworks = ["jest"];
   }
 
@@ -2653,10 +2657,19 @@ const suggestUnitTestcasesInternal = async ({
       batchResults.flatMap((result) => result.suggestions || [result]),
       failedFiles,
     );
-    const batchValidation = {
+    let batchValidation = {
       status: "DRAFT",
       coverageGoalStatus: "UNAVAILABLE",
     };
+    if (validationMode === "full" && combined.length > 0) {
+      batchValidation = await validateUnitTestDraft({
+        projectId,
+        snapshotId: snapshot.id,
+        userId,
+        workspaceRevision: capturedWorkspaceRevision,
+        suggestions: combined,
+      });
+    }
     for (const candidate of combined) {
       candidate.validation = { ...batchValidation, files: undefined };
       const validated = batchValidation.files?.find(
@@ -3054,6 +3067,22 @@ const suggestUnitTestcasesInternal = async ({
     frameworksToGenerate = ["jest"];
   }
 
+  const generationSetups = frameworksToGenerate.map((framework) =>
+    resolveTestGenerationSetup({
+      layer: "UNIT",
+      rootDir: snapshot.rootDir,
+      targetPath: sourceFileToInspect,
+      requestedFramework: framework,
+      detection: {
+        supported: { unit: supportedFrameworks },
+        unitPermutation: {
+          ...(frameworkDetection?.unitPermutation || {}),
+          resolvedFramework: framework,
+        },
+      },
+    }),
+  );
+
   // One admitted source request generates one framework at a time;
   // generation only synthesizes & statically validates drafts without executing Jest/Vitest.
   const suggestions = [];
@@ -3074,7 +3103,23 @@ const suggestUnitTestcasesInternal = async ({
     suggestions.push(generatedSug);
   }
 
+  if (validationMode === "full" && suggestions.length > 0) {
+    const verifiedDraft = await validateUnitTestDraft({
+      projectId,
+      snapshotId: snapshot.id,
+      userId,
+      workspaceRevision: capturedWorkspaceRevision,
+      suggestions,
+    });
+    for (const suggestion of suggestions) {
+      suggestion.validation = verifiedDraft;
+    }
+  }
+
   for (const suggestion of suggestions) {
+    suggestion.generationSetup = generationSetups.find(
+      (setup) => setup.framework === suggestion.framework,
+    ) || generationSetups[0] || null;
     suggestion.proposalBase = {
       ...(suggestion.proposalBase || {}),
       snapshotId: snapshot.id,

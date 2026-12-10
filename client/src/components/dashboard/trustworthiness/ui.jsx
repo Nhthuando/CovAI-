@@ -22,9 +22,9 @@ export function StatusBadge({ value }) {
   } else if (status === 'RUNNING') tone = 'sky';
   return (
     <Badge variant="default" size="sm"
-      className={`rounded-md duration-150 font-mono tabular-nums ${tones[tone] || ''}`}>
+      className={`rounded-md duration-150 ${tones[tone] || ''}`}>
       {status === 'RUNNING' && (
-        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-ping" />
+        <span aria-hidden="true" className="size-1.5 rounded-sm bg-current" />
       )}
       {status.replaceAll('_', ' ')}
     </Badge>
@@ -37,7 +37,7 @@ export function Panel({ title, description, actions, children, className = '' })
       {(title || actions) && (
         <CardHeader className="flex-wrap px-5 py-4">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
+            <h2 className="text-sm font-medium ">{title}</h2>
             {description && <p className="mt-1 text-sm text-[var(--color-text-muted)]">{description}</p>}
           </div>
           {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -66,7 +66,7 @@ export function MetricCard({ label, value, sub, tone }) {
   return (
     <Card className={`rounded-lg p-5 ${tones[tone] || ''}`}>
       <p className="text-sm text-[var(--color-text-secondary)]">{label}</p>
-      <div className="my-2 text-4xl font-semibold font-mono tabular-nums">{value}</div>
+      <div className="my-2 text-4xl font-medium font-mono tabular-nums">{value}</div>
       {sub && <div className="text-sm text-[var(--color-text-muted)]">{sub}</div>}
     </Card>
   );
@@ -76,7 +76,7 @@ export function EmptyState({ icon: Icon, title, description, action }) {
   return (
     <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-10 text-center">
       {Icon && <Icon aria-hidden="true" className="size-6 text-[var(--color-text-muted)]" />}
-      <h2 className="text-sm font-semibold">{title}</h2>
+      <h2 className="text-sm font-medium">{title}</h2>
       {description && <p className="max-w-md text-sm text-[var(--color-text-muted)]">{description}</p>}
       {action && <div className="pt-1">{action}</div>}
     </div>
@@ -103,7 +103,7 @@ export function JsonEditor({ label, value, onChange, disabled }) {
             setError('Invalid JSON or configuration. These edits have not been applied.');
           }
         }} />
-      {error && <span role="alert" className="text-rose-400">{error}</span>}
+      {error && <span role="alert" className="text-[var(--color-danger)]">{error}</span>}
     </Field>
   );
 }
@@ -131,7 +131,7 @@ export function CopyCommand({ command }) {
           <Copy aria-hidden="true" />{copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
-      {error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
+      {error && <p role="alert" className="text-sm text-[var(--color-danger)]">{error}</p>}
     </div>
   );
 }
@@ -144,5 +144,19 @@ export function SecretInput({ label, value, onChange, hint }) {
         onChange={event => onChange(event.target.value)} aria-describedby={hint ? id : undefined} />
       {hint && <span id={id} className="text-xs text-[var(--color-text-muted)]">{hint}</span>}
     </Field>
+  );
+}
+
+
+export function ScoreBar({ value, passMark, className = '' }) {
+  const has = Number.isFinite(value);
+  const width = has ? Math.min(100, Math.max(value, 1)) : 0;
+  const mark = Number.isFinite(passMark) ? Math.min(100, Math.max(0, passMark)) : null;
+  const below = has && mark != null && value < mark;
+  return (
+    <div className={`relative h-1.5 rounded-sm bg-[var(--color-surface-muted)] ${className}`}>
+      {has && <div className={`h-full rounded-sm transition-[width] duration-150 ${below ? 'bg-[var(--color-danger)]' : 'bg-[var(--color-text-primary)]'}`} style={{ width: `${width}%` }} />}
+      {mark != null && <span aria-hidden="true" className="absolute -top-1 -bottom-1 w-px bg-[var(--color-text-secondary)]" style={{ left: `${mark}%` }} />}
+    </div>
   );
 }

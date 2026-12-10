@@ -366,6 +366,7 @@ export const queueIntegrationTestGenerationService = async ({
     targetEndpoints,
     force,
     model,
+    fastGeneration: String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? "true").toLowerCase() !== "false",
   };
   const job = await createSnapshotJob({
     projectId: snapshot.projectId,
@@ -455,9 +456,35 @@ export const runIntegrationGenerationPipeline = async ({
       select: { rootDir: true },
     })
     .catch(() => null);
-  const resolvedSnapshotRoot = snapshotRecord?.rootDir
+  const originalSnapshotRoot = snapshotRecord?.rootDir
     ? normalizeDiskPath(snapshotRecord.rootDir) || snapshotRecord.rootDir
     : null;
+  const operation = currentProjectOperation();
+  const operationSnapshotRoot = operation?.rootDir
+    ? path.join(operation.rootDir, operation.analysisRelative || "")
+    : null;
+  // AI_TESTS runs in an isolated workspace that intentionally excludes
+  // node_modules. Use that workspace for reads/runs and link the already
+  // installed dependencies from the canonical snapshot before verification;
+  // otherwise this pipeline falls back to npm install on every generation.
+  const resolvedSnapshotRoot = operationSnapshotRoot || originalSnapshotRoot;
+  if (
+    operationSnapshotRoot &&
+    originalSnapshotRoot &&
+    path.resolve(operationSnapshotRoot) !== path.resolve(originalSnapshotRoot)
+  ) {
+    try {
+      const { ensureWorkspaceNodeModulesLinked } = await import(
+        "./dependencyResolution.service.js"
+      );
+      ensureWorkspaceNodeModulesLinked(originalSnapshotRoot, operationSnapshotRoot);
+    } catch (linkError) {
+      console.warn(
+        "[Integration AI] Could not link existing project dependencies into the operation workspace:",
+        linkError?.message || linkError,
+      );
+    }
+  }
   const existingSuites = resolvedSnapshotRoot
     ? await discoverProjectIntegrationTests(resolvedSnapshotRoot).catch(
         () => [],
@@ -653,11 +680,52 @@ export const runIntegrationGenerationPipeline = async ({
     "[Integration AI] Đang gửi yêu cầu tới mô hình AI LLM...",
   ).catch(() => {});
 
+  // Bound one provider generation. Otherwise the shared AI pool can retry
+  // slow/overloaded slots for several minutes before verification starts.
+  const configuredAiRequestTimeout = Number.parseInt(
+    process.env.COVAI_INTEGRATION_AI_REQUEST_TIMEOUT_MS || "45000",
+    10,
+  );
+  const integrationAiRequestTimeoutMs = Number.isFinite(
+    configuredAiRequestTimeout,
+  )
+    ? Math.max(30000, Math.min(90000, configuredAiRequestTimeout))
+    : 45000;
+  const configuredAiTotalTimeout = Number.parseInt(
+    process.env.COVAI_INTEGRATION_AI_TOTAL_TIMEOUT_MS || "90000",
+    10,
+  );
+  const integrationAiTotalTimeoutMs = Number.isFinite(configuredAiTotalTimeout)
+    ? Math.max(
+        integrationAiRequestTimeoutMs,
+        Math.min(150000, configuredAiTotalTimeout),
+      )
+    : 90000;
+  const configuredAiAttempts = Number.parseInt(
+    process.env.COVAI_INTEGRATION_AI_MAX_ATTEMPTS || "1",
+    10,
+  );
+  const integrationAiMaxAttempts = Number.isFinite(configuredAiAttempts)
+    ? Math.max(1, Math.min(2, configuredAiAttempts))
+    : 1;
+  await addJobLog(
+    jobId,
+    "INFO",
+    `[Integration AI] Provider deadline: ${Math.ceil(integrationAiTotalTimeoutMs / 1000)}s total, ${integrationAiMaxAttempts} attempt(s).`,
+  ).catch((logError) => {
+    console.warn("[Integration AI] Could not write provider deadline log:", logError?.message || logError);
+  });
+
   const callStart = Date.now();
   const aiResponse = await generateText(prompt, model || null, {
     taskType: "integration",
     temperature: 0.2,
     maxOutputTokens: 16384,
+    requestTimeoutMs: integrationAiRequestTimeoutMs,
+    totalTimeoutMs: integrationAiTotalTimeoutMs,
+    maxAttempts: integrationAiMaxAttempts,
+    retryBaseDelayMs: 500,
+    signal: abortSignal,
     returnTelemetry: true,
   });
   const aiResponseText =
@@ -994,7 +1062,20 @@ export const runIntegrationGenerationPipeline = async ({
     try {
       restoreEntries =
         await prepareExpressEntriesForSupertest(resolvedSnapshotRoot);
-      const maxVerifyPasses = 5;
+      const configuredPasses = Number.parseInt(
+        process.env.COVAI_INTEGRATION_GENERATION_VERIFY_PASSES || "1",
+        10,
+      );
+      const maxVerifyPasses = Number.isFinite(configuredPasses)
+        ? Math.max(1, Math.min(3, configuredPasses))
+        : 1;
+      const configuredRunnerTimeout = Number.parseInt(
+        process.env.COVAI_INTEGRATION_GENERATION_RUNNER_TIMEOUT_MS || "45000",
+        10,
+      );
+      const runnerTimeoutMs = Number.isFinite(configuredRunnerTimeout)
+        ? Math.max(30000, Math.min(120000, configuredRunnerTimeout))
+        : 45000;
 
       for (let pass = 1; pass <= maxVerifyPasses; pass++) {
         if (abortSignal?.aborted) break;
@@ -1030,7 +1111,11 @@ export const runIntegrationGenerationPipeline = async ({
           resolvedSnapshotRoot,
           null,
           [absCandidatePath],
-          { useLiveDatabase: false, signal: abortSignal },
+          {
+            useLiveDatabase: false,
+            signal: abortSignal,
+            timeoutMs: runnerTimeoutMs,
+          },
         ).catch((err) => ({
           exitCode: 1,
           stderr: err?.message || "Execution failed",

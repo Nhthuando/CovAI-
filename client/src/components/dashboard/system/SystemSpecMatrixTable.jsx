@@ -133,6 +133,10 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     isApplyingPending = false,
     onApplyPendingChanges = null,
     onDiscardPendingChanges = null,
+    pendingDraftCount = 0,
+    canApplyDraft = false,
+    applyingDraft = false,
+    onApplyDraft = null,
   },
   ref,
 ) {
@@ -325,6 +329,19 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     }
     return out;
   }, [enrichedGroups, selectedFiles, selectedScenarioKeys]);
+
+  const selectedDraftCount = useMemo(() => {
+    const scenarioCount = selectedScenarioObjects.filter(
+      (scenario) => resolveSystemOrigin(scenario) === "AI",
+    ).length;
+    if (scenarioCount > 0) return scenarioCount;
+    return selectedGroupObjects.some((group) => group.hasDraft)
+      ? Number(pendingDraftCount) || 0
+      : 0;
+  }, [pendingDraftCount, selectedGroupObjects, selectedScenarioObjects]);
+
+  const selectedTestCount =
+    selectedScenarioObjects.length || selectedRunnableGroups.length;
 
   const hasSelection = selectedGroupObjects.length > 0 || selectedScenarioObjects.length > 0;
   const stagedActions = pendingOpsCount > 0 && onApplyPendingChanges && (
@@ -528,7 +545,31 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                   className={TEST_UI.btnSecondary}
                 >
                   <FilePlus2 size={12} />
-                  <span>Generate selected ({selectedGroupObjects.length})</span>
+                  <span>Generate Selected ({selectedGroupObjects.length})</span>
+                </button>
+              )}
+              {selectedDraftCount > 0 && onApplyDraft && (
+                <button
+                  type="button"
+                  onClick={onApplyDraft}
+                  disabled={!canApplyDraft || applyingDraft}
+                  title={
+                    canApplyDraft
+                      ? "Apply the verified System Test draft to the workspace"
+                      : "Run the selected generated tests successfully before applying the draft"
+                  }
+                  className={TEST_UI.btnSecondary}
+                >
+                  {applyingDraft ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <Check size={12} className="text-[var(--color-text-muted)]" />
+                  )}
+                  <span>
+                    {applyingDraft
+                      ? "Applying..."
+                      : `Apply Selected Drafts (${selectedDraftCount})`}
+                  </span>
                 </button>
               )}
               {stagedActions}
@@ -538,8 +579,8 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                   onClick={() => onRunSelectedFiles(selectedRunnableGroups)}
                   className={TEST_UI.btnPrimary}
                 >
-                  <Play size={12} fill="currentColor" />
-                  <span>Run selected ({selectedRunnableGroups.length})</span>
+                  <Play size={11} fill="currentColor" />
+                  <span>Run Selected Tests ({selectedTestCount})</span>
                 </button>
               )}
               {canRunTests && selectedRunnableGroups.length === 0 && selectedScenarioObjects.length > 0 && onRunSelectedScenarios && (
@@ -548,8 +589,8 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                   onClick={() => onRunSelectedScenarios(selectedScenarioObjects)}
                   className={TEST_UI.btnPrimary}
                 >
-                  <Play size={12} fill="currentColor" />
-                  <span>Run selected ({selectedScenarioObjects.length})</span>
+                  <Play size={11} fill="currentColor" />
+                  <span>Run Selected Tests ({selectedTestCount})</span>
                 </button>
               )}
               <button
@@ -558,7 +599,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                   setSelectedFiles(new Set());
                   setSelectedScenarioKeys(new Set());
                 }}
-                className={TEST_UI.btnGhost}
+                className="px-2 py-1 rounded text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
               >
                 Clear
               </button>

@@ -1,5 +1,4 @@
-﻿import { Clock3, ListChecks, Repeat2, Scale } from 'lucide-react';
-import { CategoryBar, ProgressCircle } from '../../ui/tremor';
+﻿import { ScoreBar } from './ui';
 import { Hint } from '../../ui/tooltip';
 import { cn } from '../../../lib/utils';
 import RunDiagnostics from './RunDiagnostics';
@@ -11,14 +10,11 @@ import { groupIcon } from './questionIcons';
 import { TechnicalDetails } from './ErrorNotice';
 
 const pct = value => `${numberText(value * 100)}%`;
-const toneColor = { emerald: 'success', rose: 'danger', amber: 'warning' };
-const heroTone = {
-  emerald: 'border-emerald-500/25',
-  rose: 'border-rose-500/25',
-  amber: 'border-amber-500/25',
+const VERDICT_DOT = {
+  emerald: 'bg-[var(--color-success)]',
+  rose: 'bg-[var(--color-danger)]',
+  amber: 'bg-[var(--color-warning)]',
 };
-// Healthy rows stay neutral so color only marks what needs attention.
-const rateTone = value => (value >= 80 ? 'bg-emerald-500' : value >= 50 ? 'bg-amber-500' : 'bg-rose-500');
 
 function passCounts(statuses) {
   const graded = statuses.filter(status => status === 'PASSED' || status === 'FAILED');
@@ -26,7 +22,7 @@ function passCounts(statuses) {
   return { passed, total: graded.length, value: graded.length ? passed / graded.length * 100 : null };
 }
 
-function RateList({ rows }) {
+function RateList({ rows, passMark }) {
   if (!rows.length) return <p className="text-sm text-[var(--color-text-muted)]">No scores available.</p>;
   return (
     <ul className="space-y-4">
@@ -42,9 +38,7 @@ function RateList({ rows }) {
                 {graded ? `${numberText(row.value, 0)}%` : 'Not graded'}
               </span>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--color-surface-muted)]">
-              {graded && <div className={cn('h-full rounded-full transition-[width] duration-300', rateTone(row.value))} style={{ width: `${Math.max(row.value, 2)}%` }} />}
-            </div>
+            <ScoreBar value={graded ? row.value : null} passMark={passMark} />
           </li>
         );
       })}
@@ -61,7 +55,6 @@ export default function RunReport({ run, api, act, busy, actions, notices }) {
   const results = cases.map(questionResult);
   const graded = results.filter(status => status === 'PASSED' || status === 'FAILED').length;
   const passed = results.filter(status => status === 'PASSED').length;
-  const failed = results.filter(status => status === 'FAILED').length;
   const allChecks = cases.flatMap(verdictChecks).filter(check => check.status !== 'NOT_APPLICABLE');
   const gradedChecks = allChecks.filter(check => check.status === 'PASSED' || check.status === 'FAILED').length;
   const hasKeyFacts = cases.some(item => (item.criteria || []).some(check => check.criterionKey === 'keyFacts'));
@@ -86,53 +79,51 @@ export default function RunReport({ run, api, act, busy, actions, notices }) {
 
   return (
     <div className="space-y-5">
-      <section className={cn('flex flex-wrap items-center gap-x-6 gap-y-5 rounded-lg border bg-[var(--color-surface)] p-5', heroTone[verdict.tone] || 'border-[var(--color-border)]')}>
-        <ProgressCircle value={score ?? 0} radius={46} strokeWidth={7} color={toneColor[verdict.tone] || 'primary'}>
-          <span className="font-mono text-2xl font-semibold tabular-nums">{score != null ? numberText(score, 0) : '—'}</span>
-          <span className="text-[11px] text-[var(--color-text-muted)]">{scoreInfo.partial && score != null ? 'Partial' : 'Score'}</span>
-        </ProgressCircle>
-        <div className="min-w-[220px] flex-1 space-y-1.5">
-          <h2 className="text-lg font-semibold tracking-tight">{verdict.title}</h2>
-          <p className="max-w-2xl break-words text-sm text-[var(--color-text-muted)]">{verdict.body}</p>
+      <section className="grid items-start gap-6 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-6 lg:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0 space-y-5">
+          <div className="flex flex-wrap items-end gap-x-8 gap-y-4">
+            <div className="space-y-1">
+              <p className="text-xs text-[var(--color-text-muted)]">{scoreInfo.partial && score != null ? 'Partial' : 'Score'}</p>
+              <p className="font-mono leading-none tabular-nums"><span className="text-5xl font-medium">{score != null ? numberText(score, 0) : '—'}</span><span className="text-base text-[var(--color-text-muted)]">/100</span></p>
+            </div>
+            <div className="min-w-0 space-y-1 pb-1">
+              <h2 className="flex items-center gap-2 text-lg font-medium"><span aria-hidden="true" className={cn('size-2 shrink-0 rounded-sm', VERDICT_DOT[verdict.tone] || 'bg-[var(--color-text-muted)]')} />{verdict.title}</h2>
+              <p className="max-w-2xl break-words text-sm text-[var(--color-text-muted)]">{verdict.body}</p>
+            </div>
+          </div>
+          <div className="max-w-2xl space-y-2">
+            <ScoreBar value={score} passMark={verdict.passMark} />
+            <p className="text-xs text-[var(--color-text-muted)]">Pass mark <span className="font-mono tabular-nums text-[var(--color-text-secondary)]">{verdict.passMark ?? '—'}</span></p>
+          </div>
           <TechnicalDetails text={verdict.detail} />
-          <p className="text-xs text-[var(--color-text-muted)]">Pass mark <span className="font-mono tabular-nums text-[var(--color-text-secondary)]">{verdict.passMark ?? '—'}</span></p>
           {scoreInfo.partial && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">
+            <p className="text-xs text-[var(--color-warning)]">
               {score == null ? 'Not scored yet: only ' : 'Partial score: '}
               <span className="font-mono tabular-nums">{scoreInfo.scored}</span> of{' '}
               <span className="font-mono tabular-nums">{scoreInfo.applicable}</span> checks graded.
             </p>
           )}
         </div>
-        {actions}
+        <div className="flex flex-wrap items-center gap-2">{actions}</div>
       </section>
 
       {notices}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <ReportMetric icon={ListChecks} label="Questions passed" value={graded > 0 ? <>{passed}<span className="text-base text-[var(--color-text-muted)]">/{graded}</span></> : '—'}>
-          <CategoryBar segments={[
-            { label: 'Passed', value: passed, color: 'success' },
-            { label: 'Failed', value: failed, color: 'danger' },
-            { label: 'Not graded', value: cases.length - graded, color: 'warning' },
-          ]} />
+        <ReportMetric label="Questions passed" value={graded > 0 ? <>{passed}<span className="text-base text-[var(--color-text-muted)]">/{graded}</span></> : '—'}>
           {Number.isFinite(lower) && Number.isFinite(upper)
             ? <Hint text="If you ran these questions many times, the true pass rate would fall in this range 95% of the time.">
               <p className="w-fit cursor-help underline decoration-dotted underline-offset-2">95% range {numberText(lower * 100, 0)}–{numberText(upper * 100, 0)}%</p>
             </Hint>
             : <p>{graded ? `${cases.length - graded} not graded` : 'No questions graded yet'}</p>}
         </ReportMetric>
-        <ReportMetric icon={Scale} label="Checks graded" value={allChecks.length ? <>{gradedChecks}<span className="text-base text-[var(--color-text-muted)]">/{allChecks.length}</span></> : '—'}>
-          <CategoryBar segments={[
-            { label: 'Graded', value: gradedChecks, color: 'primary' },
-            { label: 'Not graded', value: allChecks.length - gradedChecks, color: 'warning' },
-          ]} />
+        <ReportMetric label="Checks graded" value={allChecks.length ? <>{gradedChecks}<span className="text-base text-[var(--color-text-muted)]">/{allChecks.length}</span></> : '—'}>
           <p>{allChecks.length - gradedChecks ? `${allChecks.length - gradedChecks} couldn't be graded` : 'Every check was graded'}</p>
         </ReportMetric>
-        <ReportMetric icon={Repeat2} label="Consistency" value={graded > 0 && Number.isFinite(summary.stability?.stabilityRate) ? percentText(summary.stability.stabilityRate) : '—'}>
+        <ReportMetric label="Consistency" value={graded > 0 && Number.isFinite(summary.stability?.stabilityRate) ? percentText(summary.stability.stabilityRate) : '—'}>
           <p>Same verdict when asked again</p>
         </ReportMetric>
-        <ReportMetric icon={Clock3} label="Reply time" value={Number.isFinite(latency?.avgMs) ? `${seconds(latency.avgMs)}s` : '—'}
+        <ReportMetric label="Reply time" value={Number.isFinite(latency?.avgMs) ? `${seconds(latency.avgMs)}s` : '—'}
           danger={Number.isFinite(latency?.avgMs) && Number.isFinite(latency?.slaMs) && latency.avgMs > latency.slaMs}>
           <p>
             {Number.isFinite(latency?.p95Ms) && <>Slowest 5% {seconds(latency.p95Ms)}s</>}
@@ -144,17 +135,17 @@ export default function RunReport({ run, api, act, busy, actions, notices }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="space-y-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
           <div className="flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold tracking-tight">By question group</h2>
+            <h2 className="text-sm font-medium ">By question group</h2>
             <span className="text-xs text-[var(--color-text-muted)]">Pass rate</span>
           </div>
-          <RateList rows={groupRows} />
+          <RateList rows={groupRows} passMark={verdict.passMark} />
         </section>
         <section className="space-y-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
           <div className="flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold tracking-tight">By check</h2>
+            <h2 className="text-sm font-medium ">By check</h2>
             <span className="text-xs text-[var(--color-text-muted)]">Pass rate</span>
           </div>
-          <RateList rows={checkRows} />
+          <RateList rows={checkRows} passMark={verdict.passMark} />
           {corrected.length > 0 && (
             <div className="space-y-1.5 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-text-muted)]">
               <p className="font-medium text-[var(--color-text-secondary)]">Corrected for grading-AI mistakes</p>

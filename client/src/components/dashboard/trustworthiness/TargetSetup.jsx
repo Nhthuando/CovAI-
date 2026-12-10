@@ -157,7 +157,7 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
           <div className="flex flex-wrap items-start gap-4">
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-semibold tracking-tight">{target.name}</h3>
+                <h3 className="text-base font-medium ">{target.name}</h3>
                 <Badge variant="outline" className="font-mono tabular-nums">v{version.version}</Badge>
               </div>
               <p className="flex items-center gap-1.5 text-sm text-[var(--color-text-muted)]">
@@ -197,12 +197,12 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
           )}
           {probe?.targetId === target.id && (<>
             {probe.error ? <ErrorNotice error={probe.error} /> : (
-              <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border px-4 py-3 text-sm border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+              <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border px-4 py-3 text-sm border-[var(--color-success)]/20 bg-[var(--color-success)]/10 text-[var(--color-success)]">
                 <><CircleCheck className="size-4" aria-hidden="true" />Connected{probe.result.latencyMs != null && <> · <span className="font-mono tabular-nums">{probe.result.latencyMs} ms</span></>}
                   {probe.result.adapted && <span> · Settings updated automatically: question field <code>{probe.result.adapted.questionField || '(root)'}</code>, reply field <code>{probe.result.adapted.replyField || '(root)'}</code></span>}</>
               </p>
             )}
-            {probe.result?.multiTurn === 'FAILED' && <p className="text-sm text-amber-400">Connected, but the chatbot rejected a follow-up question with history.</p>}
+            {probe.result?.multiTurn === 'FAILED' && <p className="text-sm text-[var(--color-warning)]">Connected, but the chatbot rejected a follow-up question with history.</p>}
           </>)}
         </div>
       ) : (
@@ -349,7 +349,7 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
             </p>
           </div>
         </details>
-        {!!missingFields.length && <p role="alert" className="text-sm text-rose-400">Fill in: {missingFields.join(', ')}</p>}
+        {!!missingFields.length && <p role="alert" className="text-sm text-[var(--color-danger)]">Fill in: {missingFields.join(', ')}</p>}
         <div className="flex flex-wrap gap-2">
           <Button className={buttonClass} type="submit" variant="primary" loading={busy}>Save</Button>
           {version && (

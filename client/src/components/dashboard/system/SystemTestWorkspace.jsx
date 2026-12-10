@@ -23,6 +23,7 @@ import { useProjectAccess } from "../../../hooks/useProjectAccess";
 import { useChatTestContext } from "../../../hooks/useChatTestContext";
 import useSystemTestWorkspace from "../../../hooks/useSystemTestWorkspace.js";
 import { invalidateProjectTree } from "../../../hooks/useCoverageQuery.js";
+import { queryClient } from "../../../lib/queryClient.js";
 import {
   attachSocketAuthRecovery,
   getAccessToken,
@@ -53,6 +54,7 @@ import {
   matchesStagedTarget,
   extractBlockTitle,
 } from "../../../lib/stagedScenarioOps.js";
+import TestSetupStatus from "../TestSetupStatus.jsx";
 import { openFloatingJobQueue } from "../../../lib/floatingJobQueuePrefs.js";
 import {
   SYSTEM_TEST_RUN_BUTTON_TITLE,
@@ -154,6 +156,7 @@ export default function SystemTestWorkspace({
   const [showPrintableReport, setShowPrintableReport] = useState(false);
 
   const [frameworksData, setFrameworksData] = useState(null);
+  const systemGenerationSetup = frameworksData?.generationSetup || null;
   const [discoveryError, setDiscoveryError] = useState(null);
   const [snapshotPreparing, setSnapshotPreparing] = useState(false);
 
@@ -469,9 +472,19 @@ export default function SystemTestWorkspace({
     let retryTimer;
     if (!projectId || !snapshotId) return;
 
-    getSystemTestFrameworks(projectId, snapshotId)
+    const cachedFrameworks = queryClient.getQueryData([
+      "systemFrameworks",
+      projectId,
+      snapshotId,
+    ]);
+    const frameworkRequest = cachedFrameworks
+      ? Promise.resolve(cachedFrameworks)
+      : getSystemTestFrameworks(projectId, snapshotId);
+
+    frameworkRequest
       .then((response) => {
         if (ignore) return;
+        queryClient.setQueryData(["systemFrameworks", projectId, snapshotId], response);
         setSnapshotPreparing(false);
         setFrameworksData(response?.data || null);
         setDiscoveryError(null);
@@ -521,17 +534,40 @@ export default function SystemTestWorkspace({
       }
       try {
         const filters = { runner: activeFramework };
-        const [sumRes, catRes, draftRes, plansRes, setupRes] =
-          await Promise.all([
-            getSystemTestSummary(snapshotId, filters).catch(() => null),
-            systemEvidenceRequest(snapshotId, "catalog").catch(() => null),
-            systemEvidenceRequest(snapshotId, "generation-drafts/latest").catch(
-              () => null,
-            ),
-            getSystemTestPlans(snapshotId).catch(() => []),
-            systemEvidenceRequest(snapshotId, "setup").catch(() => null),
-          ]);
+        const cachedWorkspace = queryClient.getQueryData([
+          "systemWorkspace",
+          snapshotId,
+          activeFramework,
+        ]);
+        const [sumRes, catRes, draftRes, plansRes, setupRes] = cachedWorkspace
+          ? [
+              cachedWorkspace.summaryResponse,
+              cachedWorkspace.catalogResponse,
+              cachedWorkspace.draftResponse,
+              cachedWorkspace.plansResponse,
+              cachedWorkspace.setupResponse,
+            ]
+          : await Promise.all([
+              getSystemTestSummary(snapshotId, filters).catch(() => null),
+              systemEvidenceRequest(snapshotId, "catalog").catch(() => null),
+              systemEvidenceRequest(snapshotId, "generation-drafts/latest").catch(
+                () => null,
+              ),
+              getSystemTestPlans(snapshotId).catch(() => []),
+              systemEvidenceRequest(snapshotId, "setup").catch(() => null),
+            ]);
         if (ignore) return;
+
+        if (!cachedWorkspace) {
+          queryClient.setQueryData(["systemWorkspace", snapshotId, activeFramework], {
+            runner: activeFramework,
+            summaryResponse: sumRes,
+            catalogResponse: catRes,
+            draftResponse: draftRes,
+            plansResponse: plansRes,
+            setupResponse: setupRes,
+          });
+        }
 
         const sum = sumRes?.data || null;
         setSummaryData(sum);
@@ -1529,36 +1565,17 @@ export default function SystemTestWorkspace({
           ? requestedFiles.map(normalizeSpecPath).filter(Boolean)
           : allSuiteFiles;
 
-        // If any selected file exists only as an unapplied AI test in DB, apply it to disk before running
-        const needsDraftApply = effectiveSelectedFiles.some((f) =>
+        // A generated System draft is a runnable candidate. Keep it in the draft store
+        // and let the queued runner materialize it in an isolated workspace; applying
+        // before execution would make a failing candidate mutate the user's project.
+        const needsDraftRun = effectiveSelectedFiles.some((f) =>
           draftOnlyFiles.has(normalizeSpecPath(f)),
         );
         const draftId = latestDraft?.aiTestId || latestDraft?.id;
-        if (
-          needsDraftApply &&
-          draftId &&
-          !latestDraft?.applied &&
-          !latestDraft?.appliedAt
-        ) {
-          await systemEvidenceRequest(
-            snapshotId,
-            `generation-drafts/${draftId}/apply`,
-            {
-              method: "POST",
-              data: {
-                expectedCandidateHash: latestDraft.candidateHash,
-                reviewed: true,
-                approveSharedSetup: true,
-              },
-            },
-          );
-          const { data: refreshedDiscovery } = await getSystemTestFrameworks(
-            projectId,
-            snapshotId,
-          );
-          setFrameworksData(refreshedDiscovery);
-          refreshData();
-        }
+        const runnableDraftId = needsDraftRun && draftId ? draftId : null;
+        const runnableDraftHash = runnableDraftId
+          ? latestDraft?.candidateHash || null
+          : null;
 
         if (effectiveSelectedFiles.length === 0) {
           setError(NO_RUNNABLE_TESTS);
@@ -1623,7 +1640,10 @@ export default function SystemTestWorkspace({
               snapshotId,
               "capabilities",
             ).catch(() => null);
-            if (capabilities?.enabled && capabilities.coverageEnabled) {
+            // Assessment uses the applied suite. Draft candidates must go through
+            // the analysis runner so the worker can materialize the draft only in
+            // its isolated workspace.
+            if (capabilities?.enabled && capabilities.coverageEnabled && !runnableDraftId) {
               const assessRes = await systemEvidenceRequest(
                 snapshotId,
                 "assessments",
@@ -1660,6 +1680,8 @@ export default function SystemTestWorkspace({
               : undefined,
             selectedFiles: effectiveSelectedFiles,
             selectedTitles: selectedTitles?.length ? selectedTitles : undefined,
+            draftId: runnableDraftId,
+            expectedCandidateHash: runnableDraftHash,
             headed: headedMode,
             watch: runWatch,
           });
@@ -1945,6 +1967,7 @@ export default function SystemTestWorkspace({
               >
                 Full Stack
               </span>
+              <TestSetupStatus setup={systemGenerationSetup} compact />
             </div>
           </div>
 
@@ -1994,7 +2017,8 @@ export default function SystemTestWorkspace({
               disabled={
                 !projectAccess.can("tests.run") ||
                 runningTests ||
-                (!frameworksData && workspaceLoading)
+                (!frameworksData && workspaceLoading) ||
+                Boolean(systemGenerationSetup && !systemGenerationSetup.readyForExecution)
               }
               title={
                 watchMode
@@ -2482,6 +2506,17 @@ export default function SystemTestWorkspace({
               onDiscardPendingChanges={() =>
                 setPendingConfirmAction({ kind: "discard" })
               }
+              pendingDraftCount={draftScenarioCount}
+              canApplyDraft={Boolean(
+                latestDraft &&
+                  (String(latestDraft.generationMode || "").toUpperCase() !==
+                    "FAST_DRAFT" ||
+                    String(
+                      latestDraft.runtimeVerification?.status || "",
+                    ).toUpperCase() === "PASSED"),
+              )}
+              applyingDraft={applyingDraft}
+              onApplyDraft={() => handleApplyDraft(latestDraft)}
             />
           </div>
         )}

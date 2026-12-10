@@ -1,6 +1,7 @@
 import { authAwareFetch } from '../lib/authSession.js';
 
 const COVERAGE_EDITOR_FLUSH_GRACE_MS = 2500;
+const ASYNC_JOB_SUBMISSION_RE = /(?:\/generate-tests|\/suggest-testcase(?:-all)?|\/ai\/generate-integration-test)/i;
 
 export async function prepareEditorRequest(url, options = {}) {
   const method = String(options.method || 'GET').toUpperCase();
@@ -14,6 +15,11 @@ export async function prepareEditorRequest(url, options = {}) {
   flushPromise.catch(error => {
     console.warn('[EditorAwareRequest] Editor flush did not finish before coverage admission:', error?.message || error);
   });
+  // These endpoints only admit a durable background job. Waiting for every
+  // collaborative editor update makes the Job Queue look idle for 15-60s.
+  // The saved snapshot remains the worker source of truth; late sync failures
+  // are still observed by the catch handler above.
+  if (ASYNC_JOB_SUBMISSION_RE.test(url)) return options;
   const isCoverageRun = /\/coverage\/[^/]+\/(?:unit|integration|system)\/run/i.test(url);
   if (isCoverageRun) {
     await Promise.race([

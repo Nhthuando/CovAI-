@@ -28,8 +28,8 @@ function RateLimitCountdown({ until }) {
   return (
     <p className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
       <span aria-hidden="true" className="relative flex size-2.5 shrink-0">
-        <span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-70" />
-        <span className="relative inline-flex size-2.5 rounded-full bg-sky-500" />
+        <span className="absolute inline-flex size-full rounded-md bg-[var(--color-info)] opacity-70" />
+        <span className="relative inline-flex size-2.5 rounded-sm bg-[var(--color-info)]" />
       </span>
       <span>Waiting for your chatbot's AI request limit to reset (about {seconds} s)</span>
     </p>
@@ -49,10 +49,10 @@ function JudgeBusyNotice({ message, until }) {
   }, [until]);
   if (!message) return null;
   return (
-    <p role="status" className="flex items-center gap-2 rounded-md border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-300">
+    <p role="status" className="flex items-center gap-2 rounded-md border border-[var(--color-warning)]/25 bg-[var(--color-warning)]/5 px-3 py-2 text-xs text-[var(--color-warning)]">
       <span aria-hidden="true" className="relative flex size-2.5 shrink-0">
-        <span className="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-70" />
-        <span className="relative inline-flex size-2.5 rounded-full bg-amber-500" />
+        <span className="absolute inline-flex size-full rounded-md bg-[var(--color-warning)] opacity-70" />
+        <span className="relative inline-flex size-2.5 rounded-sm bg-[var(--color-warning)]" />
       </span>
       <span>{message}{until && seconds > 0 ? ` (~${seconds}s)` : ''}</span>
     </p>
@@ -70,15 +70,15 @@ export default function RunProgress({ run, progress, api, act, busy }) {
   const percent = total > 0 ? Math.min(100, Math.max(0, completed / total * 100)) : 0;
   const current = progress?.title || progress?.caseTitle || progress?.caseKey;
   return (
-    <section className="overflow-hidden rounded-lg border border-sky-500/25 bg-[var(--color-surface)]">
+    <section className="overflow-hidden rounded-lg border border-[var(--color-info)]/25 bg-[var(--color-surface)]">
       <div className="space-y-4 border-b border-[var(--color-border)] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="relative flex size-2.5">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-70" />
-              <span className="relative inline-flex size-2.5 rounded-full bg-sky-500" />
+              <span className="absolute inline-flex size-full rounded-md bg-[var(--color-info)] opacity-70" />
+              <span className="relative inline-flex size-2.5 rounded-sm bg-[var(--color-info)]" />
             </span>
-            <h2 className="text-lg font-semibold tracking-tight">Evaluation in progress</h2>
+            <h2 className="text-lg font-medium ">Evaluation in progress</h2>
           </div>
           <Button variant="secondary" size="sm" disabled={busy} onClick={() => setConfirm(true)}>
             <Square aria-hidden="true" />Stop
@@ -92,7 +92,7 @@ export default function RunProgress({ run, progress, api, act, busy }) {
           <div role="progressbar" aria-label="Questions completed" aria-valuemin={0}
             aria-valuemax={total || 100} aria-valuenow={total ? Math.min(completed, total) : 0}
             className="h-2 overflow-hidden rounded-md bg-[var(--color-surface-muted)]">
-            <div className="h-full bg-sky-400 transition-colors duration-500" style={{ width: `${percent}%` }} />
+            <div className="h-full bg-[var(--color-info)] transition-colors duration-500" style={{ width: `${percent}%` }} />
           </div>
           {current && <p className="truncate text-xs text-[var(--color-text-muted)]">Now: {current}</p>}
           {waitingUntil && <RateLimitCountdown key={waitingUntil} until={waitingUntil} />}
@@ -106,10 +106,10 @@ export default function RunProgress({ run, progress, api, act, busy }) {
           const now = active === index;
           return (
             <li key={label} aria-current={now ? 'step' : undefined} className="relative flex items-center gap-3 py-2.5">
-              {index < steps.length - 1 && <span aria-hidden="true" className={cn('absolute left-[11px] top-9 h-[calc(100%-20px)] w-px', done ? 'bg-emerald-500/40' : 'bg-[var(--color-border)]')} />}
+              {index < steps.length - 1 && <span aria-hidden="true" className={cn('absolute left-[11px] top-9 h-[calc(100%-20px)] w-px', done ? 'bg-[var(--color-success)]/40' : 'bg-[var(--color-border)]')} />}
               <span className={cn('relative z-[1] flex size-6 shrink-0 items-center justify-center rounded-md border',
-                done ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
-                  : now ? 'border-sky-500/40 bg-sky-500/10 text-sky-400'
+                done ? 'border-[var(--color-success)]/30 bg-[var(--color-success)]/10 text-[var(--color-success)]'
+                  : now ? 'border-[var(--color-info)]/40 bg-[var(--color-info)]/10 text-[var(--color-info)]'
                     : 'border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-disabled)]')}>
                 {done ? <Check className="size-3.5" aria-hidden="true" /> : now ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <span className="font-mono text-[10px] tabular-nums">{index + 1}</span>}
               </span>

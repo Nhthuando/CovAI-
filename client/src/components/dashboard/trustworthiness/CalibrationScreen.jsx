@@ -29,7 +29,7 @@ export default function CalibrationScreen({ projectId, data, api, act, busy, nav
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="text-xl font-semibold tracking-tight">Check the grading AI</h2>
+          <h2 className="text-xl font-medium ">Check the grading AI</h2>
           <p className="max-w-2xl text-sm text-[var(--color-text-muted)]">
             Grade some answers yourself. CovAI compares your grades with the AI's to show how far you can trust its scores.
           </p>
@@ -77,7 +77,7 @@ function ProfileCalibration({ projectId, profileId, api, act, busy, navigateView
             <Skeleton rounded="rounded-lg" className="h-96 w-full" />
           </div>
         )}
-        {queue.error && <p role="alert" className="text-sm text-rose-400">{queue.error.message}</p>}
+        {queue.error && <p role="alert" className="text-sm text-[var(--color-danger)]">{queue.error.message}</p>}
         {queue.isSuccess && !item && <ReviewEmptyState navigateView={navigateView} />}
         {item && (
           <section className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
@@ -92,7 +92,7 @@ function ProfileCalibration({ projectId, profileId, api, act, busy, navigateView
               <div className="h-1 overflow-hidden rounded-md bg-[var(--color-surface-muted)]" aria-hidden="true">
                 <div className="h-full bg-[var(--color-primary)] transition-colors duration-300" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
               </div>
-              <h3 className="text-base font-semibold tracking-tight">{item.title}</h3>
+              <h3 className="text-base font-medium ">{item.title}</h3>
             </div>
             <div className="space-y-6 p-5">
               <BlindTranscript item={item} />
@@ -120,7 +120,7 @@ function ProfileCalibration({ projectId, profileId, api, act, busy, navigateView
             <Skeleton rounded="rounded-lg" className="h-64 w-full" />
           </div>
         )}
-        {stats.error && <p role="alert" className="text-sm text-rose-400">{stats.error.message}</p>}
+        {stats.error && <p role="alert" className="text-sm text-[var(--color-danger)]">{stats.error.message}</p>}
         {stats.data && <CalibrationStats stats={stats.data} />}
       </div>
     </div>
@@ -218,7 +218,7 @@ function CalibrationStats({ stats }) {
   const agreement = Number.isFinite(stats.agreementRate) ? stats.agreementRate * 100 : null;
   return (
     <section className="space-y-5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
-      <h2 className="text-sm font-semibold tracking-tight">Agreement with the grading AI</h2>
+      <h2 className="text-sm font-medium ">Agreement with the grading AI</h2>
       {!ready ? (
         <div className="space-y-3">
           <div className="flex items-baseline justify-between text-sm">
@@ -233,7 +233,7 @@ function CalibrationStats({ stats }) {
       ) : (
         <div className="flex items-center gap-5">
           <ProgressCircle value={agreement ?? 0} radius={40} strokeWidth={6} color={agreement >= 80 ? 'success' : agreement >= 60 ? 'warning' : 'danger'}>
-            <span className="font-mono text-lg font-semibold tabular-nums">{agreement != null ? `${numberText(agreement, 0)}%` : '—'}</span>
+            <span className="font-mono text-lg font-medium tabular-nums">{agreement != null ? `${numberText(agreement, 0)}%` : '—'}</span>
           </ProgressCircle>
           <div className="min-w-0 space-y-1 text-sm">
             <p className="font-medium">{Number.isFinite(kappa) ? `${label} agreement` : 'Agreement'}</p>

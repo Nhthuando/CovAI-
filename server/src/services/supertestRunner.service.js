@@ -448,7 +448,9 @@ export const runSupertest = async (
       result = await dockerRunner.run({
         snapshotPath: resolvedRoot,
         command: jestCmd,
-        timeoutMs: SUPERTEST_TIMEOUT_MS,
+        timeoutMs: Number.isFinite(options?.timeoutMs)
+          ? Math.max(30_000, Math.min(SUPERTEST_TIMEOUT_MS, options.timeoutMs))
+          : SUPERTEST_TIMEOUT_MS,
         jobId,
         env,
         signal: abortSignal,

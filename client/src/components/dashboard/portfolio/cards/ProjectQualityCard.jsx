@@ -16,6 +16,7 @@ import { ProjectSparkline } from "../primitives/ProjectSparkline.jsx";
 import { PillarMiniProgressRow } from "../primitives/PillarMiniProgressRow.jsx";
 import RadialHealthGauge from "../primitives/RadialHealthGauge.jsx";
 import LifecycleStatusBadge from "../primitives/LifecycleStatusBadge.jsx";
+import { getPortfolioActiveJobLabel } from "../../../../../../shared/portfolioGovernance.js";
 
 function ProjectQualityCardComponent({
   project,
@@ -91,7 +92,10 @@ function ProjectQualityCardComponent({
     statusIcon = (
       <Loader2 className="w-3.5 h-3.5 text-[var(--ps-cobalt)] animate-spin shrink-0" />
     );
-    statusText = `${activeJob.pillar || "Running"} ${activeJob.progress || 0}%`;
+    const jobLabel = activeJob?.type
+      ? getPortfolioActiveJobLabel(activeJob.type)
+      : (activeJob?.pillar || "Running");
+    statusText = `${jobLabel} ${activeJob.progress || 0}%`;
   } else if (totalFailed > 0) {
     statusIcon = (
       <AlertCircle className="w-3.5 h-3.5 text-[var(--ps-rose)] shrink-0" />
@@ -373,6 +377,7 @@ export const ProjectQualityCard = memo(
       a.hasLifecycleActivity === b.hasLifecycleActivity &&
       a.isPinned === b.isPinned &&
       a.activeJob?.id === b.activeJob?.id &&
+      a.activeJob?.type === b.activeJob?.type &&
       a.activeJob?.status === b.activeJob?.status &&
       a.activeJob?.progress === b.activeJob?.progress &&
       a.activeJob?.pillar === b.activeJob?.pillar &&
