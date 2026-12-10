@@ -27,7 +27,7 @@ const icons = {
 
 const statuses = {
   READY: ['Ready', CheckCircle2, 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'],
-  NEEDS_CONFIG: ['Needs test key', AlertTriangle, 'bg-amber-500/10 text-amber-400 border border-amber-500/20'],
+  NEEDS_CONFIG: ['Needs test key', AlertTriangle, 'bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]'],
   HARDCODED: ['Key in source code', FileWarning, 'bg-rose-500/10 text-rose-400 border border-rose-500/20'],
   OPTIONAL: ['Optional', null, 'border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]'],
 };
@@ -152,7 +152,7 @@ function ServiceCard({ service, focused, renderField, canEdit, disabled }) {
       ) : <p>Used in app.js</p>}
     </div>
     {service.status === 'HARDCODED' && service.hardcoded?.map((entry, index) => (
-      <p key={index} className="rounded-lg p-2.5 text-xs leading-relaxed bg-amber-500/10 text-amber-400 border border-amber-500/20">
+      <p key={index} className="rounded-lg p-2.5 text-xs leading-relaxed bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
         The key is written in <code className={chip}>{entry.sourceFile}:<span className="font-mono tabular-nums">{entry.line}</span></code>. Move it to <code className="break-all">process.env.{entry.envName}</code>, then add a test key.
       </p>
     ))}

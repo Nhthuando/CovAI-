@@ -162,6 +162,7 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                 projectId,
                 framework: payloadJsonObj.framework || "SUPERTEST",
                 targetEndpoints: payloadJsonObj.targetEndpoints || [],
+                validationMode: payloadJsonObj.validationMode || "fast",
                 model:selectedAiModel,
                 abortSignal: abortController.signal
             });
@@ -740,7 +741,7 @@ const processAiTestsJobInWorkspace = async (jobId) => {
             for (const key of allTrackerKeys) {
                 const tr = endpointTracker.get(key);
                 const fullRequiredCases = tr.requiredCases.filter(
-                    (rc) => !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
+                    (rc) => !tr.preExistingCaseKeys.has(rc.key) && !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
                 );
                 if (tr.existingScenarios.length > 0) {
                     const existingLabels = tr.requiredCases
@@ -784,15 +785,17 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                         progress: chunkProgress 
                     }));
 
-                    // Request the FULL proposed required cases for each endpoint (preserving any existing user scenarios separately;
-                    // duplicate/coverage annotations will label redundant overlap without discarding user tests).
+                    // Request only the required cases not already covered by a
+                    // project/user scenario. Existing tests remain preserved;
+                    // generating their case again only creates duplicate noise
+                    // and lowers the scenario pass rate.
                     const batchNeededCases = new Map();
                     const promptChunk = chunkEndpoints.map(ep => {
                         const key = `${ep.method} ${ep.fullPath}`;
                         const tr = endpointTracker.get(key);
                         const generatedSoFar = tr.generatedCaseKeys || (tr.generatedCaseKeys = new Set());
                         const neededCases = tr.requiredCases.filter(
-                            (rc) => !generatedSoFar.has(rc.key) && !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
+                            (rc) => !tr.preExistingCaseKeys.has(rc.key) && !generatedSoFar.has(rc.key) && !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
                         );
                         batchNeededCases.set(key, new Set(neededCases.map((rc) => rc.key)));
                         return {
@@ -989,7 +992,7 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                         const tr = endpointTracker.get(key);
                         const generatedSoFar = tr.generatedCaseKeys || new Set();
                         const missingCases = tr.requiredCases.filter(
-                            (rc) => !generatedSoFar.has(rc.key) && !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
+                            (rc) => !tr.preExistingCaseKeys.has(rc.key) && !generatedSoFar.has(rc.key) && !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
                         );
                         const isComplete = missingCases.length === 0 || Boolean(tr.generationCompleted);
                         if (!isComplete) {

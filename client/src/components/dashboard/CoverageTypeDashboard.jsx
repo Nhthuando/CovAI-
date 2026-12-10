@@ -7,6 +7,7 @@ import {
 } from '../../services/unitTestReview.js';
 import { resolveTargetTestFile } from '../../services/unitTestResolution.js';
 import { attachSocketAuthRecovery, socketAuth } from "../../lib/authSession.js";
+import { getTestGenerationMode } from "../../lib/testGenerationPreferences.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChatTestContext } from '../../hooks/useChatTestContext';
 import SystemTestEvidence from './SystemTestEvidence.jsx';
@@ -3254,8 +3255,13 @@ export default function CoverageTypeDashboard({
         const paths = needImprovementFiles.map(file => file.filePath);
         setLoadingSuggestions(prev => ({...prev,...Object.fromEntries(paths.map(file => [file,true]))}));
         setBulkSuggestMessage(`Generating ${paths.length} source drafts and verifying one combined batch...`);
-        const response = await suggestAllUnitTestcases(snapshotId,{projectId,filePaths:paths,
-          framework:frameworkOverride || activeFramework,validationMode:'fast',async:true});
+        const response = await suggestAllUnitTestcases(snapshotId, {
+          projectId,
+          filePaths: paths,
+          framework: frameworkOverride || activeFramework,
+          validationMode: getTestGenerationMode(),
+          async: true,
+        });
         const payload = response?.data || response;
         let data = payload;
         if (payload?.queued && payload?.job?.id) {

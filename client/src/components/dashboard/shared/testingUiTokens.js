@@ -17,6 +17,13 @@ export const TEST_UI = {
   btnDangerSubtle:
     "inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] hover:border-[var(--color-border-strong)] text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:pointer-events-none",
 
+  // Shared one-line matrix action row for Unit, Integration, and System.
+  actionRow:
+    "pt-2 border-t border-[var(--color-border)] flex items-center justify-between gap-2 overflow-x-auto text-xs",
+  actionSummary:
+    "flex items-center gap-2 shrink-0 text-[var(--color-text-secondary)] font-mono tabular-nums",
+  actionGroup: "flex items-center gap-2 shrink-0 whitespace-nowrap",
+
   // Underline navigation tabs
   tabBase:
     "relative inline-flex items-center gap-1.5 py-2.5 text-xs font-medium transition-colors duration-150 cursor-pointer select-none outline-none border-b-2 -mb-px",

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Palette, Check, Code2, Sun, Moon, Monitor, Compass, RotateCcw } from "lucide-react";
+import { Palette, Check, Code2, Sun, Moon, Monitor, Compass, RotateCcw, ShieldCheck } from "lucide-react";
 import { useToast } from "../ToastContext";
 import { useTheme } from "../../../contexts/ThemeContext";
 import Button from "../../common/Button";
@@ -9,6 +9,11 @@ import {
   setFloatingJobQueueVisible,
 } from "../../../lib/floatingJobQueuePrefs";
 import { resetGuidanceTours } from "../guidance/guidanceStorage";
+import {
+  getTestGenerationMode,
+  setTestGenerationMode,
+  TEST_GENERATION_MODES,
+} from "../../../lib/testGenerationPreferences";
 
 export default function Appearance() {
   const { showToast } = useToast();
@@ -34,6 +39,9 @@ export default function Appearance() {
   );
   const [showFloatingQueue, setShowFloatingQueue] = useState(() =>
     isFloatingJobQueueVisible(),
+  );
+  const [testGenerationMode, setTestGenerationModeState] = useState(() =>
+    getTestGenerationMode(),
   );
 
   useEffect(() => {
@@ -101,6 +109,7 @@ export default function Appearance() {
     localStorage.setItem("editor_line_numbers", lineNumbers);
     localStorage.setItem("editor_word_wrap", wordWrap);
     setFloatingJobQueueVisible(showFloatingQueue);
+    setTestGenerationMode(testGenerationMode);
 
     showToast({
       type: "success",
@@ -359,6 +368,66 @@ export default function Appearance() {
               Save Preferences
             </Button>
           </div>
+        </div>
+
+        {/* AI Test Generation Preferences */}
+        <div className="p-6 rounded-[var(--radius-lg)] bg-[var(--color-surface)] border border-[var(--color-border)] shadow-xs">
+          <div className="flex items-center gap-2.5 mb-4">
+            <div className="w-8 h-8 rounded-[var(--radius-md)] bg-[var(--color-surface-secondary)] border border-[var(--color-border)] flex items-center justify-center text-[var(--color-primary)]">
+              <ShieldCheck size={16} />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--color-text)]">
+                AI Test Generation Validation
+              </h3>
+              <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
+                Choose how generated Unit, Integration, and System test drafts are validated.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[
+              {
+                id: TEST_GENERATION_MODES.FAST,
+                title: "Fast Draft",
+                description: "Generate quickly with mandatory syntax and smoke validation.",
+              },
+              {
+                id: TEST_GENERATION_MODES.FULL,
+                title: "Full Verification",
+                description: "Run, measure coverage, and automatically repair generated tests.",
+              },
+            ].map((option) => {
+              const selected = testGenerationMode === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setTestGenerationModeState(option.id)}
+                  className={`text-left p-4 rounded-[var(--radius-md)] border transition-colors duration-150 active:scale-[0.98] ${
+                    selected
+                      ? "bg-[var(--color-primary)]/10 border-[var(--color-primary)] ring-1 ring-[var(--color-primary)]"
+                      : "bg-[var(--color-bg)] border-[var(--color-border)] hover:border-[var(--color-text-muted)]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-semibold text-[var(--color-text)]">
+                      {option.title}
+                    </span>
+                    {selected && <Check size={15} className="text-[var(--color-primary)]" />}
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[var(--color-text-muted)] mt-1">
+                    {option.description}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-[var(--color-text-muted)] mt-3">
+            System Watch Mode remains a separate live-run option and stays off by default.
+          </p>
         </div>
 
         {/* Interactive Guidance Tours */}

@@ -32,6 +32,8 @@ const DEFAULT_JOB_ESTIMATES_MS = Object.freeze({
 const attachJobMode = (rows = []) =>
   rows.map(({ payloadJson, ...rest }) => {
     let mode = null;
+    let resultStatus = null;
+    let resultSummary = null;
     if (payloadJson) {
       try {
         const parsed =
@@ -39,9 +41,27 @@ const attachJobMode = (rows = []) =>
             ? JSON.parse(payloadJson)
             : payloadJson;
         if (parsed?.mode) mode = String(parsed.mode);
-      } catch (_) {}
+        if (parsed?.resultStatus) resultStatus = String(parsed.resultStatus).toUpperCase();
+        if (parsed?.resultSummary && typeof parsed.resultSummary === "object") {
+          resultSummary = parsed.resultSummary;
+        }
+      } catch (error) {
+        console.warn(`[job.controller] Could not parse job payload for ${rest.id}:`, error?.message || error);
+      }
     }
-    return mode ? { ...rest, mode } : rest;
+    const decorated = {
+      ...rest,
+      ...(mode ? { mode } : {}),
+      ...(resultStatus ? { resultStatus } : {}),
+      ...(resultSummary ? { resultSummary } : {}),
+    };
+    // JobStatus intentionally remains SUCCESS in Prisma because the shared job
+    // state enum is used by all runners. Expose Unit Test partial completion as
+    // a read-model status so the queue does not present 30/36 files as complete.
+    if (rest.type === "UNIT_TEST_SUGGEST" && resultStatus === "PARTIAL") {
+      decorated.status = "PARTIAL";
+    }
+    return decorated;
   });
 
 const toMs = (value) => {

@@ -37,6 +37,7 @@ import {
   Eye,
   Wrench,
   HardDriveDownload,
+  Loader2,
 } from "lucide-react";
 import ConfirmDialog from "../../common/ConfirmDialog.jsx";
 import {
@@ -47,6 +48,7 @@ import {
   getScenarioIdentityKey,
   summarizeIntegrationFailure,
 } from "./integrationCaseCoverage.js";
+import { TEST_UI } from "../shared/testingUiTokens.js";
 
 export const METHOD_STYLES = {
   GET: "bg-[var(--color-bg)] text-[var(--color-text-secondary)] border-[var(--color-border)]",
@@ -100,6 +102,32 @@ function doesRouteMatch(routePath = "", requestPath = "") {
     if (rp.toLowerCase() !== qp.toLowerCase()) return false;
   }
   return true;
+}
+
+// Deletion is intentionally limited to AI-owned drafts. Project tests and
+// user-edited scenarios can appear in the same matrix row as generated tests,
+// so an aiTestId by itself is not sufficient permission to delete a scenario.
+function isAiGeneratedScenario(sc) {
+  if (!sc || sc.stagedTemp) return false;
+  const origin = String(sc.origin || "").toUpperCase();
+  if (
+    sc.userEdited ||
+    sc.isManuallyAdded ||
+    [
+      "PROJECT_EXISTING",
+      "USER_ADDED",
+      "USER_MODIFIED",
+      "STAGED_ADD",
+      "MANUAL",
+      "EXISTING",
+    ].includes(origin)
+  ) {
+    return false;
+  }
+  if (origin.startsWith("AI")) return true;
+  return Boolean(
+    sc.aiTestId && !String(sc.aiTestId).startsWith("existing_test_"),
+  );
 }
 
 const IntegrationRouteMatrixTable = forwardRef(
@@ -269,7 +297,12 @@ const IntegrationRouteMatrixTable = forwardRef(
               fullFileCode: sc.fullFileCode || matchedReq?.fullFileCode || "",
               filePath:
                 sc.filePath || sc.testFile || matchedReq?.filePath || null,
-              origin: sc.origin || matchedReq?.origin || "AI",
+              origin:
+                sc.origin ||
+                matchedReq?.origin ||
+                (sc.aiTestId || matchedReq?.aiTestId
+                  ? "AI"
+                  : "PROJECT_EXISTING"),
               enabled:
                 sc.enabled !== undefined
                   ? sc.enabled !== false
@@ -604,6 +637,13 @@ const IntegrationRouteMatrixTable = forwardRef(
       return list;
     }, [enrichedEndpoints, selectedEndpointKeys, selectedScenarioKeys]);
 
+    const selectedDraftScenarios = useMemo(
+      () => selectedScenariosList.filter(isAiGeneratedScenario),
+      [selectedScenariosList],
+    );
+
+    const deletableSelectedScenarios = selectedDraftScenarios;
+
     const selectedHasScenarios = selectedEndpointsList.some(
       (ep) => (ep.scenarios || []).length > 0,
     );
@@ -614,7 +654,7 @@ const IntegrationRouteMatrixTable = forwardRef(
         <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg overflow-hidden">
           <div className="px-5 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)] flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-[var(--color-primary)]" />
+              <Layers className="w-4 h-4 text-[var(--color-text-secondary)]" />
               <h3 className="text-xs font-semibold text-[var(--color-text)]">
                 Endpoints Matrix
               </h3>
@@ -639,7 +679,7 @@ const IntegrationRouteMatrixTable = forwardRef(
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
               <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)]">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-text)] mb-1">
-                  <Radar className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+                  <Radar className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
                   <span>1. Discover API routes</span>
                 </div>
                 <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
@@ -660,7 +700,7 @@ const IntegrationRouteMatrixTable = forwardRef(
             </div>
 
             <div className="flex justify-center">
-              <span className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-sky-500/20 bg-sky-500/10 text-xs font-medium text-sky-400">
+              <span className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-xs font-medium text-[var(--color-text-secondary)]">
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 <span>Background discovery in progress</span>
               </span>
@@ -744,91 +784,13 @@ const IntegrationRouteMatrixTable = forwardRef(
                 </select>
               )}
 
-              {onScanEndpoints && (
-                <button
-                  type="button"
-                  onClick={onScanEndpoints}
-                  disabled={isScanning || isRunning}
-                  title="Rescan Express/Node AST to discover API routes and controllers"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${
-                      isScanning
-                        ? "animate-spin text-[var(--color-primary)]"
-                        : "text-[var(--color-text-muted)]"
-                    }`}
-                  />
-                  <span>{isScanning ? "Scanning..." : "Rescan APIs"}</span>
-                </button>
-              )}
-
-              {onOpenAddScenario && (
-                <button
-                  type="button"
-                  onClick={() => onOpenAddScenario(null)}
-                  disabled={isRunning}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] border border-[var(--color-border)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                  <span>New Scenario</span>
-                </button>
-              )}
-
-              {pendingOpsCount > 0 && onApplyPendingChanges && (
-                <div className="inline-flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={onApplyPendingChanges}
-                    disabled={isApplyingPending || isRunning}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-opacity duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                    title="Apply staged UI edits, additions, and deletions to repository source"
-                  >
-                    <HardDriveDownload className="w-3.5 h-3.5" />
-                    <span>
-                      {isApplyingPending
-                        ? "Applying..."
-                        : `Apply Changes (${pendingOpsCount})`}
-                    </span>
-                  </button>
-                  {onDiscardPendingChanges && !isApplyingPending && (
-                    <button
-                      type="button"
-                      onClick={onDiscardPendingChanges}
-                      className="px-2 py-1.5 rounded-md text-[11px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] border border-[var(--color-border)] bg-[var(--color-bg)] cursor-pointer"
-                      title="Discard temporary edits"
-                    >
-                      Discard
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center gap-2 text-[11px] text-[var(--color-text-muted)] pl-1">
-                <button
-                  type="button"
-                  onClick={expandAll}
-                  className="hover:text-[var(--color-text)] transition-colors cursor-pointer"
-                >
-                  Expand all
-                </button>
-                <button
-                  type="button"
-                  onClick={collapseAll}
-                  className="hover:text-[var(--color-text)] transition-colors cursor-pointer"
-                >
-                  Collapse all
-                </button>
-              </div>
             </div>
           </div>
         </div>
 
-        {/* Unified Selection Action Bar (Endpoints & Scenarios) */}
-        {(selectedEndpointsList.length > 0 ||
-          selectedScenariosList.length > 0) && (
-          <div className="px-4 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-mono text-[var(--color-text-secondary)] tabular-nums">
+        {/* Unified action row: all matrix actions stay below the filters. */}
+        <div className={TEST_UI.actionRow}>
+            <div className={TEST_UI.actionSummary}>
               {selectedEndpointsList.length > 0 && (
                 <span>
                   <span className="font-semibold text-[var(--color-text)]">
@@ -853,23 +815,60 @@ const IntegrationRouteMatrixTable = forwardRef(
                     : "scenarios"}
                 </span>
               )}
-              <span className="text-[var(--color-text-muted)]">selected</span>
+              <span className="text-[var(--color-text-muted)]">
+                {selectedEndpointsList.length > 0 || selectedScenariosList.length > 0
+                  ? "selected"
+                  : `${enrichedEndpoints.length} endpoint(s)`}
+              </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className={TEST_UI.actionGroup}>
+              {onScanEndpoints && (
+                <button type="button" onClick={onScanEndpoints} disabled={isScanning || isRunning} title="Rescan Express/Node AST to discover API routes and controllers" className={TEST_UI.btnSecondary}>
+                  <RefreshCw className={isScanning ? "animate-spin text-[var(--color-primary)]" : "text-[var(--color-text-muted)]"} />
+                  <span>{isScanning ? "Scanning..." : "Rescan APIs"}</span>
+                </button>
+              )}
+              {pendingOpsCount > 0 && onApplyPendingChanges && (
+                <button type="button" onClick={onApplyPendingChanges} disabled={isApplyingPending || isRunning} className={TEST_UI.btnPrimary} title="Apply staged UI edits, additions, and deletions to repository source">
+                  {isApplyingPending ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}
+                  <span>{isApplyingPending ? "Applying..." : `Apply Changes (${pendingOpsCount})`}</span>
+                </button>
+              )}
               {onGenerateSelected && selectedEndpointsList.length > 0 && (
                 <button
                   type="button"
                   onClick={() => onGenerateSelected(selectedEndpointsList)}
                   disabled={isGenerating || isRunning}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] transition-colors disabled:opacity-50 cursor-pointer"
+                  className={TEST_UI.btnSecondary}
                 >
-                  <Plus className="w-3 h-3 text-[var(--color-text-muted)]" />
+                  <Plus size={12} />
                   <span className="tabular-nums">
-                    Generate Tests ({selectedEndpointsList.length})
+                    Generate Selected ({selectedEndpointsList.length})
                   </span>
                 </button>
               )}
+
+              {(onApplySelectedScenarios || onApplyScenario) &&
+                selectedDraftScenarios.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onApplySelectedScenarios) {
+                        onApplySelectedScenarios(selectedScenariosList);
+                      } else if (onApplyScenario && selectedScenariosList[0]) {
+                        onApplyScenario(selectedScenariosList[0]);
+                      }
+                    }}
+                    disabled={isRunning || isGenerating || isDeletingSelected}
+                    className={TEST_UI.btnSecondary}
+                  >
+                    <HardDriveDownload size={12} />
+                    <span className="tabular-nums">
+                      Apply Selected Drafts ({selectedDraftScenarios.length})
+                    </span>
+                  </button>
+                )}
 
               {(selectedScenariosList.length > 0
                 ? onRunSelectedScenarios
@@ -882,11 +881,11 @@ const IntegrationRouteMatrixTable = forwardRef(
                       : onRunSelected(selectedEndpointsList)
                   }
                   disabled={isRunning || isGenerating}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                  className={TEST_UI.btnPrimary}
                 >
-                  <Play className="w-3 h-3" fill="currentColor" />
+                  <Play size={11} fill="currentColor" />
                   <span className="tabular-nums">
-                    Run (
+                    Run Selected Tests (
                     {selectedScenariosList.length > 0
                       ? selectedScenariosList.length
                       : selectedEndpointsList.length}
@@ -895,63 +894,35 @@ const IntegrationRouteMatrixTable = forwardRef(
                 </button>
               )}
 
-              {(onApplySelectedScenarios || onApplyScenario) &&
-                selectedScenariosList.some(
-                  (sc) => sc.aiTestId && sc.scenarioId,
-                ) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (onApplySelectedScenarios) {
-                        onApplySelectedScenarios(selectedScenariosList);
-                      } else if (onApplyScenario && selectedScenariosList[0]) {
-                        onApplyScenario(selectedScenariosList[0]);
-                      }
-                    }}
-                    disabled={isRunning || isGenerating || isDeletingSelected}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] transition-colors disabled:opacity-50 cursor-pointer"
-                  >
-                    <HardDriveDownload className="w-3 h-3 text-[var(--color-text-muted)]" />
-                    <span className="tabular-nums">
-                      Apply ({selectedScenariosList.length})
-                    </span>
-                  </button>
-                )}
-
-              {onDeleteSelectedScenarios && selectedScenariosList.length > 0 && (
+              {onDeleteSelectedScenarios &&
+                deletableSelectedScenarios.length > 0 && (
                 <button
                   type="button"
                   onClick={() =>
                     setPendingDelete({
                       kind: "bulk",
-                      items: selectedScenariosList,
+                      items: deletableSelectedScenarios,
+                      protectedCount:
+                        selectedScenariosList.length -
+                        deletableSelectedScenarios.length,
                     })
                   }
                   disabled={isDeletingSelected || isRunning || isGenerating}
-                  title={`Delete ${selectedScenariosList.length} selected scenario${selectedScenariosList.length === 1 ? "" : "s"}`}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-rose-400 border border-[var(--color-border)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                  title={`Delete ${deletableSelectedScenarios.length} AI-generated scenario${deletableSelectedScenarios.length === 1 ? "" : "s"}`}
+                  className={TEST_UI.btnDangerSubtle}
                 >
-                  <Trash2 className="w-3 h-3" />
+                  <Trash2 size={12} />
                   <span className="tabular-nums">
-                    Delete ({selectedScenariosList.length})
+                    Delete ({deletableSelectedScenarios.length})
                   </span>
                 </button>
               )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingDelete(null);
-                  setSelectedEndpointKeys(new Set());
-                  setSelectedScenarioKeys(new Set());
-                }}
-                className="px-2 py-1 text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
-              >
-                Clear
+              <button type="button" onClick={expandedRows.size > 0 ? collapseAll : expandAll} className={TEST_UI.btnSecondary}>
+                <Layers className="w-3.5 h-3.5" />
+                <span>{expandedRows.size > 0 ? "Collapse all" : "Expand all"}</span>
               </button>
             </div>
-          </div>
-        )}
+        </div>
 
         {/* Unified 5-Column Route Table */}
         <div className="overflow-x-auto">
@@ -1026,7 +997,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                           isExpanded
                             ? "bg-[var(--color-surface-secondary)]/50"
                             : isSelected
-                              ? "bg-[var(--color-primary)]/[0.04]"
+                              ? "bg-[var(--color-surface-secondary)]/45"
                               : "hover:bg-[var(--color-surface-secondary)]/30"
                         }`}
                       >
@@ -1146,7 +1117,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                                 className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-muted)] font-mono tabular-nums"
                                 title={`Missing required cases (${epCaseCov.passedCasesCount}/${epCaseCov.totalRequired} verified)`}
                               >
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500/60" />
+                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-text-muted)]/70" />
                                 Partial ({epCaseCov.passedCasesCount}/
                                 {epCaseCov.totalRequired})
                               </span>
@@ -1217,7 +1188,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                       {isExpanded && (
                         <tr className="bg-[var(--color-bg)]">
                           <td colSpan={6} className="p-0">
-                            <div className="px-6 py-4 border-l-2 border-[var(--color-primary)] space-y-3.5">
+                            <div className="px-6 py-4 border-l-2 border-[var(--color-border-strong)] space-y-3.5">
                               {/* Compact Contract Metadata + Handler Code Toggle */}
                               <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-[var(--color-text-muted)] pb-2.5 border-b border-[var(--color-border)]/70">
                                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -1414,7 +1385,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                                   {epCaseCov.redundantCount > 0 && (
                                     <span
                                       title="Multiple scenarios cover the same required case — duplicates can be removed."
-                                      className="px-1.5 py-0.2 rounded border border-amber-500/25 bg-amber-500/10 text-amber-300/90 text-[10px]"
+                                      className="px-1.5 py-0.2 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] text-[10px]"
                                     >
                                       {epCaseCov.redundantCount} duplicate
                                     </span>
@@ -1475,13 +1446,8 @@ const IntegrationRouteMatrixTable = forwardRef(
                                     );
                                     const canDelete = Boolean(
                                       onDeleteScenario &&
-                                      (canMutate ||
-                                        sc.aiTestId ||
-                                        sc.scenarioId ||
-                                        sc.title ||
-                                        sc.testName ||
-                                        sc.filePath ||
-                                        sc.testFile),
+                                        canMutate &&
+                                        isAiGeneratedScenario(sc),
                                     );
                                     const isEnabled = sc.enabled !== false;
 
@@ -1495,20 +1461,9 @@ const IntegrationRouteMatrixTable = forwardRef(
                                       selectedScenarioKeys.has(scIdentityKey);
 
                                     return (
-                                      <div
-                                        key={scKey}
-                                        className={`group/sc transition-colors ${
-                                          !isEnabled
-                                            ? "opacity-55"
-                                            : isSelectedSc
-                                              ? "bg-emerald-500/[0.04]"
-                                              : scFailed
-                                                ? "bg-rose-500/[0.03]"
-                                                : "hover:bg-[var(--color-surface-secondary)]/35"
-                                        }`}
-                                      >
-                                        <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
-                                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                      <div key={scKey} className={`px-3.5 py-2.5 space-y-1.5 ${!isEnabled ? "opacity-55" : ""}`}>
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                             {/* Scenario Multi-Select Checkbox */}
                                             <input
                                               type="checkbox"
@@ -1520,14 +1475,14 @@ const IntegrationRouteMatrixTable = forwardRef(
                                                 )
                                               }
                                               aria-label={`Select scenario ${sc.title || sIdx + 1}`}
-                                              className="mt-1 rounded border-[var(--color-border)] bg-[var(--color-surface)] text-emerald-500 focus:ring-0 cursor-pointer shrink-0"
+                                              className="rounded border-[var(--color-border)] accent-[var(--color-text)] cursor-pointer shrink-0"
                                             />
 
                                             {/* Pass/Fail Status Icon */}
                                             {scPassed ? (
-                                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500/75 shrink-0 mt-0.5" />
+                                              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--color-text-secondary)] shrink-0" />
                                             ) : scFailed ? (
-                                              <XCircle className="w-3.5 h-3.5 text-rose-400/80 shrink-0 mt-0.5" />
+                                              <XCircle className="w-3.5 h-3.5 text-[var(--color-text)] shrink-0" />
                                             ) : null}
 
                                             <div className="min-w-0 flex-1">
@@ -1536,7 +1491,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                                                   sc.name ||
                                                   `Scenario #${sIdx + 1}`}
                                               </div>
-                                              <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] font-mono text-[var(--color-text-muted)]">
+                                              <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-mono">
                                                 {caseAnnot && (
                                                   <span
                                                     title={
@@ -1551,16 +1506,16 @@ const IntegrationRouteMatrixTable = forwardRef(
                                                     className={`px-1.5 py-0.2 rounded border font-medium ${
                                                       caseAnnot.role ===
                                                       "MATCHED_PASS"
-                                                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                                                        ? "border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]"
                                                         : caseAnnot.role ===
                                                             "MATCHED_FAIL"
                                                           ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
                                                           : caseAnnot.role ===
                                                               "MATCHED_PENDING"
-                                                            ? "border-[var(--color-primary)]/35 bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
+                                                            ? "border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]"
                                                             : caseAnnot.role ===
                                                                 "DUPLICATE"
-                                                              ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                                                              ? "border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]"
                                                               : "border-dashed border-[var(--color-border)] bg-transparent text-[var(--color-text-muted)]"
                                                     }`}
                                                   >
@@ -1674,7 +1629,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                                           </div>
 
                                           {/* Quiet Ghost Scenario Actions */}
-                                          <div className="flex items-center gap-0.5 shrink-0 opacity-75 group-hover/sc:opacity-100 transition-opacity">
+                                          <div className="flex items-center gap-1 shrink-0">
                                             {scFailed && onAIFixScenario && (
                                               <button
                                                 type="button"
@@ -1683,7 +1638,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                                                 }
                                                 disabled={isRunning}
                                                 title="Load failed test & endpoint context into AI Assistant"
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] text-[11px] font-medium transition-colors cursor-pointer"
                                               >
                                                 <Wrench className="w-2.5 h-2.5" />
                                                 <span>AI Fix</span>
@@ -1721,7 +1676,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                                               }
                                               className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                                                 isCodeOpen
-                                                  ? "bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
+                                                  ? "bg-[var(--color-surface-muted)] text-[var(--color-text)]"
                                                   : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]"
                                               }`}
                                             >
@@ -2046,7 +2001,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                           <span>Edit Code</span>
                         </button>
                       )}
-                      {onDeleteScenario && (
+                      {onDeleteScenario && isAiGeneratedScenario(sc) && (
                         <button
                           type="button"
                           onClick={() =>
@@ -2093,8 +2048,8 @@ const IntegrationRouteMatrixTable = forwardRef(
           }
           message={
             pendingDelete?.kind === "bulk"
-              ? "Are you sure you want to remove the selected integration test scenarios? Existing applied scenarios will be staged for removal."
-              : "Are you sure you want to remove this integration test scenario?"
+              ? `Delete ${pendingDelete.items?.length || 0} AI-generated scenario${pendingDelete.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingDelete.protectedCount ? ` (${pendingDelete.protectedCount} protected scenario${pendingDelete.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
+              : "Delete this AI-generated integration test scenario? Existing project tests are protected."
           }
           confirmText="Delete"
           variant="danger"

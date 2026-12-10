@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useCallback, useRef, useEffect } f
 import { AnimatePresence } from "framer-motion";
 import Toast from "./Toast.jsx";
 import { appendToastToStack, removeToastFromStack } from "./toastStack.js";
+import { publishOtherTask } from "../../lib/floatingJobQueuePrefs.js";
 
 const ToastContext = createContext(null);
 
@@ -21,11 +22,24 @@ export function ToastProvider({ children }) {
   }, []);
 
   const showToast = useCallback(
-    ({ type = "info", title, message, duration = 4500 }) => {
+    ({ type = "info", title, message, duration = 4500, queue = true }) => {
       const id = ++toastIdCounter;
       const toast = { id, type, title, message, duration };
 
       setToasts((prev) => appendToastToStack(prev, toast));
+
+      if (queue) {
+        publishOtherTask({
+          id: `other-toast-${id}`,
+          localLabel: title || "Notification",
+          localDescription: message || "Workspace notification",
+          message: message || title || "Workspace notification",
+          status: type === "error" ? "FAILED" : "SUCCESS",
+          progress: 100,
+          createdAt: new Date().toISOString(),
+          finishedAt: new Date().toISOString(),
+        });
+      }
 
       if (duration > 0) {
         timersRef.current[id] = setTimeout(() => removeToast(id), duration);

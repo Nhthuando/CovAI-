@@ -168,7 +168,7 @@ describe('System generation draft endpoint', () => {
         mockCreateGenerationDraft.mockResolvedValue(draft);
         const res={status:jest.fn().mockReturnThis(),json:jest.fn()};
         await generateColdStartSystemTestsController({user:{id:'user-1'},params:{snapshotId:'snap-1'},body:{framework,projectId:'untrusted-client-project'}},res);
-        expect(mockCreateGenerationDraft).toHaveBeenCalledWith(expect.objectContaining({snapshotId:'snap-1',userId:'user-1',framework,executionMode:'full'}));
+        expect(mockCreateGenerationDraft).toHaveBeenCalledWith(expect.objectContaining({snapshotId:'snap-1',userId:'user-1',framework,executionMode:'frontend'}));
         expect(mockCreateGenerationDraft.mock.calls[0][0]).not.toHaveProperty('projectId');
         expect(res.status).toHaveBeenCalledWith(202);
         expect(res.json).toHaveBeenCalledWith({success:true,data:expect.objectContaining({state:'RUNNING',framework,draftId:null})});

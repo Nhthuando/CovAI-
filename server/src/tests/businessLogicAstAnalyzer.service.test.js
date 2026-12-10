@@ -10,6 +10,7 @@ import {
     mapCoverageGaps,
     normalizeRelativePath
 } from "../services/businessLogicAstAnalyzer.service.js";
+import { isUnitScanSourceFile } from "../utils/businessLogicFileDetector.js";
 
 describe("Business Logic AST Analyzer Service - Phase 1 Verification", () => {
     describe("1.1 File Classification & Target Recognition (isBusinessLogicFile)", () => {
@@ -78,6 +79,18 @@ describe("Business Logic AST Analyzer Service - Phase 1 Verification", () => {
             expect(isBusinessLogicFile("src/app.js")).toBe(false);
             expect(isBusinessLogicFile("src/server.js")).toBe(false);
             expect(isBusinessLogicFile("index.js")).toBe(false);
+        });
+
+        test("unit scan keeps mixed entrypoint files available for function-level analysis", () => {
+            expect(isUnitScanSourceFile("public/app.js")).toBe(true);
+            expect(isUnitScanSourceFile("server.js")).toBe(true);
+            expect(isUnitScanSourceFile("index.js")).toBe(true);
+            expect(isUnitScanSourceFile("src/routes/api.js")).toBe(true);
+            expect(isUnitScanSourceFile("client/src/components/ProductList.jsx")).toBe(true);
+
+            expect(isUnitScanSourceFile("tests/app.test.js")).toBe(false);
+            expect(isUnitScanSourceFile("node_modules/pkg/index.js")).toBe(false);
+            expect(isUnitScanSourceFile("coverage/lcov.js")).toBe(false);
         });
 
         test("strictly excludes static preset data catalogs while keeping preset logic modules", () => {

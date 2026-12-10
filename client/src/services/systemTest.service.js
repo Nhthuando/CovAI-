@@ -51,7 +51,7 @@ export const runSystemTest = async (
   snapshotId,
   {
     framework = "playwright",
-    executionMode = "full",
+    executionMode = "frontend",
     testFile = null,
     selectedFiles = [],
     selectedTitles = [],
@@ -158,7 +158,7 @@ export const getSystemTestEvidence = async (
  */
 export const generateColdStartSystemTests = async (
   snapshotId,
-  { framework = "playwright", routes = ["/"], executionMode = "full" } = {},
+  { framework = "playwright", routes = ["/"], executionMode = "frontend" } = {},
 ) => {
   const headers = getAuthHeaders();
   const admissionId = beginJobAdmission({
@@ -249,7 +249,7 @@ export const runSingleSystemTest = async (
   snapshotId,
   filePath,
   framework = "playwright",
-  executionMode = "full",
+  executionMode = "frontend",
 ) => {
   const headers = getAuthHeaders();
   const response = await axios.post(

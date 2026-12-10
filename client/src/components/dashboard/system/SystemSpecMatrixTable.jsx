@@ -59,11 +59,18 @@ function normalizeStatus(status = "") {
 
 function resolveSystemOrigin(sc = {}) {
   const upper = String(sc?.origin || "").toUpperCase();
+  const source = String(
+    sc?.source || sc?.generationSource || sc?.generatedBy || "",
+  ).toUpperCase();
   if (
     upper === "AI" ||
     upper === "AI_GENERATED" ||
     upper === "AI_DRAFT" ||
-    /(?:^|\/)covai-[a-f0-9]+\.(?:spec|cy)\./i.test(String(sc?.testFile || sc?.filePath || ""))
+    source.includes("AI") ||
+    Boolean(sc?.aiTestId || sc?.draftId) ||
+    /(?:^|\/)covai-[^/]+\.(?:spec|cy)\./i.test(
+      String(sc?.testFile || sc?.filePath || ""),
+    )
   ) {
     return "AI";
   }
@@ -126,6 +133,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     onOpenAddTest,
     onOpenEditScenario,
     onDeleteScenario,
+    onDeleteSelectedScenarios = null,
     onAIFixScenario,
     onInspectScenario,
     onOpenSpecFile,
@@ -330,13 +338,32 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     return out;
   }, [enrichedGroups, selectedFiles, selectedScenarioKeys]);
 
+  const selectedDeletableScenarioEntries = useMemo(() => {
+    const entries = [];
+    for (const group of enrichedGroups) {
+      const parentSelected = Boolean(
+        group.filePath && selectedFiles.has(group.filePath),
+      );
+      for (const sc of group.annotatedScenarios || []) {
+        const selected =
+          parentSelected || selectedScenarioKeys.has(scenarioSelectionKey(sc, group));
+        if (!selected) continue;
+        entries.push({
+          scenario: { ...sc, filePath: sc.testFile || group.filePath },
+          group,
+        });
+      }
+    }
+    return entries;
+  }, [enrichedGroups, selectedFiles, selectedScenarioKeys]);
+
   const selectedDraftCount = useMemo(() => {
     const scenarioCount = selectedScenarioObjects.filter(
       (scenario) => resolveSystemOrigin(scenario) === "AI",
     ).length;
     if (scenarioCount > 0) return scenarioCount;
-    return selectedGroupObjects.some((group) => group.hasDraft)
-      ? Number(pendingDraftCount) || 0
+    return selectedGroupObjects.length > 0 && Number(pendingDraftCount) > 0
+      ? Number(pendingDraftCount)
       : 0;
   }, [pendingDraftCount, selectedGroupObjects, selectedScenarioObjects]);
 
@@ -345,7 +372,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
 
   const hasSelection = selectedGroupObjects.length > 0 || selectedScenarioObjects.length > 0;
   const stagedActions = pendingOpsCount > 0 && onApplyPendingChanges && (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="inline-flex items-center gap-2 shrink-0">
       <button
         type="button"
         onClick={onApplyPendingChanges}
@@ -356,11 +383,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
         {!isApplyingPending && <Check size={12} />}
         <span>{isApplyingPending ? "Applying..." : `Apply changes (${pendingOpsCount})`}</span>
       </button>
-      {onDiscardPendingChanges && !isApplyingPending && (
-        <button type="button" onClick={onDiscardPendingChanges} className={TEST_UI.btnSecondary}>
-          Discard
-        </button>
-      )}
     </div>
   );
 
@@ -386,7 +408,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
               Discovering E2E screens and specs in the background
             </h4>
             <p className="text-xs text-[var(--color-text-secondary)] max-w-md mx-auto leading-relaxed">
-              Scan your frontend routes, components, and Playwright/Cypress spec files to map user and AI scenarios into one Full Stack matrix.
+              Scan your frontend routes, components, and Playwright/Cypress spec files to map user and AI scenarios into one System Test matrix.
             </p>
           </div>
 
@@ -403,10 +425,10 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
             <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)]">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-text)] mb-1">
                 <Terminal className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
-                <span>2. Run Full Stack or Watch</span>
+                <span>2. Run Tests or Watch</span>
               </div>
               <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
-                Execute all user &amp; AI Full Stack scenarios fast for coverage, or toggle Watch Mode to stream live browser actions.
+                Execute all user &amp; AI System Test scenarios for coverage, or toggle Watch Mode to stream live browser actions.
               </p>
             </div>
           </div>
@@ -488,35 +510,106 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {!hasSelection && stagedActions}
-            {onSyncCatalog && (
-              <button
-                type="button"
-                onClick={onSyncCatalog}
-                disabled={syncingCatalog}
-                title="Scan screens, components & E2E specs"
-                className={TEST_UI.btnSecondary}
-              >
-                {syncingCatalog ? (
-                  <RefreshCw size={12} className="animate-spin text-[var(--color-primary)]" />
-                ) : (
-                  <ScanSearch size={12} />
-                )}
-                <span>{syncingCatalog ? "Scanning..." : "Scan E2E"}</span>
-              </button>
+        </div>
+
+        <div className={TEST_UI.actionRow}>
+          <div className={TEST_UI.actionSummary}>
+            {hasSelection ? (
+              <span>
+                {selectedGroupObjects.length > 0
+                  ? `${selectedGroupObjects.length} ${selectedGroupObjects.length === 1 ? "screen" : "screens"} selected`
+                  : `${selectedScenarioObjects.length} ${selectedScenarioObjects.length === 1 ? "scenario" : "scenarios"} selected`}
+              </span>
+            ) : (
+              <span>{specGroups.length} screen(s)</span>
             )}
-            {canEditTests && onOpenAddTest && (
-              <button
-                type="button"
-                onClick={() => onOpenAddTest(null)}
-                title="Add new system test scenario"
-                className={TEST_UI.btnSecondary}
-              >
-                <Plus size={12} />
-                <span>Add</span>
-              </button>
-            )}
+          </div>
+
+          <div className={TEST_UI.actionGroup}>
+            {stagedActions}
+            <button
+              type="button"
+              onClick={() => onGenerateSelected?.(selectedGroupObjects)}
+              disabled={!canUseAi || selectedGroupObjects.length === 0 || !onGenerateSelected}
+              title="Generate System Test drafts for the selected screens"
+              className={TEST_UI.btnSecondary}
+            >
+              <Plus size={12} />
+              <span className="tabular-nums">
+                Generate Selected ({selectedGroupObjects.length})
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onApplyDraft}
+              disabled={
+                selectedDraftCount === 0 ||
+                !canApplyDraft ||
+                applyingDraft ||
+                !onApplyDraft
+              }
+              title={
+                canApplyDraft
+                  ? "Apply the verified System Test draft to the workspace"
+                  : "Run the selected generated tests successfully before applying the draft"
+              }
+              className={TEST_UI.btnSecondary}
+            >
+              {applyingDraft ? (
+                <Loader2 size={12} className="animate-spin" />
+              ) : (
+                <Check size={12} className="text-[var(--color-text-muted)]" />
+              )}
+              <span className="tabular-nums">
+                {applyingDraft
+                  ? "Applying..."
+                  : `Apply Selected Drafts (${selectedDraftCount})`}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedRunnableGroups.length > 0) {
+                  onRunSelectedFiles?.(selectedRunnableGroups);
+                } else {
+                  onRunSelectedScenarios?.(selectedScenarioObjects);
+                }
+              }}
+              disabled={
+                !canRunTests ||
+                selectedTestCount === 0 ||
+                (selectedRunnableGroups.length > 0
+                  ? !onRunSelectedFiles
+                  : !onRunSelectedScenarios)
+              }
+              className={TEST_UI.btnPrimary}
+            >
+              <Play size={11} fill="currentColor" />
+              <span className="tabular-nums">
+                Run Selected Tests ({selectedTestCount})
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onDeleteSelectedScenarios?.(selectedDeletableScenarioEntries)
+              }
+              disabled={
+                !canEditTests ||
+                selectedDeletableScenarioEntries.length === 0 ||
+                Boolean(runningTarget) ||
+                applyingDraft ||
+                Boolean(deletingTarget) ||
+                !onDeleteSelectedScenarios
+              }
+              className={TEST_UI.btnDangerSubtle}
+              title="Delete selected system test scenarios"
+            >
+              <Trash2 size={11} />
+              <span className="tabular-nums">
+                Delete ({selectedDeletableScenarioEntries.length})
+              </span>
+            </button>
             <button
               type="button"
               onClick={toggleExpandAll}
@@ -524,88 +617,10 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
               className={TEST_UI.btnSecondary}
             >
               <ChevronsUpDown size={12} />
-              <span className="hidden sm:inline">{allExpanded ? "Collapse" : "Expand"}</span>
+              <span>{allExpanded ? "Collapse all" : "Expand all"}</span>
             </button>
           </div>
         </div>
-
-        {hasSelection && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-border)] text-xs">
-            <span className="text-[var(--color-text-secondary)] font-mono tabular-nums">
-              {selectedGroupObjects.length > 0
-                ? `${selectedGroupObjects.length} ${selectedGroupObjects.length === 1 ? "screen" : "screens"} selected`
-                : `${selectedScenarioObjects.length} ${selectedScenarioObjects.length === 1 ? "scenario" : "scenarios"} selected`}
-            </span>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {canUseAi && selectedGroupObjects.length > 0 && onGenerateSelected && (
-                <button
-                  type="button"
-                  onClick={() => onGenerateSelected(selectedGroupObjects)}
-                  className={TEST_UI.btnSecondary}
-                >
-                  <FilePlus2 size={12} />
-                  <span>Generate Selected ({selectedGroupObjects.length})</span>
-                </button>
-              )}
-              {selectedDraftCount > 0 && onApplyDraft && (
-                <button
-                  type="button"
-                  onClick={onApplyDraft}
-                  disabled={!canApplyDraft || applyingDraft}
-                  title={
-                    canApplyDraft
-                      ? "Apply the verified System Test draft to the workspace"
-                      : "Run the selected generated tests successfully before applying the draft"
-                  }
-                  className={TEST_UI.btnSecondary}
-                >
-                  {applyingDraft ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : (
-                    <Check size={12} className="text-[var(--color-text-muted)]" />
-                  )}
-                  <span>
-                    {applyingDraft
-                      ? "Applying..."
-                      : `Apply Selected Drafts (${selectedDraftCount})`}
-                  </span>
-                </button>
-              )}
-              {stagedActions}
-              {canRunTests && selectedRunnableGroups.length > 0 && onRunSelectedFiles && (
-                <button
-                  type="button"
-                  onClick={() => onRunSelectedFiles(selectedRunnableGroups)}
-                  className={TEST_UI.btnPrimary}
-                >
-                  <Play size={11} fill="currentColor" />
-                  <span>Run Selected Tests ({selectedTestCount})</span>
-                </button>
-              )}
-              {canRunTests && selectedRunnableGroups.length === 0 && selectedScenarioObjects.length > 0 && onRunSelectedScenarios && (
-                <button
-                  type="button"
-                  onClick={() => onRunSelectedScenarios(selectedScenarioObjects)}
-                  className={TEST_UI.btnPrimary}
-                >
-                  <Play size={11} fill="currentColor" />
-                  <span>Run Selected Tests ({selectedTestCount})</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedFiles(new Set());
-                  setSelectedScenarioKeys(new Set());
-                }}
-                className="px-2 py-1 rounded text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
-              >
-                Clear
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* ── Screens & Scenarios Data Table ── */}
@@ -765,7 +780,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                               </span>
                             ) : group.groupStatus === "PARTIAL" ? (
                               <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-muted)] font-mono tabular-nums">
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500/70" />
+                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-text-muted)]/70" />
                                 Partial ({group.caseCov?.passedCasesCount || 0}/{group.caseCov?.totalRequired || 0})
                               </span>
                             ) : group.groupStatus === "FAIL" ? (
@@ -774,8 +789,8 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                 Failed
                               </span>
                             ) : group.groupStatus === "FLAKY" ? (
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300/90">
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-400/80" />
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-secondary)]">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-text-muted)]/70" />
                                 Flaky
                               </span>
                             ) : (
@@ -808,7 +823,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                 title="Add test scenario to this screen"
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
                               >
-                                <Plus size={12} />
                                 <span>Add</span>
                               </button>
                             )}
@@ -817,21 +831,11 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                 type="button"
                                 onClick={() => onRunSpecFile(group)}
                                 disabled={isRunningGroup}
-                                title="Run this screen's Full Stack tests"
+                                title="Run this screen's System Tests"
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[11px] font-medium text-[var(--color-text)] transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 {isRunningGroup ? <Loader2 size={11} className="animate-spin" /> : <Play size={11} />}
                                 <span>Run</span>
-                              </button>
-                            ) : group.isScreenRow && canUseAi && onGenerateForTarget ? (
-                              <button
-                                type="button"
-                                onClick={() => onGenerateForTarget(group)}
-                                title="Generate Full Stack E2E tests for this screen"
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[11px] font-medium text-[var(--color-text)] transition-colors cursor-pointer"
-                              >
-                                <FilePlus2 size={11} />
-                                <span>Generate</span>
                               </button>
                             ) : null}
                           </div>
@@ -885,7 +889,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                     </span>
                                   )}
                                   {group.caseCov.redundantCount > 0 && (
-                                    <span className="px-1.5 py-0.5 rounded border border-amber-500/25 bg-amber-500/10 text-amber-300/90 text-[10px]">
+                                    <span className="px-1.5 py-0.5 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] text-[10px]">
                                       {group.caseCov.redundantCount} duplicate
                                     </span>
                                   )}
@@ -896,22 +900,13 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-4 text-xs text-[var(--color-text-muted)]">
                                   <span>No test scenarios mapped to this screen yet.</span>
                                   <div className="flex items-center gap-3">
-                                    {group.isScreenRow && canUseAi && onGenerateForTarget && (
-                                      <button
-                                        type="button"
-                                        onClick={() => onGenerateForTarget(group)}
-                                        className="cursor-pointer font-medium text-[var(--color-primary)] hover:underline"
-                                      >
-                                        Generate tests
-                                      </button>
-                                    )}
                                     {canAddScenario && (
                                       <button
                                         type="button"
                                         onClick={() => onOpenAddTest?.(group)}
                                         className="cursor-pointer font-medium text-[var(--color-text)] hover:underline"
                                       >
-                                        + Add scenario
+                                        Add
                                       </button>
                                     )}
                                   </div>
@@ -969,7 +964,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                               ) : st === "FAIL" ? (
                                                 <XCircle size={14} className="text-rose-400/85" />
                                               ) : st === "FLAKY" ? (
-                                                <AlertTriangle size={14} className="text-amber-400/85" />
+                                                <AlertTriangle size={14} className="text-[var(--color-text-secondary)]" />
                                               ) : (
                                                 <Clock size={14} className="text-[var(--color-text-muted)]" />
                                               )}
@@ -992,7 +987,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                                       : st === "FAIL"
                                                         ? "bg-rose-500/[0.07] text-rose-300/90 border-rose-500/20"
                                                         : st === "FLAKY"
-                                                          ? "bg-amber-500/[0.07] text-amber-300/90 border-amber-500/20"
+                                                          ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
                                                           : "bg-[var(--color-bg)] text-[var(--color-text-muted)] border-[var(--color-border)]"
                                                   }`}
                                                 >

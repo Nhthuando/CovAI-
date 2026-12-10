@@ -1,7 +1,8 @@
-import { KeyRound, PlugZap } from 'lucide-react';
+import { useState } from 'react';
+import { KeyRound, PlugZap, X } from 'lucide-react';
 import { Button } from '../../ui/button.jsx';
 
-const amber = 'bg-amber-500/10 text-amber-400 border border-amber-500/20';
+const neutralNotice = 'bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]';
 
 function dependencyMessage(dependency) {
   const labels = dependency.services.map(service => service.label).join(', ') || 'an external service';
@@ -11,16 +12,19 @@ function dependencyMessage(dependency) {
 
 export function ExternalDependencyBadge({ dependency }) {
   const label = dependency.services.map(service => service.label).join(', ') || 'test keys';
-  return <span title={dependencyMessage(dependency)} className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${amber}`}>
+  return <span title={dependencyMessage(dependency)} className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${neutralNotice}`}>
     <PlugZap size={12} /> Needs {label}
   </span>;
 }
 
 export function ExternalDependencyNotice({ dependency, onOpenSetup, children }) {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
   return <div className="space-y-2 whitespace-normal py-1 text-xs font-normal">
-    <div className={`flex flex-wrap items-center justify-between gap-2 rounded-lg p-2.5 ${amber}`}>
+    <div className={`flex flex-wrap items-center justify-between gap-2 rounded-lg p-2.5 ${neutralNotice}`}>
       <p className="min-w-0 break-words">{dependencyMessage(dependency)}</p>
       <Button className="transition-colors duration-150 active:scale-[0.98] focus:ring-2 focus:ring-[var(--color-focus)]/40" size="sm" variant="outline" onClick={() => onOpenSetup(dependency.services[0]?.id)}>Add test key</Button>
+      <Button size="icon-sm" variant="ghost" onClick={() => setDismissed(true)} aria-label="Dismiss external dependency notice"><X /></Button>
     </div>
     {children && <details>
       <summary className="cursor-pointer text-[var(--color-text-muted)]">Technical details</summary>
@@ -39,13 +43,25 @@ export function ExternalCallNote({ failure }) {
   </p>;
 }
 
-const sky = 'bg-sky-500/10 text-sky-400 border border-sky-500/20';
+const sky = 'bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]';
 const bannerButton = 'shrink-0 transition-colors duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/40';
 
-export function ExternalServicesBanner({ setup, summary, onOpenSetup, onRunTests, running = false }) {
+export function ExternalServicesBanner({ setup, summary, onOpenSetup, onRunTests, running = false, onDismiss }) {
   const services = setup?.externalServices?.filter(service => ['NEEDS_CONFIG', 'HARDCODED'].includes(service.status)) ?? [];
   const blocked = summary?.blockedByExternal ?? 0;
+  const noticeKey = JSON.stringify({
+    services: services.map(service => [service.id, service.status]),
+    blocked,
+    updatedAt: setup?.secrets?.updatedAt || '',
+    runStartedAt: summary?.runStartedAt || '',
+  });
+  const [dismissedKey, setDismissedKey] = useState('');
   if (!services.length && blocked <= 0) return null;
+  if (dismissedKey === noticeKey) return null;
+  const dismiss = () => {
+    setDismissedKey(noticeKey);
+    onDismiss?.();
+  };
 
   // Every key is present now, yet the last run was blocked: either the key arrived after that run
   // (re-run to retry) or the provider rejected the key that was used (replace it).
@@ -61,12 +77,14 @@ export function ExternalServicesBanner({ setup, summary, onOpenSetup, onRunTests
         <KeyRound size={16} className="shrink-0" aria-hidden="true" />
         <p className="min-w-0 flex-1 break-words text-sm"><strong>{label}</strong> key added. Run tests again to retry the {tests}.</p>
         {onRunTests && <Button className={bannerButton} size="sm" disabled={running} onClick={() => onRunTests()}>Run tests</Button>}
+        <Button size="icon-sm" variant="ghost" onClick={dismiss} aria-label="Dismiss external service notice"><X /></Button>
       </div>;
     }
-    return <div className={`flex items-center gap-2 rounded-lg px-3.5 py-2.5 ${amber}`}>
+    return <div className={`flex items-center gap-2 rounded-lg px-3.5 py-2.5 ${neutralNotice}`}>
       <KeyRound size={16} className="shrink-0" aria-hidden="true" />
       <p className="min-w-0 flex-1 break-words text-sm"><strong>{label}</strong> rejected the test key — {blocked === 1 ? '1 test was' : `${blocked} tests were`} blocked in the last run. Use a valid test-mode key.</p>
       <Button className={bannerButton} size="sm" onClick={() => onOpenSetup(blockedService?.id)}>Replace key</Button>
+      <Button size="icon-sm" variant="ghost" onClick={dismiss} aria-label="Dismiss external service notice"><X /></Button>
     </div>;
   }
 
@@ -86,7 +104,7 @@ export function ExternalServicesBanner({ setup, summary, onOpenSetup, onRunTests
     detail = ` for ${features.length} features.`;
   }
 
-  return <div className={`flex items-center gap-2 rounded-lg px-3.5 py-2.5 ${amber}`}>
+  return <div className={`flex items-center gap-2 rounded-lg px-3.5 py-2.5 ${neutralNotice}`}>
     <KeyRound size={16} className="shrink-0" aria-hidden="true" />
     <p className="min-w-0 flex-1 break-words text-sm">
       {pending.length > 1
@@ -94,6 +112,7 @@ export function ExternalServicesBanner({ setup, summary, onOpenSetup, onRunTests
         : <><strong>{first?.label || 'An external service'}</strong> needs a test key{detail}</>}
     </p>
     <Button className="shrink-0 transition-colors duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/40" size="sm" onClick={() => onOpenSetup(first?.id)}>Add key</Button>
+    <Button size="icon-sm" variant="ghost" onClick={dismiss} aria-label="Dismiss external service notice"><X /></Button>
   </div>;
 }
 
@@ -110,7 +129,7 @@ export function DraftVerification({ draft, onOpenSetup }) {
     case 'VERIFIED':
       return <p className="rounded-md px-3 py-2 text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">All scenarios passed on your app</p>;
     case 'PARTIAL':
-      return <details className={`rounded-lg p-3 text-xs ${amber}`}>
+      return <details className={`rounded-lg p-3 text-xs ${neutralNotice}`}>
         <summary className="cursor-pointer font-medium">
           <span className="font-mono tabular-nums">{dropped.length}</span> {dropped.length === 1 ? 'scenario' : 'scenarios'} left out — couldn't pass on your app
           <span className="mt-1 block text-xs font-normal text-[var(--color-text-secondary)]">The other scenarios passed and are safe to apply.</span>
@@ -123,7 +142,7 @@ export function DraftVerification({ draft, onOpenSetup }) {
         </ul>
       </details>;
     case 'NEEDS_EXTERNAL_CONFIG':
-      return <div className={`space-y-2 rounded-lg p-3 text-xs ${amber}`}>
+      return <div className={`space-y-2 rounded-lg p-3 text-xs ${neutralNotice}`}>
         {draft.externalRequirements?.length ? draft.externalRequirements.map(service => (
           <div key={service.id} className="flex flex-wrap items-center justify-between gap-2">
             <p className="min-w-0 break-words"><span className="font-mono tabular-nums">{service.scenarios.length}</span> {service.scenarios.length === 1 ? 'scenario needs' : 'scenarios need'} {service.label}. Add {service.variables.join(', ') || 'its keys in Setup'} to run them.</p>
@@ -137,7 +156,7 @@ export function DraftVerification({ draft, onOpenSetup }) {
     case 'NOT_VERIFIED': {
       const missingKeys = draft.verificationError?.match(/requires test environment configuration: ([^.]+)\./)?.[1];
       if (missingKeys) {
-        return <div className={`flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${amber}`}>
+        return <div className={`flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${neutralNotice}`}>
           <p className="min-w-0 flex-1">Couldn't run these on your app: the backend needs <span className="font-mono">{missingKeys}</span> to start. Add the key, then regenerate to verify.</p>
           <Button className="transition-colors duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/40" size="sm" variant="outline" onClick={() => onOpenSetup()}>Add key</Button>
         </div>;

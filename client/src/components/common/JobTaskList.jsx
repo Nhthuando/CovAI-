@@ -53,6 +53,13 @@ const STATUS_BADGE = {
     iconClass: "text-[var(--color-text-secondary)]",
     icon: CheckCircle2,
   },
+  PARTIAL: {
+    label: "Partial",
+    textClass: "text-amber-300/90",
+    dotClass: "bg-amber-400/80",
+    iconClass: "text-amber-300/90",
+    icon: AlertCircle,
+  },
   FAILED: {
     label: "Failed",
     textClass: "text-rose-300/90",
@@ -212,6 +219,7 @@ export default function JobTaskList({
       return;
     }
     setExpandedJobId(job.id);
+    if (job.isLocal) return;
     if (!jobDetailsMap[job.id] || VISIBLE_ACTIVE_STATUSES.has(job.status)) {
       setLoadingDetailId(job.id);
       try {
@@ -228,7 +236,7 @@ export default function JobTaskList({
   };
 
   const stats = useMemo(() => {
-    const domainCounts = { all: jobs.length, import: 0, unit: 0, integration: 0, system: 0, ai_eval: 0 };
+    const domainCounts = { all: jobs.length, import: 0, unit: 0, integration: 0, system: 0, ai_eval: 0, other: 0 };
     let active = 0;
     let completed = 0;
     let failed = 0;
@@ -242,7 +250,7 @@ export default function JobTaskList({
       }
       if (job.status === "PAUSED") paused += 1;
       else if (ACTIVE_STATUSES.has(job.status)) active += 1;
-      else if (job.status === "SUCCESS") completed += 1;
+      else if (["SUCCESS", "PARTIAL"].includes(job.status)) completed += 1;
       else if (job.status === "FAILED") failed += 1;
       else if (job.status === "CANCELED") canceled += 1;
     }
@@ -256,11 +264,12 @@ export default function JobTaskList({
       const meta = getJobTypeMeta(job.type, job);
       if (domainFilter !== "all" && meta.domain !== domainFilter) return false;
       if (statusFilter === "ACTIVE" && !VISIBLE_ACTIVE_STATUSES.has(job.status)) return false;
-      if (statusFilter === "COMPLETED" && job.status !== "SUCCESS") return false;
+      if (statusFilter === "COMPLETED" && !["SUCCESS", "PARTIAL"].includes(job.status)) return false;
       if (statusFilter === "FAILED" && job.status !== "FAILED") return false;
       if (!needle) return true;
       return (
         meta.label.toLowerCase().includes(needle) ||
+        String(job.localDescription || job.message || "").toLowerCase().includes(needle) ||
         String(job.type || "").toLowerCase().includes(needle) ||
         String(job.project?.name || "").toLowerCase().includes(needle) ||
         String(job.id || "").toLowerCase().includes(needle)
@@ -384,7 +393,7 @@ export default function JobTaskList({
           No tasks match the current filter
         </p>
         <p className="mt-1 text-[11px] text-[var(--color-text-muted)]">
-          Queued or completed jobs from Import, Unit, Integration, System, and Chatbot Evaluation appear here.
+          Queued or completed jobs from Import, Unit, Integration, System, Chatbot Evaluation, and Other appear here.
         </p>
       </div>
     ) : (
@@ -397,7 +406,7 @@ export default function JobTaskList({
         const eta = formatEta(job);
         const progressPct = Math.min(
           100,
-          Math.max(0, Number(job.progress ?? (job.status === "SUCCESS" ? 100 : 0))),
+          Math.max(0, Number(job.progress ?? (["SUCCESS", "PARTIAL"].includes(job.status) ? 100 : 0))),
         );
         const isExpanded = expandedJobId === job.id;
         const detail = jobDetailsMap[job.id];
@@ -438,7 +447,7 @@ export default function JobTaskList({
                     )}
                   </div>
                   <p className="mt-0.5 text-xs text-[var(--color-text-muted)] truncate">
-                    {meta.description}
+                    {job.localDescription || job.message || meta.description}
                   </p>
                 </div>
               </div>
@@ -458,7 +467,7 @@ export default function JobTaskList({
                   <span>{statusCfg.label}</span>
                 </span>
 
-                {job.status === "PAUSED" && (
+                {!job.isLocal && job.status === "PAUSED" && (
                   <button
                     type="button"
                     onClick={() => handleResumeJob(job.id)}
@@ -470,7 +479,7 @@ export default function JobTaskList({
                   </button>
                 )}
 
-                {ACTIVE_STATUSES.has(job.status) && job.type !== "INGEST" && (
+                {!job.isLocal && ACTIVE_STATUSES.has(job.status) && job.type !== "INGEST" && (
                   <button
                     type="button"
                     onClick={() => handlePauseJob(job.id)}
@@ -482,7 +491,7 @@ export default function JobTaskList({
                   </button>
                 )}
 
-                {isActive && (
+                {!job.isLocal && isActive && (
                   <button
                     type="button"
                     onClick={() => handleCancelJob(job.id)}
@@ -557,7 +566,11 @@ export default function JobTaskList({
                       )}
                     </div>
                   </div>
-                  {detail?.logs?.length ? (
+                  {job.isLocal ? (
+                    <p className="px-3 py-2.5 text-[11px] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words">
+                      {job.message || job.localDescription || "This local workspace task does not have runner logs."}
+                    </p>
+                  ) : detail?.logs?.length ? (
                     <div className="max-h-52 overflow-y-auto px-3 py-2 space-y-1 font-mono text-[11px] leading-relaxed">
                       {[...detail.logs].reverse().map((entry) => (
                         <div key={entry.id} className="flex items-start gap-3">

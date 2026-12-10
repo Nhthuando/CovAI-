@@ -142,7 +142,6 @@ import {
 } from "../utils/pathSanitizer.js";
 import {
   isBusinessLogicSourceFile,
-  isUnitScanSourceFile,
   extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
 
@@ -544,49 +543,6 @@ export const runCoverageByType = async (req, res) => {
           hasJest && hasVitest ? "jest & vitest" : hasVitest ? "vitest" : "jest";
       }
       if (!framework) framework = "jest";
-      const unitSetup = resolveTestGenerationSetup({
-        layer: "UNIT",
-        rootDir: resolvedRootDir,
-        requestedFramework: requestedUnitFramework === "auto" ? null : requestedUnitFramework,
-        detection,
-      });
-      if (!unitSetup.readyForExecution) {
-        return res.status(409).json({
-          success: false,
-          code: "TEST_SETUP_NOT_READY",
-          message: "Unit test generation is available, but the selected test setup is not ready for execution.",
-          data: { generationSetup: unitSetup },
-        });
-      }
-
-      const targetFiles = Array.isArray(req.body?.targetFiles)
-        ? req.body.targetFiles.filter((f) => typeof f === "string" && f.trim())
-        : [];
-      const targetTestNames = Array.isArray(req.body?.targetTestNames)
-        ? req.body.targetTestNames.filter(
-            (t) => typeof t === "string" && t.trim(),
-          )
-        : [];
-      const selectedScenarioIds = Array.isArray(req.body?.selectedScenarioIds)
-        ? req.body.selectedScenarioIds
-            .filter((id) => typeof id === "string" && id.trim())
-            .map((id) => id.trim())
-        : [];
-      const selectionMode = req.body?.selectionMode === "selected"
-        ? "selected"
-        : "full";
-      if (
-        selectionMode === "selected" &&
-        targetFiles.length === 0 &&
-        targetTestNames.length === 0 &&
-        selectedScenarioIds.length === 0
-      ) {
-        return res.status(400).json({
-          success: false,
-          code: "NO_UNIT_TEST_SELECTED",
-          message: "Select at least one unit test scenario before running.",
-        });
-      }
       const draftTests = Array.isArray(req.body?.draftTests)
         ? req.body.draftTests
             .filter(
@@ -620,6 +576,55 @@ export const runCoverageByType = async (req, res) => {
               code: d.code,
             }))
         : [];
+      const unitSetup = resolveTestGenerationSetup({
+        layer: "UNIT",
+        rootDir: resolvedRootDir,
+        requestedFramework: requestedUnitFramework === "auto" ? null : requestedUnitFramework,
+        detection,
+      });
+      // Generated Unit drafts are executed in the isolated runner workspace
+      // before Apply. Existing-suite runs still require a project-ready setup.
+      // The runner has its verified Jest fallback and Vitest self-healing path
+      // for this pre-Apply validation flow.
+      const hasDraftExecutionRequest = draftTests.length > 0;
+      if (!unitSetup.readyForExecution && !hasDraftExecutionRequest) {
+        return res.status(409).json({
+          success: false,
+          code: "TEST_SETUP_NOT_READY",
+          message: "Unit test generation is available, but the selected test setup is not ready for execution.",
+          data: { generationSetup: unitSetup },
+        });
+      }
+
+      const targetFiles = Array.isArray(req.body?.targetFiles)
+        ? req.body.targetFiles.filter((f) => typeof f === "string" && f.trim())
+        : [];
+      const targetTestNames = Array.isArray(req.body?.targetTestNames)
+        ? req.body.targetTestNames.filter(
+            (t) => typeof t === "string" && t.trim(),
+          )
+        : [];
+      const selectedScenarioIds = Array.isArray(req.body?.selectedScenarioIds)
+        ? req.body.selectedScenarioIds
+            .filter((id) => typeof id === "string" && id.trim())
+            .map((id) => id.trim())
+        : [];
+      const selectionMode = req.body?.selectionMode === "selected"
+        ? "selected"
+        : "full";
+      if (
+        selectionMode === "selected" &&
+        targetFiles.length === 0 &&
+        targetTestNames.length === 0 &&
+        selectedScenarioIds.length === 0 &&
+        draftTests.length === 0
+      ) {
+        return res.status(400).json({
+          success: false,
+          code: "NO_UNIT_TEST_SELECTED",
+          message: "Select at least one unit test scenario before running.",
+        });
+      }
       const isTargetedUnitRun =
         targetFiles.length > 0 ||
         targetTestNames.length > 0 ||
@@ -817,7 +822,7 @@ export const runCoverageByType = async (req, res) => {
           snapshotId,
           userId,
           runner,
-          executionMode: req.body?.executionMode || "full",
+          executionMode: req.body?.executionMode || "frontend",
         });
         await addJobToQueue("SYSTEM_TEST_ANALYSIS", job.id);
         jobs = [job];
@@ -2434,7 +2439,7 @@ export const getCoverageFiles = async (req, res) => {
         for (const f of dbFiles) {
           const can =
             resolveProjectRelativePath(f.filePath, effectiveRoot) || f.filePath;
-          if (!isUnitScanSourceFile(can, configExclusions)) continue;
+          if (!isBusinessLogicSourceFile(can, configExclusions)) continue;
           const sanitizedFile = applyUnitMetrics(can, f);
 
           const matchKey = getNormalizedMatchKey(can);
@@ -2481,7 +2486,7 @@ export const getCoverageFiles = async (req, res) => {
         // the Unit matrix empty.
         for (const row of dbUnitFunctionFiles || []) {
           const can = resolveProjectRelativePath(row?.filePath, effectiveRoot) || row?.filePath;
-          if (!can || !isUnitScanSourceFile(can, configExclusions)) continue;
+          if (!can || !isBusinessLogicSourceFile(can, configExclusions)) continue;
           const matchKey = getNormalizedMatchKey(can);
           if (seen.has(can) || seenByMatchKey.has(matchKey)) continue;
           seen.set(
@@ -2516,7 +2521,7 @@ export const getCoverageFiles = async (req, res) => {
               lf.relativePath,
               effectiveRoot,
             );
-            if (!isUnitScanSourceFile(can, configExclusions)) continue;
+            if (!isBusinessLogicSourceFile(can, configExclusions)) continue;
 
             const matchKey = getNormalizedMatchKey(can);
             const existingKey = seen.has(can)
@@ -4068,7 +4073,14 @@ export const generateIntegrationTestsController = async (req, res) => {
       return res.status(401).json({ success: false, message: "Unauthorized." });
 
     const { snapshotId } = req.params;
-    const { framework, targetEndpoints, force } = req.body || {};
+    const { framework, targetEndpoints, force, validationMode = "fast" } =
+      req.body || {};
+    if (!["fast", "full"].includes(validationMode)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid integration test validation mode.",
+      });
+    }
 
     const { queueIntegrationTestGenerationService } =
       await import("../services/integrationApiService.service.js");
@@ -4078,6 +4090,7 @@ export const generateIntegrationTestsController = async (req, res) => {
       framework: framework || "supertest",
       targetEndpoints: targetEndpoints || [],
       force: Boolean(force),
+      validationMode,
       model: requestedAiModel(req),
       requestId: req.get("Idempotency-Key"),
     });
@@ -5327,6 +5340,21 @@ export const deleteScenario = async (req, res) => {
       String(aiTestId).startsWith("existing_test_") ||
       origin === "PROJECT_EXISTING";
 
+    // Integration delete is reserved for AI-generated drafts. Existing
+    // project tests are visible in the same matrix, but must remain intact.
+    if (isExistingProjectId) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          deleted: false,
+          skippedExisting: true,
+          message: "Existing project scenarios are protected.",
+          filePath: filePath || null,
+          testName: testName || decodedScenarioId,
+        },
+      });
+    }
+
     let dbAiTest = null;
     if (!isExistingProjectId) {
       dbAiTest = await prisma.aiTest
@@ -5628,7 +5656,7 @@ export const getSystemTestEvidence = async (req, res) => {
  * Triggers system test execution and analysis for Playwright or Cypress.
  * Parameters:
  *   - runner: "playwright" | "cypress" (optional)
- *   - executionMode: "full" (optional, default: "full")
+ *   - executionMode: "frontend" | "full" (optional, default: "frontend")
  *   - testFile: string (optional)
  */
 export const runSystemTestCoverage = async (req, res) => {

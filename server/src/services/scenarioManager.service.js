@@ -751,6 +751,34 @@ const deleteScenarioServiceUnsafe = async (aiTestId, scenarioId) => {
   if (!aiTest) throw new Error("AiTest not found");
 
   const { testName, nameIndex } = getScenarioIdentity(aiTest, scenarioId);
+  let meta = {};
+  if (aiTest.metaJson) {
+    try {
+      meta =
+        typeof aiTest.metaJson === "string"
+          ? JSON.parse(aiTest.metaJson)
+          : aiTest.metaJson;
+    } catch (error) {
+      console.warn(
+        `[deleteScenarioServiceUnsafe] Could not parse metadata for ${aiTestId}:`,
+        error?.message,
+      );
+    }
+  }
+  const requests = Array.isArray(meta.requests) ? meta.requests : [];
+  const matchedRequest = requests.find(
+    (request) =>
+      request?.scenarioId === scenarioId ||
+      (request?.testName === testName && nameIndex === 0),
+  );
+  if (matchedRequest && isUserOwnedIntegrationScenario(matchedRequest)) {
+    throw new ServiceError(
+      "Existing or user-owned integration scenarios cannot be deleted from the AI draft.",
+      409,
+      "PROJECT_SCENARIO_PROTECTED",
+    );
+  }
+
   const ast = parseCode(aiTest.content);
   const path = findScenarioPath(ast, testName, nameIndex);
 
@@ -762,14 +790,7 @@ const deleteScenarioServiceUnsafe = async (aiTestId, scenarioId) => {
   path.remove();
   const { code: finalCode } = generate(ast);
 
-  let meta = {};
-  if (aiTest.metaJson) {
-    try {
-      meta = JSON.parse(aiTest.metaJson);
-    } catch (e) {}
-  }
   meta.userModified = true; // Mark artifact as dirty
-  const requests = Array.isArray(meta.requests) ? meta.requests : [];
   meta.requests = requests.filter(
     (r) =>
       r.scenarioId !== scenarioId &&
@@ -1657,9 +1678,9 @@ export const addScenarioService = (id, code, endpoint, options) =>
   );
 
 /**
- * Batch-delete multiple selected integration scenarios in a single pass per AiTest
- * (plus workspace-only tombstones for PROJECT_EXISTING scenarios) without hitting
- * per-scenario version conflicts.
+ * Batch-delete multiple selected AI-generated integration scenarios in a single
+ * pass per AiTest without hitting per-scenario version conflicts. Existing and
+ * user-owned project scenarios are deliberately protected at this server boundary.
  */
 export const bulkDeleteScenariosService = async ({
   snapshotId,
@@ -1674,6 +1695,7 @@ export const bulkDeleteScenariosService = async ({
       deletedCount: 0,
       deletedAiTestIds: [],
       deletedProjectScenariosCount: 0,
+      skippedExistingCount: 0,
     };
   }
 
@@ -1693,27 +1715,55 @@ export const bulkDeleteScenariosService = async ({
   const dbAiTests = await prisma.aiTest.findMany({ where: { snapshotId } });
   const dbMap = new Map(dbAiTests.map((t) => [t.id, t]));
   const aiTargetsByTestId = new Map();
-  const existingTargets = [];
+  let skippedExistingCount = 0;
 
   for (const rawItem of scenarios) {
     if (!rawItem || typeof rawItem !== "object") continue;
     const scenarioId = rawItem.scenarioId || rawItem.id || null;
     const testName = rawItem.testName || rawItem.title || null;
     const filePath = rawItem.filePath || rawItem.testFile || null;
-    const origin = rawItem.origin || null;
+    const origin = String(rawItem.origin || "").toUpperCase();
     const isExistingHint =
-      origin === "PROJECT_EXISTING" ||
+      isUserOwnedIntegrationScenario(rawItem) ||
       String(rawItem.aiTestId || "").startsWith("existing_test_") ||
-      rawItem.aiTestId === "existing_test_lookup";
+      [
+        "existing_test_lookup",
+        "workspace_scenario_lookup",
+        "fallback",
+      ].includes(rawItem.aiTestId);
 
-    let matchedRow = !isExistingHint && rawItem.aiTestId ? dbMap.get(rawItem.aiTestId) : null;
+    if (isExistingHint) {
+      skippedExistingCount++;
+      continue;
+    }
+
+    // A title/path-only request is ambiguous because project tests and AI
+    // drafts can share an endpoint. Only an explicit AI identity or a real
+    // persisted AiTest id is eligible for deletion.
+    const hasExplicitAiIdentity =
+      origin.startsWith("AI") ||
+      Boolean(rawItem.aiTestId && !String(rawItem.aiTestId).startsWith("existing_test_"));
+    if (!hasExplicitAiIdentity) {
+      skippedExistingCount++;
+      continue;
+    }
+
+    let matchedRow = rawItem.aiTestId ? dbMap.get(rawItem.aiTestId) : null;
     if (!matchedRow && !isExistingHint) {
       for (const row of dbAiTests) {
         let reqs = [];
         try {
-          const meta = row.metaJson ? JSON.parse(row.metaJson) : {};
+          const meta =
+            row.metaJson && typeof row.metaJson === "string"
+              ? JSON.parse(row.metaJson)
+              : row.metaJson || {};
           reqs = Array.isArray(meta.requests) ? meta.requests : [];
-        } catch (_) {}
+        } catch (error) {
+          console.warn(
+            `[bulkDeleteScenariosService] Could not parse metadata for ${row.id}:`,
+            error?.message,
+          );
+        }
         const hit = reqs.find(
           (r) =>
             (scenarioId && r.scenarioId === scenarioId) ||
@@ -1727,16 +1777,38 @@ export const bulkDeleteScenariosService = async ({
     }
 
     if (matchedRow) {
+      let meta = {};
+      try {
+        meta =
+          matchedRow.metaJson && typeof matchedRow.metaJson === "string"
+            ? JSON.parse(matchedRow.metaJson)
+            : matchedRow.metaJson || {};
+      } catch (error) {
+        console.warn(
+          `[bulkDeleteScenariosService] Could not parse metadata for ${matchedRow.id}:`,
+          error?.message,
+        );
+      }
+      const requestsForRow = Array.isArray(meta.requests) ? meta.requests : [];
+      const matchedRequest = requestsForRow.find(
+        (request) =>
+          (scenarioId && request?.scenarioId === scenarioId) ||
+          (testName && request?.testName === testName),
+      );
+
+      // Do not infer deletability from aiTestId alone. A single AI artifact can
+      // contain both generated scenarios and project-owned scenarios.
+      if (!matchedRequest || isUserOwnedIntegrationScenario(matchedRequest)) {
+        skippedExistingCount++;
+        continue;
+      }
       const bucket = aiTargetsByTestId.get(matchedRow.id) || [];
       bucket.push({ scenarioId, testName });
       aiTargetsByTestId.set(matchedRow.id, bucket);
     } else if (scenarioId || testName || filePath) {
-      existingTargets.push({
-        aiTestId: rawItem.aiTestId || null,
-        scenarioId,
-        testName,
-        filePath,
-      });
+      // Unknown/orphaned targets are ambiguous. Treat them as protected rather
+      // than risking a deletion in a project-owned test file.
+      skippedExistingCount++;
     }
   }
 
@@ -1827,31 +1899,11 @@ export const bulkDeleteScenariosService = async ({
     });
   }
 
-  let deletedProjectScenariosCount = 0;
-  for (const item of existingTargets) {
-    try {
-      await deleteProjectScenarioService({
-        snapshotId,
-        userId,
-        aiTestId: item.aiTestId,
-        scenarioId: item.scenarioId,
-        filePath: item.filePath,
-        testName: item.testName,
-      });
-      deletedProjectScenariosCount++;
-      deletedCount++;
-    } catch (err) {
-      console.warn(
-        "[bulkDeleteScenariosService] Project existing scenario delete warning:",
-        err?.message,
-      );
-    }
-  }
-
   invalidateEndpointCache(snapshotId);
   return {
     deletedCount,
     deletedAiTestIds,
-    deletedProjectScenariosCount,
+    deletedProjectScenariosCount: 0,
+    skippedExistingCount,
   };
 };

@@ -34,7 +34,10 @@ import {
   getUserJobsApi,
   getProjectJobsApi,
 } from "../../services/job.service";
-import { openFloatingJobQueue } from "../../lib/floatingJobQueuePrefs";
+import {
+  openFloatingJobQueue,
+  OTHER_TASK_EVENT,
+} from "../../lib/floatingJobQueuePrefs";
 import { getProjectEventsApi } from "../../services/project.service";
 import { JobsListSkeleton } from "../common/Skeleton";
 import JobTaskList from "../common/JobTaskList.jsx";
@@ -42,6 +45,12 @@ import JobTaskList from "../common/JobTaskList.jsx";
 /* ── Helpers: map backend enums to UI props ────────────────── */
 
 const JOB_TYPE_CONFIG = {
+  OTHER: {
+    label: "Other Task",
+    icon: Activity,
+    taskLabel: "Running a workspace task",
+    category: "other",
+  },
   SYSTEM_TEST_IMPROVEMENT: {
     label: "AI Test Improvement",
     icon: Sparkles,
@@ -210,6 +219,13 @@ const JOB_STATUS_CONFIG = {
     border: "rgba(22, 163, 74, 0.25)",
     icon: CheckCircle2,
   },
+  PARTIAL: {
+    label: "PARTIAL",
+    color: "var(--color-warning)",
+    bg: "rgba(217, 119, 6, 0.12)",
+    border: "rgba(217, 119, 6, 0.25)",
+    icon: AlertCircle,
+  },
   FAILED: {
     label: "FAILED",
     color: "var(--color-danger)",
@@ -317,7 +333,7 @@ export default function JobQueue({ projectId }) {
   const [events, setEvents] = useState([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [errorEvents, setErrorEvents] = useState(null);
-  const [eventCategoryFilter, setEventCategoryFilter] = useState("ALL"); // ALL | tasks | workspace | team
+  const [eventCategoryFilter, setEventCategoryFilter] = useState("ALL"); // ALL | tasks | workspace | team | other
   const [activitySearch, setActivitySearch] = useState("");
   const [expandedEventId, setExpandedEventId] = useState(null);
   const [activeTab, setActiveTab] = useState("activity"); // activity | queue
@@ -325,8 +341,24 @@ export default function JobQueue({ projectId }) {
 
   /* ── Job Summary State (fed into timeline) ───────────────── */
   const [jobs, setJobs] = useState([]);
+  const [otherTasks, setOtherTasks] = useState([]);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const intervalRef = useRef(null);
+
+  useEffect(() => {
+    const handleOtherTask = (event) => {
+      const detail = event?.detail || {};
+      const task = detail.task || detail;
+      if (!task?.id) return;
+      if (task.projectId && projectId && task.projectId !== projectId) return;
+      setOtherTasks((previous) => {
+        const next = previous.filter((item) => item.id !== task.id);
+        return [...next, { ...task, type: "OTHER", isLocal: true }].slice(-30);
+      });
+    };
+    window.addEventListener(OTHER_TASK_EVENT, handleOtherTask);
+    return () => window.removeEventListener(OTHER_TASK_EVENT, handleOtherTask);
+  }, [projectId]);
 
   /* ── Fetch Handlers ──────────────────────────────────────── */
 
@@ -424,17 +456,22 @@ export default function JobQueue({ projectId }) {
   }, [jobs, fetchJobs, fetchEvents]);
 
   /* ── Derived Job & Activity Metrics ──────────────────────── */
+  const queueJobs = useMemo(
+    () => [...jobs, ...otherTasks],
+    [jobs, otherTasks],
+  );
+
   const activeJobs = useMemo(
-    () => jobs.filter((j) => ["QUEUED", "RUNNING", "PAUSED"].includes(j.status)),
-    [jobs],
+    () => queueJobs.filter((j) => ["QUEUED", "RUNNING", "PAUSED"].includes(j.status)),
+    [queueJobs],
   );
   const completedJobs = useMemo(
-    () => jobs.filter((j) => j.status === "SUCCESS"),
-    [jobs],
+    () => queueJobs.filter((j) => ["SUCCESS", "PARTIAL"].includes(j.status)),
+    [queueJobs],
   );
   const failedJobs = useMemo(
-    () => jobs.filter((j) => j.status === "FAILED"),
-    [jobs],
+    () => queueJobs.filter((j) => j.status === "FAILED"),
+    [queueJobs],
   );
 
   // Combine jobs and events into an unified chronological activity feed
@@ -473,7 +510,7 @@ export default function JobQueue({ projectId }) {
     });
 
     // Add jobs as activities
-    jobs.forEach((job) => {
+    queueJobs.forEach((job) => {
       const visual = getJobVisual(job);
       list.push({
         id: `job-${job.id}`,
@@ -481,8 +518,18 @@ export default function JobQueue({ projectId }) {
         sequence: job.id,
         type: job.type,
         title: visual.typeLabel,
-        description: job.params?.label || job.error || visual.taskLabel,
-        category: visual.category === "test" || visual.category === "ai" ? "tasks" : "workspace",
+        description:
+          job.localDescription ||
+          job.message ||
+          job.params?.label ||
+          job.error ||
+          visual.taskLabel,
+        category:
+          visual.category === "test" || visual.category === "ai"
+            ? "tasks"
+            : visual.category === "other"
+              ? "other"
+              : "workspace",
         timestamp: job.createdAt || job.startedAt,
         actor: job.userId ? `User #${job.userId.slice(-4)}` : "Runner",
         status: job.status,
@@ -495,7 +542,7 @@ export default function JobQueue({ projectId }) {
     // Sort descending by timestamp
     list.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
     return list;
-  }, [events, jobs]);
+  }, [events, queueJobs]);
 
   // Filter activities
   const filteredActivities = useMemo(() => {
@@ -748,7 +795,7 @@ export default function JobQueue({ projectId }) {
               {completedJobs.length}
             </span>
             <span className="text-[11px]" style={{ color: "var(--color-text-muted)" }}>
-              tasks succeeded
+              tasks completed
             </span>
           </div>
         </div>
@@ -822,7 +869,7 @@ export default function JobQueue({ projectId }) {
             <span>{tab.label}</span>
             {tab.id === "queue" && (
               <span className="text-[11px] font-mono tabular-nums text-[var(--color-text-muted)]">
-                {jobs.length}
+                {queueJobs.length}
               </span>
             )}
           </button>
@@ -836,7 +883,7 @@ export default function JobQueue({ projectId }) {
           style={{ height: "min(70vh, 640px)", minHeight: 360 }}
         >
           <JobTaskList
-            jobs={jobs}
+            jobs={queueJobs}
             loading={loadingJobs}
             error={null}
             currentProjectId={projectId}
@@ -859,6 +906,7 @@ export default function JobQueue({ projectId }) {
                 { id: "tasks", label: "Tasks & Testing" },
                 { id: "workspace", label: "Source & Checkpoints" },
                 { id: "team", label: "Members & Access" },
+                { id: "other", label: "Other" },
               ].map((tab) => (
                 <button
                   key={tab.id}

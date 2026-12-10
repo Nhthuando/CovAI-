@@ -457,7 +457,7 @@ function LayoutInner() {
       ? localStorage.getItem(`latestSnapshot_${project.id}`)
       : null) ||
     testPromptSnapshotId;
-  const workspaceWarmup = useProjectWorkspaceWarmup({
+  useProjectWorkspaceWarmup({
     projectId: project?.id,
     snapshotId: chatSnapshotId,
   });
@@ -1988,15 +1988,6 @@ function LayoutInner() {
           className="flex flex-1 min-w-0 min-h-0 relative"
           variants={panelVariants}
         >
-          {workspaceWarmup.isWarming && (
-            <div className="absolute right-3 top-3 z-30 flex items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3 py-2 text-xs text-[var(--color-text-secondary)] shadow-lg">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--color-accent)] opacity-60" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--color-accent)]" />
-              </span>
-              Preparing workspace data in the background
-            </div>
-          )}
           {(activeActivity === "settings" || visitedPanels.has("settings")) && (
             <div
               className={

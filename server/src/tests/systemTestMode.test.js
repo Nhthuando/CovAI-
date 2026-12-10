@@ -5,8 +5,8 @@ describe('public system-test execution policy',()=>{
   it('rejects invalid execution modes before creating or querying a job',()=>{
     expect(()=>createSystemTestAnalysisJob({executionMode:'invalid'})).toThrow(/frontend or full/);
   });
-  it('rejects frontend-only Gemini system-test generation',async()=>{
-    await expect(createAiTestsJob({mode:'PLAYWRIGHT_E2E',executionMode:'frontend'})).rejects.toThrow(/full-system/);
+  it('validates browser System Test generation modes',async()=>{
+    await expect(createAiTestsJob({mode:'PLAYWRIGHT_E2E',executionMode:'invalid'})).rejects.toThrow(/Invalid executionMode/);
   });
   it('rejects unsupported system-test runners explicitly',()=>{
     expect(()=>createSystemTestAnalysisJob({runner:'selenium'})).toThrow(/playwright or cypress/);

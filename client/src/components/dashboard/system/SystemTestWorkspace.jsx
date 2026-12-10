@@ -54,7 +54,6 @@ import {
   matchesStagedTarget,
   extractBlockTitle,
 } from "../../../lib/stagedScenarioOps.js";
-import TestSetupStatus from "../TestSetupStatus.jsx";
 import { openFloatingJobQueue } from "../../../lib/floatingJobQueuePrefs.js";
 import {
   SYSTEM_TEST_RUN_BUTTON_TITLE,
@@ -72,6 +71,7 @@ import SystemTestBreakpointModal from "./SystemTestBreakpointModal.jsx";
 import SystemTestSetupDialog from "./SystemTestSetupDialog.jsx";
 import SystemTestReportView from "./SystemTestReportView.jsx";
 import SystemTestVersionHistory from "./SystemTestVersionHistory.jsx";
+import ProjectFrameworkBadge from "../shared/ProjectFrameworkBadge.jsx";
 import { systemTestEntryState } from "./systemTestEntryModel.js";
 import { getSystemGroupCaseCoverage } from "./systemCaseCoverage.js";
 import ConfirmDialog from "../../common/ConfirmDialog.jsx";
@@ -87,7 +87,7 @@ function normalizeSystemOrigin(origin = "", filePath = "") {
     upper === "AI" ||
     upper === "AI_GENERATED" ||
     upper === "AI_DRAFT" ||
-    /(?:^|\/)covai-[a-f0-9]+\.(?:spec|cy)\./i.test(String(filePath || ""))
+    /(?:^|\/)covai-[^/]+\.(?:spec|cy)\./i.test(String(filePath || ""))
   ) {
     return "AI";
   }
@@ -134,7 +134,9 @@ export default function SystemTestWorkspace({
   const projectAccess = useProjectAccess(projectId);
 
   const [activeFramework, setActiveFramework] = useState("playwright");
-  const executionMode = "full";
+  // System Test is a browser/frontend flow. Backend-backed execution remains
+  // available only for legacy suites that explicitly request mode "full".
+  const executionMode = "frontend";
   const [headedMode, setHeadedMode] = useState(false);
   const [watchMode, setWatchMode] = useState(() => {
     try {
@@ -156,7 +158,6 @@ export default function SystemTestWorkspace({
   const [showPrintableReport, setShowPrintableReport] = useState(false);
 
   const [frameworksData, setFrameworksData] = useState(null);
-  const systemGenerationSetup = frameworksData?.generationSetup || null;
   const [discoveryError, setDiscoveryError] = useState(null);
   const [snapshotPreparing, setSnapshotPreparing] = useState(false);
 
@@ -554,7 +555,9 @@ export default function SystemTestWorkspace({
                 () => null,
               ),
               getSystemTestPlans(snapshotId).catch(() => []),
-              systemEvidenceRequest(snapshotId, "setup").catch(() => null),
+              executionMode === "full"
+                ? systemEvidenceRequest(snapshotId, "setup").catch(() => null)
+                : Promise.resolve(null),
             ]);
         if (ignore) return;
 
@@ -1495,7 +1498,7 @@ export default function SystemTestWorkspace({
     [snapshotId, pendingSystemOps, activeFramework, projectId, refreshData],
   );
 
-  // Execute Full Stack System Tests (both User PROJECT_EXISTING and AI tests)
+  // Execute System Tests (both user PROJECT_EXISTING and AI tests)
   const handleRunTests = useCallback(
     async ({
       selectedFiles = null,
@@ -1582,37 +1585,6 @@ export default function SystemTestWorkspace({
           return;
         }
 
-        // Full Stack preflight environment check (no frontend-only split)
-        const setup = await systemEvidenceRequest(snapshotId, "setup").catch(
-          () => null,
-        );
-        if (setup) {
-          setSetupReport(setup);
-          if (!setup.ready) {
-            runRequestRef.current = false;
-            if (
-              setup.issues?.some(
-                (issue) => issue.code === "ENVIRONMENT_REQUIRED",
-              )
-            ) {
-              pendingRunRef.current = {
-                selectedFiles,
-                selectedTitles,
-                onlyFile,
-                targetLabel,
-                watch,
-              };
-              setSetupOpen(true);
-            } else {
-              setError(
-                setup.issues?.map((i) => i.message).join(" ") ||
-                  "System test setup incomplete.",
-              );
-            }
-            return;
-          }
-        }
-
         const runWatch = watch !== undefined ? Boolean(watch) : watchMode;
         if (runWatch) {
           setActiveTab("live");
@@ -1627,8 +1599,8 @@ export default function SystemTestWorkspace({
             : selectedFiles?.length
               ? `Queuing ${effectiveSelectedFiles.length} selected spec file(s)...`
               : runWatch
-                ? `Queuing Full Stack Watch Run (${effectiveSelectedFiles.length} spec file(s))...`
-                : `Queuing Full Stack Coverage Run (${effectiveSelectedFiles.length} spec file(s))...`,
+                ? `Queuing System Test Watch Run (${effectiveSelectedFiles.length} spec file(s))...`
+                : `Queuing System Test Coverage Run (${effectiveSelectedFiles.length} spec file(s))...`,
         });
 
         let responseData = null;
@@ -1652,7 +1624,7 @@ export default function SystemTestWorkspace({
                   data: {
                     autoDiscover: true,
                     runner: "playwright",
-                    executionMode: "full",
+                    executionMode,
                     allowGenerate: false,
                     headed: headedMode,
                     watch: runWatch,
@@ -1674,7 +1646,7 @@ export default function SystemTestWorkspace({
         if (!responseData) {
           const runRes = await runSystemTest(snapshotId, {
             framework: activeFramework,
-            executionMode: "full",
+            executionMode,
             testFile: effectiveSelectedFiles.includes(onlyFile)
               ? onlyFile
               : undefined,
@@ -1843,6 +1815,11 @@ export default function SystemTestWorkspace({
     );
   };
 
+  const handleDeleteSelectedScenarios = (entries = []) => {
+    if (!entries.length) return;
+    setPendingConfirmAction({ kind: "delete-bulk", items: entries });
+  };
+
   // AI Fix single failing scenario
   const handleAIFixScenario = async (sc, group) => {
     const testFile = sc.testFile || group?.filePath;
@@ -1944,30 +1921,12 @@ export default function SystemTestWorkspace({
               <h1 className="m-0 text-sm font-semibold tracking-tight text-[var(--color-text)]">
                 System Tests
               </h1>
-              <div data-guide="sys-framework" className={TEST_UI.segmentedWrap}>
-                {["playwright", "cypress"].map((fw) => (
-                  <button
-                    key={fw}
-                    type="button"
-                    onClick={() => setActiveFramework(fw)}
-                    aria-pressed={activeFramework === fw}
-                    className={
-                      activeFramework === fw
-                        ? TEST_UI.segmentedActive
-                        : TEST_UI.segmentedInactive
-                    }
-                  >
-                    {fw === "playwright" ? "Playwright" : "Cypress"}
-                  </button>
-                ))}
+              <div data-guide="sys-framework">
+                <ProjectFrameworkBadge
+                  frameworks={frameworksData?.frameworks || []}
+                  loading={!frameworksData && workspaceLoading}
+                />
               </div>
-              <span
-                className={TEST_UI.badgeNeutral}
-                title="All system tests execute against the full frontend, backend, and isolated database stack"
-              >
-                Full Stack
-              </span>
-              <TestSetupStatus setup={systemGenerationSetup} compact />
             </div>
           </div>
 
@@ -1981,7 +1940,7 @@ export default function SystemTestWorkspace({
               title={
                 watchMode
                   ? "Watch Mode ON: Streams live browser frames & slows actions for visual debugging. Click to switch to fast coverage mode."
-                  : "Coverage Mode (Watch OFF): Runs pure Full Stack tests at full speed to measure code coverage. Click to enable Watch Mode."
+                  : "Coverage Mode (Watch OFF): Runs System Tests at full speed to measure code coverage. Click to enable Watch Mode."
               }
               className={
                 watchMode ? TEST_UI.btnSecondaryActive : TEST_UI.btnSecondary
@@ -2018,12 +1977,12 @@ export default function SystemTestWorkspace({
                 !projectAccess.can("tests.run") ||
                 runningTests ||
                 (!frameworksData && workspaceLoading) ||
-                Boolean(systemGenerationSetup && !systemGenerationSetup.readyForExecution)
+                false
               }
               title={
                 watchMode
-                  ? "Run all user & AI Full Stack tests in Live Watch Mode"
-                  : "Run all user & AI Full Stack tests cleanly to measure coverage"
+                  ? "Run all user & AI System Tests in Live Watch Mode"
+                  : "Run all user & AI System Tests cleanly to measure coverage"
               }
               className={TEST_UI.btnPrimary}
             >
@@ -2048,7 +2007,7 @@ export default function SystemTestWorkspace({
                 type="button"
                 onClick={openGenerator}
                 disabled={runningTests}
-                title="Generate Full Stack E2E tests with AI"
+                title="Generate System Tests with AI"
                 className={TEST_UI.btnSecondary}
               >
                 <FilePlus2 size={13} />
@@ -2077,7 +2036,7 @@ export default function SystemTestWorkspace({
               type="button"
               data-guide="sys-setup"
               aria-label="Test setup"
-              title="Configure Full Stack test environment & external keys"
+              title="Configure System Test environment & external keys"
               className={`relative ${TEST_UI.btnSecondary}`}
               onClick={() => setSetupOpen(true)}
             >
@@ -2240,8 +2199,8 @@ export default function SystemTestWorkspace({
                 <div>
                   <div className="text-xs font-semibold text-[var(--color-text)]">
                     {watchMode
-                      ? "Running Full Stack System Tests (Watch Mode)..."
-                      : "Running Full Stack Coverage Analysis..."}
+                      ? "Running System Tests (Watch Mode)..."
+                      : "Running System Test Coverage Analysis..."}
                   </div>
                   <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
                     {jobProgress.stage}: {jobProgress.message} (
@@ -2495,6 +2454,7 @@ export default function SystemTestWorkspace({
               onDeleteScenario={(sc, group) =>
                 setPendingConfirmAction({ kind: "delete", sc, group })
               }
+              onDeleteSelectedScenarios={handleDeleteSelectedScenarios}
               onAIFixScenario={handleAIFixScenario}
               onInspectScenario={(sc) => setInspectedScenario(sc)}
               onOpenSpecFile={(filePath) => onOpenFile?.(filePath)}
@@ -2763,6 +2723,10 @@ export default function SystemTestWorkspace({
               pendingConfirmAction.sc,
               pendingConfirmAction.group,
             );
+          } else if (pendingConfirmAction.kind === "delete-bulk") {
+            for (const entry of pendingConfirmAction.items || []) {
+              handleDeleteScenario(entry.scenario, entry.group);
+            }
           } else if (pendingConfirmAction.kind === "discard") {
             const cleared = { deletes: [], updates: [], adds: [] };
             setPendingSystemOps(cleared);
@@ -2772,17 +2736,21 @@ export default function SystemTestWorkspace({
           setPendingConfirmAction(null);
         }}
         title={
-          pendingConfirmAction?.kind === "discard"
+            pendingConfirmAction?.kind === "discard"
             ? "Discard Pending System Test Changes"
-            : "Delete System Test Scenario"
+              : pendingConfirmAction?.kind === "delete-bulk"
+                ? "Delete Selected System Test Scenarios"
+                : "Delete System Test Scenario"
         }
         message={
-          pendingConfirmAction?.kind === "discard"
+            pendingConfirmAction?.kind === "discard"
             ? `Discard ${pendingOpsCount} staged system test ${pendingOpsCount === 1 ? "change" : "changes"}? This cannot be undone.`
+              : pendingConfirmAction?.kind === "delete-bulk"
+                ? `Remove ${pendingConfirmAction.items?.length || 0} selected system test scenarios? Changes will be staged until you click Apply Changes.`
             : "Remove this system test scenario? Changes will be staged until you click Apply Changes."
         }
         confirmText={
-          pendingConfirmAction?.kind === "discard"
+            pendingConfirmAction?.kind === "discard"
             ? "Discard Changes"
             : "Delete"
         }

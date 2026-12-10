@@ -1,4 +1,4 @@
-import { Skeleton } from "../../common/Skeleton.jsx";
+import TestWorkspaceKpiSkeleton from "../shared/TestWorkspaceKpiSkeleton.jsx";
 import { TEST_UI, calmProgressFillClass } from "../shared/testingUiTokens.js";
 
 const relativeTime = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
@@ -44,21 +44,12 @@ export default function SystemKpiCards({
   const isLoading = loading && !summary;
 
   if (isLoading) {
-    return (
-      <div className="rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--color-border)] overflow-hidden" aria-busy="true">
-        {["lg:col-span-5", "lg:col-span-3", "lg:col-span-2", "lg:col-span-2"].map((colSpan, idx) => (
-          <div key={idx} className={`${colSpan} px-4 py-3 space-y-2`}>
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-6 w-16" />
-          </div>
-        ))}
-      </div>
-    );
+    return <TestWorkspaceKpiSkeleton />;
   }
 
   return (
     <div className="rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--color-border)] overflow-hidden">
-      {/* Primary Anchor: Measured Full-Stack Code Coverage */}
+      {/* Primary Anchor: Measured System Test Code Coverage */}
       <div className="lg:col-span-5 px-4 py-3 flex flex-col justify-between gap-2">
         <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)] gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -67,7 +58,7 @@ export default function SystemKpiCards({
           <span className="font-mono tabular-nums text-[var(--color-text-muted)] text-[11px] shrink-0">
             {hasCodeCoverage
               ? `S ${Number(codeStmtsPct).toFixed(0)}% · B ${Number(codeBranchesPct).toFixed(0)}% · F ${Number(codeFuncsPct).toFixed(0)}%`
-              : "Full Stack"}
+              : "System Test"}
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-3">
@@ -140,7 +131,7 @@ export default function SystemKpiCards({
           <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-muted)] truncate">
             {hasRun
               ? `${(durationMs / 1000).toFixed(1)}s`
-              : lastRunTime || "Full Stack"}
+              : lastRunTime || "System Test"}
           </span>
         </div>
         <div className="flex items-center gap-2 font-mono tabular-nums">
@@ -149,7 +140,7 @@ export default function SystemKpiCards({
               failedScenarios > 0
                 ? "bg-rose-400/80"
                 : flakyScenarios > 0
-                  ? "bg-amber-400/80"
+                  ? "bg-[var(--color-text-muted)]/70"
                   : !hasRun
                     ? "bg-[var(--color-text-muted)]"
                     : "bg-emerald-500/80"

@@ -190,10 +190,10 @@ export const processSystemTestAnalysisJob = async (jobId) => {
     const payload = readPayload(job.payloadJson);
     const executionMode =
       payload.executionMode ||
-      (payload.runner === "cypress" ? "frontend" : "full");
+      "frontend";
     if (!["full", "frontend"].includes(executionMode)) {
       throw new ServiceError(
-        "System Test supports 'full' or 'frontend' execution mode only",
+        "System Test supports 'frontend' or 'full' execution mode only",
         400,
       );
     }
@@ -280,7 +280,7 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       snapshotId: jobSnapshotId,
       runner: execution.runner,
     });
-    const onPreparing = (progress,message) => broadcastJobProgress(jobId,{progress,stage:'Preparing Full Stack',message,userId:job.userId,snapshotId:jobSnapshotId,runner:execution.runner});
+    const onPreparing = (progress,message) => broadcastJobProgress(jobId,{progress,stage:'Preparing System Test',message,userId:job.userId,snapshotId:jobSnapshotId,runner:execution.runner});
     let skippedFiles = [];
     if(executionMode === 'full' && execution.runner === 'playwright') {
       const { scanSystemTestFiles } = await import('../utils/testFileParser.js');

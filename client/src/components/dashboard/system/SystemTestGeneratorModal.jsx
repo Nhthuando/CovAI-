@@ -24,7 +24,7 @@ export default function SystemTestGeneratorModal({
   onClose,
   snapshotId,
   projectId,
-  executionMode = "full",
+  executionMode = "frontend",
   initialFramework = "playwright",
   frameworksData = null,
   initialView = "latest",
@@ -54,7 +54,7 @@ export default function SystemTestGeneratorModal({
     systemEvidenceRequest(snapshotId, "generation-drafts/latest")
       .then((data) => {
         if (!current) return;
-        if (data?.executionMode === "full") setResult(data);
+        if (data?.executionMode === "full" || data?.executionMode === "frontend") setResult(data);
         else if (initialView === "review") setError("The latest draft is unavailable.");
       })
       .catch(error => {
@@ -157,7 +157,7 @@ export default function SystemTestGeneratorModal({
   const verificationTone = verified
     ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
     : needsTestKey
-      ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+      ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"
       : "bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)]";
   const canApply =
     !!result &&
@@ -189,12 +189,12 @@ export default function SystemTestGeneratorModal({
             </div>
             <div>
               <h3 className="text-base font-semibold text-[var(--color-text)] leading-tight">
-                {result || (loadingDraft && initialView === "review") ? "Generated Test Suite" : "Generate Full Stack Tests"}
+                {result || (loadingDraft && initialView === "review") ? "Generated Test Suite" : "Generate System Tests"}
               </h3>
               <p className="text-xs text-[var(--color-text-secondary)] mt-1">
                 {result
                   ? "Review scenarios and apply to your workspace"
-                  : "Automated E2E tests from your application routes and workflows"}
+                  : "Create browser tests from your application routes and workflows"}
               </p>
             </div>
           </div>
@@ -225,7 +225,7 @@ export default function SystemTestGeneratorModal({
             <div className="space-y-5">
               <DraftVerification draft={result} onOpenSetup={onOpenSetup} />
               {result.stale && (
-                <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs">
+                <div className="p-3.5 rounded-lg bg-[var(--color-surface-secondary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] text-xs">
                   Workspace changed after this draft was generated. Click <strong>Regenerate</strong> before applying.
                 </div>
               )}
@@ -427,7 +427,7 @@ export default function SystemTestGeneratorModal({
                       Auto: {frameworksData.recommendedFramework.toUpperCase()} ({frameworksData.detectionSource === "package_json" ? "installed lib" : "test syntax"})
                     </span>
                   ) : frameworksData?.needsUserSelection ? (
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/25">
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
                       Zero-test project — choose 1 of 2
                     </span>
                   ) : null}

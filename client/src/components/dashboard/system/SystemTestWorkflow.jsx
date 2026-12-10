@@ -52,10 +52,10 @@ const getTagBadgeStyle = (tag) => {
     return 'bg-[var(--color-surface-secondary)] text-emerald-400/90 border-emerald-500/25';
   }
   if (['READ', 'VIEW', 'GET', 'LIST', 'HOME', 'PAGE', 'FETCH'].some(k => norm.includes(k))) {
-    return 'bg-[var(--color-surface-secondary)] text-sky-400/90 border-sky-500/25';
+    return 'bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]';
   }
   if (['UPDATE', 'EDIT', 'TOGGLE', 'PUT', 'PATCH', 'CHANGE', 'SAVE', 'MODIFY'].some(k => norm.includes(k))) {
-    return 'bg-[var(--color-surface-secondary)] text-amber-400/90 border-amber-500/25';
+    return 'bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]';
   }
   if (['DELETE', 'REMOVE', 'CANCEL', 'DROP', 'CLEAR'].some(k => norm.includes(k))) {
     return 'bg-[var(--color-surface-secondary)] text-rose-400/90 border-rose-500/25';
@@ -160,8 +160,7 @@ export default function SystemTestWorkflow({
         ]);
         const rows = nextCatalog.scenarios || [];
         setCatalog(rows);
-        // Mocked (frontend-only) tests cannot run on the real stack, so they are never selectable.
-        const selectableRows = rows.filter(row => row.filePath && row.fullStackCompatible !== false);
+        const selectableRows = rows.filter(row => row.filePath);
         const known = knownIdsRef.current;
         knownIdsRef.current = new Set(rows.map(row => row.id));
         setSelectedIds(previous =>
@@ -191,15 +190,15 @@ export default function SystemTestWorkflow({
     return () => { active = false; };
   }, [refresh, refreshKey]);
 
-  const selectable = useMemo(() => catalog.filter(row => row.filePath && row.fullStackCompatible !== false), [catalog]);
+  const selectable = useMemo(() => catalog.filter(row => row.filePath), [catalog]);
   const selectedRows = useMemo(() => selectable.filter(row => selectedIds?.includes(row.id)), [selectable, selectedIds]);
   const selectedKey = selectedRows.map(row => row.id).join(',');
   const catalogKey = catalog.map(row => `${row.id}:${row.reviewState}:${row.testHash}:${row.scenarioHash}`).join('|');
   const testFiles = useMemo(() => [...new Set(selectedRows.map(row => row.filePath))], [selectedRows]);
   const fileKey = testFiles.join(',');
-  const incompatibleSelected = selectedRows.filter(row => row.fullStackCompatible === false).length;
+  const incompatibleSelected = 0;
   const selectionReady = !incompatibleSelected && readiness.ready && readiness.selectionKey === selectedKey && readiness.catalogKey === catalogKey;
-  const incompatibleFiles = [...new Set(catalog.filter(row=>row.filePath && row.fullStackCompatible === false).map(row=>row.filePath))];
+  const incompatibleFiles = [];
 
   useEffect(() => {
     if (!snapshotId) return;
@@ -232,7 +231,7 @@ export default function SystemTestWorkflow({
     });
 
     let active = true;
-    const query = new URLSearchParams({ executionMode:'full', reviewMode: 'execution', scenarioIds: selectedKey, testFiles: fileKey });
+    const query = new URLSearchParams({ executionMode:'frontend', reviewMode: 'execution', scenarioIds: selectedKey, testFiles: fileKey });
     systemEvidenceRequest(snapshotId, `readiness?${query}`)
       .then(result => {
         if (active) {
@@ -363,10 +362,10 @@ export default function SystemTestWorkflow({
       )}
 
       {incompatibleFiles.length > 0 && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] border-l-2 border-l-amber-500/70 bg-[var(--color-surface)] px-4 py-3 text-xs text-[var(--color-text-secondary)]">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] border-l-2 border-l-[var(--color-border-strong)] bg-[var(--color-surface)] px-4 py-3 text-xs text-[var(--color-text-secondary)]">
           <p>{incompatibleFiles.length} test {incompatibleFiles.length === 1 ? "file uses" : "files use"} mocks and can't run on the real stack.</p>
           <button type="button" onClick={onGenerate} disabled={generationRunning} className="font-medium text-[var(--color-text)] underline cursor-pointer disabled:opacity-50">
-            {generationRunning ? "Generating…" : "Generate Full Stack tests"}
+            {generationRunning ? "Generating…" : "Generate System Tests"}
           </button>
         </div>
       )}
@@ -543,7 +542,7 @@ export default function SystemTestWorkflow({
               disabled={busy || !confirmableCount}
               title={!confirmableCount ? "Add specific Expected outcomes before confirming." : "Confirm the Expected outcomes currently shown, including stale reviews."}
               onClick={confirmAll}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-500/30 bg-amber-500/[0.08] text-amber-400 hover:bg-amber-500/15 text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-40"
             >
               <CheckSquare size={12} /> {bulkProgress ? `Confirming ${bulkProgress.current}/${bulkProgress.total}...` : `Confirm All (${confirmableCount})`}
             </button>
@@ -552,7 +551,7 @@ export default function SystemTestWorkflow({
           <button
             type="button"
             disabled={!selectedRows.length || !selectionReady || busy}
-            title={incompatibleSelected > 0 ? "Some selected tests use mocks. Generate Full Stack tests first." : undefined}
+            title={undefined}
             onClick={() => {
               if (onRunSelected) onRunSelected(selectedRows);
               else onRunScenario?.(null, selectedRows);
@@ -613,7 +612,7 @@ export default function SystemTestWorkflow({
                   }
                   onExpand={() => expand(row)}
                   onRun={() => onRunScenario?.(row)}
-                  canRun={framework === 'playwright' && Boolean(row.filePath) && row.fullStackCompatible !== false && confirmed(row) && !busy}
+                  canRun={framework === 'playwright' && Boolean(row.filePath) && confirmed(row) && !busy}
                   onConfirm={() => confirm(row)}
                   busy={busy}
                   editingExpected={editingExpected === row.id}
@@ -646,8 +645,8 @@ export default function SystemTestWorkflow({
       )}
 
       {selectedRows.length > 0 && !readiness.ready && readiness.blockers?.length > 0 && (
-        <div className="border-t border-amber-300 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-950/40 px-5 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2 font-medium">
-          <AlertCircle size={15} className="shrink-0 text-amber-700 dark:text-amber-400" />
+        <div className="border-t border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-5 py-2.5 text-xs text-[var(--color-text-secondary)] flex items-center gap-2 font-medium">
+          <AlertCircle size={15} className="shrink-0 text-[var(--color-text-secondary)]" />
           <span>{readiness.blockers[0]?.message}</span>
         </div>
       )}
@@ -699,8 +698,8 @@ function ModernScenarioRow({
               type="checkbox"
               aria-label={`Select ${cleanTitle}`}
               checked={selected}
-              disabled={!row.filePath || row.fullStackCompatible === false || busy}
-              title={row.fullStackCompatible === false ? "Uses mocks — can't run on the real stack" : undefined}
+              disabled={!row.filePath || busy}
+              title={undefined}
               onChange={event => onSelect(event.target.checked)}
               className="mt-1 accent-[var(--color-primary)] h-4 w-4 rounded cursor-pointer"
             />
@@ -719,7 +718,6 @@ function ModernScenarioRow({
                 >
                   {cleanTitle}
                 </button>
-                {row.fullStackCompatible === false && <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300">Uses mocks</span>}
               </div>
               {row.filePath && (
                 <div className="mt-1 flex items-center gap-1 text-[11px] text-[var(--color-text-secondary)]/80 font-mono">
@@ -791,7 +789,7 @@ function ModernScenarioRow({
               type="button"
               disabled={busy || !row.expectedJson?.length}
               onClick={onConfirm}
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-500/[0.08] text-amber-400 border border-amber-500/30 hover:bg-amber-500/15 transition-colors duration-150 cursor-pointer disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] hover:bg-[var(--color-surface-muted)] transition-colors duration-150 cursor-pointer disabled:opacity-40"
             >
               <AlertCircle size={12} className="shrink-0" />
               Confirm
@@ -890,7 +888,7 @@ function ScenarioInspectorView({
                 type="button"
                 disabled={busy}
                 onClick={onConfirm}
-                className="text-[11px] text-amber-400 bg-amber-500/[0.08] border border-amber-500/30 px-2 py-0.5 rounded-md hover:bg-amber-500/15 transition-colors font-medium cursor-pointer"
+                className="text-[11px] text-[var(--color-text-secondary)] bg-[var(--color-surface-secondary)] border border-[var(--color-border)] px-2 py-0.5 rounded-md hover:bg-[var(--color-surface-muted)] transition-colors font-medium cursor-pointer"
               >
                 Confirm Expected Outcome
               </button>
@@ -948,7 +946,7 @@ function ScenarioInspectorView({
                     {idx + 1}
                   </span>
                   <div className="min-w-0 flex-1 pt-0.5">
-                    <span className={step.type === 'mock' ? 'text-amber-400/90 font-medium' : step.type === 'nav' ? 'text-[var(--color-primary)] font-medium' : 'text-[var(--color-text)]'}>
+                    <span className={step.type === 'mock' ? 'text-[var(--color-text-secondary)] font-medium' : step.type === 'nav' ? 'text-[var(--color-primary)] font-medium' : 'text-[var(--color-text)]'}>
                       {step.text}
                     </span>
                   </div>

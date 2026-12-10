@@ -408,8 +408,6 @@ export const createCodeHygieneJob = createTypedJob("CODE_HYGIENE");
 
 export const createAiTestsJob = async ({ projectId, snapshotId, userId, mode = "SKELETON", executionMode = "full", targetEndpoints = null, targetRoutes = null, model, aiTestId, scenarioId, expectedVersion, draftId, systemGenerationDraft = false, requestId }) => {
   validateSelectedAiModel(model);
-  if (["PLAYWRIGHT_E2E","PLAYWRIGHT"].includes(mode) && executionMode !== "full") throw new ServiceError("System Test generation requires full-system execution.",400);
-  if (systemGenerationDraft && executionMode !== "full") throw new ServiceError("System Test generation requires full-system execution.",400);
   if (!["frontend", "full"].includes(executionMode)) throw new ServiceError("Invalid executionMode", 400);
   return createSnapshotJob({
     projectId,

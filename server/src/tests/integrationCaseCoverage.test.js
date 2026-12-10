@@ -97,6 +97,30 @@ describe("Integration Case Coverage Contract (Option A)", () => {
     expect(segment).toContain("EXACTLY ONE dedicated `it(...)` test block for EACH individual item");
   });
 
+  it("does not re-request cases that are already covered by project tests", () => {
+    const prompt = buildIntegrationTestPrompt({
+      framework: "supertest",
+      targetFilePath: "tests/integration/api.test.js",
+      sourceCode: [
+        { path: "server/index.js", content: "app.get('/api/items', () => {});" },
+      ],
+      endpoints: [
+        {
+          method: "GET",
+          fullPath: "/api/items",
+          missingCoverageRequested: [],
+          existingScenarios: [
+            { testName: "returns items", caseKey: "HAPPY", caseLabel: "Happy 2xx" },
+          ],
+        },
+      ],
+    });
+
+    expect(prompt).toContain("Required Cases to Generate (EXACT COUNT = 0)");
+    expect(prompt).toContain("NONE — preserve existing scenarios and do not emit tests for this endpoint");
+    expect(prompt).not.toContain("Required Cases to Generate (EXACT COUNT = 1): Happy Path (200/201)");
+  });
+
   it("detects Vietnamese/English project language and classifies Vietnamese scenarios accurately", () => {
     expect(
       getScenarioCaseKey({ title: "Kịch bản 5: Ngăn chặn xóa lớp học khi lớp vẫn đang có sinh viên" }),

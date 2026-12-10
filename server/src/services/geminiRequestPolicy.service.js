@@ -41,7 +41,7 @@ export const computeRetryDelayMs = (error, attempt, baseMs = 1000, random = Math
 };
 
 export const runGeminiRequest = async (request, options = {}) => {
-    const { requestTimeoutMs = 120000, totalTimeoutMs = 300000, maxAttempts = 4, onRetry, onWait, retryBaseDelayMs = 1000, getFallbackRequest } = options;
+    const { requestTimeoutMs = 120000, totalTimeoutMs = 300000, maxAttempts = 4, onRetry, onWait, onTimeout, retryBaseDelayMs = 1000, getFallbackRequest } = options;
     const deadline = Date.now() + totalTimeoutMs;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         const remaining = deadline - Date.now();
@@ -53,7 +53,15 @@ export const runGeminiRequest = async (request, options = {}) => {
             const timeout = new Promise((_, reject) => {
                 timer = setTimeout(() => {
                     controller.abort();
-                    const error = new Error('Gemini request timed out'); error.code = 'AI_REQUEST_TIMEOUT'; reject(error);
+                    const error = new Error('AI provider request timed out');
+                    error.code = 'AI_REQUEST_TIMEOUT';
+                    error.elapsedMs = Date.now() - started;
+                    try {
+                        onTimeout?.({ attempt, maxAttempts, elapsedMs: error.elapsedMs });
+                    } catch (callbackError) {
+                        console.warn('[AI request policy] timeout diagnostic callback failed:', callbackError?.message || callbackError);
+                    }
+                    reject(error);
                 }, Math.min(requestTimeoutMs, remaining));
             });
             if (onWait) heartbeat = setInterval(() => {
@@ -70,7 +78,7 @@ export const runGeminiRequest = async (request, options = {}) => {
                 const fallback = !controller.signal.aborted && remainingMs > 0 && getFallbackRequest?.(error);
                 if (fallback) {
                     const fallbackAttempts = remainingMs > 15000 ? Math.min(Math.max(1, maxAttempts), 2) : 1;
-                    return runGeminiRequest(fallback, { requestTimeoutMs, totalTimeoutMs: remainingMs, maxAttempts: fallbackAttempts, onRetry, onWait, retryBaseDelayMs, getFallbackRequest });
+                    return runGeminiRequest(fallback, { requestTimeoutMs, totalTimeoutMs: remainingMs, maxAttempts: fallbackAttempts, onRetry, onWait, onTimeout, retryBaseDelayMs, getFallbackRequest });
                 }
                 throw error;
             }
