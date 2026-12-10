@@ -33,10 +33,12 @@ import {
   Terminal,
   Copy,
   Check,
+  ChevronsUpDown,
   Power,
   Eye,
   Wrench,
   HardDriveDownload,
+  Loader2,
 } from "lucide-react";
 import ConfirmDialog from "../../common/ConfirmDialog.jsx";
 import {
@@ -47,6 +49,7 @@ import {
   getScenarioIdentityKey,
   summarizeIntegrationFailure,
 } from "./integrationCaseCoverage.js";
+import { TEST_UI } from "../shared/testingUiTokens.js";
 
 export const METHOD_STYLES = {
   GET: "bg-[var(--color-bg)] text-[var(--color-text-secondary)] border-[var(--color-border)]",
@@ -100,6 +103,32 @@ function doesRouteMatch(routePath = "", requestPath = "") {
     if (rp.toLowerCase() !== qp.toLowerCase()) return false;
   }
   return true;
+}
+
+// Deletion is intentionally limited to AI-owned drafts. Project tests and
+// user-edited scenarios can appear in the same matrix row as generated tests,
+// so an aiTestId by itself is not sufficient permission to delete a scenario.
+function isAiGeneratedScenario(sc) {
+  if (!sc || sc.stagedTemp) return false;
+  const origin = String(sc.origin || "").toUpperCase();
+  if (
+    sc.userEdited ||
+    sc.isManuallyAdded ||
+    [
+      "PROJECT_EXISTING",
+      "USER_ADDED",
+      "USER_MODIFIED",
+      "STAGED_ADD",
+      "MANUAL",
+      "EXISTING",
+    ].includes(origin)
+  ) {
+    return false;
+  }
+  if (origin.startsWith("AI")) return true;
+  return Boolean(
+    sc.aiTestId && !String(sc.aiTestId).startsWith("existing_test_"),
+  );
 }
 
 const IntegrationRouteMatrixTable = forwardRef(
@@ -269,7 +298,12 @@ const IntegrationRouteMatrixTable = forwardRef(
               fullFileCode: sc.fullFileCode || matchedReq?.fullFileCode || "",
               filePath:
                 sc.filePath || sc.testFile || matchedReq?.filePath || null,
-              origin: sc.origin || matchedReq?.origin || "AI",
+              origin:
+                sc.origin ||
+                matchedReq?.origin ||
+                (sc.aiTestId || matchedReq?.aiTestId
+                  ? "AI"
+                  : "PROJECT_EXISTING"),
               enabled:
                 sc.enabled !== undefined
                   ? sc.enabled !== false
@@ -604,6 +638,25 @@ const IntegrationRouteMatrixTable = forwardRef(
       return list;
     }, [enrichedEndpoints, selectedEndpointKeys, selectedScenarioKeys]);
 
+    const selectedDraftScenarios = useMemo(
+      () => selectedScenariosList.filter(isAiGeneratedScenario),
+      [selectedScenariosList],
+    );
+
+    const selectedProjectScenarios = useMemo(
+      () => selectedScenariosList.filter((sc) => !isAiGeneratedScenario(sc)),
+      [selectedScenariosList],
+    );
+
+    // Two-step deletion: delete AI drafts first; once only project tests remain, allow workspace-only deletion.
+    const deletableSelectedScenarios =
+      selectedDraftScenarios.length > 0
+        ? selectedDraftScenarios
+        : selectedProjectScenarios;
+    const isProjectOnlyBulkDelete =
+      selectedDraftScenarios.length === 0 &&
+      selectedProjectScenarios.length > 0;
+
     const selectedHasScenarios = selectedEndpointsList.some(
       (ep) => (ep.scenarios || []).length > 0,
     );
@@ -614,7 +667,7 @@ const IntegrationRouteMatrixTable = forwardRef(
         <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg overflow-hidden">
           <div className="px-5 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)] flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-[var(--color-primary)]" />
+              <Layers className="w-4 h-4 text-[var(--color-text-secondary)]" />
               <h3 className="text-xs font-semibold text-[var(--color-text)]">
                 Endpoints Matrix
               </h3>
@@ -639,7 +692,7 @@ const IntegrationRouteMatrixTable = forwardRef(
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
               <div className="p-3.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)]">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-text)] mb-1">
-                  <Radar className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+                  <Radar className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
                   <span>1. Discover API routes</span>
                 </div>
                 <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
@@ -660,7 +713,7 @@ const IntegrationRouteMatrixTable = forwardRef(
             </div>
 
             <div className="flex justify-center">
-              <span className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-sky-500/20 bg-sky-500/10 text-xs font-medium text-sky-400">
+              <span className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-xs font-medium text-[var(--color-text-secondary)]">
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 <span>Background discovery in progress</span>
               </span>
@@ -671,43 +724,27 @@ const IntegrationRouteMatrixTable = forwardRef(
     }
 
     return (
-      <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg overflow-hidden">
-        {/* Compact Filter & Inspection Toolbar (No duplicate global header buttons) */}
-        <div className="px-4 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)] flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Search Input */}
-            <div className="relative flex-1 min-w-[240px]">
-              <Search className="w-3.5 h-3.5 text-[var(--color-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter by route path, handler, source file, or scenario..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-[var(--color-bg)] border border-[var(--color-border)] rounded-md text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-primary)] font-mono"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {/* HTTP Method Filter */}
-              <div className="flex items-center gap-0.5 bg-[var(--color-bg)] p-0.5 rounded-md border border-[var(--color-border)]">
-                {HTTP_METHODS.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setMethodFilter(m)}
-                    className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-colors cursor-pointer ${
-                      methodFilter === m
-                        ? "bg-[var(--color-surface-secondary)] text-[var(--color-text)] border border-[var(--color-border)]"
-                        : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
+      <div className="space-y-3">
+        {/* ── Filter & Batch Toolbar (mirrors Unit & System) ── */}
+        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            {/* Search + Status Pills + Method Filter */}
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+              <div className="relative flex-1 min-w-[220px] max-w-md">
+                <Search
+                  size={13}
+                  className="text-[var(--color-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter by route path, handler, source file, or scenario..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-primary)]"
+                />
               </div>
 
-              {/* Status Filter */}
-              <div className="flex items-center gap-0.5 bg-[var(--color-bg)] p-0.5 rounded-md border border-[var(--color-border)]">
+              <div className="inline-flex items-center rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] p-0.5 text-[11px]">
                 {[
                   { id: "ALL", label: "All" },
                   { id: "PASS", label: "Pass" },
@@ -719,9 +756,9 @@ const IntegrationRouteMatrixTable = forwardRef(
                     key={s.id}
                     type="button"
                     onClick={() => setStatusFilter(s.id)}
-                    className={`px-2 py-1 rounded text-[10px] font-medium transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                       statusFilter === s.id
-                        ? "bg-[var(--color-surface-secondary)] text-[var(--color-text)] border border-[var(--color-border)]"
+                        ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-xs"
                         : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
                     }`}
                   >
@@ -730,11 +767,29 @@ const IntegrationRouteMatrixTable = forwardRef(
                 ))}
               </div>
 
+              {/* HTTP Method Filter */}
+              <div className="inline-flex items-center gap-0.5 bg-[var(--color-bg)] p-0.5 rounded-md border border-[var(--color-border)]">
+                {HTTP_METHODS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMethodFilter(m)}
+                    className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-colors cursor-pointer ${
+                      methodFilter === m
+                        ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-xs"
+                        : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+
               {modules.length > 2 && (
                 <select
                   value={moduleFilter}
                   onChange={(e) => setModuleFilter(e.target.value)}
-                  className="px-2.5 py-1 text-[11px] bg-[var(--color-bg)] border border-[var(--color-border)] rounded-md text-[var(--color-text-secondary)] focus:outline-none focus:border-[var(--color-primary)] font-mono"
+                  className="px-2.5 py-1.5 text-[11px] bg-[var(--color-bg)] border border-[var(--color-border)] rounded-md text-[var(--color-text-secondary)] focus:outline-none focus:border-[var(--color-primary)] font-mono"
                 >
                   {modules.map((mod) => (
                     <option key={mod} value={mod}>
@@ -743,92 +798,12 @@ const IntegrationRouteMatrixTable = forwardRef(
                   ))}
                 </select>
               )}
-
-              {onScanEndpoints && (
-                <button
-                  type="button"
-                  onClick={onScanEndpoints}
-                  disabled={isScanning || isRunning}
-                  title="Rescan Express/Node AST to discover API routes and controllers"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${
-                      isScanning
-                        ? "animate-spin text-[var(--color-primary)]"
-                        : "text-[var(--color-text-muted)]"
-                    }`}
-                  />
-                  <span>{isScanning ? "Scanning..." : "Rescan APIs"}</span>
-                </button>
-              )}
-
-              {onOpenAddScenario && (
-                <button
-                  type="button"
-                  onClick={() => onOpenAddScenario(null)}
-                  disabled={isRunning}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] border border-[var(--color-border)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                  <span>New Scenario</span>
-                </button>
-              )}
-
-              {pendingOpsCount > 0 && onApplyPendingChanges && (
-                <div className="inline-flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={onApplyPendingChanges}
-                    disabled={isApplyingPending || isRunning}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-opacity duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                    title="Apply staged UI edits, additions, and deletions to repository source"
-                  >
-                    <HardDriveDownload className="w-3.5 h-3.5" />
-                    <span>
-                      {isApplyingPending
-                        ? "Applying..."
-                        : `Apply Changes (${pendingOpsCount})`}
-                    </span>
-                  </button>
-                  {onDiscardPendingChanges && !isApplyingPending && (
-                    <button
-                      type="button"
-                      onClick={onDiscardPendingChanges}
-                      className="px-2 py-1.5 rounded-md text-[11px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] border border-[var(--color-border)] bg-[var(--color-bg)] cursor-pointer"
-                      title="Discard temporary edits"
-                    >
-                      Discard
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center gap-2 text-[11px] text-[var(--color-text-muted)] pl-1">
-                <button
-                  type="button"
-                  onClick={expandAll}
-                  className="hover:text-[var(--color-text)] transition-colors cursor-pointer"
-                >
-                  Expand all
-                </button>
-                <button
-                  type="button"
-                  onClick={collapseAll}
-                  className="hover:text-[var(--color-text)] transition-colors cursor-pointer"
-                >
-                  Collapse all
-                </button>
-              </div>
             </div>
           </div>
-        </div>
 
-        {/* Unified Selection Action Bar (Endpoints & Scenarios) */}
-        {(selectedEndpointsList.length > 0 ||
-          selectedScenariosList.length > 0) && (
-          <div className="px-4 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-mono text-[var(--color-text-secondary)] tabular-nums">
+          {/* Unified action row: all matrix actions stay below the filters. */}
+          <div className={TEST_UI.actionRow}>
+            <div className={TEST_UI.actionSummary}>
               {selectedEndpointsList.length > 0 && (
                 <span>
                   <span className="font-semibold text-[var(--color-text)]">
@@ -853,1149 +828,1240 @@ const IntegrationRouteMatrixTable = forwardRef(
                     : "scenarios"}
                 </span>
               )}
-              <span className="text-[var(--color-text-muted)]">selected</span>
+              <span className="text-[var(--color-text-muted)]">
+                {selectedEndpointsList.length > 0 ||
+                selectedScenariosList.length > 0
+                  ? "selected"
+                  : `${enrichedEndpoints.length} endpoint(s)`}
+              </span>
             </div>
 
-            <div className="flex items-center gap-2">
-              {onGenerateSelected && selectedEndpointsList.length > 0 && (
+            <div className={TEST_UI.actionGroup}>
+              {onScanEndpoints && (
                 <button
                   type="button"
-                  onClick={() => onGenerateSelected(selectedEndpointsList)}
+                  onClick={onScanEndpoints}
+                  disabled={isScanning || isRunning}
+                  title="Rescan Express/Node AST to discover API routes and controllers"
+                  className={TEST_UI.btnWhite}
+                >
+                  <RefreshCw
+                    size={12}
+                    className={isScanning ? "animate-spin" : ""}
+                  />
+                  <span>{isScanning ? "Scanning..." : "Rescan APIs"}</span>
+                </button>
+              )}
+
+              {selectedEndpointsList.length === 0 && onGenerateAllTests ? (
+                <button
+                  type="button"
+                  onClick={onGenerateAllTests}
                   disabled={isGenerating || isRunning}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] transition-colors disabled:opacity-50 cursor-pointer"
+                  title="Generate AI integration test scenarios for uncovered endpoints"
+                  className={TEST_UI.btnWhite}
                 >
-                  <Plus className="w-3 h-3 text-[var(--color-text-muted)]" />
-                  <span className="tabular-nums">
-                    Generate Tests ({selectedEndpointsList.length})
-                  </span>
+                  {isGenerating ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <Plus size={12} />
+                  )}
+                  <span>{isGenerating ? "Generating..." : "Generate All"}</span>
                 </button>
-              )}
-
-              {(selectedScenariosList.length > 0
-                ? onRunSelectedScenarios
-                : onRunSelected && selectedEndpointsList.length > 0) && (
+              ) : (
                 <button
                   type="button"
-                  onClick={() =>
-                    selectedScenariosList.length > 0
-                      ? onRunSelectedScenarios(selectedScenariosList)
-                      : onRunSelected(selectedEndpointsList)
+                  onClick={() => onGenerateSelected?.(selectedEndpointsList)}
+                  disabled={
+                    !onGenerateSelected ||
+                    selectedEndpointsList.length === 0 ||
+                    isGenerating ||
+                    isRunning
                   }
-                  disabled={isRunning || isGenerating}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-text)] text-[var(--color-bg)] hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                  title="Generate AI integration test scenarios for selected endpoints"
+                  className={TEST_UI.btnWhite}
                 >
-                  <Play className="w-3 h-3" fill="currentColor" />
+                  {isGenerating ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <Plus size={12} />
+                  )}
                   <span className="tabular-nums">
-                    Run (
-                    {selectedScenariosList.length > 0
-                      ? selectedScenariosList.length
-                      : selectedEndpointsList.length}
-                    )
-                  </span>
-                </button>
-              )}
-
-              {(onApplySelectedScenarios || onApplyScenario) &&
-                selectedScenariosList.some(
-                  (sc) => sc.aiTestId && sc.scenarioId,
-                ) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (onApplySelectedScenarios) {
-                        onApplySelectedScenarios(selectedScenariosList);
-                      } else if (onApplyScenario && selectedScenariosList[0]) {
-                        onApplyScenario(selectedScenariosList[0]);
-                      }
-                    }}
-                    disabled={isRunning || isGenerating || isDeletingSelected}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] transition-colors disabled:opacity-50 cursor-pointer"
-                  >
-                    <HardDriveDownload className="w-3 h-3 text-[var(--color-text-muted)]" />
-                    <span className="tabular-nums">
-                      Apply ({selectedScenariosList.length})
-                    </span>
-                  </button>
-                )}
-
-              {onDeleteSelectedScenarios && selectedScenariosList.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPendingDelete({
-                      kind: "bulk",
-                      items: selectedScenariosList,
-                    })
-                  }
-                  disabled={isDeletingSelected || isRunning || isGenerating}
-                  title={`Delete ${selectedScenariosList.length} selected scenario${selectedScenariosList.length === 1 ? "" : "s"}`}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-rose-400 border border-[var(--color-border)] transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  <Trash2 className="w-3 h-3" />
-                  <span className="tabular-nums">
-                    Delete ({selectedScenariosList.length})
+                    Generate Selected ({selectedEndpointsList.length})
                   </span>
                 </button>
               )}
 
               <button
                 type="button"
-                onClick={() => {
-                  setPendingDelete(null);
-                  setSelectedEndpointKeys(new Set());
-                  setSelectedScenarioKeys(new Set());
-                }}
-                className="px-2 py-1 text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
+                onClick={() =>
+                  selectedScenariosList.length > 0
+                    ? onRunSelectedScenarios?.(selectedScenariosList)
+                    : onRunSelected?.(selectedEndpointsList)
+                }
+                disabled={
+                  isRunning ||
+                  isGenerating ||
+                  (selectedScenariosList.length > 0
+                    ? !onRunSelectedScenarios
+                    : !onRunSelected || selectedEndpointsList.length === 0)
+                }
+                title="Run selected integration tests in isolated runner"
+                className={TEST_UI.btnWhite}
               >
-                Clear
+                <Play size={11} fill="currentColor" />
+                <span className="tabular-nums">
+                  Run Selected Tests (
+                  {selectedScenariosList.length > 0
+                    ? selectedScenariosList.length
+                    : selectedEndpointsList.length}
+                  )
+                </span>
+              </button>
+
+              {(onApplySelectedScenarios || onApplyScenario) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onApplySelectedScenarios) {
+                      onApplySelectedScenarios(selectedDraftScenarios);
+                    } else if (onApplyScenario && selectedDraftScenarios[0]) {
+                      onApplyScenario(selectedDraftScenarios[0]);
+                    }
+                  }}
+                  disabled={
+                    selectedDraftScenarios.length === 0 ||
+                    isRunning ||
+                    isGenerating ||
+                    isDeletingSelected
+                  }
+                  title={
+                    selectedDraftScenarios.length > 0
+                      ? `Apply ${selectedDraftScenarios.length} selected AI draft(s) to repository files`
+                      : "Select AI-generated draft scenarios to apply to repository"
+                  }
+                  className={TEST_UI.btnWhite}
+                >
+                  <Check size={12} />
+                  <span className="tabular-nums">
+                    Apply Selected Drafts ({selectedDraftScenarios.length})
+                  </span>
+                </button>
+              )}
+
+              {pendingOpsCount > 0 && onApplyPendingChanges && (
+                <button
+                  type="button"
+                  onClick={onApplyPendingChanges}
+                  disabled={isApplyingPending || isRunning}
+                  className={TEST_UI.btnWhite}
+                  title="Apply staged UI edits and additions to repository source"
+                >
+                  {isApplyingPending ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <Check size={12} />
+                  )}
+                  <span className="tabular-nums">
+                    {isApplyingPending
+                      ? "Applying..."
+                      : `Apply Changes (${pendingOpsCount})`}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  setPendingDelete({
+                    kind: "bulk",
+                    items: deletableSelectedScenarios,
+                    protectedCount:
+                      selectedDraftScenarios.length > 0
+                        ? selectedProjectScenarios.length
+                        : 0,
+                    isProjectOnly: isProjectOnlyBulkDelete,
+                  })
+                }
+                disabled={
+                  !onDeleteSelectedScenarios ||
+                  deletableSelectedScenarios.length === 0 ||
+                  isDeletingSelected ||
+                  isRunning ||
+                  isGenerating
+                }
+                title={
+                  isProjectOnlyBulkDelete
+                    ? `Remove ${deletableSelectedScenarios.length} project test${deletableSelectedScenarios.length === 1 ? "" : "s"} from draft view (source files untouched)`
+                    : `Delete ${deletableSelectedScenarios.length} AI-generated scenario${deletableSelectedScenarios.length === 1 ? "" : "s"}`
+                }
+                className={TEST_UI.btnWhite}
+              >
+                <Trash2 size={12} />
+                <span className="tabular-nums">
+                  Delete ({deletableSelectedScenarios.length})
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={expandedRows.size > 0 ? collapseAll : expandAll}
+                className={TEST_UI.btnWhite}
+              >
+                <ChevronsUpDown size={12} />
+                <span>
+                  {expandedRows.size > 0 ? "Collapse all" : "Expand all"}
+                </span>
               </button>
             </div>
           </div>
-        )}
+        </div>
 
-        {/* Unified 5-Column Route Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 text-[11px] font-medium text-[var(--color-text-muted)]">
-                <th className="py-2.5 pl-4 pr-2 w-10">
-                  <input
-                    type="checkbox"
-                    aria-label="Select all visible endpoints"
-                    checked={
-                      filteredEndpoints.length > 0 &&
-                      filteredEndpoints.every((ep) =>
-                        selectedEndpointKeys.has(getEpIdentityKey(ep)),
-                      )
-                    }
-                    onChange={toggleSelectAllFiltered}
-                    className="rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)] cursor-pointer"
-                  />
-                </th>
-                <th className="py-2.5 px-3">Endpoint</th>
-                <th className="py-2.5 px-3 w-52">Handler</th>
-                <th className="py-2.5 px-3 w-28">Status</th>
-                <th className="py-2.5 px-3 w-24 text-right">Scenarios</th>
-                <th className="py-2.5 pl-3 pr-4 w-24 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)] text-xs">
-              {filteredEndpoints.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="py-12 text-center text-[var(--color-text-muted)] font-mono text-xs"
-                  >
-                    {enrichedEndpoints.length === 0
-                      ? "No Express/Node API endpoints were detected in this snapshot."
-                      : "No API endpoints match the current filter criteria."}
-                  </td>
+        {/* Unified 6-Column Route Table Card */}
+        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg)]/60 text-[11px] font-medium text-[var(--color-text-muted)]">
+                  <th className="py-2.5 pl-4 pr-2 w-10">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visible endpoints"
+                      checked={
+                        filteredEndpoints.length > 0 &&
+                        filteredEndpoints.every((ep) =>
+                          selectedEndpointKeys.has(getEpIdentityKey(ep)),
+                        )
+                      }
+                      onChange={toggleSelectAllFiltered}
+                      className="rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)] cursor-pointer"
+                    />
+                  </th>
+                  <th className="py-2.5 px-3">Endpoint</th>
+                  <th className="py-2.5 px-3 w-52">Handler</th>
+                  <th className="py-2.5 px-3 w-28">Status</th>
+                  <th className="py-2.5 px-3 w-24 text-right">Scenarios</th>
+                  <th className="py-2.5 pl-3 pr-4 w-24 text-right">Actions</th>
                 </tr>
-              ) : (
-                filteredEndpoints.map((ep, idx) => {
-                  const method = (ep.method || "GET").toUpperCase();
-                  const rowKey = `${method}-${ep.path}-${idx}`;
-                  const isExpanded = expandedRows.has(rowKey);
-                  const status = getEndpointStatus(ep);
-                  const scenarios = ep.scenarios || [];
-                  const scenarioCount = scenarios.length;
-                  const epActionKey = getEpIdentityKey(ep);
-                  const isSelected = selectedEndpointKeys.has(epActionKey);
-                  const isThisGenerating =
-                    isGenerating && generatingKey === epActionKey;
-                  const isThisRunning = isRunning && runningKey === epActionKey;
-                  const sourceFile =
-                    ep.file ||
-                    ep.sourceFile ||
-                    ep.source?.sourceFile ||
-                    "express-router";
-                  const epCaseCov = getEndpointCaseCoverage(ep, scenarios);
-                  const sourceLine = ep.source?.sourceLine || ep.line || null;
-                  const hasLogicSnippet = Boolean(
-                    ep.source?.controllerSnippet || ep.source?.routeSnippet,
-                  );
-                  const showLogic =
-                    hasLogicSnippet &&
-                    (expandedLogicKeys.has(rowKey) || scenarioCount === 0);
+              </thead>
+              <tbody className="divide-y divide-[var(--color-border)] text-xs">
+                {filteredEndpoints.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="py-12 text-center text-[var(--color-text-muted)] font-mono text-xs"
+                    >
+                      {enrichedEndpoints.length === 0
+                        ? "No Express/Node API endpoints were detected in this snapshot."
+                        : "No API endpoints match the current filter criteria."}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredEndpoints.map((ep, idx) => {
+                    const method = (ep.method || "GET").toUpperCase();
+                    const rowKey = `${method}-${ep.path}-${idx}`;
+                    const isExpanded = expandedRows.has(rowKey);
+                    const status = getEndpointStatus(ep);
+                    const scenarios = ep.scenarios || [];
+                    const scenarioCount = scenarios.length;
+                    const epActionKey = getEpIdentityKey(ep);
+                    const isSelected = selectedEndpointKeys.has(epActionKey);
+                    const isThisGenerating =
+                      isGenerating && generatingKey === epActionKey;
+                    const isThisRunning =
+                      isRunning && runningKey === epActionKey;
+                    const sourceFile =
+                      ep.file ||
+                      ep.sourceFile ||
+                      ep.source?.sourceFile ||
+                      "express-router";
+                    const epCaseCov = getEndpointCaseCoverage(ep, scenarios);
+                    const sourceLine = ep.source?.sourceLine || ep.line || null;
+                    const hasLogicSnippet = Boolean(
+                      ep.source?.controllerSnippet || ep.source?.routeSnippet,
+                    );
+                    const showLogic =
+                      hasLogicSnippet &&
+                      (expandedLogicKeys.has(rowKey) || scenarioCount === 0);
 
-                  return (
-                    <React.Fragment key={rowKey}>
-                      <tr
-                        onClick={() => toggleRow(rowKey)}
-                        className={`group transition-colors cursor-pointer ${
-                          isExpanded
-                            ? "bg-[var(--color-surface-secondary)]/50"
-                            : isSelected
-                              ? "bg-[var(--color-primary)]/[0.04]"
-                              : "hover:bg-[var(--color-surface-secondary)]/30"
-                        }`}
-                      >
-                        <td
-                          className="py-3.5 pl-4 pr-2 text-[var(--color-text-muted)] align-top"
-                          onClick={(e) => e.stopPropagation()}
+                    return (
+                      <React.Fragment key={rowKey}>
+                        <tr
+                          onClick={() => toggleRow(rowKey)}
+                          className={`group transition-colors cursor-pointer ${
+                            isExpanded
+                              ? "bg-[var(--color-surface-secondary)]/50"
+                              : isSelected
+                                ? "bg-[var(--color-surface-secondary)]/45"
+                                : "hover:bg-[var(--color-surface-secondary)]/30"
+                          }`}
                         >
-                          <div className="flex items-center gap-2 pt-0.5">
-                            <input
-                              type="checkbox"
-                              aria-label={`Select ${method} ${ep.path}`}
-                              checked={isSelected}
-                              onChange={() => toggleSelectEndpoint(epActionKey)}
-                              className="rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)] cursor-pointer"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => toggleRow(rowKey)}
-                              className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
-                            >
-                              {isExpanded ? (
-                                <ChevronDown className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                              ) : (
-                                <ChevronRight className="w-3.5 h-3.5 group-hover:text-[var(--color-text)]" />
-                              )}
-                            </button>
-                          </div>
-                        </td>
-
-                        {/* Endpoint (Method + Path + Description) */}
-                        <td className="py-3 px-3 align-top">
-                          <div className="flex items-center gap-2.5">
-                            <span
-                              className={`inline-flex items-center justify-center w-14 py-0.5 rounded text-[10px] font-mono font-semibold border shrink-0 ${
-                                METHOD_STYLES[method] || METHOD_STYLES.DEFAULT
-                              }`}
-                            >
-                              {method}
-                            </span>
-                            <span className="font-mono text-[13px] font-medium text-[var(--color-text)] tracking-tight">
-                              {ep.path}
-                            </span>
-                            {ep.authRequired && (
-                              <span
-                                title="Authentication Middleware Detected"
-                                className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-[var(--color-bg)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
-                              >
-                                auth
-                              </span>
-                            )}
-                          </div>
-                          {ep.description &&
-                            !isBoilerplateDescription(ep.description) && (
-                              <p className="text-[11px] text-[var(--color-text-muted)] mt-1 pl-[66px] line-clamp-1 font-sans">
-                                {ep.description}
-                              </p>
-                            )}
-                        </td>
-
-                        {/* Handler + Source File merged cleanly */}
-                        <td className="py-3.5 px-3 align-top">
-                          <div className="font-mono text-[11px] text-[var(--color-text-secondary)] truncate max-w-[190px]">
-                            {ep.controller || ep.handler || "anonymousHandler"}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              if (
-                                onOpenSourceFile &&
-                                sourceFile &&
-                                sourceFile !== "express-router"
-                              ) {
-                                e.stopPropagation();
-                                onOpenSourceFile(sourceFile, sourceLine || 1);
-                              }
-                            }}
-                            className={`mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] text-[var(--color-text-muted)] ${
-                              onOpenSourceFile &&
-                              sourceFile !== "express-router"
-                                ? "hover:text-[var(--color-primary)] hover:underline cursor-pointer"
-                                : "cursor-default"
-                            }`}
-                            title={sourceFile}
+                          <td
+                            className="py-3.5 pl-4 pr-2 text-[var(--color-text-muted)] align-top"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            <FileCode className="w-2.5 h-2.5 shrink-0 opacity-70" />
-                            <span className="truncate max-w-[175px]">
-                              {sourceFile}
-                              {sourceLine ? `:${sourceLine}` : ""}
-                            </span>
-                          </button>
-                          {onOpenArchitecture && sourceFile !== "express-router" && (
+                            <div className="flex items-center gap-2 pt-0.5">
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${method} ${ep.path}`}
+                                checked={isSelected}
+                                onChange={() =>
+                                  toggleSelectEndpoint(epActionKey)
+                                }
+                                className="rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)] cursor-pointer"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => toggleRow(rowKey)}
+                                className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
+                              >
+                                {isExpanded ? (
+                                  <ChevronDown className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+                                ) : (
+                                  <ChevronRight className="w-3.5 h-3.5 group-hover:text-[var(--color-text)]" />
+                                )}
+                              </button>
+                            </div>
+                          </td>
+
+                          {/* Endpoint (Method + Path + Description) */}
+                          <td className="py-3 px-3 align-top">
+                            <div className="flex items-center gap-2.5">
+                              <span
+                                className={`inline-flex items-center justify-center w-14 py-0.5 rounded text-[10px] font-mono font-semibold border shrink-0 ${
+                                  METHOD_STYLES[method] || METHOD_STYLES.DEFAULT
+                                }`}
+                              >
+                                {method}
+                              </span>
+                              <span className="font-mono text-[13px] font-medium text-[var(--color-text)] tracking-tight">
+                                {ep.path}
+                              </span>
+                              {ep.authRequired && (
+                                <span
+                                  title="Authentication Middleware Detected"
+                                  className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-[var(--color-bg)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
+                                >
+                                  auth
+                                </span>
+                              )}
+                            </div>
+                            {ep.description &&
+                              !isBoilerplateDescription(ep.description) && (
+                                <p className="text-[11px] text-[var(--color-text-muted)] mt-1 pl-[66px] line-clamp-1 font-sans">
+                                  {ep.description}
+                                </p>
+                              )}
+                          </td>
+
+                          {/* Handler + Source File merged cleanly */}
+                          <td className="py-3.5 px-3 align-top">
+                            <div className="font-mono text-[11px] text-[var(--color-text-secondary)] truncate max-w-[190px]">
+                              {ep.controller ||
+                                ep.handler ||
+                                "anonymousHandler"}
+                            </div>
                             <button
                               type="button"
                               onClick={(e) => {
-                                e.stopPropagation();
-                                onOpenArchitecture(sourceFile);
+                                if (
+                                  onOpenSourceFile &&
+                                  sourceFile &&
+                                  sourceFile !== "express-router"
+                                ) {
+                                  e.stopPropagation();
+                                  onOpenSourceFile(sourceFile, sourceLine || 1);
+                                }
                               }}
-                              className="mt-0.5 flex items-center gap-1 font-mono text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-primary)] hover:underline transition-colors duration-150 cursor-pointer"
-                              title={`View ${sourceFile} in Architecture`}
+                              className={`mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] text-[var(--color-text-muted)] ${
+                                onOpenSourceFile &&
+                                sourceFile !== "express-router"
+                                  ? "hover:text-[var(--color-primary)] hover:underline cursor-pointer"
+                                  : "cursor-default"
+                              }`}
+                              title={sourceFile}
                             >
-                              <Network className="w-2.5 h-2.5 shrink-0 opacity-70" />
-                              <span>View in Architecture</span>
+                              <FileCode className="w-2.5 h-2.5 shrink-0 opacity-70" />
+                              <span className="truncate max-w-[175px]">
+                                {sourceFile}
+                                {sourceLine ? `:${sourceLine}` : ""}
+                              </span>
                             </button>
-                          )}
-                        </td>
-
-                        {/* Clean Status Indicator */}
-                        <td className="py-3.5 px-3 align-top">
-                          <div className="pt-0.5">
-                            {status === "PASS" ? (
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-secondary)]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/65" />
-                                Covered
-                              </span>
-                            ) : status === "PARTIAL" ? (
-                              <span
-                                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-muted)] font-mono tabular-nums"
-                                title={`Missing required cases (${epCaseCov.passedCasesCount}/${epCaseCov.totalRequired} verified)`}
-                              >
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500/60" />
-                                Partial ({epCaseCov.passedCasesCount}/
-                                {epCaseCov.totalRequired})
-                              </span>
-                            ) : status === "FAIL" ? (
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-300/85">
-                                <span className="w-1.5 h-1.5 rounded-full bg-rose-400/75" />
-                                Failed
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--color-text-muted)]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-border-strong)]" />
-                                Uncovered
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Scenarios Count */}
-                        <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[11px] align-top">
-                          <div className="pt-0.5">
-                            {scenarioCount === 0 ? (
-                              <span className="text-[var(--color-text-muted)]">
-                                —
-                              </span>
-                            ) : (
-                              <span className="text-[var(--color-text-secondary)]">
-                                {scenarioCount}{" "}
-                                {scenarioCount === 1 ? "test" : "tests"}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Quiet Row Actions */}
-                        <td
-                          className="py-3.5 pl-3 pr-4 text-right align-top"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="inline-flex items-center justify-end gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
-                            {onSimulateEndpoint && (
-                              <button
-                                type="button"
-                                onClick={() => onSimulateEndpoint(ep)}
-                                title="Open API flow simulation diagram"
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
-                              >
-                                <Network className="w-3 h-3" />
-                                <span>Flow</span>
-                              </button>
-                            )}
-                            {onOpenAddScenario && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenAddScenario(ep)}
-                                disabled={isRunning}
-                                title="Add a test scenario for this endpoint"
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
-                              >
-                                <Plus className="w-3 h-3" />
-                                <span>Add</span>
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-
-                      {/* Expanded API Details, Logic Code & Scenarios */}
-                      {isExpanded && (
-                        <tr className="bg-[var(--color-bg)]">
-                          <td colSpan={6} className="p-0">
-                            <div className="px-6 py-4 border-l-2 border-[var(--color-primary)] space-y-3.5">
-                              {/* Compact Contract Metadata + Handler Code Toggle */}
-                              <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-[var(--color-text-muted)] pb-2.5 border-b border-[var(--color-border)]/70">
-                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                                  {(
-                                    ep.source?.behaviorEvidence?.bodyParams ||
-                                    []
-                                  ).length > 0 && (
-                                    <span>
-                                      Body:{" "}
-                                      <span className="text-[var(--color-text-secondary)]">
-                                        {ep.source.behaviorEvidence.bodyParams.join(
-                                          ", ",
-                                        )}
-                                      </span>
-                                    </span>
-                                  )}
-                                  {(
-                                    ep.source?.behaviorEvidence?.pathParams ||
-                                    ep.source?.params ||
-                                    []
-                                  ).length > 0 && (
-                                    <span>
-                                      Params:{" "}
-                                      <span className="text-[var(--color-text-secondary)]">
-                                        {(
-                                          ep.source?.behaviorEvidence
-                                            ?.pathParams || ep.source?.params
-                                        ).join(", ")}
-                                      </span>
-                                    </span>
-                                  )}
-                                  {(
-                                    ep.source?.behaviorEvidence?.queryParams ||
-                                    ep.source?.queryParams ||
-                                    []
-                                  ).length > 0 && (
-                                    <span>
-                                      Query:{" "}
-                                      <span className="text-[var(--color-text-secondary)]">
-                                        {(
-                                          ep.source?.behaviorEvidence
-                                            ?.queryParams ||
-                                          ep.source?.queryParams
-                                        ).join(", ")}
-                                      </span>
-                                    </span>
-                                  )}
-                                  <span>
-                                    Status:{" "}
-                                    <span className="text-[var(--color-text-secondary)]">
-                                      {(
-                                        ep.source?.behaviorEvidence
-                                          ?.responseStatusCodes ||
-                                        ep.source?.responseStatusCodes ||
-                                        []
-                                      ).join(", ") || "200"}
-                                    </span>
-                                  </span>
-                                  {ep.source?.controllerFile && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        onOpenSourceFile?.(
-                                          ep.source.controllerFile,
-                                          ep.source.controllerLine || 1,
-                                        )
-                                      }
-                                      className="inline-flex items-center gap-1 hover:text-[var(--color-primary)] cursor-pointer"
-                                    >
-                                      <FileCode className="w-3 h-3" />
-                                      <span>
-                                        {ep.source.controllerFile
-                                          .split(/[\\/]/)
-                                          .pop()}
-                                        {ep.source.controllerLine
-                                          ? `:${ep.source.controllerLine}`
-                                          : ""}
-                                      </span>
-                                    </button>
-                                  )}
-                                </div>
-
-                                {hasLogicSnippet && (
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleLogicSnippet(rowKey)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] cursor-pointer transition-colors"
-                                  >
-                                    <Code2 className="w-3 h-3 text-[var(--color-primary)]" />
-                                    <span>
-                                      {showLogic
-                                        ? "Hide Handler Code"
-                                        : "Handler Code"}
-                                    </span>
-                                  </button>
-                                )}
-                              </div>
-
-                              {/* Collapsible Handler Logic Code */}
-                              {showLogic && (
-                                <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
-                                  <div className="px-3 py-1.5 bg-[var(--color-surface-secondary)] border-b border-[var(--color-border)] flex items-center justify-between text-[11px] font-mono text-[var(--color-text-muted)]">
-                                    <span>Handler Logic</span>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleCopyCode(
-                                          `logic-${rowKey}`,
-                                          ep.source?.controllerSnippet ||
-                                            ep.source?.routeSnippet,
-                                        )
-                                      }
-                                      className="inline-flex items-center gap-1 text-[10px] hover:text-[var(--color-text)] cursor-pointer"
-                                    >
-                                      {copiedKey === `logic-${rowKey}` ? (
-                                        <>
-                                          <Check className="w-3 h-3 text-emerald-400" />
-                                          <span>Copied</span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Copy className="w-3 h-3" />
-                                          <span>Copy</span>
-                                        </>
-                                      )}
-                                    </button>
-                                  </div>
-                                  <pre className="p-3 text-[11px] font-mono text-[var(--color-text-secondary)] overflow-x-auto max-h-48 custom-scrollbar leading-relaxed">
-                                    {ep.source?.controllerSnippet ||
-                                      ep.source?.routeSnippet}
-                                  </pre>
-                                </div>
+                            {onOpenArchitecture &&
+                              sourceFile !== "express-router" && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenArchitecture(sourceFile);
+                                  }}
+                                  className="mt-0.5 flex items-center gap-1 font-mono text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-primary)] hover:underline transition-colors duration-150 cursor-pointer"
+                                  title={`View ${sourceFile} in Architecture`}
+                                >
+                                  <Network className="w-2.5 h-2.5 shrink-0 opacity-70" />
+                                  <span>View in Architecture</span>
+                                </button>
                               )}
+                          </td>
 
-                              {/* Case Coverage & Execution Readiness Strip */}
-                              <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[11px] font-mono">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-[var(--color-text-muted)]">
-                                    Cases ({epCaseCov.coveredCount}/
-                                    {epCaseCov.totalRequired}):
-                                  </span>
-                                  {epCaseCov.cases.map((c) => (
-                                    <span
-                                      key={c.key}
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
-                                        c.covered
-                                          ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
-                                          : "bg-transparent text-[var(--color-text-muted)] border-[var(--color-border)] border-dashed"
-                                      }`}
-                                    >
-                                      <span
-                                        className={
-                                          c.covered
-                                            ? "text-emerald-500/75"
-                                            : "text-[var(--color-text-muted)]"
-                                        }
-                                      >
-                                        {c.covered ? "✓" : "○"}
-                                      </span>
-                                      <span>{c.label}</span>
-                                    </span>
-                                  ))}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-2 text-[var(--color-text-secondary)] tabular-nums">
-                                  {scenarios.length === 0 ? (
-                                    <span className="text-[var(--color-text-muted)]">
-                                      No scenarios
-                                    </span>
-                                  ) : epCaseCov.passedCount +
-                                      epCaseCov.failedCount ===
-                                    0 ? (
-                                    <span className="text-[var(--color-text-muted)]">
-                                      {scenarios.length} ready • not run yet
-                                    </span>
-                                  ) : (
-                                    <span>
-                                      <span className="text-[var(--color-text-secondary)]">
-                                        {epCaseCov.passedCount} passed
-                                      </span>
-                                      {epCaseCov.failedCount > 0 && (
-                                        <span className="text-rose-300/85">
-                                          {" "}
-                                          · {epCaseCov.failedCount} failed
-                                        </span>
-                                      )}
-                                      {epCaseCov.notRunCount > 0 && (
-                                        <span className="text-[var(--color-text-muted)]">
-                                          {" "}
-                                          · {epCaseCov.notRunCount} pending
-                                        </span>
-                                      )}
-                                    </span>
-                                  )}
-                                  {epCaseCov.redundantCount > 0 && (
-                                    <span
-                                      title="Multiple scenarios cover the same required case — duplicates can be removed."
-                                      className="px-1.5 py-0.2 rounded border border-amber-500/25 bg-amber-500/10 text-amber-300/90 text-[10px]"
-                                    >
-                                      {epCaseCov.redundantCount} duplicate
-                                    </span>
-                                  )}
-                                  {epCaseCov.extraCount > 0 && (
-                                    <span
-                                      title="Supplementary scenarios outside the endpoint's required Cases list."
-                                      className="px-1.5 py-0.2 rounded border border-dashed border-[var(--color-border)] text-[var(--color-text-muted)] text-[10px]"
-                                    >
-                                      {epCaseCov.extraCount} optional
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* Test Scenarios Section (Shown after Run Coverage or if scenarios already exist) */}
-                              {!hasAnalyzedCoverage &&
-                              scenarios.length === 0 ? (
-                                <div className="px-4 py-3 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-text-secondary)]">
-                                  <span>
-                                    Test scenarios have not been scanned yet.
-                                    Click{" "}
-                                    <span className="font-semibold text-[var(--color-text)]">
-                                      Run Coverage
-                                    </span>{" "}
-                                    above to scan existing tests, or select the
-                                    checkbox on this row and click{" "}
-                                    <span className="font-semibold text-[var(--color-text)]">
-                                      Generate Tests
-                                    </span>
-                                    .
-                                  </span>
-                                </div>
-                              ) : scenarios.length > 0 ? (
-                                <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] divide-y divide-[var(--color-border)]/70 overflow-hidden">
-                                  {scenarios.map((sc, sIdx) => {
-                                    const scStatus = (
-                                      sc.status || "READY"
-                                    ).toUpperCase();
-                                    const scPassed =
-                                      scStatus === "PASSED" ||
-                                      scStatus === "PASS";
-                                    const scFailed =
-                                      scStatus === "FAILED" ||
-                                      scStatus === "FAIL";
-                                    const catInfo = classifyScenario(sc);
-                                    const caseAnnot =
-                                      epCaseCov.scenarioAnnotations?.[sIdx] ||
-                                      null;
-                                    const scKey = `${rowKey}-sc-${sc.scenarioId || sIdx}`;
-                                    const isCodeOpen =
-                                      expandedScenarioCodeKey === scKey;
-                                    const canMutate = Boolean(
-                                      sc.aiTestId ||
-                                      sc.scenarioId ||
-                                      sc.title ||
-                                      sc.testName,
-                                    );
-                                    const canDelete = Boolean(
-                                      onDeleteScenario &&
-                                      (canMutate ||
-                                        sc.aiTestId ||
-                                        sc.scenarioId ||
-                                        sc.title ||
-                                        sc.testName ||
-                                        sc.filePath ||
-                                        sc.testFile),
-                                    );
-                                    const isEnabled = sc.enabled !== false;
-
-                                    const scIdentityKey =
-                                      getScenarioIdentityKey(
-                                        sc,
-                                        getEpIdentityKey(ep),
-                                      );
-                                    const isSelectedSc =
-                                      isSelected ||
-                                      selectedScenarioKeys.has(scIdentityKey);
-
-                                    return (
-                                      <div
-                                        key={scKey}
-                                        className={`group/sc transition-colors ${
-                                          !isEnabled
-                                            ? "opacity-55"
-                                            : isSelectedSc
-                                              ? "bg-emerald-500/[0.04]"
-                                              : scFailed
-                                                ? "bg-rose-500/[0.03]"
-                                                : "hover:bg-[var(--color-surface-secondary)]/35"
-                                        }`}
-                                      >
-                                        <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
-                                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                                            {/* Scenario Multi-Select Checkbox */}
-                                            <input
-                                              type="checkbox"
-                                              checked={isSelectedSc}
-                                              onChange={() =>
-                                                toggleSelectScenario(
-                                                  scIdentityKey,
-                                                  ep,
-                                                )
-                                              }
-                                              aria-label={`Select scenario ${sc.title || sIdx + 1}`}
-                                              className="mt-1 rounded border-[var(--color-border)] bg-[var(--color-surface)] text-emerald-500 focus:ring-0 cursor-pointer shrink-0"
-                                            />
-
-                                            {/* Pass/Fail Status Icon */}
-                                            {scPassed ? (
-                                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500/75 shrink-0 mt-0.5" />
-                                            ) : scFailed ? (
-                                              <XCircle className="w-3.5 h-3.5 text-rose-400/80 shrink-0 mt-0.5" />
-                                            ) : null}
-
-                                            <div className="min-w-0 flex-1">
-                                              <div className="text-xs font-medium text-[var(--color-text)] break-words">
-                                                {sc.title ||
-                                                  sc.name ||
-                                                  `Scenario #${sIdx + 1}`}
-                                              </div>
-                                              <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] font-mono text-[var(--color-text-muted)]">
-                                                {caseAnnot && (
-                                                  <span
-                                                    title={
-                                                      caseAnnot.role ===
-                                                      "DUPLICATE"
-                                                        ? `Another scenario already covers "${caseAnnot.caseLabel}" — safe to remove if redundant.`
-                                                        : caseAnnot.role ===
-                                                            "OPTIONAL_EXTRA"
-                                                          ? `Supplementary scenario outside the endpoint's required Cases (${epCaseCov.totalRequired}).`
-                                                          : `Assigned to cover required case "${caseAnnot.caseLabel}".`
-                                                    }
-                                                    className={`px-1.5 py-0.2 rounded border font-medium ${
-                                                      caseAnnot.role ===
-                                                      "MATCHED_PASS"
-                                                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                                                        : caseAnnot.role ===
-                                                            "MATCHED_FAIL"
-                                                          ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
-                                                          : caseAnnot.role ===
-                                                              "MATCHED_PENDING"
-                                                            ? "border-[var(--color-primary)]/35 bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
-                                                            : caseAnnot.role ===
-                                                                "DUPLICATE"
-                                                              ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-                                                              : "border-dashed border-[var(--color-border)] bg-transparent text-[var(--color-text-muted)]"
-                                                    }`}
-                                                  >
-                                                    {caseAnnot.role ===
-                                                    "MATCHED_PASS"
-                                                      ? `✓ Case: ${caseAnnot.caseLabel}`
-                                                      : caseAnnot.role ===
-                                                          "MATCHED_FAIL"
-                                                        ? `! Case: ${caseAnnot.caseLabel}`
-                                                        : caseAnnot.role ===
-                                                            "MATCHED_PENDING"
-                                                          ? `○ Case: ${caseAnnot.caseLabel}`
-                                                          : caseAnnot.role ===
-                                                              "DUPLICATE"
-                                                            ? `Duplicate · ${caseAnnot.caseLabel}`
-                                                            : "Optional · Extra"}
-                                                  </span>
-                                                )}
-                                                <span className="px-1.5 py-0.2 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text-secondary)] font-medium">
-                                                  {catInfo.label}
-                                                </span>
-                                                <span
-                                                  className={`px-1.5 py-0.2 rounded border font-medium ${
-                                                    scPassed
-                                                      ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
-                                                      : scFailed
-                                                        ? "bg-rose-500/[0.06] text-rose-300/85 border-rose-500/20"
-                                                        : "bg-[var(--color-bg)] text-[var(--color-text-muted)] border-[var(--color-border)]"
-                                                  }`}
-                                                >
-                                                  {scPassed
-                                                    ? "Executed · Pass"
-                                                    : scFailed
-                                                      ? "Executed · Fail"
-                                                      : "Not run"}
-                                                </span>
-                                                <span className="px-1.5 py-0.2 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-muted)]">
-                                                  {sc.userEdited
-                                                    ? "Edited"
-                                                    : sc.origin ===
-                                                          "AI_GENERATED" ||
-                                                        sc.origin === "AI"
-                                                      ? "AI"
-                                                      : sc.origin || "AI"}
-                                                </span>
-                                                {(sc.expectedStatus ||
-                                                  (Array.isArray(
-                                                    sc.expectedStatuses,
-                                                  ) &&
-                                                    sc.expectedStatuses.length >
-                                                      0)) && (
-                                                  <span className="tabular-nums">
-                                                    Expected{" "}
-                                                    <strong className="text-[var(--color-text-secondary)]">
-                                                      {Array.isArray(
-                                                        sc.expectedStatuses,
-                                                      ) &&
-                                                      sc.expectedStatuses
-                                                        .length > 1
-                                                        ? sc.expectedStatuses.join(
-                                                            "/",
-                                                          )
-                                                        : sc.expectedStatus}
-                                                    </strong>
-                                                  </span>
-                                                )}
-                                                {sc.actualStatus && (
-                                                  <span
-                                                    className={`tabular-nums ${
-                                                      (
-                                                        Array.isArray(
-                                                          sc.expectedStatuses,
-                                                        ) &&
-                                                        sc.expectedStatuses
-                                                          .length > 0
-                                                          ? sc.expectedStatuses
-                                                              .map(Number)
-                                                              .includes(
-                                                                Number(
-                                                                  sc.actualStatus,
-                                                                ),
-                                                              )
-                                                          : Number(
-                                                              sc.actualStatus,
-                                                            ) ===
-                                                            Number(
-                                                              sc.expectedStatus,
-                                                            )
-                                                      )
-                                                        ? "text-emerald-400"
-                                                        : "text-rose-300/85 font-medium"
-                                                    }`}
-                                                  >
-                                                    Actual {sc.actualStatus}
-                                                  </span>
-                                                )}
-                                                {sc.duration !== undefined &&
-                                                  sc.duration !== null && (
-                                                    <span className="tabular-nums">
-                                                      {sc.duration}ms
-                                                    </span>
-                                                  )}
-                                                {scFailed &&
-                                                  sc.failureLayer && (
-                                                    <span className="px-1.5 py-0.2 rounded bg-rose-500/10 border border-rose-500/25 text-rose-400 font-semibold">
-                                                      {sc.failureLayer}
-                                                    </span>
-                                                  )}
-                                              </div>
-                                            </div>
-                                          </div>
-
-                                          {/* Quiet Ghost Scenario Actions */}
-                                          <div className="flex items-center gap-0.5 shrink-0 opacity-75 group-hover/sc:opacity-100 transition-opacity">
-                                            {scFailed && onAIFixScenario && (
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  onAIFixScenario(sc, ep)
-                                                }
-                                                disabled={isRunning}
-                                                title="Load failed test & endpoint context into AI Assistant"
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
-                                              >
-                                                <Wrench className="w-2.5 h-2.5" />
-                                                <span>AI Fix</span>
-                                              </button>
-                                            )}
-
-                                            {onOpenEditScenario && (
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  onOpenEditScenario(sc, ep)
-                                                }
-                                                title={
-                                                  canMutate
-                                                    ? "Edit scenario code in Monaco Editor"
-                                                    : "Inspect scenario code in Monaco Editor"
-                                                }
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
-                                              >
-                                                <Edit3 className="w-2.5 h-2.5 text-[var(--color-primary)]" />
-                                                <span>
-                                                  {canMutate
-                                                    ? "Edit"
-                                                    : "Editor"}
-                                                </span>
-                                              </button>
-                                            )}
-
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                setExpandedScenarioCodeKey(
-                                                  isCodeOpen ? null : scKey,
-                                                )
-                                              }
-                                              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                                                isCodeOpen
-                                                  ? "bg-[var(--color-primary)]/15 text-[var(--color-primary)]"
-                                                  : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]"
-                                              }`}
-                                            >
-                                              <Code2 className="w-2.5 h-2.5" />
-                                              <span>
-                                                {isCodeOpen ? "Hide" : "Code"}
-                                              </span>
-                                            </button>
-
-                                            {canDelete && (
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  setPendingDelete({
-                                                    kind: "single",
-                                                    sc,
-                                                  })
-                                                }
-                                                title="Delete this scenario"
-                                                className="p-1 rounded text-[var(--color-text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                                              >
-                                                <Trash2 className="w-3.5 h-3.5" />
-                                              </button>
-                                            )}
-                                          </div>
-                                        </div>
-
-                                        {/* Inline Preview & Failure Diagnostics Drawer */}
-                                        {isCodeOpen && (
-                                          <div className="px-3.5 pb-3 pt-2 border-t border-[var(--color-border)] bg-[var(--color-bg)] space-y-2">
-                                            {(sc.failureSummary ||
-                                              sc.failureDiagnostics ||
-                                              sc.serverErrorMessage ||
-                                              sc.executionReason ||
-                                              (sc.failureMessages &&
-                                                sc.failureMessages.length >
-                                                  0)) &&
-                                              (() => {
-                                                const rawDiag = (
-                                                  sc.failureMessages?.join(
-                                                    "\n",
-                                                  ) ||
-                                                  sc.executionReason ||
-                                                  ""
-                                                )
-                                                  .replace(
-                                                    /\u001b\[[0-9;?]*[ -\/]*[@-~]/g,
-                                                    "",
-                                                  )
-                                                  .replace(/\u001b/g, "");
-                                                const diag =
-                                                  sc.failureDiagnostics || null;
-                                                const serverErr =
-                                                  sc.serverErrorMessage ||
-                                                  diag?.diagnosticsDetails
-                                                    ?.serverErrorMessage ||
-                                                  null;
-                                                const respPreview =
-                                                  sc.responseBodyPreview ||
-                                                  diag?.diagnosticsDetails
-                                                    ?.responseBodyPreview ||
-                                                  null;
-                                                const lastLine =
-                                                  diag?.lastExecutedLine ||
-                                                  null;
-                                                const summaryDiag =
-                                                  sc.failureSummary ||
-                                                  summarizeIntegrationFailure(
-                                                    sc.executionReason ||
-                                                      sc.failureMessages,
-                                                  );
-                                                const explanation =
-                                                  diag?.explanation || null;
-                                                const primaryText =
-                                                  explanation || summaryDiag;
-                                                const showSecondarySummary =
-                                                  Boolean(
-                                                    explanation &&
-                                                    summaryDiag &&
-                                                    explanation.trim() !==
-                                                      summaryDiag.trim() &&
-                                                    !explanation.includes(
-                                                      summaryDiag,
-                                                    ),
-                                                  );
-
-                                                return (
-                                                  <div className="p-2.5 rounded-md bg-rose-500/10 border border-rose-500/25 text-[11px] text-rose-200 space-y-1.5">
-                                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                                      <div className="flex flex-wrap items-center gap-1.5 font-semibold text-rose-400">
-                                                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                                                        <span>
-                                                          Failure Diagnosis
-                                                        </span>
-                                                        {diag?.failureLayer && (
-                                                          <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 font-mono text-[10px] font-medium text-rose-300">
-                                                            {diag.failureLayer}
-                                                          </span>
-                                                        )}
-                                                      </div>
-                                                      {diag?.failingComponent && (
-                                                        <span className="font-mono text-[10px] text-[var(--color-text-muted)] truncate max-w-[260px]">
-                                                          {
-                                                            diag.failingComponent
-                                                          }
-                                                        </span>
-                                                      )}
-                                                    </div>
-                                                    <p className="text-xs leading-relaxed text-[var(--color-text)] m-0">
-                                                      {primaryText}
-                                                    </p>
-                                                    {showSecondarySummary && (
-                                                      <p className="text-[11px] leading-relaxed text-[var(--color-text-secondary)] m-0">
-                                                        {summaryDiag}
-                                                      </p>
-                                                    )}
-                                                    {serverErr && (
-                                                      <div className="px-2 py-1 rounded bg-[var(--color-bg)] border border-rose-500/20 font-mono text-[10px] text-rose-300 break-words">
-                                                        <span className="text-[var(--color-text-muted)] mr-1.5">
-                                                          Server Error:
-                                                        </span>
-                                                        {serverErr}
-                                                      </div>
-                                                    )}
-                                                    {lastLine?.line && (
-                                                      <div className="rounded bg-[var(--color-bg)] border border-[var(--color-border)] p-2 space-y-1">
-                                                        <div className="font-mono text-[10px] text-[var(--color-text-muted)]">
-                                                          Last executed line:{" "}
-                                                          <span className="text-[var(--color-text)] tabular-nums">
-                                                            {lastLine.filePath
-                                                              ? `${lastLine.filePath}:${lastLine.line}`
-                                                              : `Line ${lastLine.line}`}
-                                                          </span>
-                                                        </div>
-                                                        {lastLine.codeSnippet && (
-                                                          <pre className="m-0 font-mono text-[10px] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words">
-                                                            {
-                                                              lastLine.codeSnippet
-                                                            }
-                                                          </pre>
-                                                        )}
-                                                      </div>
-                                                    )}
-                                                    {diag?.suggestedFix && (
-                                                      <p className="text-[11px] text-[var(--color-text-secondary)] m-0">
-                                                        <span className="font-semibold text-[var(--color-text)]">
-                                                          Suggested fix:{" "}
-                                                        </span>
-                                                        {diag.suggestedFix}
-                                                      </p>
-                                                    )}
-                                                    {((rawDiag &&
-                                                      rawDiag.trim() !==
-                                                        primaryText.trim()) ||
-                                                      respPreview) && (
-                                                      <details className="pt-0.5">
-                                                        <summary className="text-[10px] font-mono text-rose-300/80 hover:text-rose-200 cursor-pointer select-none">
-                                                          Technical details
-                                                        </summary>
-                                                        {respPreview && (
-                                                          <pre className="mt-1 p-2 rounded bg-[var(--color-bg)] border border-[var(--color-border)] whitespace-pre-wrap break-words font-mono text-[10px] text-rose-300/90 max-h-28 overflow-y-auto custom-scrollbar">
-                                                            {`Response body: ${respPreview}`}
-                                                          </pre>
-                                                        )}
-                                                        {rawDiag && (
-                                                          <pre className="mt-1 p-2 rounded bg-[var(--color-bg)] border border-[var(--color-border)] whitespace-pre-wrap break-words font-mono text-[10px] text-[var(--color-text-muted)] max-h-40 overflow-y-auto custom-scrollbar">
-                                                            {rawDiag}
-                                                          </pre>
-                                                        )}
-                                                      </details>
-                                                    )}
-                                                  </div>
-                                                );
-                                              })()}
-
-                                            {sc.code ? (
-                                              <div className="rounded border border-[var(--color-border)] overflow-hidden">
-                                                <div className="px-3 py-1.5 bg-[var(--color-surface-secondary)] border-b border-[var(--color-border)] flex items-center justify-between text-[10px] font-mono text-[var(--color-text-muted)]">
-                                                  <span>
-                                                    {sc.filePath ||
-                                                      "integration.test.js"}
-                                                  </span>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                      handleCopyCode(
-                                                        scKey,
-                                                        sc.code,
-                                                      )
-                                                    }
-                                                    className="inline-flex items-center gap-1 hover:text-[var(--color-text)] cursor-pointer"
-                                                  >
-                                                    {copiedKey === scKey ? (
-                                                      <>
-                                                        <Check className="w-3 h-3 text-emerald-400" />
-                                                        <span className="text-emerald-400">
-                                                          Copied
-                                                        </span>
-                                                      </>
-                                                    ) : (
-                                                      <>
-                                                        <Copy className="w-3 h-3" />
-                                                        <span>Copy</span>
-                                                      </>
-                                                    )}
-                                                  </button>
-                                                </div>
-                                                <pre className="p-3 text-[11px] font-mono text-[var(--color-text)] overflow-x-auto max-h-64">
-                                                  {sc.code}
-                                                </pre>
-                                              </div>
-                                            ) : (
-                                              <div className="flex items-center justify-between gap-3 text-[11px] font-mono text-[var(--color-text-muted)] py-2">
-                                                <span>
-                                                  No inline snippet available
-                                                  for this scenario.
-                                                </span>
-                                                {onOpenEditScenario && (
-                                                  <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                      onOpenEditScenario(sc, ep)
-                                                    }
-                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] border border-[var(--color-border)] text-[11px] font-sans font-medium cursor-pointer shrink-0"
-                                                  >
-                                                    <Edit3 className="w-3 h-3 text-[var(--color-primary)]" />
-                                                    <span>Open in Editor</span>
-                                                  </button>
-                                                )}
-                                              </div>
-                                            )}
-                                          </div>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
-                                </div>
+                          {/* Clean Status Indicator */}
+                          <td className="py-3.5 px-3 align-top">
+                            <div className="pt-0.5">
+                              {status === "PASS" ? (
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-secondary)]">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/65" />
+                                  Covered
+                                </span>
+                              ) : status === "PARTIAL" ? (
+                                <span
+                                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-muted)] font-mono tabular-nums"
+                                  title={`Missing required cases (${epCaseCov.passedCasesCount}/${epCaseCov.totalRequired} verified)`}
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-text-muted)]/70" />
+                                  Partial ({epCaseCov.passedCasesCount}/
+                                  {epCaseCov.totalRequired})
+                                </span>
+                              ) : status === "FAIL" ? (
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-300/85">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400/75" />
+                                  Failed
+                                </span>
                               ) : (
-                                <div className="p-5 rounded-md border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] flex flex-col sm:flex-row items-center justify-between gap-4">
-                                  <div>
-                                    <div className="text-xs font-semibold text-[var(--color-text)]">
-                                      Uncovered API Endpoint (0 Scenarios)
-                                    </div>
-                                    <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
-                                      Generate a complete 5-layer test suite
-                                      (Happy Path, Validation 400, Auth 401/403,
-                                      Not Found 404, Edge Cases) or write a
-                                      custom scenario.
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    {onOpenAddScenario && (
-                                      <button
-                                        type="button"
-                                        onClick={() => onOpenAddScenario(ep)}
-                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] border border-[var(--color-border)] transition-colors cursor-pointer"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" />
-                                        <span>Add Custom Scenario</span>
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
+                                <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--color-text-muted)]">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-border-strong)]" />
+                                  Uncovered
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Scenarios Count */}
+                          <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[11px] align-top">
+                            <div className="pt-0.5">
+                              {scenarioCount === 0 ? (
+                                <span className="text-[var(--color-text-muted)]">
+                                  —
+                                </span>
+                              ) : (
+                                <span className="text-[var(--color-text-secondary)]">
+                                  {scenarioCount}{" "}
+                                  {scenarioCount === 1 ? "test" : "tests"}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Quiet Row Actions */}
+                          <td
+                            className="py-3.5 pl-3 pr-4 text-right align-top"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="inline-flex items-center justify-end gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
+                              {onSimulateEndpoint && (
+                                <button
+                                  type="button"
+                                  onClick={() => onSimulateEndpoint(ep)}
+                                  title="Open API flow simulation diagram"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                >
+                                  <Network className="w-3 h-3" />
+                                  <span>Flow</span>
+                                </button>
+                              )}
+                              {onOpenAddScenario && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenAddScenario(ep)}
+                                  disabled={isRunning}
+                                  title="Add a test scenario for this endpoint"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>Add</span>
+                                </button>
                               )}
                             </div>
                           </td>
                         </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+
+                        {/* Expanded API Details, Logic Code & Scenarios */}
+                        {isExpanded && (
+                          <tr className="bg-[var(--color-bg)]">
+                            <td colSpan={6} className="p-0">
+                              <div className="px-6 py-4 border-l-2 border-[var(--color-border-strong)] space-y-3.5">
+                                {/* Compact Contract Metadata + Handler Code Toggle */}
+                                <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-[var(--color-text-muted)] pb-2.5 border-b border-[var(--color-border)]/70">
+                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                                    {(
+                                      ep.source?.behaviorEvidence?.bodyParams ||
+                                      []
+                                    ).length > 0 && (
+                                      <span>
+                                        Body:{" "}
+                                        <span className="text-[var(--color-text-secondary)]">
+                                          {ep.source.behaviorEvidence.bodyParams.join(
+                                            ", ",
+                                          )}
+                                        </span>
+                                      </span>
+                                    )}
+                                    {(
+                                      ep.source?.behaviorEvidence?.pathParams ||
+                                      ep.source?.params ||
+                                      []
+                                    ).length > 0 && (
+                                      <span>
+                                        Params:{" "}
+                                        <span className="text-[var(--color-text-secondary)]">
+                                          {(
+                                            ep.source?.behaviorEvidence
+                                              ?.pathParams || ep.source?.params
+                                          ).join(", ")}
+                                        </span>
+                                      </span>
+                                    )}
+                                    {(
+                                      ep.source?.behaviorEvidence
+                                        ?.queryParams ||
+                                      ep.source?.queryParams ||
+                                      []
+                                    ).length > 0 && (
+                                      <span>
+                                        Query:{" "}
+                                        <span className="text-[var(--color-text-secondary)]">
+                                          {(
+                                            ep.source?.behaviorEvidence
+                                              ?.queryParams ||
+                                            ep.source?.queryParams
+                                          ).join(", ")}
+                                        </span>
+                                      </span>
+                                    )}
+                                    <span>
+                                      Status:{" "}
+                                      <span className="text-[var(--color-text-secondary)]">
+                                        {(
+                                          ep.source?.behaviorEvidence
+                                            ?.responseStatusCodes ||
+                                          ep.source?.responseStatusCodes ||
+                                          []
+                                        ).join(", ") || "200"}
+                                      </span>
+                                    </span>
+                                    {ep.source?.controllerFile && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onOpenSourceFile?.(
+                                            ep.source.controllerFile,
+                                            ep.source.controllerLine || 1,
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 hover:text-[var(--color-primary)] cursor-pointer"
+                                      >
+                                        <FileCode className="w-3 h-3" />
+                                        <span>
+                                          {ep.source.controllerFile
+                                            .split(/[\\/]/)
+                                            .pop()}
+                                          {ep.source.controllerLine
+                                            ? `:${ep.source.controllerLine}`
+                                            : ""}
+                                        </span>
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {hasLogicSnippet && (
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleLogicSnippet(rowKey)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] cursor-pointer transition-colors"
+                                    >
+                                      <Code2 className="w-3 h-3 text-[var(--color-primary)]" />
+                                      <span>
+                                        {showLogic
+                                          ? "Hide Handler Code"
+                                          : "Handler Code"}
+                                      </span>
+                                    </button>
+                                  )}
+                                </div>
+
+                                {/* Collapsible Handler Logic Code */}
+                                {showLogic && (
+                                  <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
+                                    <div className="px-3 py-1.5 bg-[var(--color-surface-secondary)] border-b border-[var(--color-border)] flex items-center justify-between text-[11px] font-mono text-[var(--color-text-muted)]">
+                                      <span>Handler Logic</span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleCopyCode(
+                                            `logic-${rowKey}`,
+                                            ep.source?.controllerSnippet ||
+                                              ep.source?.routeSnippet,
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 text-[10px] hover:text-[var(--color-text)] cursor-pointer"
+                                      >
+                                        {copiedKey === `logic-${rowKey}` ? (
+                                          <>
+                                            <Check className="w-3 h-3 text-emerald-400" />
+                                            <span>Copied</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Copy className="w-3 h-3" />
+                                            <span>Copy</span>
+                                          </>
+                                        )}
+                                      </button>
+                                    </div>
+                                    <pre className="p-3 text-[11px] font-mono text-[var(--color-text-secondary)] overflow-x-auto max-h-48 custom-scrollbar leading-relaxed">
+                                      {ep.source?.controllerSnippet ||
+                                        ep.source?.routeSnippet}
+                                    </pre>
+                                  </div>
+                                )}
+
+                                {/* Case Coverage & Execution Readiness Strip */}
+                                <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[11px] font-mono">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-[var(--color-text-muted)]">
+                                      Cases ({epCaseCov.coveredCount}/
+                                      {epCaseCov.totalRequired}):
+                                    </span>
+                                    {epCaseCov.cases.map((c) => (
+                                      <span
+                                        key={c.key}
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
+                                          c.covered
+                                            ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
+                                            : "bg-transparent text-[var(--color-text-muted)] border-[var(--color-border)] border-dashed"
+                                        }`}
+                                      >
+                                        <span
+                                          className={
+                                            c.covered
+                                              ? "text-emerald-500/75"
+                                              : "text-[var(--color-text-muted)]"
+                                          }
+                                        >
+                                          {c.covered ? "✓" : "○"}
+                                        </span>
+                                        <span>{c.label}</span>
+                                      </span>
+                                    ))}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2 text-[var(--color-text-secondary)] tabular-nums">
+                                    {scenarios.length === 0 ? (
+                                      <span className="text-[var(--color-text-muted)]">
+                                        No scenarios
+                                      </span>
+                                    ) : epCaseCov.passedCount +
+                                        epCaseCov.failedCount ===
+                                      0 ? (
+                                      <span className="text-[var(--color-text-muted)]">
+                                        {scenarios.length} ready • not run yet
+                                      </span>
+                                    ) : (
+                                      <span>
+                                        <span className="text-[var(--color-text-secondary)]">
+                                          {epCaseCov.passedCount} passed
+                                        </span>
+                                        {epCaseCov.failedCount > 0 && (
+                                          <span className="text-rose-300/85">
+                                            {" "}
+                                            · {epCaseCov.failedCount} failed
+                                          </span>
+                                        )}
+                                        {epCaseCov.notRunCount > 0 && (
+                                          <span className="text-[var(--color-text-muted)]">
+                                            {" "}
+                                            · {epCaseCov.notRunCount} pending
+                                          </span>
+                                        )}
+                                      </span>
+                                    )}
+                                    {epCaseCov.redundantCount > 0 && (
+                                      <span
+                                        title="Multiple scenarios cover the same required case — duplicates can be removed."
+                                        className="px-1.5 py-0.2 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] text-[10px]"
+                                      >
+                                        {epCaseCov.redundantCount} duplicate
+                                      </span>
+                                    )}
+                                    {epCaseCov.extraCount > 0 && (
+                                      <span
+                                        title="Supplementary scenarios outside the endpoint's required Cases list."
+                                        className="px-1.5 py-0.2 rounded border border-dashed border-[var(--color-border)] text-[var(--color-text-muted)] text-[10px]"
+                                      >
+                                        {epCaseCov.extraCount} optional
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Test Scenarios Section (Shown after Run Coverage or if scenarios already exist) */}
+                                {!hasAnalyzedCoverage &&
+                                scenarios.length === 0 ? (
+                                  <div className="px-4 py-3 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-text-secondary)]">
+                                    <span>
+                                      Test scenarios have not been scanned yet.
+                                      Click{" "}
+                                      <span className="font-semibold text-[var(--color-text)]">
+                                        Run Coverage
+                                      </span>{" "}
+                                      above to scan existing tests, or select
+                                      the checkbox on this row and click{" "}
+                                      <span className="font-semibold text-[var(--color-text)]">
+                                        Generate Tests
+                                      </span>
+                                      .
+                                    </span>
+                                  </div>
+                                ) : scenarios.length > 0 ? (
+                                  <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] divide-y divide-[var(--color-border)]/70 overflow-hidden">
+                                    {scenarios.map((sc, sIdx) => {
+                                      const scStatus = (
+                                        sc.status || "READY"
+                                      ).toUpperCase();
+                                      const scPassed =
+                                        scStatus === "PASSED" ||
+                                        scStatus === "PASS";
+                                      const scFailed =
+                                        scStatus === "FAILED" ||
+                                        scStatus === "FAIL";
+                                      const catInfo = classifyScenario(sc);
+                                      const caseAnnot =
+                                        epCaseCov.scenarioAnnotations?.[sIdx] ||
+                                        null;
+                                      const scKey = `${rowKey}-sc-${sc.scenarioId || sIdx}`;
+                                      const isCodeOpen =
+                                        expandedScenarioCodeKey === scKey;
+                                      const canMutate = Boolean(
+                                        sc.aiTestId ||
+                                        sc.scenarioId ||
+                                        sc.title ||
+                                        sc.testName,
+                                      );
+                                      const canDelete = Boolean(
+                                        onDeleteScenario && canMutate,
+                                      );
+                                      const isEnabled = sc.enabled !== false;
+
+                                      const scIdentityKey =
+                                        getScenarioIdentityKey(
+                                          sc,
+                                          getEpIdentityKey(ep),
+                                        );
+                                      const isSelectedSc =
+                                        isSelected ||
+                                        selectedScenarioKeys.has(scIdentityKey);
+
+                                      return (
+                                        <div
+                                          key={scKey}
+                                          className={`px-3.5 py-2.5 space-y-1.5 ${!isEnabled ? "opacity-55" : ""}`}
+                                        >
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                              {/* Scenario Multi-Select Checkbox */}
+                                              <input
+                                                type="checkbox"
+                                                checked={isSelectedSc}
+                                                onChange={() =>
+                                                  toggleSelectScenario(
+                                                    scIdentityKey,
+                                                    ep,
+                                                  )
+                                                }
+                                                aria-label={`Select scenario ${sc.title || sIdx + 1}`}
+                                                className="rounded border-[var(--color-border)] accent-[var(--color-text)] cursor-pointer shrink-0"
+                                              />
+
+                                              {/* Pass/Fail Status Icon */}
+                                              {scPassed ? (
+                                                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--color-text-secondary)] shrink-0" />
+                                              ) : scFailed ? (
+                                                <XCircle className="w-3.5 h-3.5 text-[var(--color-text)] shrink-0" />
+                                              ) : null}
+
+                                              <div className="min-w-0 flex-1">
+                                                <div className="text-xs font-medium text-[var(--color-text)] break-words">
+                                                  {sc.title ||
+                                                    sc.name ||
+                                                    `Scenario #${sIdx + 1}`}
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-mono">
+                                                  {caseAnnot && (
+                                                    <span
+                                                      title={
+                                                        caseAnnot.role ===
+                                                        "DUPLICATE"
+                                                          ? `Another scenario already covers "${caseAnnot.caseLabel}" — safe to remove if redundant.`
+                                                          : caseAnnot.role ===
+                                                              "OPTIONAL_EXTRA"
+                                                            ? `Supplementary scenario outside the endpoint's required Cases (${epCaseCov.totalRequired}).`
+                                                            : `Assigned to cover required case "${caseAnnot.caseLabel}".`
+                                                      }
+                                                      className={`px-1.5 py-0.2 rounded border font-medium ${
+                                                        caseAnnot.role ===
+                                                        "MATCHED_PASS"
+                                                          ? "border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]"
+                                                          : caseAnnot.role ===
+                                                              "MATCHED_FAIL"
+                                                            ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                                                            : caseAnnot.role ===
+                                                                "MATCHED_PENDING"
+                                                              ? "border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]"
+                                                              : caseAnnot.role ===
+                                                                  "DUPLICATE"
+                                                                ? "border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]"
+                                                                : "border-dashed border-[var(--color-border)] bg-transparent text-[var(--color-text-muted)]"
+                                                      }`}
+                                                    >
+                                                      {caseAnnot.role ===
+                                                      "MATCHED_PASS"
+                                                        ? `✓ Case: ${caseAnnot.caseLabel}`
+                                                        : caseAnnot.role ===
+                                                            "MATCHED_FAIL"
+                                                          ? `! Case: ${caseAnnot.caseLabel}`
+                                                          : caseAnnot.role ===
+                                                              "MATCHED_PENDING"
+                                                            ? `○ Case: ${caseAnnot.caseLabel}`
+                                                            : caseAnnot.role ===
+                                                                "DUPLICATE"
+                                                              ? `Duplicate · ${caseAnnot.caseLabel}`
+                                                              : "Optional · Extra"}
+                                                    </span>
+                                                  )}
+                                                  <span className="px-1.5 py-0.2 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text-secondary)] font-medium">
+                                                    {catInfo.label}
+                                                  </span>
+                                                  <span
+                                                    className={`px-1.5 py-0.2 rounded border font-medium ${
+                                                      scPassed
+                                                        ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
+                                                        : scFailed
+                                                          ? "bg-rose-500/[0.06] text-rose-300/85 border-rose-500/20"
+                                                          : "bg-[var(--color-bg)] text-[var(--color-text-muted)] border-[var(--color-border)]"
+                                                    }`}
+                                                  >
+                                                    {scPassed
+                                                      ? "Executed · Pass"
+                                                      : scFailed
+                                                        ? "Executed · Fail"
+                                                        : "Not run"}
+                                                  </span>
+                                                  <span className="px-1.5 py-0.2 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-muted)]">
+                                                    {sc.userEdited
+                                                      ? "Edited"
+                                                      : sc.origin ===
+                                                            "AI_GENERATED" ||
+                                                          sc.origin === "AI"
+                                                        ? "AI"
+                                                        : sc.origin || "AI"}
+                                                  </span>
+                                                  {(sc.expectedStatus ||
+                                                    (Array.isArray(
+                                                      sc.expectedStatuses,
+                                                    ) &&
+                                                      sc.expectedStatuses
+                                                        .length > 0)) && (
+                                                    <span className="tabular-nums">
+                                                      Expected{" "}
+                                                      <strong className="text-[var(--color-text-secondary)]">
+                                                        {Array.isArray(
+                                                          sc.expectedStatuses,
+                                                        ) &&
+                                                        sc.expectedStatuses
+                                                          .length > 1
+                                                          ? sc.expectedStatuses.join(
+                                                              "/",
+                                                            )
+                                                          : sc.expectedStatus}
+                                                      </strong>
+                                                    </span>
+                                                  )}
+                                                  {sc.actualStatus && (
+                                                    <span
+                                                      className={`tabular-nums ${
+                                                        (
+                                                          Array.isArray(
+                                                            sc.expectedStatuses,
+                                                          ) &&
+                                                          sc.expectedStatuses
+                                                            .length > 0
+                                                            ? sc.expectedStatuses
+                                                                .map(Number)
+                                                                .includes(
+                                                                  Number(
+                                                                    sc.actualStatus,
+                                                                  ),
+                                                                )
+                                                            : Number(
+                                                                sc.actualStatus,
+                                                              ) ===
+                                                              Number(
+                                                                sc.expectedStatus,
+                                                              )
+                                                        )
+                                                          ? "text-emerald-400"
+                                                          : "text-rose-300/85 font-medium"
+                                                      }`}
+                                                    >
+                                                      Actual {sc.actualStatus}
+                                                    </span>
+                                                  )}
+                                                  {sc.duration !== undefined &&
+                                                    sc.duration !== null && (
+                                                      <span className="tabular-nums">
+                                                        {sc.duration}ms
+                                                      </span>
+                                                    )}
+                                                  {scFailed &&
+                                                    sc.failureLayer && (
+                                                      <span className="px-1.5 py-0.2 rounded bg-rose-500/10 border border-rose-500/25 text-rose-400 font-semibold">
+                                                        {sc.failureLayer}
+                                                      </span>
+                                                    )}
+                                                </div>
+                                              </div>
+                                            </div>
+
+                                            {/* Quiet Ghost Scenario Actions */}
+                                            <div className="flex items-center gap-1 shrink-0">
+                                              {scFailed && onAIFixScenario && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    onAIFixScenario(sc, ep)
+                                                  }
+                                                  disabled={isRunning}
+                                                  title="Load failed test & endpoint context into AI Assistant"
+                                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] text-[11px] font-medium transition-colors cursor-pointer"
+                                                >
+                                                  <Wrench className="w-2.5 h-2.5" />
+                                                  <span>AI Fix</span>
+                                                </button>
+                                              )}
+
+                                              {onOpenEditScenario && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    onOpenEditScenario(sc, ep)
+                                                  }
+                                                  title={
+                                                    canMutate
+                                                      ? "Edit scenario code in Monaco Editor"
+                                                      : "Inspect scenario code in Monaco Editor"
+                                                  }
+                                                  className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                                >
+                                                  <Edit3 className="w-2.5 h-2.5 text-[var(--color-primary)]" />
+                                                  <span>
+                                                    {canMutate
+                                                      ? "Edit"
+                                                      : "Editor"}
+                                                  </span>
+                                                </button>
+                                              )}
+
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setExpandedScenarioCodeKey(
+                                                    isCodeOpen ? null : scKey,
+                                                  )
+                                                }
+                                                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                                                  isCodeOpen
+                                                    ? "bg-[var(--color-surface-muted)] text-[var(--color-text)]"
+                                                    : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]"
+                                                }`}
+                                              >
+                                                <Code2 className="w-2.5 h-2.5" />
+                                                <span>
+                                                  {isCodeOpen ? "Hide" : "Code"}
+                                                </span>
+                                              </button>
+
+                                              {canDelete && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    setPendingDelete({
+                                                      kind: "single",
+                                                      sc,
+                                                    })
+                                                  }
+                                                  title="Delete this scenario"
+                                                  className="p-1 rounded text-[var(--color-text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                                                >
+                                                  <Trash2 className="w-3.5 h-3.5" />
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+
+                                          {/* Inline Preview & Failure Diagnostics Drawer */}
+                                          {isCodeOpen && (
+                                            <div className="px-3.5 pb-3 pt-2 border-t border-[var(--color-border)] bg-[var(--color-bg)] space-y-2">
+                                              {(sc.failureSummary ||
+                                                sc.failureDiagnostics ||
+                                                sc.serverErrorMessage ||
+                                                sc.executionReason ||
+                                                (sc.failureMessages &&
+                                                  sc.failureMessages.length >
+                                                    0)) &&
+                                                (() => {
+                                                  const rawDiag = (
+                                                    sc.failureMessages?.join(
+                                                      "\n",
+                                                    ) ||
+                                                    sc.executionReason ||
+                                                    ""
+                                                  )
+                                                    .replace(
+                                                      /\u001b\[[0-9;?]*[ -\/]*[@-~]/g,
+                                                      "",
+                                                    )
+                                                    .replace(/\u001b/g, "");
+                                                  const diag =
+                                                    sc.failureDiagnostics ||
+                                                    null;
+                                                  const serverErr =
+                                                    sc.serverErrorMessage ||
+                                                    diag?.diagnosticsDetails
+                                                      ?.serverErrorMessage ||
+                                                    null;
+                                                  const respPreview =
+                                                    sc.responseBodyPreview ||
+                                                    diag?.diagnosticsDetails
+                                                      ?.responseBodyPreview ||
+                                                    null;
+                                                  const lastLine =
+                                                    diag?.lastExecutedLine ||
+                                                    null;
+                                                  const summaryDiag =
+                                                    sc.failureSummary ||
+                                                    summarizeIntegrationFailure(
+                                                      sc.executionReason ||
+                                                        sc.failureMessages,
+                                                    );
+                                                  const explanation =
+                                                    diag?.explanation || null;
+                                                  const primaryText =
+                                                    explanation || summaryDiag;
+                                                  const showSecondarySummary =
+                                                    Boolean(
+                                                      explanation &&
+                                                      summaryDiag &&
+                                                      explanation.trim() !==
+                                                        summaryDiag.trim() &&
+                                                      !explanation.includes(
+                                                        summaryDiag,
+                                                      ),
+                                                    );
+
+                                                  return (
+                                                    <div className="p-2.5 rounded-md bg-rose-500/10 border border-rose-500/25 text-[11px] text-rose-200 space-y-1.5">
+                                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <div className="flex flex-wrap items-center gap-1.5 font-semibold text-rose-400">
+                                                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                                          <span>
+                                                            Failure Diagnosis
+                                                          </span>
+                                                          {diag?.failureLayer && (
+                                                            <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 font-mono text-[10px] font-medium text-rose-300">
+                                                              {
+                                                                diag.failureLayer
+                                                              }
+                                                            </span>
+                                                          )}
+                                                        </div>
+                                                        {diag?.failingComponent && (
+                                                          <span className="font-mono text-[10px] text-[var(--color-text-muted)] truncate max-w-[260px]">
+                                                            {
+                                                              diag.failingComponent
+                                                            }
+                                                          </span>
+                                                        )}
+                                                      </div>
+                                                      <p className="text-xs leading-relaxed text-[var(--color-text)] m-0">
+                                                        {primaryText}
+                                                      </p>
+                                                      {showSecondarySummary && (
+                                                        <p className="text-[11px] leading-relaxed text-[var(--color-text-secondary)] m-0">
+                                                          {summaryDiag}
+                                                        </p>
+                                                      )}
+                                                      {serverErr && (
+                                                        <div className="px-2 py-1 rounded bg-[var(--color-bg)] border border-rose-500/20 font-mono text-[10px] text-rose-300 break-words">
+                                                          <span className="text-[var(--color-text-muted)] mr-1.5">
+                                                            Server Error:
+                                                          </span>
+                                                          {serverErr}
+                                                        </div>
+                                                      )}
+                                                      {lastLine?.line && (
+                                                        <div className="rounded bg-[var(--color-bg)] border border-[var(--color-border)] p-2 space-y-1">
+                                                          <div className="font-mono text-[10px] text-[var(--color-text-muted)]">
+                                                            Last executed line:{" "}
+                                                            <span className="text-[var(--color-text)] tabular-nums">
+                                                              {lastLine.filePath
+                                                                ? `${lastLine.filePath}:${lastLine.line}`
+                                                                : `Line ${lastLine.line}`}
+                                                            </span>
+                                                          </div>
+                                                          {lastLine.codeSnippet && (
+                                                            <pre className="m-0 font-mono text-[10px] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words">
+                                                              {
+                                                                lastLine.codeSnippet
+                                                              }
+                                                            </pre>
+                                                          )}
+                                                        </div>
+                                                      )}
+                                                      {diag?.suggestedFix && (
+                                                        <p className="text-[11px] text-[var(--color-text-secondary)] m-0">
+                                                          <span className="font-semibold text-[var(--color-text)]">
+                                                            Suggested fix:{" "}
+                                                          </span>
+                                                          {diag.suggestedFix}
+                                                        </p>
+                                                      )}
+                                                      {((rawDiag &&
+                                                        rawDiag.trim() !==
+                                                          primaryText.trim()) ||
+                                                        respPreview) && (
+                                                        <details className="pt-0.5">
+                                                          <summary className="text-[10px] font-mono text-rose-300/80 hover:text-rose-200 cursor-pointer select-none">
+                                                            Technical details
+                                                          </summary>
+                                                          {respPreview && (
+                                                            <pre className="mt-1 p-2 rounded bg-[var(--color-bg)] border border-[var(--color-border)] whitespace-pre-wrap break-words font-mono text-[10px] text-rose-300/90 max-h-28 overflow-y-auto custom-scrollbar">
+                                                              {`Response body: ${respPreview}`}
+                                                            </pre>
+                                                          )}
+                                                          {rawDiag && (
+                                                            <pre className="mt-1 p-2 rounded bg-[var(--color-bg)] border border-[var(--color-border)] whitespace-pre-wrap break-words font-mono text-[10px] text-[var(--color-text-muted)] max-h-40 overflow-y-auto custom-scrollbar">
+                                                              {rawDiag}
+                                                            </pre>
+                                                          )}
+                                                        </details>
+                                                      )}
+                                                    </div>
+                                                  );
+                                                })()}
+
+                                              {sc.code ? (
+                                                <div className="rounded border border-[var(--color-border)] overflow-hidden">
+                                                  <div className="px-3 py-1.5 bg-[var(--color-surface-secondary)] border-b border-[var(--color-border)] flex items-center justify-between text-[10px] font-mono text-[var(--color-text-muted)]">
+                                                    <span>
+                                                      {sc.filePath ||
+                                                        "integration.test.js"}
+                                                    </span>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        handleCopyCode(
+                                                          scKey,
+                                                          sc.code,
+                                                        )
+                                                      }
+                                                      className="inline-flex items-center gap-1 hover:text-[var(--color-text)] cursor-pointer"
+                                                    >
+                                                      {copiedKey === scKey ? (
+                                                        <>
+                                                          <Check className="w-3 h-3 text-emerald-400" />
+                                                          <span className="text-emerald-400">
+                                                            Copied
+                                                          </span>
+                                                        </>
+                                                      ) : (
+                                                        <>
+                                                          <Copy className="w-3 h-3" />
+                                                          <span>Copy</span>
+                                                        </>
+                                                      )}
+                                                    </button>
+                                                  </div>
+                                                  <pre className="p-3 text-[11px] font-mono text-[var(--color-text)] overflow-x-auto max-h-64">
+                                                    {sc.code}
+                                                  </pre>
+                                                </div>
+                                              ) : (
+                                                <div className="flex items-center justify-between gap-3 text-[11px] font-mono text-[var(--color-text-muted)] py-2">
+                                                  <span>
+                                                    No inline snippet available
+                                                    for this scenario.
+                                                  </span>
+                                                  {onOpenEditScenario && (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        onOpenEditScenario(
+                                                          sc,
+                                                          ep,
+                                                        )
+                                                      }
+                                                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] border border-[var(--color-border)] text-[11px] font-sans font-medium cursor-pointer shrink-0"
+                                                    >
+                                                      <Edit3 className="w-3 h-3 text-[var(--color-primary)]" />
+                                                      <span>
+                                                        Open in Editor
+                                                      </span>
+                                                    </button>
+                                                  )}
+                                                </div>
+                                              )}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                ) : (
+                                  <div className="p-5 rounded-md border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] flex flex-col sm:flex-row items-center justify-between gap-4">
+                                    <div>
+                                      <div className="text-xs font-semibold text-[var(--color-text)]">
+                                        Uncovered API Endpoint (0 Scenarios)
+                                      </div>
+                                      <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
+                                        Generate a complete 5-layer test suite
+                                        (Happy Path, Validation 400, Auth
+                                        401/403, Not Found 404, Edge Cases) or
+                                        write a custom scenario.
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      {onOpenAddScenario && (
+                                        <button
+                                          type="button"
+                                          onClick={() => onOpenAddScenario(ep)}
+                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] border border-[var(--color-border)] transition-colors cursor-pointer"
+                                        >
+                                          <Plus className="w-3.5 h-3.5" />
+                                          <span>Add Custom Scenario</span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {/* Unmapped / General Scenarios Section (if any exist) */}
@@ -2053,9 +2119,14 @@ const IntegrationRouteMatrixTable = forwardRef(
                             setPendingDelete({
                               kind: "single",
                               sc,
+                              isProjectOnly: !isAiGeneratedScenario(sc),
                             })
                           }
-                          title="Delete this scenario"
+                          title={
+                            isAiGeneratedScenario(sc)
+                              ? "Delete this scenario"
+                              : "Remove project test from draft view"
+                          }
                           className="p-1 rounded text-[var(--color-text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -2075,7 +2146,9 @@ const IntegrationRouteMatrixTable = forwardRef(
           onConfirm={async () => {
             if (!pendingDelete) return;
             if (pendingDelete.kind === "bulk" && onDeleteSelectedScenarios) {
-              const ok = await onDeleteSelectedScenarios(pendingDelete.items);
+              const ok = await onDeleteSelectedScenarios(pendingDelete.items, {
+                includeProjectScenarios: Boolean(pendingDelete.isProjectOnly),
+              });
               setPendingDelete(null);
               if (ok !== false) {
                 setSelectedEndpointKeys(new Set());
@@ -2088,13 +2161,23 @@ const IntegrationRouteMatrixTable = forwardRef(
           }}
           title={
             pendingDelete?.kind === "bulk"
-              ? `Delete ${pendingDelete.items?.length || 0} Integration Scenarios`
-              : "Delete Integration Scenario"
+              ? pendingDelete.isProjectOnly
+                ? `Remove ${pendingDelete.items?.length || 0} Project Test${pendingDelete.items?.length === 1 ? "" : "s"} from Draft`
+                : `Delete ${pendingDelete.items?.length || 0} Integration Scenarios`
+              : pendingDelete?.isProjectOnly
+                ? "Remove Project Test from Draft"
+                : "Delete Integration Scenario"
           }
           message={
             pendingDelete?.kind === "bulk"
-              ? "Are you sure you want to remove the selected integration test scenarios? Existing applied scenarios will be staged for removal."
-              : "Are you sure you want to remove this integration test scenario?"
+              ? pendingDelete.isProjectOnly
+                ? `Hide ${pendingDelete.items?.length || 0} existing project test${pendingDelete.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository test files will NOT be modified and will reappear on Rescan.`
+                : `Delete ${pendingDelete.items?.length || 0} AI-generated scenario${pendingDelete.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingDelete.protectedCount ? ` (${pendingDelete.protectedCount} protected scenario${pendingDelete.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
+              : pendingDelete?.isProjectOnly ||
+                  (pendingDelete?.sc &&
+                    !isAiGeneratedScenario(pendingDelete.sc))
+                ? "Hide this existing project test from the workspace draft? Main repository test files will NOT be modified and will reappear on Rescan."
+                : "Delete this AI-generated integration test scenario? Existing project tests are protected."
           }
           confirmText="Delete"
           variant="danger"

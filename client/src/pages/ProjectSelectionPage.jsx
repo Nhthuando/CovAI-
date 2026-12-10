@@ -15,6 +15,10 @@ import { getUserProfileApi } from "../services/user.service";
 import AdminAnalytics from "../components/dashboard/settings/AdminAnalytics";
 import CovaiLogo from "../components/common/CovaiLogo";
 import SpotlightTourOverlay from "../components/dashboard/guidance/SpotlightTourOverlay";
+import {
+  isManualGuidanceReplay,
+  markOnboardingGuidanceCompleted,
+} from "../components/dashboard/guidance/guidanceStorage";
 import { deleteProjectApi, invalidateFileContentCache } from "../services/project.service";
 import { updateProjectLifecycleStatusApi } from "../services/portfolio.service";
 import {
@@ -91,7 +95,20 @@ export default function ProjectSelectionPage() {
   const [isDraggingAiPanel, setIsDraggingAiPanel] = useState(false);
   const [pendingAiSuggestion, setPendingAiSuggestion] = useState(null);
   const [portfolioProjects, setPortfolioProjects] = useState([]);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [aiTargetProjectId, setAiTargetProjectId] = useState(null);
+
+  const handleProjectsLoaded = useCallback(
+    (projects) => {
+      const next = Array.isArray(projects) ? projects : [];
+      setPortfolioProjects(next);
+      setProjectsLoaded(true);
+      if (next.length > 0 && userId && !isManualGuidanceReplay()) {
+        markOnboardingGuidanceCompleted(userId);
+      }
+    },
+    [userId],
+  );
 
   const activeAiProject = useMemo(() => {
     if (!portfolioProjects.length) return null;
@@ -397,7 +414,7 @@ export default function ProjectSelectionPage() {
               )
             }
             onAskAi={handleAskAiPrompt}
-            onProjectsLoaded={setPortfolioProjects}
+            onProjectsLoaded={handleProjectsLoaded}
           />
         </main>
 
@@ -546,7 +563,12 @@ export default function ProjectSelectionPage() {
         tourKey="portfolio"
         userId={userId}
         suppressed={
-          showImport || showLogoutConfirm || Boolean(projectToDelete) || showAdminModal
+          !projectsLoaded ||
+          (portfolioProjects.length > 0 && !isManualGuidanceReplay()) ||
+          showImport ||
+          showLogoutConfirm ||
+          Boolean(projectToDelete) ||
+          showAdminModal
         }
       />
 

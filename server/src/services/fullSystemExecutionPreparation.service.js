@@ -47,7 +47,7 @@ export const prepareFullSystemExecution = async ({rootDir,execution,jobId,onProg
                 const validationError = new ServiceError(`${file}: ${error.message}`,422);
                 if (!error.message.startsWith('Full-system tests must call the real backend.')) throw validationError;
                 firstError ??= validationError;
-                skippedFiles.push({file,reason:'Uses API mocks (frontend-only test); not run in Full Stack mode.'});
+                skippedFiles.push({file,reason:'Uses API mocks (frontend-only test); not run in real-backend mode.'});
                 titles = titlesByCompatibility.skipped;
             }
             if (execution.selectedTitles?.length) {
@@ -68,7 +68,7 @@ export const prepareFullSystemExecution = async ({rootDir,execution,jobId,onProg
     if(execution.testFile) {
         const file=resolveSystemTestFile(rootDir,runnerRoot,execution.testFile);
         try { validateFullSystemTestFile({filePath:file,rootDir}); }
-        catch(error) { throw new ServiceError(`${path.relative(rootDir,file).replace(/\\/g,'/')}: ${error.message} Generate Full Stack tests that call the real backend instead of API mocks. No other suite was run.`,422); }
+        catch(error) { throw new ServiceError(`${path.relative(rootDir,file).replace(/\\/g,'/')}: ${error.message} Generate real-backend System Tests only when the project requires backend execution. No other suite was run.`,422); }
         return {execution:{...execution,testFile:file}};
     }
     // Full-system generations have their own directory; never mix them with frontend mocks.
@@ -78,7 +78,7 @@ export const prepareFullSystemExecution = async ({rootDir,execution,jobId,onProg
             let compatible=true;
             try {for(const file of files) validateFullSystemTestFile({filePath:file,rootDir});} catch {compatible=false;}
             if(compatible) {
-                await onProgress(18,`Full Stack selected tests/system (${files.length} spec file(s)). Frontend suites with mocked APIs are not executed in this mode.`);
+                await onProgress(18,`Real-backend selected tests (${files.length} spec file(s)). Frontend suites with mocked APIs are not executed in this mode.`);
                 return {execution:{...execution,rootDir,testDirectory:'tests/system',testFile:undefined}};
             }
         }
@@ -90,5 +90,5 @@ export const prepareFullSystemExecution = async ({rootDir,execution,jobId,onProg
         catch { continue; }
         return {execution:{...execution,testDirectory:directory}};
     }
-    throw new ServiceError('No compatible Full Stack tests are applied. Generate, review and apply a System Test draft first.',409);
+    throw new ServiceError('No compatible real-backend tests are applied. Generate, review and apply a System Test draft first.',409);
 };

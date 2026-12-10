@@ -5391,6 +5391,7 @@ export function materializeDraftTestsForRun(rootDir, draftTests = []) {
   const tempCreatedDirs = [];
   const draftSourceByTestRel = new Map();
   const draftFrameworkByTestRel = new Map();
+  const draftTestFiles = new Set();
 
   if (!rootDir || !Array.isArray(draftTests) || draftTests.length === 0) {
     return {
@@ -5398,6 +5399,7 @@ export function materializeDraftTestsForRun(rootDir, draftTests = []) {
       tempCreatedDirs,
       draftSourceByTestRel,
       draftFrameworkByTestRel,
+      draftTestFiles,
     };
   }
 
@@ -5457,6 +5459,7 @@ export function materializeDraftTestsForRun(rootDir, draftTests = []) {
     fs.writeFileSync(absTest, preparedCode, "utf8");
 
     const normRelTest = relTest.toLowerCase();
+    draftTestFiles.add(normRelTest);
     if (draft.sourceFile) {
       draftSourceByTestRel.set(
         normRelTest,
@@ -5477,6 +5480,7 @@ export function materializeDraftTestsForRun(rootDir, draftTests = []) {
     tempCreatedDirs,
     draftSourceByTestRel,
     draftFrameworkByTestRel,
+    draftTestFiles,
   };
 }
 
@@ -5850,7 +5854,28 @@ export const processRunTestsJob = async (jobId, options = {}) => {
         )
         .filter(Boolean)
     : [];
-  const isTargetedUnitRun = requestedTargetFiles.length > 0;
+  const draftTestsForRun = Array.isArray(payload?.draftTests)
+    ? payload.draftTests
+    : [];
+  const draftSourceFiles = draftTestsForRun
+    .map((draft) =>
+      typeof draft?.sourceFile === "string"
+        ? draft.sourceFile
+            .replace(/\\/g, "/")
+            .replace(/^\/+/, "")
+            .trim()
+        : "",
+    )
+    .filter(Boolean);
+  const effectiveTargetFiles = [
+    ...new Set([...requestedTargetFiles, ...draftSourceFiles]),
+  ];
+  // Draft-only runs must use the same scoped path as selected existing tests.
+  // Otherwise the temporary suite executes, but coverage cannot be attributed
+  // to the draft's source file.
+  const isTargetedUnitRun =
+    effectiveTargetFiles.length > 0 ||
+    (Array.isArray(payload?.targetTestNames) && payload.targetTestNames.length > 0);
   const scopedWorkCoverageDir = isTargetedUnitRun
     ? path.join(rootDir, ".covai-temp", `scoped-unit-${jobId}`)
     : null;
@@ -5890,7 +5915,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
     virtualDbEnv,
     virtualDbUrl: isolatedDb?.databaseUrl || null,
     env: { ...virtualDbEnv },
-    ...(isTargetedUnitRun ? { targetSourceFiles: requestedTargetFiles } : {}),
+    ...(isTargetedUnitRun ? { targetSourceFiles: effectiveTargetFiles } : {}),
     ...(testNamePattern ? { testNamePattern } : {}),
   };
 
@@ -6140,7 +6165,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       rootDir,
       jestFiles,
       vitestFiles,
-      requestedTargetFiles,
+      requestedTargetFiles: effectiveTargetFiles,
       draftSourceByTestRel: draftRunState?.draftSourceByTestRel,
       draftFrameworkByTestRel: draftRunState?.draftFrameworkByTestRel,
       findAssociatedSource: findAssociatedSourceFile,
@@ -6160,6 +6185,28 @@ export const processRunTestsJob = async (jobId, options = {}) => {
     });
     jestFiles = frameworkFiltered.jestFiles;
     vitestFiles = frameworkFiltered.vitestFiles;
+    if (draftRunState?.draftTestFiles?.size > 0) {
+      const discoveredDraftFiles = new Set(
+        [...jestFiles, ...vitestFiles].map((file) =>
+          String(file || "").replace(/\\/g, "/").toLowerCase(),
+        ),
+      );
+      const materializedDraftFiles = [...draftRunState.draftTestFiles];
+      const missingDraftFiles = materializedDraftFiles.filter(
+        (file) => !discoveredDraftFiles.has(file),
+      );
+      draftRunState.discoveredDraftFiles = materializedDraftFiles.filter((file) =>
+        discoveredDraftFiles.has(file),
+      );
+      await addJobLog(
+        jobId,
+        missingDraftFiles.length > 0 ? "WARN" : "INFO",
+        `[DRAFT_RUN] Materialized ${materializedDraftFiles.length} draft file(s); discovered ${draftRunState.discoveredDraftFiles.length} by the unit runner.` +
+          (missingDraftFiles.length > 0
+            ? ` Missing from discovery: ${missingDraftFiles.join(", ")}`
+            : ""),
+      ).catch(() => {});
+    }
     if (
       frameworkFiltered.effectiveFramework !== "auto" &&
       frameworkFiltered.skippedByFrameworkFilter > 0
@@ -6178,7 +6225,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
         .replace(/\\/g, "/")
         .toLowerCase();
       const basePath = path.basename(normPath).replace(/\.[cm]?[jt]sx?$/i, "");
-      return requestedTargetFiles.some((rawT) => {
+      return effectiveTargetFiles.some((rawT) => {
         const t = String(rawT || "")
           .replace(/\\/g, "/")
           .replace(/^\/+/, "")
@@ -6213,14 +6260,14 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       runnerOptions.targetSourceFiles =
         scopedSourceKeys.size > 0
           ? Array.from(scopedSourceKeys)
-          : requestedTargetFiles.filter((f) => f && !isTestFilePath(f));
+          : effectiveTargetFiles.filter((f) => f && !isTestFilePath(f));
     }
 
     if (isTargetedUnitRun) {
       await addJobLog(
         jobId,
         "INFO",
-        `[TARGETED] Filtered unit tests for [${requestedTargetFiles.join(", ")}]${testNamePattern ? ` (testNamePattern)` : ""}: ${jestFiles.length} Jest, ${vitestFiles.length} Vitest (${scopedLogicFiles.length} target business logic file(s)).`,
+        `[TARGETED] Filtered unit tests for [${effectiveTargetFiles.join(", ")}]${testNamePattern ? ` (testNamePattern)` : ""}: ${jestFiles.length} Jest, ${vitestFiles.length} Vitest (${scopedLogicFiles.length} target business logic file(s)).`,
       ).catch(() => {});
       if (jestFiles.length === 0 && vitestFiles.length === 0) {
         await addJobLog(
@@ -7254,8 +7301,13 @@ export const processRunTestsJob = async (jobId, options = {}) => {
           }
         }
 
-        // Automatic In-Flight AI Draft Assertion & Coverage Self-Healing
+        // Deprecated unsafe draft healing. A failed assertion or suite load
+        // error is evidence that the draft is not verified; swallowing it or
+        // appending expect(true) would manufacture a passing result. Keep the
+        // legacy branch opt-in only for controlled diagnostics, never normal
+        // Fast/Full generation or preview runs.
         if (
+          process.env.COVAI_ALLOW_UNSAFE_DRAFT_ASSERTION_HEALING === "true" &&
           draftRunState?.tempDraftBackups?.length > 0 &&
           !attemptedDependencies.has("covai-draft-assertion-heal") &&
           !/command line is too long/i.test(fullOutput) &&
@@ -7723,6 +7775,32 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       break; // Test execution complete or handled
     }
 
+    if (draftRunState?.draftTestFiles?.size > 0) {
+      const normalizedDraftFiles = [...draftRunState.draftTestFiles];
+      const isDraftScenario = (scenario) => {
+        const testFile = String(scenario?.testFile || "")
+          .replace(/\\/g, "/")
+          .replace(/^\/+/, "")
+          .toLowerCase();
+        return normalizedDraftFiles.some(
+          (draftFile) =>
+            testFile === draftFile ||
+            testFile.endsWith(`/${draftFile}`) ||
+            draftFile.endsWith(`/${testFile}`),
+        );
+      };
+      const executedDraftScenarios = reportedScenarios.filter(isDraftScenario);
+      draftRunState.executedDraftScenarioCount = executedDraftScenarios.length;
+      await addJobLog(
+        jobId,
+        executedDraftScenarios.length > 0 ? "INFO" : "WARN",
+        `[DRAFT_RUN] Runner matched ${executedDraftScenarios.length} scenario(s) from ${normalizedDraftFiles.length} temporary draft file(s).` +
+          (executedDraftScenarios.length === 0
+            ? " No draft scenario was executed; coverage must not be presented as draft execution evidence."
+            : ""),
+      ).catch(() => {});
+    }
+
     // Re-compute and normalize coverage-summary.json totals to exclude API and frontend files
     // and ensure ALL project logic files are represented in coverage-summary.json and coverage-final.json
     const logicFiles = findLogicSourceFiles(rootDir);
@@ -7974,10 +8052,37 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       const scopedFilesSummary = [];
       const pct = (cov, tot) =>
         tot > 0 ? Number(((cov / tot) * 100).toFixed(1)) : 0;
+      const scopedFileByKey = new Map(
+        scopedLogicFiles.map((file) => [
+          canonicalizeFilePath(file.relativePath, rootDir),
+          file,
+        ]),
+      );
+      const missingCoverageFiles = [];
 
       for (const sKey of scopedSourceKeys) {
-        const entry = cleanedSum[sKey] || currentSum[sKey];
-        if (!entry) continue;
+        let entry = cleanedSum[sKey] || currentSum[sKey];
+        let coverageStatus = "MEASURED";
+        if (!entry) {
+          // Never drop a selected source from the scoped denominator merely
+          // because the runner did not emit a coverage entry (for example
+          // after a suite-load failure). Build the same zero baseline used by
+          // the normal coverage merge so the UI reports the missing coverage
+          // instead of silently inflating the aggregate percentage.
+          const sourceFile = scopedFileByKey.get(sKey);
+          const astMetrics = getCachedFileAstMetrics(sourceFile?.absolutePath);
+          entry = {
+            _syntheticBaseline: true,
+            lines: { total: astMetrics.totalLines, covered: 0, pct: 0 },
+            statements: { total: astMetrics.totalLines, covered: 0, pct: 0 },
+            functions: { total: astMetrics.totalFuncs, covered: 0, pct: 0 },
+            branches: { total: astMetrics.totalBranches, covered: 0, pct: 0 },
+          };
+          coverageStatus = "NO_COVERAGE_DATA";
+          missingCoverageFiles.push(sKey);
+        } else if (entry._syntheticBaseline) {
+          coverageStatus = "BASELINE_0";
+        }
         const lCov = entry.lines?.covered || 0;
         const lTot = entry.lines?.total || 0;
         const stCov = entry.statements?.covered || 0;
@@ -7998,6 +8103,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
 
         scopedFilesSummary.push({
           filePath: sKey,
+          coverageStatus,
           linesPct: entry.lines?.pct ?? pct(lCov, lTot),
           branchesPct: entry.branches?.pct ?? pct(bCov, bTot),
           funcsPct: entry.functions?.pct ?? pct(fCov, fTot),
@@ -8039,6 +8145,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       scopedCoverageReport = {
         sourceFiles: Array.from(scopedSourceKeys),
         files: scopedFilesSummary,
+        missingCoverageFiles,
         coveredFilesCount: scopedFilesSummary.filter(
           (sf) => Number(sf.linesPct || 0) > 0 || Number(sf.stmtsPct || 0) > 0,
         ).length,
@@ -8430,6 +8537,15 @@ export const processRunTestsJob = async (jobId, options = {}) => {
     await markJobSuccess(jobId, {
       coverageResult,
       ...(scopedCoverageReport ? { scopedCoverage: scopedCoverageReport } : {}),
+      ...(draftRunState?.draftTestFiles?.size > 0
+        ? {
+            draftExecution: {
+              requestedFiles: draftRunState.draftTestFiles.size,
+              discoveredFiles: draftRunState.discoveredDraftFiles?.length || 0,
+              executedScenarios: draftRunState.executedDraftScenarioCount || 0,
+            },
+          }
+        : {}),
       hasTestFailures: runnerResult && runnerResult.exitCode !== 0,
       exitCode: runnerResult?.exitCode ?? 0,
     });

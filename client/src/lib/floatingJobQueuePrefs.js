@@ -2,6 +2,20 @@ export const FLOATING_QUEUE_VISIBLE_KEY = "covai_floating_job_queue_visible";
 export const FLOATING_QUEUE_POS_KEY = "covai_floating_job_queue_pos";
 export const FLOATING_QUEUE_VISIBILITY_EVENT = "covai:floating-job-queue-visibility";
 export const FLOATING_QUEUE_OPEN_EVENT = "covai:floating-job-queue-open";
+export const OTHER_TASK_EVENT = "covai:job-other-task";
+
+/**
+ * Publish a short-lived, client-side task to the unified queue.
+ * These tasks are UX telemetry only; they do not create or mutate a backend job.
+ */
+export function publishOtherTask(detail = {}) {
+  if (typeof window === "undefined" || !detail?.id) return;
+  window.dispatchEvent(
+    new CustomEvent(OTHER_TASK_EVENT, {
+      detail: { action: "upsert", task: detail },
+    }),
+  );
+}
 
 export const JOB_DOMAIN_TABS = Object.freeze([
   { id: "all", label: "All Tasks" },
@@ -10,6 +24,7 @@ export const JOB_DOMAIN_TABS = Object.freeze([
   { id: "integration", label: "Integration" },
   { id: "system", label: "System" },
   { id: "ai_eval", label: "AI Chatbot" },
+  { id: "other", label: "Other" },
 ]);
 
 export const JOB_DOMAIN_BADGES = Object.freeze({
@@ -35,6 +50,11 @@ export const JOB_DOMAIN_BADGES = Object.freeze({
   },
   ai_eval: {
     label: "AI Chatbot",
+    textClass: "text-[var(--color-text-secondary)]",
+    bgClass: "bg-[var(--color-surface-secondary)] border-[var(--color-border)]",
+  },
+  other: {
+    label: "Other",
     textClass: "text-[var(--color-text-secondary)]",
     bgClass: "bg-[var(--color-surface-secondary)] border-[var(--color-border)]",
   },
@@ -190,6 +210,13 @@ export const JOB_TYPE_META = Object.freeze({
 });
 
 export function getJobTypeMeta(type, job = null) {
+  if (type === "OTHER") {
+    return {
+      domain: "other",
+      label: job?.localLabel || "Other Task",
+      description: job?.localDescription || job?.message || "Workspace task",
+    };
+  }
   if (type === "AI_TESTS") {
     let mode = job?.mode || null;
     if (!mode && job?.payloadJson) {

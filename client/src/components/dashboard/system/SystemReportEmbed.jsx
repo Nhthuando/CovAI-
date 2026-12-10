@@ -17,9 +17,9 @@ import { summarizeSystemFailure } from "./systemCaseCoverage.js";
 
 function computeGrade(score) {
   if (score >= 90) return { grade: "A", color: "text-emerald-400 border-emerald-500/30 bg-emerald-500/10" };
-  if (score >= 80) return { grade: "B", color: "text-sky-400 border-sky-500/30 bg-sky-500/10" };
-  if (score >= 65) return { grade: "C", color: "text-amber-400 border-amber-500/30 bg-amber-500/10" };
-  if (score >= 45) return { grade: "D", color: "text-orange-400 border-orange-500/30 bg-orange-500/10" };
+  if (score >= 80) return { grade: "B", color: "text-[var(--color-text-secondary)] border-[var(--color-border)] bg-[var(--color-surface-secondary)]" };
+  if (score >= 65) return { grade: "C", color: "text-[var(--color-text-secondary)] border-[var(--color-border)] bg-[var(--color-surface-secondary)]" };
+  if (score >= 45) return { grade: "D", color: "text-[var(--color-text-secondary)] border-[var(--color-border)] bg-[var(--color-surface-secondary)]" };
   return { grade: "F", color: "text-rose-400 border-rose-500/30 bg-rose-500/10" };
 }
 
@@ -225,7 +225,7 @@ export default function SystemReportEmbed({
             {(stats.durationMs / 1000).toFixed(1)}s
           </div>
           <div className="mt-1 text-xs text-[var(--color-text-muted)] tabular-nums">
-            Full-stack E2E runtime
+            System Test runtime
           </div>
         </div>
       </div>
@@ -283,7 +283,7 @@ export default function SystemReportEmbed({
                         <span
                           className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium border ${
                             isFlaky
-                              ? "bg-amber-500/10 text-amber-400 border-amber-500/25"
+                              ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
                               : "bg-rose-500/10 text-rose-400 border-rose-500/25"
                           }`}
                         >
@@ -306,7 +306,7 @@ export default function SystemReportEmbed({
                           type="button"
                           onClick={() => onAIFixScenario(sc, group)}
                           disabled={isFixing}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
                         >
                           {isFixing ? (
                             <Loader2 size={11} className="animate-spin" />

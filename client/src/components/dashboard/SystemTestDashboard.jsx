@@ -110,7 +110,7 @@ function SystemTestDashboardWorkspace({
 
   // Selected framework: "playwright" | "cypress"
   const [activeFramework, setActiveFramework] = useState("playwright");
-  const executionMode = "full";
+  const executionMode = "frontend";
 
   // Data states
   const [frameworksData, setFrameworksData] = useState(null);
@@ -127,7 +127,7 @@ function SystemTestDashboardWorkspace({
   const matchesSelection = results?.selectionKey === selectionKey;
   const summary = matchesSelection ? results.summary : null;
   const testFiles = matchesSelection ? results.testFiles : [];
-  const modeLabel = "Full Stack";
+  const modeLabel = "System Test";
 
   // Loading & error states
   const [loading, setLoading] = useState(true);
@@ -1026,7 +1026,7 @@ function SystemTestDashboardWorkspace({
             {modeLabel}
           </span>
           <span className="text-[11px] border border-[var(--color-border)] bg-[var(--color-bg)] rounded-md px-2 py-1 text-[var(--color-text-muted)]">
-            Full system · Real API &amp; database
+            Browser flow · Project application
           </span>
           <label className="flex min-w-0 items-center gap-2 text-xs text-[var(--color-text-secondary)]">
             <span>Assessment</span>
@@ -1162,7 +1162,7 @@ function SystemTestDashboardWorkspace({
                 size={14}
                 className="animate-spin text-[var(--color-primary)]"
               />
-              <span>{`${jobSelection?.executionMode === "full" ? "Full Stack" : "Frontend Dev Server"} · ${jobSelection?.runner || activeFramework} · ${jobProgress.stage || "Executing system tests"}`}</span>
+              <span>{`System Test · ${jobSelection?.runner || activeFramework} · ${jobProgress.stage || "Executing system tests"}`}</span>
             </div>
             <span className="font-mono tabular-nums text-[var(--color-text-secondary)]">
               {jobProgress.progress}%

@@ -53,8 +53,10 @@ import {
   countStagedOps,
   matchesStagedTarget,
   extractBlockTitle,
+  loadHiddenProjectTests,
+  saveHiddenProjectTests,
+  hideProjectTestEntries,
 } from "../../../lib/stagedScenarioOps.js";
-import TestSetupStatus from "../TestSetupStatus.jsx";
 import { openFloatingJobQueue } from "../../../lib/floatingJobQueuePrefs.js";
 import {
   SYSTEM_TEST_RUN_BUTTON_TITLE,
@@ -72,6 +74,7 @@ import SystemTestBreakpointModal from "./SystemTestBreakpointModal.jsx";
 import SystemTestSetupDialog from "./SystemTestSetupDialog.jsx";
 import SystemTestReportView from "./SystemTestReportView.jsx";
 import SystemTestVersionHistory from "./SystemTestVersionHistory.jsx";
+import ProjectFrameworkBadge from "../shared/ProjectFrameworkBadge.jsx";
 import { systemTestEntryState } from "./systemTestEntryModel.js";
 import { getSystemGroupCaseCoverage } from "./systemCaseCoverage.js";
 import ConfirmDialog from "../../common/ConfirmDialog.jsx";
@@ -87,7 +90,7 @@ function normalizeSystemOrigin(origin = "", filePath = "") {
     upper === "AI" ||
     upper === "AI_GENERATED" ||
     upper === "AI_DRAFT" ||
-    /(?:^|\/)covai-[a-f0-9]+\.(?:spec|cy)\./i.test(String(filePath || ""))
+    /(?:^|\/)covai-[^/]+\.(?:spec|cy)\./i.test(String(filePath || ""))
   ) {
     return "AI";
   }
@@ -134,6 +137,7 @@ export default function SystemTestWorkspace({
   const projectAccess = useProjectAccess(projectId);
 
   const [activeFramework, setActiveFramework] = useState("playwright");
+  // System Test runs Full Stack against the real frontend + backend server.
   const executionMode = "full";
   const [headedMode, setHeadedMode] = useState(false);
   const [watchMode, setWatchMode] = useState(() => {
@@ -156,7 +160,6 @@ export default function SystemTestWorkspace({
   const [showPrintableReport, setShowPrintableReport] = useState(false);
 
   const [frameworksData, setFrameworksData] = useState(null);
-  const systemGenerationSetup = frameworksData?.generationSetup || null;
   const [discoveryError, setDiscoveryError] = useState(null);
   const [snapshotPreparing, setSnapshotPreparing] = useState(false);
 
@@ -190,16 +193,24 @@ export default function SystemTestWorkspace({
   const [pendingSystemOps, setPendingSystemOps] = useState(() =>
     loadStagedOps("system", snapshotId),
   );
+  const [hiddenSystemTests, setHiddenSystemTests] = useState(() =>
+    loadHiddenProjectTests("system", snapshotId),
+  );
   const [isApplyingPending, setIsApplyingPending] = useState(false);
 
   if (prevSnapshotId !== snapshotId) {
     setPrevSnapshotId(snapshotId);
     setPendingSystemOps(loadStagedOps("system", snapshotId));
+    setHiddenSystemTests(loadHiddenProjectTests("system", snapshotId));
   }
 
   useEffect(() => {
     saveStagedOps("system", snapshotId, pendingSystemOps);
   }, [snapshotId, pendingSystemOps]);
+
+  useEffect(() => {
+    saveHiddenProjectTests("system", snapshotId, hiddenSystemTests);
+  }, [snapshotId, hiddenSystemTests]);
 
   const pendingOpsCount = countStagedOps(pendingSystemOps);
 
@@ -554,7 +565,9 @@ export default function SystemTestWorkspace({
                 () => null,
               ),
               getSystemTestPlans(snapshotId).catch(() => []),
-              systemEvidenceRequest(snapshotId, "setup").catch(() => null),
+              executionMode === "full"
+                ? systemEvidenceRequest(snapshotId, "setup").catch(() => null)
+                : Promise.resolve(null),
             ]);
         if (ignore) return;
 
@@ -1019,9 +1032,13 @@ export default function SystemTestWorkspace({
             testFile: sc.testFile || g.filePath,
             testName: sc.title || sc.testName,
           };
-          return !(pendingSystemOps.deletes || []).some((d) =>
+          const stagedDeleted = (pendingSystemOps.deletes || []).some((d) =>
             matchesStagedTarget(d, t),
           );
+          const hiddenInWorkspace = (hiddenSystemTests || []).some((h) =>
+            matchesStagedTarget(h, t),
+          );
+          return !stagedDeleted && !hiddenInWorkspace;
         })
         .map((sc) => {
           const t = {
@@ -1048,6 +1065,8 @@ export default function SystemTestWorkspace({
           title: a.testName || a.title,
           testFile: g.filePath,
           code: a.code,
+          targetRoute: a.targetRoute || null,
+          screenKey: a.screenKey || null,
           status: "NOT_RUN",
           origin: "PROJECT_EXISTING",
           stagedTemp: true,
@@ -1071,6 +1090,8 @@ export default function SystemTestWorkspace({
           title: a.testName || a.title,
           testFile: nf,
           code: a.code,
+          targetRoute: a.targetRoute || null,
+          screenKey: a.screenKey || null,
           status: "NOT_RUN",
           origin: "PROJECT_EXISTING",
           stagedTemp: true,
@@ -1081,7 +1102,7 @@ export default function SystemTestWorkspace({
         filePath: nf,
         testPlan: plansByFile.get(nf),
         featureName: "",
-        routes: [],
+        routes: a.targetRoute ? [a.targetRoute] : [],
         scenarios,
         hasDraft: false,
         hasDraftOnly: false,
@@ -1145,6 +1166,12 @@ export default function SystemTestWorkspace({
       const pathLower = rgPath.toLowerCase();
 
       let score = 0;
+      if (
+        (sc.screenKey && (screen.key === sc.screenKey || `screen::${screen.route || "/"}::${screen.name || ""}` === sc.screenKey)) ||
+        (sc.targetRoute && sc.targetRoute === screenRoute)
+      ) {
+        score += 50;
+      }
       for (const api of screen.apis || []) {
         const apiPath = String(api?.path || "")
           .replace(/^https?:\/\/[^/]+/i, "")
@@ -1495,7 +1522,7 @@ export default function SystemTestWorkspace({
     [snapshotId, pendingSystemOps, activeFramework, projectId, refreshData],
   );
 
-  // Execute Full Stack System Tests (both User PROJECT_EXISTING and AI tests)
+  // Execute System Tests (both user PROJECT_EXISTING and AI tests)
   const handleRunTests = useCallback(
     async ({
       selectedFiles = null,
@@ -1582,37 +1609,6 @@ export default function SystemTestWorkspace({
           return;
         }
 
-        // Full Stack preflight environment check (no frontend-only split)
-        const setup = await systemEvidenceRequest(snapshotId, "setup").catch(
-          () => null,
-        );
-        if (setup) {
-          setSetupReport(setup);
-          if (!setup.ready) {
-            runRequestRef.current = false;
-            if (
-              setup.issues?.some(
-                (issue) => issue.code === "ENVIRONMENT_REQUIRED",
-              )
-            ) {
-              pendingRunRef.current = {
-                selectedFiles,
-                selectedTitles,
-                onlyFile,
-                targetLabel,
-                watch,
-              };
-              setSetupOpen(true);
-            } else {
-              setError(
-                setup.issues?.map((i) => i.message).join(" ") ||
-                  "System test setup incomplete.",
-              );
-            }
-            return;
-          }
-        }
-
         const runWatch = watch !== undefined ? Boolean(watch) : watchMode;
         if (runWatch) {
           setActiveTab("live");
@@ -1627,8 +1623,8 @@ export default function SystemTestWorkspace({
             : selectedFiles?.length
               ? `Queuing ${effectiveSelectedFiles.length} selected spec file(s)...`
               : runWatch
-                ? `Queuing Full Stack Watch Run (${effectiveSelectedFiles.length} spec file(s))...`
-                : `Queuing Full Stack Coverage Run (${effectiveSelectedFiles.length} spec file(s))...`,
+                ? `Queuing System Test Watch Run (${effectiveSelectedFiles.length} spec file(s))...`
+                : `Queuing System Test Coverage Run (${effectiveSelectedFiles.length} spec file(s))...`,
         });
 
         let responseData = null;
@@ -1652,7 +1648,7 @@ export default function SystemTestWorkspace({
                   data: {
                     autoDiscover: true,
                     runner: "playwright",
-                    executionMode: "full",
+                    executionMode,
                     allowGenerate: false,
                     headed: headedMode,
                     watch: runWatch,
@@ -1674,7 +1670,7 @@ export default function SystemTestWorkspace({
         if (!responseData) {
           const runRes = await runSystemTest(snapshotId, {
             framework: activeFramework,
-            executionMode: "full",
+            executionMode,
             testFile: effectiveSelectedFiles.includes(onlyFile)
               ? onlyFile
               : undefined,
@@ -1736,11 +1732,17 @@ export default function SystemTestWorkspace({
     ],
   );
 
-  // Sync spec catalog & scan distinct Screens for E2E
+  // Sync spec catalog & scan distinct Screens for E2E (restores workspace-hidden project tests)
   const handleSyncCatalog = async () => {
     if (!snapshotId || syncingCatalog) return;
     setSyncingCatalog(true);
     setError(null);
+    setHiddenSystemTests([]);
+    saveHiddenProjectTests("system", snapshotId, []);
+    setPendingSystemOps((prev) => {
+      if (!prev?.deletes?.length) return prev;
+      return { ...prev, deletes: [] };
+    });
     try {
       const synced = await systemEvidenceRequest(snapshotId, "catalog/sync", {
         method: "POST",
@@ -1822,25 +1824,131 @@ export default function SystemTestWorkspace({
     }
   };
 
-  // Delete single test scenario instantaneously in temporary UI state until user clicks Apply
-  const handleDeleteScenario = async (sc, group) => {
-    const testFile = sc.testFile || group?.filePath;
-    const testName = sc.title || sc.testName;
-    if (!snapshotId || !testFile || !testName) return;
+  const isAiSystemDraftScenario = (sc) => {
+    if (!sc) return false;
+    const upper = String(sc.origin || "").toUpperCase();
+    return Boolean(
+      sc.stagedTemp ||
+        upper.startsWith("AI") ||
+        String(sc.id || "").startsWith("ai::"),
+    );
+  };
 
+  // Delete single or multiple scenarios without touching main repository spec files on disk
+  const handleDeleteScenariosBatch = async (entries = []) => {
+    if (!snapshotId || !Array.isArray(entries) || entries.length === 0) return;
     setError(null);
-    setPendingSystemOps((prev) =>
-      stageDeleteOp(prev, {
-        key: sc.id || `${testFile}::${testName}`,
-        id: sc.id,
-        testFile,
-        testName,
-        title: testName,
-      }),
-    );
-    setNotice(
-      `Removed "${testName}" in UI (Temp). Click Apply Changes to update ${testFile}.`,
-    );
+
+    const draftTitlesToRemove = [];
+    const stagedAddItems = [];
+    const projectItemsToHide = [];
+
+    for (const entry of entries) {
+      const sc = entry?.scenario || entry?.sc;
+      const group = entry?.group;
+      if (!sc) continue;
+      const testFile = sc.testFile || group?.filePath;
+      const testName = sc.title || sc.testName;
+      if (!testFile || !testName) continue;
+
+      if (sc.stagedTemp || String(sc.origin || "").toUpperCase() === "STAGED_ADD") {
+        stagedAddItems.push({ sc, testFile, testName });
+      } else if (isAiSystemDraftScenario(sc)) {
+        const draftPath = normalizeSpecPath(
+          latestDraft?.filePath ||
+            (Array.isArray(latestDraft?.files) ? latestDraft.files[0]?.filePath : ""),
+        );
+        const matchesActiveDraft =
+          latestDraft?.aiTestId &&
+          (!draftPath ||
+            normalizeSpecPath(testFile) === draftPath ||
+            String(sc.id || "").startsWith("ai::"));
+        if (matchesActiveDraft) {
+          draftTitlesToRemove.push(testName);
+        } else {
+          projectItemsToHide.push({ sc, testFile, testName });
+        }
+      } else {
+        projectItemsToHide.push({ sc, testFile, testName });
+      }
+    }
+
+    if (stagedAddItems.length > 0) {
+      setPendingSystemOps((prev) => {
+        let next = prev;
+        for (const item of stagedAddItems) {
+          next = stageDeleteOp(next, {
+            key: item.sc.id || `${item.testFile}::${item.testName}`,
+            id: item.sc.id,
+            testFile: item.testFile,
+            testName: item.testName,
+            title: item.testName,
+          });
+        }
+        return next;
+      });
+    }
+
+    if (draftTitlesToRemove.length > 0 && latestDraft?.aiTestId) {
+      try {
+        await systemEvidenceRequest(
+          snapshotId,
+          `generation-drafts/${latestDraft.aiTestId}/remove-scenarios`,
+          {
+            method: "POST",
+            data: { titles: draftTitlesToRemove },
+          },
+        );
+        refreshData();
+      } catch (err) {
+        setError(
+          err.response?.data?.message ||
+            err.message ||
+            "Failed to delete AI draft scenarios.",
+        );
+        return;
+      }
+    }
+
+    if (projectItemsToHide.length > 0) {
+      setHiddenSystemTests((prev) =>
+        hideProjectTestEntries(
+          prev,
+          projectItemsToHide.map((item) => ({
+            key: item.sc.id || `${item.testFile}::${item.testName}`,
+            id: item.sc.id,
+            testFile: item.testFile,
+            testName: item.testName,
+            title: item.testName,
+          })),
+        ),
+      );
+    }
+
+    const aiRemovedCount = draftTitlesToRemove.length + stagedAddItems.length;
+    if (aiRemovedCount > 0 && projectItemsToHide.length === 0) {
+      setNotice(
+        `Removed ${aiRemovedCount} AI-generated system test scenario${aiRemovedCount === 1 ? "" : "s"}.`,
+      );
+    } else if (projectItemsToHide.length > 0) {
+      setNotice(
+        `Removed ${projectItemsToHide.length} project test${projectItemsToHide.length === 1 ? "" : "s"} from draft view (main spec files untouched; Rescan E2E to restore).`,
+      );
+    }
+  };
+
+  const handleDeleteScenario = async (sc, group) => {
+    await handleDeleteScenariosBatch([{ sc, group }]);
+  };
+
+  const handleDeleteSelectedScenarios = (entries = [], meta = {}) => {
+    if (!entries.length) return;
+    setPendingConfirmAction({
+      kind: "delete-bulk",
+      items: entries,
+      isProjectOnly: Boolean(meta?.isProjectOnly),
+      protectedCount: Number(meta?.protectedCount || 0),
+    });
   };
 
   // AI Fix single failing scenario
@@ -1944,30 +2052,12 @@ export default function SystemTestWorkspace({
               <h1 className="m-0 text-sm font-semibold tracking-tight text-[var(--color-text)]">
                 System Tests
               </h1>
-              <div data-guide="sys-framework" className={TEST_UI.segmentedWrap}>
-                {["playwright", "cypress"].map((fw) => (
-                  <button
-                    key={fw}
-                    type="button"
-                    onClick={() => setActiveFramework(fw)}
-                    aria-pressed={activeFramework === fw}
-                    className={
-                      activeFramework === fw
-                        ? TEST_UI.segmentedActive
-                        : TEST_UI.segmentedInactive
-                    }
-                  >
-                    {fw === "playwright" ? "Playwright" : "Cypress"}
-                  </button>
-                ))}
+              <div data-guide="sys-framework">
+                <ProjectFrameworkBadge
+                  frameworks={frameworksData?.frameworks || []}
+                  loading={!frameworksData && workspaceLoading}
+                />
               </div>
-              <span
-                className={TEST_UI.badgeNeutral}
-                title="All system tests execute against the full frontend, backend, and isolated database stack"
-              >
-                Full Stack
-              </span>
-              <TestSetupStatus setup={systemGenerationSetup} compact />
             </div>
           </div>
 
@@ -1981,7 +2071,7 @@ export default function SystemTestWorkspace({
               title={
                 watchMode
                   ? "Watch Mode ON: Streams live browser frames & slows actions for visual debugging. Click to switch to fast coverage mode."
-                  : "Coverage Mode (Watch OFF): Runs pure Full Stack tests at full speed to measure code coverage. Click to enable Watch Mode."
+                  : "Coverage Mode (Watch OFF): Runs System Tests at full speed to measure code coverage. Click to enable Watch Mode."
               }
               className={
                 watchMode ? TEST_UI.btnSecondaryActive : TEST_UI.btnSecondary
@@ -2018,12 +2108,12 @@ export default function SystemTestWorkspace({
                 !projectAccess.can("tests.run") ||
                 runningTests ||
                 (!frameworksData && workspaceLoading) ||
-                Boolean(systemGenerationSetup && !systemGenerationSetup.readyForExecution)
+                false
               }
               title={
                 watchMode
-                  ? "Run all user & AI Full Stack tests in Live Watch Mode"
-                  : "Run all user & AI Full Stack tests cleanly to measure coverage"
+                  ? "Run all user & AI System Tests in Live Watch Mode"
+                  : "Run all user & AI System Tests cleanly to measure coverage"
               }
               className={TEST_UI.btnPrimary}
             >
@@ -2048,7 +2138,7 @@ export default function SystemTestWorkspace({
                 type="button"
                 onClick={openGenerator}
                 disabled={runningTests}
-                title="Generate Full Stack E2E tests with AI"
+                title="Generate System Tests with AI"
                 className={TEST_UI.btnSecondary}
               >
                 <FilePlus2 size={13} />
@@ -2077,7 +2167,7 @@ export default function SystemTestWorkspace({
               type="button"
               data-guide="sys-setup"
               aria-label="Test setup"
-              title="Configure Full Stack test environment & external keys"
+              title="Configure System Test environment & external keys"
               className={`relative ${TEST_UI.btnSecondary}`}
               onClick={() => setSetupOpen(true)}
             >
@@ -2107,7 +2197,7 @@ export default function SystemTestWorkspace({
               type="button"
               aria-label="Refresh"
               title="Refresh system test data"
-              onClick={() => void handleSyncCatalog()}
+              onClick={() => refreshData()}
               disabled={loading || runningTests}
               className={TEST_UI.btnSecondary}
             >
@@ -2240,8 +2330,8 @@ export default function SystemTestWorkspace({
                 <div>
                   <div className="text-xs font-semibold text-[var(--color-text)]">
                     {watchMode
-                      ? "Running Full Stack System Tests (Watch Mode)..."
-                      : "Running Full Stack Coverage Analysis..."}
+                      ? "Running System Tests (Watch Mode)..."
+                      : "Running System Test Coverage Analysis..."}
                   </div>
                   <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
                     {jobProgress.stage}: {jobProgress.message} (
@@ -2352,13 +2442,20 @@ export default function SystemTestWorkspace({
               runningTarget={runningTarget}
               fixingTarget={fixingTarget}
               deletingTarget={deletingTarget}
-              canRunTests={projectAccess.can("tests.run")}
+              canRunTests={!projectAccess.access || projectAccess.can("tests.run")}
               canEditTests={
-                projectAccess.can("tests.edit") ||
+                !projectAccess.access ||
+                projectAccess.can("files.write") ||
                 projectAccess.can("tests.run")
               }
-              canUseAi={projectAccess.can("ai.use")}
-              onSyncCatalog={null}
+              canUseAi={!projectAccess.access || projectAccess.can("ai.use")}
+              onSyncCatalog={handleSyncCatalog}
+              onGenerateAll={() =>
+                openGenerator({
+                  initialView: "generate",
+                  initialRoutes: ["/"],
+                })
+              }
               onGenerateSelected={(selectedItems) => {
                 const selectedRoutes = Array.from(
                   new Set(
@@ -2474,16 +2571,26 @@ export default function SystemTestWorkspace({
                   targetLabel: sc.title || sc.testName,
                 })
               }
-              onOpenAddTest={(group) =>
+              onOpenAddTest={(group) => {
+                const slug = String(group?.screenName || group?.displayName || group?.targetRoute || "user-flow")
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/^-+|-+$/g, "") || "user-flow";
+                const fallbackSpec =
+                  activeFramework === "cypress"
+                    ? `cypress/e2e/${slug}.cy.js`
+                    : `tests/e2e/${slug}.spec.js`;
                 setEditorModal({
                   open: true,
                   mode: "add",
                   defaultTestFile: group?.isScreenRow
-                    ? group.specFiles?.[0] || ""
-                    : group?.filePath || "",
+                    ? group.specFiles?.[0] || fallbackSpec
+                    : group?.filePath || fallbackSpec,
                   scenario: null,
-                })
-              }
+                  targetRoute: group?.targetRoute || group?.routes?.[0] || null,
+                  screenKey: group?.key || null,
+                });
+              }}
               onOpenEditScenario={(sc, group) =>
                 setEditorModal({
                   open: true,
@@ -2493,8 +2600,14 @@ export default function SystemTestWorkspace({
                 })
               }
               onDeleteScenario={(sc, group) =>
-                setPendingConfirmAction({ kind: "delete", sc, group })
+                setPendingConfirmAction({
+                  kind: "delete",
+                  sc,
+                  group,
+                  isProjectOnly: !isAiSystemDraftScenario(sc),
+                })
               }
+              onDeleteSelectedScenarios={handleDeleteSelectedScenarios}
               onAIFixScenario={handleAIFixScenario}
               onInspectScenario={(sc) => setInspectedScenario(sc)}
               onOpenSpecFile={(filePath) => onOpenFile?.(filePath)}
@@ -2621,6 +2734,8 @@ export default function SystemTestWorkspace({
                   title: resolvedTitle,
                   code,
                   framework: fw,
+                  targetRoute: editorModal.targetRoute || null,
+                  screenKey: editorModal.screenKey || null,
                 }),
               );
             } else {
@@ -2756,13 +2871,16 @@ export default function SystemTestWorkspace({
       <ConfirmDialog
         isOpen={Boolean(pendingConfirmAction)}
         onClose={() => setPendingConfirmAction(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!pendingConfirmAction) return;
           if (pendingConfirmAction.kind === "delete") {
-            handleDeleteScenario(
+            await handleDeleteScenario(
               pendingConfirmAction.sc,
               pendingConfirmAction.group,
             );
+          } else if (pendingConfirmAction.kind === "delete-bulk") {
+            await handleDeleteScenariosBatch(pendingConfirmAction.items || []);
+            matrixRef.current?.clearSelection?.();
           } else if (pendingConfirmAction.kind === "discard") {
             const cleared = { deletes: [], updates: [], adds: [] };
             setPendingSystemOps(cleared);
@@ -2774,15 +2892,27 @@ export default function SystemTestWorkspace({
         title={
           pendingConfirmAction?.kind === "discard"
             ? "Discard Pending System Test Changes"
-            : "Delete System Test Scenario"
+            : pendingConfirmAction?.kind === "delete-bulk"
+              ? pendingConfirmAction.isProjectOnly
+                ? `Remove ${pendingConfirmAction.items?.length || 0} Project Test${pendingConfirmAction.items?.length === 1 ? "" : "s"} from Draft`
+                : `Delete ${pendingConfirmAction.items?.length || 0} System Test Scenarios`
+              : pendingConfirmAction?.isProjectOnly
+                ? "Remove Project Test from Draft"
+                : "Delete System Test Scenario"
         }
         message={
           pendingConfirmAction?.kind === "discard"
             ? `Discard ${pendingOpsCount} staged system test ${pendingOpsCount === 1 ? "change" : "changes"}? This cannot be undone.`
-            : "Remove this system test scenario? Changes will be staged until you click Apply Changes."
+            : pendingConfirmAction?.kind === "delete-bulk"
+              ? pendingConfirmAction.isProjectOnly
+                ? `Hide ${pendingConfirmAction.items?.length || 0} existing project system test${pendingConfirmAction.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository spec files will NOT be modified and will reappear on Rescan.`
+                : `Delete ${pendingConfirmAction.items?.length || 0} AI-generated system test scenario${pendingConfirmAction.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingConfirmAction.protectedCount ? ` (${pendingConfirmAction.protectedCount} project test${pendingConfirmAction.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
+              : pendingConfirmAction?.isProjectOnly
+                ? "Hide this existing project system test from the workspace draft? Main repository spec files will NOT be modified and will reappear on Rescan."
+                : "Delete this AI-generated system test scenario?"
         }
         confirmText={
-          pendingConfirmAction?.kind === "discard"
+            pendingConfirmAction?.kind === "discard"
             ? "Discard Changes"
             : "Delete"
         }

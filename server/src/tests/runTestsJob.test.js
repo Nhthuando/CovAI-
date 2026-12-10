@@ -20,7 +20,10 @@ import {
     jestParallelFlags,
     getOptimalWorkerFlags,
     syncCoverageDirectories,
-    clearLogicFilesCache
+    clearLogicFilesCache,
+    materializeDraftTestsForRun,
+    restoreDraftTestsForRun,
+    filterDiscoveredUnitFiles,
 } from "../services/runTestsJob.service.js";
 import { isApiFilePath } from "../utils/apiFileDetector.js";
 
@@ -230,6 +233,35 @@ describe("findUnitFiles", () => {
             expect(result.vitestFiles.some(f => f.includes("sample.vitest.test.js"))).toBe(true);
             expect(result.jestFiles.some(f => f.includes("tier4-workloads.test.js"))).toBe(false);
             expect(result.vitestFiles.some(f => f.includes("tier4-workloads.test.js"))).toBe(false);
+        } finally {
+            fs.rmSync(tempDir, { recursive: true, force: true });
+        }
+    });
+});
+
+describe("unapplied unit draft execution", () => {
+    it("materializes a draft, discovers it for the selected source, and restores the workspace", () => {
+        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "covai-draft-run-"));
+        try {
+            const state = materializeDraftTestsForRun(tempDir, [{
+                testFile: "tests/background.test.js",
+                sourceFile: "extension/background.js",
+                framework: "jest",
+                code: "test('draft case', () => expect(true).toBe(true));",
+            }]);
+
+            expect(fs.existsSync(path.join(tempDir, "tests/background.test.js"))).toBe(true);
+            const filtered = filterDiscoveredUnitFiles({
+                rootDir: tempDir,
+                jestFiles: ["tests/background.test.js"],
+                requestedTargetFiles: ["extension/background.js"],
+                draftSourceByTestRel: state.draftSourceByTestRel,
+                draftFrameworkByTestRel: state.draftFrameworkByTestRel,
+            });
+            expect(filtered.jestFiles).toEqual(["tests/background.test.js"]);
+
+            restoreDraftTestsForRun(state);
+            expect(fs.existsSync(path.join(tempDir, "tests/background.test.js"))).toBe(false);
         } finally {
             fs.rmSync(tempDir, { recursive: true, force: true });
         }

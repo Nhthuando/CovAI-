@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 
 const mockJobFindUnique = jest.fn();
+const mockJobUpdate = jest.fn();
 const mockMarkJobRunning = jest.fn();
 const mockMarkJobSuccess = jest.fn();
 const mockMarkJobFailed = jest.fn();
@@ -12,7 +13,7 @@ const mockSchedulePostApply = jest.fn();
 
 jest.unstable_mockModule('../config/prisma.js', () => ({
   default: {
-    job: { findUnique: mockJobFindUnique },
+    job: { findUnique: mockJobFindUnique, update: mockJobUpdate },
   },
 }));
 
@@ -78,7 +79,43 @@ describe('unitTestQueueJob.service', () => {
       })
     );
     expect(mockMarkJobSuccess).toHaveBeenCalledWith('job-suggest-1', fakeResult);
+    expect(mockJobUpdate).toHaveBeenCalledWith({
+      where: { id: 'job-suggest-1' },
+      data: {
+        payloadJson: expect.stringContaining('"resultStatus":"COMPLETED"'),
+      },
+    });
     expect(out).toEqual(fakeResult);
+  });
+
+  test('persists a partial batch summary when individual files fail', async () => {
+    mockJobFindUnique.mockResolvedValue({
+      id: 'job-suggest-partial',
+      projectId: 'proj-1',
+      snapshotId: 'snap-1',
+      userId: 'user-1',
+      status: 'QUEUED',
+      payloadJson: JSON.stringify({ filePath: 'all' }),
+    });
+    const partialResult = {
+      status: 'PARTIAL',
+      requestedCount: 3,
+      results: [{ sourceFile: 'src/a.js' }],
+      suggestions: [{ id: 's1' }],
+      failedFiles: [{ filePath: 'src/b.js', message: 'AI request timed out' }, { filePath: 'src/c.js' }],
+    };
+    mockSuggestUnitTestcases.mockResolvedValue(partialResult);
+
+    await processUnitTestSuggestJob('job-suggest-partial');
+
+    const persistedPayload = JSON.parse(mockJobUpdate.mock.calls.at(-1)[0].data.payloadJson);
+    expect(persistedPayload.resultStatus).toBe('PARTIAL');
+    expect(persistedPayload.resultSummary).toMatchObject({
+      requestedFiles: 3,
+      generatedFiles: 1,
+      failedFiles: 2,
+      drafts: 1,
+    });
   });
 
   test('processUnitTestApplyJob executes applyUnitTestSuggestion, schedules post-apply, and saves resultJson', async () => {

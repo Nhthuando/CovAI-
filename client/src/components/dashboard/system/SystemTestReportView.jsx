@@ -58,7 +58,7 @@ export default function SystemTestReportView({ assessment, snapshotId, onBack, o
     <header className="border-b border-[var(--color-border)] pb-5">
       <p className="text-xs font-mono text-[var(--color-primary)]">CovAI / System Test</p>
       <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--color-text)]">Execution report</h1>
-      <p className="mt-2 break-all text-xs text-[var(--color-text-secondary)]">Assessment {assessment?.id || 'Not selected'} · {assessment?.executionMode === 'full' ? 'Full Stack' : 'Frontend'} · {formatReportDate(assessment?.createdAt)}</p>
+      <p className="mt-2 break-all text-xs text-[var(--color-text-secondary)]">Assessment {assessment?.id || 'Not selected'} · System Test · {formatReportDate(assessment?.createdAt)}</p>
       {report && <p className="mt-1.5 break-all font-mono text-[11px] text-[var(--color-text-muted)]">Source {report.identity.sourceHash} · Tests {report.identity.testHash}</p>}
     </header>
     {!report ? <p className="text-xs text-[var(--color-text-secondary)]">No completed assessment is available for this selection. Run the selected tests first.</p> : <>
@@ -71,7 +71,7 @@ export default function SystemTestReportView({ assessment, snapshotId, onBack, o
       <SystemTestDimensionsTable assessment={{ presentation: report }} />
       {report.comparison?.comparable && <SystemTestCoverageComparison changes={report.comparison.coverageChanges} />}
       <section><h2 className="mb-3 text-sm font-semibold text-[var(--color-text)]">Scenario evidence</h2><SystemTestScenarioLibrary presentation={report} onOpenSetup={onOpenSetup} /></section>
-      <section><h2 className="mb-3 text-sm font-semibold text-[var(--color-text)]">Next actions</h2>{report.gaps.length ? <ul className="space-y-2.5 text-xs">{report.gaps.map((gap, index) => <li key={gap.id || index} className="border-l-2 border-amber-500/70 pl-3 py-0.5"><p className="text-[var(--color-text)]">{gap.description}</p><p className="mt-1 font-mono text-[11px] text-[var(--color-text-muted)]">{gap.nextAction || gap.filePath || gap.criterionId}</p></li>)}</ul> : <p className="text-xs text-[var(--color-text-muted)]">No findings recorded. This does not prove complete business coverage.</p>}</section>
+      <section><h2 className="mb-3 text-sm font-semibold text-[var(--color-text)]">Next actions</h2>{report.gaps.length ? <ul className="space-y-2.5 text-xs">{report.gaps.map((gap, index) => <li key={gap.id || index} className="border-l-2 border-[var(--color-border-strong)] pl-3 py-0.5"><p className="text-[var(--color-text)]">{gap.description}</p><p className="mt-1 font-mono text-[11px] text-[var(--color-text-muted)]">{gap.nextAction || gap.filePath || gap.criterionId}</p></li>)}</ul> : <p className="text-xs text-[var(--color-text-muted)]">No findings recorded. This does not prove complete business coverage.</p>}</section>
       <footer className="border-t border-[var(--color-border)] pt-4 text-xs text-[var(--color-text-muted)]">{report.limitations.map((item, index) => <p key={index} className="mt-1">{item}</p>)}</footer>
     </>}
   </div>;

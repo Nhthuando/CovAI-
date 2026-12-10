@@ -520,6 +520,9 @@ export const generateMultimodalText = async (
     requestTimeoutMs,
     totalTimeoutMs,
     maxAttempts,
+    requestProfile,
+    providerSlotBudget,
+    maxOpenAiSlots,
     onRetry,
     onWait,
     retryBaseDelayMs,
@@ -534,6 +537,51 @@ export const generateMultimodalText = async (
     timeout: _timeout,
     ...providerConfig
   } = generationConfig;
+
+  const hasProviderSlotBudget = Number.isFinite(Number(providerSlotBudget));
+  let remainingProviderSlots = hasProviderSlotBudget
+    ? Math.max(1, Number(providerSlotBudget))
+    : Number.POSITIVE_INFINITY;
+  const isUnitRequest =
+    requestProfile === "unit-fast" || requestProfile === "unit-full";
+  // System Test draft generation is intentionally bounded. It is a browser-test
+  // draft and must not inherit the longer primary-provider timeout used by
+  // verification/full-stack jobs.
+  const isFastSystemRequest = requestProfile === "system-fast";
+  const configuredRequestTimeout = Number.parseInt(
+    process.env.OPENAI_PRIMARY_REQUEST_TIMEOUT_MS || "",
+    10,
+  );
+  const configuredTotalTimeout = Number.parseInt(
+    process.env.OPENAI_PRIMARY_TOTAL_TIMEOUT_MS || "",
+    10,
+  );
+  const providerRequestTimeoutMs = isUnitRequest || isFastSystemRequest
+    ? requestTimeoutMs ?? 120000
+    : Number.isFinite(configuredRequestTimeout) && configuredRequestTimeout > 0
+      ? configuredRequestTimeout
+      : requestTimeoutMs ?? 120000;
+  const providerTotalTimeoutMs = isUnitRequest || isFastSystemRequest
+    ? totalTimeoutMs ?? 300000
+    : Number.isFinite(configuredTotalTimeout) && configuredTotalTimeout > 0
+      ? configuredTotalTimeout
+      : totalTimeoutMs ?? 300000;
+
+  const logProviderFailure = ({
+    provider,
+    keyLabel,
+    model,
+    error,
+    elapsedMs,
+    fallbackReason,
+  }) => {
+    console.warn(
+      `[AI provider] provider=${provider} key=${keyLabel || "unknown"} model=${model || "unknown"} ` +
+        `status=${error?.status ?? error?.statusCode ?? "none"} ` +
+        `requestId=${error?.requestId || "none"} elapsedMs=${elapsedMs ?? "unknown"} ` +
+        `fallbackReason=${fallbackReason || "none"}`,
+    );
+  };
 
   const cleanProviderConfig = {};
   for (const [key, value] of Object.entries(providerConfig)) {
@@ -600,6 +648,7 @@ export const generateMultimodalText = async (
     const requestSignal = callerSignals.length
       ? AbortSignal.any([signal, ...callerSignals])
       : signal;
+    const providerCallStartedAt = Date.now();
     requestSignal.throwIfAborted();
     if (!usePool) {
       const blocked = getModelQuotaError(activeModel, configuration);
@@ -629,7 +678,8 @@ export const generateMultimodalText = async (
       const durationMs = Date.now() - callStartTime;
       await budget?.record(result.response?.usageMetadata);
       console.log(
-        `[Gemini API] feature=${configuration.feature} credential=${credentialLabel} model=${activeModel} (${durationMs}ms)`,
+        `[AI provider] provider=gemini key=${credentialLabel || "unknown"} model=${activeModel} ` +
+          `status=200 requestId=none elapsedMs=${durationMs} fallbackReason=none`,
       );
       if (
         result.response &&
@@ -707,6 +757,14 @@ export const generateMultimodalText = async (
 
       return rawText;
     } catch (primaryErr) {
+      logProviderFailure({
+        provider: "gemini",
+        keyLabel: credentialLabel,
+        model: activeModel,
+        error: primaryErr,
+        elapsedMs: primaryErr?.elapsedMs || Date.now() - providerCallStartedAt,
+        fallbackReason: requestSignal.aborted ? "request_aborted_or_timeout" : "retry_or_fallback",
+      });
       if (requestSignal.aborted) throw primaryErr;
       if (
         primaryErr.status === 429 ||
@@ -738,9 +796,18 @@ export const generateMultimodalText = async (
     const oaiKeys = getOpenAiPoolKeys();
     const oaiModels = getOpenAiPoolModels(modelName);
     const oaiBaseUrl = getOpenAiBaseUrl();
-    const deadline = Date.now() + (totalTimeoutMs ?? 300_000);
-    const perRequestTimeout = requestTimeoutMs ?? 120_000;
-    const maxSlots = Math.min(oaiKeys.length * oaiModels.length, 6);
+    const deadline = Date.now() + (
+      providerTotalTimeoutMs
+    );
+    const perRequestTimeout = providerRequestTimeoutMs;
+    const configuredOpenAiSlotLimit = Number.isFinite(Number(maxOpenAiSlots))
+      ? Math.max(1, Number(maxOpenAiSlots))
+      : 6;
+    const maxSlots = Math.min(
+      oaiKeys.length * oaiModels.length,
+      configuredOpenAiSlotLimit,
+      remainingProviderSlots,
+    );
     const triedOpenAiSlots = new Set();
     const specialist = ["general", "chatbox"].includes(configuration.feature)
       ? ""
@@ -771,6 +838,8 @@ export const generateMultimodalText = async (
 
       const slot = healthy[0];
       triedOpenAiSlots.add(slot.id);
+      remainingProviderSlots -= 1;
+      const slotStartedAt = Date.now();
 
       try {
         return await runGeminiRequest(
@@ -818,7 +887,8 @@ export const generateMultimodalText = async (
               },
             );
             console.log(
-              `[OpenAI Primary] feature=${configuration.feature} credential=${slot.keyLabel} model=${slot.model} (${durationMs}ms)`,
+              `[AI provider] provider=openai key=${slot.keyLabel} model=${slot.model} status=200 ` +
+                `requestId=${oaiResult.requestId || "none"} elapsedMs=${durationMs} fallbackReason=none`,
             );
             try {
               recordGeminiTokenUsage({
@@ -875,6 +945,12 @@ export const generateMultimodalText = async (
             totalTimeoutMs: remaining,
             maxAttempts: 1,
             onWait,
+            onTimeout: ({ elapsedMs }) => {
+              console.warn(
+                `[AI provider] provider=openai key=${slot.keyLabel} model=${slot.model} ` +
+                  `status=none requestId=none elapsedMs=${elapsedMs} fallbackReason=request_timeout`,
+              );
+            },
             retryBaseDelayMs: 0,
           },
         );
@@ -886,6 +962,12 @@ export const generateMultimodalText = async (
         ) {
           throw oaiErr;
         }
+        console.warn(
+          `[OpenAI Primary] ${slot.keyLabel}:${slot.model} failed after ${oaiErr?.elapsedMs || (Date.now() - slotStartedAt)}ms ` +
+          `(status=${oaiErr?.status || 'none'}, code=${oaiErr?.code || 'none'}, ` +
+          `requestId=${oaiErr?.requestId || 'none'}, promptChars=${String(prompt || '').length}, ` +
+          `systemChars=${String(fullSystemInstruction || '').length}): ${String(oaiErr?.message || 'Unknown error').slice(0, 300)}`,
+        );
         if (isOpenAiFailoverEligibleError(oaiErr)) {
           markOpenAiSlotFailed(slot.apiKey, slot.model, oaiErr);
           const nextPreview = selectHealthyOpenAiSlots({
@@ -895,6 +977,14 @@ export const generateMultimodalText = async (
           });
           const nextSlot = nextPreview.healthy[0];
           if (nextSlot) {
+            logProviderFailure({
+              provider: "openai",
+              keyLabel: slot.keyLabel,
+              model: slot.model,
+              error: oaiErr,
+              elapsedMs: oaiErr?.elapsedMs || Date.now() - slotStartedAt,
+              fallbackReason: `next_openai_slot:${nextSlot.keyLabel}`,
+            });
             await notifyOpenAiFailover({
               fromSlot: slot,
               nextSlot,
@@ -903,6 +993,14 @@ export const generateMultimodalText = async (
             continue;
           }
           if (hasGeminiFallback) {
+            logProviderFailure({
+              provider: "openai",
+              keyLabel: slot.keyLabel,
+              model: slot.model,
+              error: oaiErr,
+              elapsedMs: oaiErr?.elapsedMs || Date.now() - slotStartedAt,
+              fallbackReason: "gemini_pool",
+            });
             await notifyOpenAiFailover({
               fromSlot: slot,
               error: oaiErr,
@@ -937,17 +1035,25 @@ export const generateMultimodalText = async (
         strictModel: strictModel === true || allowModelFallback === false,
       },
     );
-    const deadline = Date.now() + (totalTimeoutMs ?? 300_000);
-    const perRequestTimeout = requestTimeoutMs ?? 120_000;
-    const maxSlotsPerRound = Math.min(poolKeys.length * poolModels.length, 6);
+    const deadline = Date.now() + providerTotalTimeoutMs;
+    const perRequestTimeout = providerRequestTimeoutMs;
+    const maxSlotsPerRound = Math.min(
+      poolKeys.length * poolModels.length,
+      6,
+      remainingProviderSlots,
+    );
     const maxWaitRounds = 2;
     let lastPoolError = null;
 
-    for (let round = 0; round <= maxWaitRounds; round++) {
+    for (
+      let round = 0;
+      round <= maxWaitRounds && remainingProviderSlots > 0;
+      round++
+    ) {
       const triedInRound = new Set();
       let roundAttempts = 0;
 
-      while (roundAttempts < maxSlotsPerRound) {
+      while (roundAttempts < maxSlotsPerRound && remainingProviderSlots > 0) {
         if (callerSignals.some((s) => s.aborted)) {
           throw (
             callerSignals.find((s) => s.aborted)?.reason ||
@@ -1013,6 +1119,7 @@ export const generateMultimodalText = async (
         const slot = healthy[0];
         triedInRound.add(slot.id);
         roundAttempts++;
+        remainingProviderSlots -= 1;
         const slotClient = getGeminiClient(taskType, slot.apiKey);
 
         try {
@@ -1024,6 +1131,16 @@ export const generateMultimodalText = async (
               totalTimeoutMs: remaining,
               maxAttempts: 1,
               onWait,
+              onTimeout: ({ elapsedMs }) => {
+                logProviderFailure({
+                  provider: "gemini",
+                  keyLabel: slot.keyLabel,
+                  model: slot.model,
+                  error: { code: "AI_REQUEST_TIMEOUT" },
+                  elapsedMs,
+                  fallbackReason: "request_timeout",
+                });
+              },
               retryBaseDelayMs: 0,
             },
           );
@@ -1054,6 +1171,18 @@ export const generateMultimodalText = async (
               excludeSlotKeys: triedInRound,
             });
             const nextSlot = nextPreview.healthy[0];
+            logProviderFailure({
+              provider: "gemini",
+              keyLabel: slot.keyLabel,
+              model: slot.model,
+              error: slotErr,
+              elapsedMs: slotErr?.elapsedMs,
+              fallbackReason: nextSlot
+                ? `next_gemini_slot:${nextSlot.keyLabel}`
+                : remainingProviderSlots > 0
+                  ? "next_gemini_round"
+                  : "provider_slot_budget_exhausted",
+            });
             if (nextSlot) {
               const reasonLabel = is429
                 ? "rate limit reached"
@@ -1154,6 +1283,16 @@ export const generateMultimodalText = async (
     maxAttempts,
     onRetry: effectiveOnRetry,
     onWait,
+    onTimeout: ({ elapsedMs }) => {
+      logProviderFailure({
+        provider: "gemini",
+        keyLabel: configuration.keyEnv,
+        model: currentModelName,
+        error: { code: "AI_REQUEST_TIMEOUT" },
+        elapsedMs,
+        fallbackReason: "request_timeout",
+      });
+    },
     retryBaseDelayMs,
     getFallbackRequest,
   });

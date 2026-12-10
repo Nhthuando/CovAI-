@@ -45,7 +45,9 @@ function getPillarForRunType(runType) {
 
 function toTimestampMs(value) {
   if (!value) return 0;
-  return value instanceof Date ? value.getTime() : new Date(value).getTime() || 0;
+  return value instanceof Date
+    ? value.getTime()
+    : new Date(value).getTime() || 0;
 }
 
 // Cache for warm repeat responses (default prisma instance)
@@ -90,27 +92,28 @@ export async function getPortfolioFingerprint(userId, db = prisma) {
     if (!accessibleProjects || accessibleProjects.length === 0) return "empty";
 
     const projectIds = accessibleProjects.map((p) => p.id);
-    const [latestRun, latestJob, activeJobCount, aiTestsCount] = await Promise.all([
-      db.testRun.findFirst({
-        where: { snapshot: { projectId: { in: projectIds } } },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, status: true, createdAt: true },
-      }),
-      db.job.findFirst({
-        where: { projectId: { in: projectIds } },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, status: true, createdAt: true },
-      }),
-      db.job.count({
-        where: {
-          projectId: { in: projectIds },
-          status: { in: ["QUEUED", "RUNNING"] },
-        },
-      }),
-      db.aiTest.count({
-        where: { projectId: { in: projectIds } },
-      }),
-    ]);
+    const [latestRun, latestJob, activeJobCount, aiTestsCount] =
+      await Promise.all([
+        db.testRun.findFirst({
+          where: { snapshot: { projectId: { in: projectIds } } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, status: true, createdAt: true },
+        }),
+        db.job.findFirst({
+          where: { projectId: { in: projectIds } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, status: true, createdAt: true },
+        }),
+        db.job.count({
+          where: {
+            projectId: { in: projectIds },
+            status: { in: ["QUEUED", "RUNNING"] },
+          },
+        }),
+        db.aiTest.count({
+          where: { projectId: { in: projectIds } },
+        }),
+      ]);
 
     return computePortfolioFingerprintFromData({
       projects: accessibleProjects,
@@ -120,7 +123,10 @@ export async function getPortfolioFingerprint(userId, db = prisma) {
       aiTestsCount,
     });
   } catch (err) {
-    console.warn("[getPortfolioFingerprint] Error calculating fingerprint:", err?.message || err);
+    console.warn(
+      "[getPortfolioFingerprint] Error calculating fingerprint:",
+      err?.message || err,
+    );
     return null;
   }
 }
@@ -150,7 +156,10 @@ async function loadDiscoveredApisBatch(snapshotIds = [], db = prisma) {
       if (Array.isArray(rows)) {
         for (const r of rows) {
           if (r?.snapshotId) {
-            discoveredBySnapshot.set(r.snapshotId, Math.max(0, Number(r.discoveredCount) || 0));
+            discoveredBySnapshot.set(
+              r.snapshotId,
+              Math.max(0, Number(r.discoveredCount) || 0),
+            );
           }
         }
         return discoveredBySnapshot;
@@ -195,7 +204,9 @@ function resolveProjectBranch({
   defaultBranchByProject,
 }) {
   if (project.repoUrl) {
-    const gitBranch = project.defaultBranch ? String(project.defaultBranch).trim() : "";
+    const gitBranch = project.defaultBranch
+      ? String(project.defaultBranch).trim()
+      : "";
     return {
       branch: gitBranch || null,
       branchSource: "git",
@@ -203,7 +214,8 @@ function resolveProjectBranch({
   }
 
   const vcsBranchName =
-    (project.activeVcsBranchId && vcsBranchById.get(project.activeVcsBranchId)?.name) ||
+    (project.activeVcsBranchId &&
+      vcsBranchById.get(project.activeVcsBranchId)?.name) ||
     activeSnapshot?.vcsBranch?.name ||
     defaultBranchByProject.get(project.id)?.name ||
     null;
@@ -214,7 +226,10 @@ function resolveProjectBranch({
   };
 }
 
-function buildRunnerInfraPayload({ runningJobsCount = 0, queuedJobsCount = 0 } = {}) {
+function buildRunnerInfraPayload({
+  runningJobsCount = 0,
+  queuedJobsCount = 0,
+} = {}) {
   const telemetry = getQueueRuntimeTelemetry();
   return {
     runnerStatus: telemetry.runnerStatus,
@@ -282,7 +297,8 @@ export async function buildPortfolioOverview({
   }
 
   const flightKey = db === prisma ? userId : `${userId}:custom`;
-  let buildPromise = db === prisma ? inFlightPortfolioBuilds.get(flightKey) : null;
+  let buildPromise =
+    db === prisma ? inFlightPortfolioBuilds.get(flightKey) : null;
   if (!buildPromise) {
     buildPromise = executeBuildPortfolioOverview({
       userId,
@@ -392,7 +408,8 @@ async function executeBuildPortfolioOverview({
   const activeVcsBranchIds = [];
 
   for (const p of rawProjects) {
-    const effectiveSnapshotId = p.activeSnapshotId || p.snapshots?.[0]?.id || null;
+    const effectiveSnapshotId =
+      p.activeSnapshotId || p.snapshots?.[0]?.id || null;
     if (effectiveSnapshotId) {
       snapshotMap.set(p.id, effectiveSnapshotId);
       snapshotIds.push(effectiveSnapshotId);
@@ -621,7 +638,8 @@ async function executeBuildPortfolioOverview({
 
   // ── Wave 3: Conditional Lean Batch Queries (<= 2 queries) ────────────────
   const [coldIntScenarios, systemRunMeasurements] = await Promise.all([
-    coldLatestIntRunIds.length > 0 && typeof db.testScenario?.findMany === "function"
+    coldLatestIntRunIds.length > 0 &&
+    typeof db.testScenario?.findMany === "function"
       ? db.testScenario.findMany({
           where: { testRunId: { in: coldLatestIntRunIds } },
           select: { testRunId: true, status: true, targetEndpoint: true },
@@ -637,7 +655,9 @@ async function executeBuildPortfolioOverview({
   ]);
 
   // Index batch data
-  const snapshotById = new Map((activeSnapshotsList || []).map((s) => [s.id, s]));
+  const snapshotById = new Map(
+    (activeSnapshotsList || []).map((s) => [s.id, s]),
+  );
 
   const vcsBranchById = new Map();
   const defaultVcsBranchByProject = new Map();
@@ -648,7 +668,9 @@ async function executeBuildPortfolioOverview({
     }
   }
 
-  const covSummaryBySnapshot = new Map((coverageSummaries || []).map((c) => [c.snapshotId, c]));
+  const covSummaryBySnapshot = new Map(
+    (coverageSummaries || []).map((c) => [c.snapshotId, c]),
+  );
 
   const unitFilesBySnapshot = new Map();
   for (const cf of allCoverageFiles || []) {
@@ -692,7 +714,10 @@ async function executeBuildPortfolioOverview({
   }
 
   const sysProposalsBySnapshot = new Map(
-    (systemProposalsGroup || []).map((g) => [g.snapshotId, g._count?._all || 0]),
+    (systemProposalsGroup || []).map((g) => [
+      g.snapshotId,
+      g._count?._all || 0,
+    ]),
   );
 
   const aiTestsBySnapshot = new Map();
@@ -713,12 +738,24 @@ async function executeBuildPortfolioOverview({
   // ── Transform Each Project into Normalized ViewModel ─────────────────────
   const normalizedProjects = rawProjects.map((p) => {
     const snapshotId = snapshotMap.get(p.id) || null;
-    const activeSnapshot = snapshotId ? snapshotById.get(snapshotId) || null : null;
-    const cov = snapshotId ? covSummaryBySnapshot.get(snapshotId) || null : null;
-    const unitFiles = snapshotId ? unitFilesBySnapshot.get(snapshotId) || [] : [];
-    const warmInt = snapshotId ? warmIntegrationBySnapshot.get(snapshotId) || null : null;
-    const sysScenarios = snapshotId ? sysScenariosBySnapshot.get(snapshotId) || [] : [];
-    const snapshotRuns = snapshotId ? recentRunsBySnapshot.get(snapshotId) || [] : [];
+    const activeSnapshot = snapshotId
+      ? snapshotById.get(snapshotId) || null
+      : null;
+    const cov = snapshotId
+      ? covSummaryBySnapshot.get(snapshotId) || null
+      : null;
+    const unitFiles = snapshotId
+      ? unitFilesBySnapshot.get(snapshotId) || []
+      : [];
+    const warmInt = snapshotId
+      ? warmIntegrationBySnapshot.get(snapshotId) || null
+      : null;
+    const sysScenarios = snapshotId
+      ? sysScenariosBySnapshot.get(snapshotId) || []
+      : [];
+    const snapshotRuns = snapshotId
+      ? recentRunsBySnapshot.get(snapshotId) || []
+      : [];
     const currentActiveJob = activeJobByProject.get(p.id) || null;
 
     const currentUserRole =
@@ -732,15 +769,23 @@ async function executeBuildPortfolioOverview({
       defaultBranchByProject: defaultVcsBranchByProject,
     });
 
-    const unitRun = snapshotId ? latestBySnapshotAndPillar.get(`${snapshotId}:unit`) || null : null;
-    const intRun = snapshotId ? latestBySnapshotAndPillar.get(`${snapshotId}:integration`) || null : null;
-    const sysRun = snapshotId ? latestBySnapshotAndPillar.get(`${snapshotId}:system`) || null : null;
+    const unitRun = snapshotId
+      ? latestBySnapshotAndPillar.get(`${snapshotId}:unit`) || null
+      : null;
+    const intRun = snapshotId
+      ? latestBySnapshotAndPillar.get(`${snapshotId}:integration`) || null
+      : null;
+    const sysRun = snapshotId
+      ? latestBySnapshotAndPillar.get(`${snapshotId}:system`) || null
+      : null;
 
     // 3a. Unit Pillar
     const unitPassed = Number(unitRun?.passedTests ?? 0);
     const unitFailed = Number(unitRun?.failedTests ?? 0);
     const unitSkipped = Number(unitRun?.skippedTests ?? 0);
-    const unitTotal = Number(unitRun?.totalTests ?? unitPassed + unitFailed + unitSkipped);
+    const unitTotal = Number(
+      unitRun?.totalTests ?? unitPassed + unitFailed + unitSkipped,
+    );
     const unitDurationMs = Number(unitRun?.durationMs ?? 0);
     const unitCov =
       unitTotal > 0
@@ -748,7 +793,10 @@ async function executeBuildPortfolioOverview({
         : null;
     const unitBranchCov =
       unitTotal > 0
-        ? roundMetric(cov?.branchesPct ?? unitRun?.coverageBranchesPct ?? null, 1)
+        ? roundMetric(
+            cov?.branchesPct ?? unitRun?.coverageBranchesPct ?? null,
+            1,
+          )
         : null;
 
     // 3b. Integration Pillar (warm cache OR lean batch queries)
@@ -766,13 +814,17 @@ async function executeBuildPortfolioOverview({
     if (warmInt) {
       const wsSummary = warmInt.summary || {};
       const endpoints = warmInt.endpoints || [];
-      const coveredEpCount = endpoints.filter((e) => e.status === "Covered").length;
+      const coveredEpCount = endpoints.filter(
+        (e) => e.status === "Covered",
+      ).length;
       const failedEpCount = endpoints.filter(
         (e) => e.status === "Failed" || e.status === "Script Error",
       ).length;
       intFramework = warmInt.framework || "Supertest";
 
-      intPassed = Number(wsSummary.passedTests ?? wsSummary.testedApis ?? coveredEpCount ?? 0);
+      intPassed = Number(
+        wsSummary.passedTests ?? wsSummary.testedApis ?? coveredEpCount ?? 0,
+      );
       intFailed = Number(wsSummary.failedTests ?? failedEpCount ?? 0);
       intSkipped = Number(wsSummary.skippedTests ?? intRun?.skippedTests ?? 0);
       intTotal = Number(
@@ -782,7 +834,9 @@ async function executeBuildPortfolioOverview({
           intPassed + intFailed + intSkipped,
       );
       totalApis = Number(
-        wsSummary.totalApis ?? wsSummary.discoveredApis ?? (endpoints.length || intTotal),
+        wsSummary.totalApis ??
+          wsSummary.discoveredApis ??
+          (endpoints.length || intTotal),
       );
       coveredApis =
         intTotal > 0 && totalApis > 0
@@ -799,19 +853,29 @@ async function executeBuildPortfolioOverview({
       if (intTotal > 0 && totalApis > 0) {
         intCov =
           wsSummary.endpointCoverageMetrics?.endpointCoveragePct !== undefined
-            ? roundMetric(wsSummary.endpointCoverageMetrics.endpointCoveragePct, 1)
+            ? roundMetric(
+                wsSummary.endpointCoverageMetrics.endpointCoveragePct,
+                1,
+              )
             : roundMetric((coveredApis / totalApis) * 100, 1);
       }
     } else {
-      intFramework = intRun?.type === "PLAYWRIGHT_API" ? "Playwright API" : "Supertest";
+      intFramework =
+        intRun?.type === "PLAYWRIGHT_API" ? "Playwright API" : "Supertest";
       intPassed = Number(intRun?.passedTests ?? 0);
       intFailed = Number(intRun?.failedTests ?? 0);
       intSkipped = Number(intRun?.skippedTests ?? 0);
-      intTotal = Number(intRun?.totalTests ?? intPassed + intFailed + intSkipped);
+      intTotal = Number(
+        intRun?.totalTests ?? intPassed + intFailed + intSkipped,
+      );
       intDurationMs = Number(intRun?.durationMs ?? 0);
 
-      const scenariosForRun = intRun?.id ? intScenariosByRunId.get(intRun.id) || [] : [];
-      const discoveredCount = snapshotId ? discoveredApisBySnapshot.get(snapshotId) || 0 : 0;
+      const scenariosForRun = intRun?.id
+        ? intScenariosByRunId.get(intRun.id) || []
+        : [];
+      const discoveredCount = snapshotId
+        ? discoveredApisBySnapshot.get(snapshotId) || 0
+        : 0;
 
       const distinctTargetEndpoints = new Set();
       const passedDistinctEndpoints = new Set();
@@ -847,7 +911,9 @@ async function executeBuildPortfolioOverview({
       sysRun?.totalTests ?? sysPassed + sysFailed + sysFlaky + sysSkipped,
     );
     const sysDurationMs = Number(sysRun?.durationMs ?? 0);
-    const sysMeasurement = snapshotId ? sysMeasurementBySnapshot.get(snapshotId) || null : null;
+    const sysMeasurement = snapshotId
+      ? sysMeasurementBySnapshot.get(snapshotId) || null
+      : null;
 
     let sysCov = null;
     if (sysTotal > 0 && sysMeasurement) {
@@ -903,16 +969,24 @@ async function executeBuildPortfolioOverview({
     } = governanceMetrics;
 
     // 3e. AI Synthesis & Coverage Gaps (Scoped to activeSnapshotId, D5 clean)
-    const projAiTests = snapshotId ? aiTestsBySnapshot.get(snapshotId) || [] : [];
-    const projAiSysScenarios = sysScenarios.filter((s) => s.source === "AI").length;
-    const projAiSysProposals = snapshotId ? sysProposalsBySnapshot.get(snapshotId) || 0 : 0;
+    const projAiTests = snapshotId
+      ? aiTestsBySnapshot.get(snapshotId) || []
+      : [];
+    const projAiSysScenarios = sysScenarios.filter(
+      (s) => s.source === "AI",
+    ).length;
+    const projAiSysProposals = snapshotId
+      ? sysProposalsBySnapshot.get(snapshotId) || 0
+      : 0;
 
     let aiGeneratedCount = projAiSysScenarios;
     let aiRepairedCount = projAiSysProposals;
 
     for (const rec of projAiTests) {
       const parsedMeta = safeParseMetaJson(rec.metaJson);
-      const requests = Array.isArray(parsedMeta?.requests) ? parsedMeta.requests : [];
+      const requests = Array.isArray(parsedMeta?.requests)
+        ? parsedMeta.requests
+        : [];
       if (requests.length > 0) {
         const repairedReqs = requests.filter(
           (r) => r.repaired || r.healed || r.regenerated,
@@ -930,7 +1004,9 @@ async function executeBuildPortfolioOverview({
     }
 
     const lowBranchUnitFilesCount = unitFiles.filter(
-      (f) => Number(f.branchesPct ?? 0) < PORTFOLIO_QUALITY_GATE.lowBranchThresholdPct,
+      (f) =>
+        Number(f.branchesPct ?? 0) <
+        PORTFOLIO_QUALITY_GATE.lowBranchThresholdPct,
     ).length;
     const totalCoverageGaps = uncoveredApis + lowBranchUnitFilesCount;
 
@@ -948,7 +1024,9 @@ async function executeBuildPortfolioOverview({
           r.coverageLinesPct !== null && r.coverageLinesPct !== undefined
             ? Number(r.coverageLinesPct)
             : null;
-        return cRate !== null ? Math.round(0.5 * pRate + 0.5 * cRate) : Math.round(pRate);
+        return cRate !== null
+          ? Math.round(0.5 * pRate + 0.5 * cRate)
+          : Math.round(pRate);
       });
 
     let delta = 0;
@@ -980,7 +1058,8 @@ async function executeBuildPortfolioOverview({
     if (p.hasVitest || unitRun?.type === "VITEST") frameworks.push("Vitest");
     else if (p.hasJest || unitRun?.type === "JEST") frameworks.push("Jest");
     if (totalApis > 0 || intTotal > 0 || intRun) frameworks.push(intFramework);
-    if (p.hasPlaywright || sysRun?.type === "PLAYWRIGHT") frameworks.push("Playwright");
+    if (p.hasPlaywright || sysRun?.type === "PLAYWRIGHT")
+      frameworks.push("Playwright");
     if (p.hasCypress || sysRun?.type === "CYPRESS") frameworks.push("Cypress");
     if (frameworks.length === 0) frameworks.push("Node.js");
 
@@ -1020,7 +1099,8 @@ async function executeBuildPortfolioOverview({
       compactStatus = `Running ${currentActiveJob.type.replace(/_/g, " ")} (${currentActiveJob.progress}%)`;
       compactSeverity = "RUNNING";
     } else if (totalExecuted === 0) {
-      compactStatus = totalApis > 0 ? `${totalApis} Uncovered APIs` : "Ready for First Run";
+      compactStatus =
+        totalApis > 0 ? `${totalApis} Uncovered APIs` : "Ready for First Run";
       compactSeverity = totalApis > 0 ? "WARNING" : "NEUTRAL";
     } else if (totalFailed > 0) {
       compactStatus = `${totalFailed} Test Failure${totalFailed !== 1 ? "s" : ""}`;
@@ -1034,15 +1114,16 @@ async function executeBuildPortfolioOverview({
     }
 
     const lifecycleStatus = p.lifecycleStatus || "NOT_STARTED";
-    const isExcludedFromActiveKpis = !isKpiIncludedLifecycleStatus(lifecycleStatus);
+    const isExcludedFromActiveKpis =
+      !isKpiIncludedLifecycleStatus(lifecycleStatus);
 
     const hasLifecycleActivity = Boolean(
       totalExecuted > 0 ||
-        aiGeneratedCount > 0 ||
-        aiRepairedCount > 0 ||
-        orderedSnapshotRuns.length > 0 ||
-        cov ||
-        (p._count?.snapshots || 0) > 1,
+      aiGeneratedCount > 0 ||
+      aiRepairedCount > 0 ||
+      orderedSnapshotRuns.length > 0 ||
+      cov ||
+      (p._count?.snapshots || 0) > 1,
     );
 
     const currentJobPillar = currentActiveJob
@@ -1056,14 +1137,16 @@ async function executeBuildPortfolioOverview({
           ? "#1"
           : null;
     const shortRef =
-      activeSnapshot?.commitSha && !activeSnapshot.commitSha.startsWith("appliedTx:")
+      activeSnapshot?.commitSha &&
+      !activeSnapshot.commitSha.startsWith("appliedTx:")
         ? activeSnapshot.commitSha.slice(0, 7)
         : activeSnapshot?.contentHash
           ? activeSnapshot.contentHash.slice(0, 7)
           : snapshotId
             ? snapshotId.slice(0, 7)
             : "";
-    const snapshotLabel = activeSnapshot?.label || (vNum ? `${vNum} (${shortRef})` : shortRef);
+    const snapshotLabel =
+      activeSnapshot?.label || (vNum ? `${vNum} (${shortRef})` : shortRef);
 
     const lastExecutedMs = Math.max(
       toTimestampMs(unitRun?.createdAt),
@@ -1071,7 +1154,8 @@ async function executeBuildPortfolioOverview({
       toTimestampMs(sysRun?.createdAt),
       toTimestampMs(orderedSnapshotRuns[0]?.createdAt),
     );
-    const lastExecutedAt = lastExecutedMs > 0 ? new Date(lastExecutedMs).toISOString() : null;
+    const lastExecutedAt =
+      lastExecutedMs > 0 ? new Date(lastExecutedMs).toISOString() : null;
 
     return {
       id: p.id,
@@ -1116,7 +1200,8 @@ async function executeBuildPortfolioOverview({
         : null,
       pillars: {
         unit: {
-          framework: p.hasVitest || unitRun?.type === "VITEST" ? "Vitest" : "Jest",
+          framework:
+            p.hasVitest || unitRun?.type === "VITEST" ? "Vitest" : "Jest",
           coveragePct: unitCov,
           coverageMeasured: unitCov !== null,
           branchCoveragePct: unitBranchCov,
@@ -1140,7 +1225,10 @@ async function executeBuildPortfolioOverview({
           durationMs: intDurationMs,
         },
         system: {
-          framework: p.hasCypress || sysRun?.type === "CYPRESS" ? "Cypress" : "Playwright",
+          framework:
+            p.hasCypress || sysRun?.type === "CYPRESS"
+              ? "Cypress"
+              : "Playwright",
           coveragePct: sysCov,
           coverageMeasured: sysCov !== null,
           totalJourneys,
@@ -1180,19 +1268,28 @@ async function executeBuildPortfolioOverview({
   const rawTimeRoiAnalytics = aggregatePortfolioTimeAndRoi(activeScopeProjects);
   const timeRoiAnalytics = {
     ...rawTimeRoiAnalytics,
-    totalAutoExecutionDurationFormatted: rawTimeRoiAnalytics.totalAutoDurationStr,
-    totalManualExecutionDurationFormatted: rawTimeRoiAnalytics.totalManualHoursStr,
+    totalAutoExecutionDurationFormatted:
+      rawTimeRoiAnalytics.totalAutoDurationStr,
+    totalManualExecutionDurationFormatted:
+      rawTimeRoiAnalytics.totalManualHoursStr,
   };
 
-  const activeKpis = computeExecutiveKpis(activeScopeProjects, timeRoiAnalytics);
+  const activeKpis = computeExecutiveKpis(
+    activeScopeProjects,
+    timeRoiAnalytics,
+  );
   const benchmarkAnalytics = computeBenchmarkAndQuadrant(activeScopeProjects);
   const attentionQueue = synthesizeAttentionQueue(activeScopeProjects);
 
-  const doingCount = normalizedProjects.filter((p) => p.lifecycleStatus === "DOING").length;
+  const doingCount = normalizedProjects.filter(
+    (p) => p.lifecycleStatus === "DOING",
+  ).length;
   const notStartedCount = normalizedProjects.filter(
     (p) => p.lifecycleStatus === "NOT_STARTED",
   ).length;
-  const pausedCount = normalizedProjects.filter((p) => p.lifecycleStatus === "PAUSED").length;
+  const pausedCount = normalizedProjects.filter(
+    (p) => p.lifecycleStatus === "PAUSED",
+  ).length;
   const completedCount = normalizedProjects.filter(
     (p) => p.lifecycleStatus === "COMPLETED",
   ).length;
@@ -1217,8 +1314,12 @@ async function executeBuildPortfolioOverview({
   };
 
   // ── Unified Execution Feed (25 most recent runs) ─────────────────────────
-  const projectNameMap = new Map(rawProjects.map((p) => [snapshotMap.get(p.id), p.name]));
-  const projectIdMap = new Map(rawProjects.map((p) => [snapshotMap.get(p.id), p.id]));
+  const projectNameMap = new Map(
+    rawProjects.map((p) => [snapshotMap.get(p.id), p.name]),
+  );
+  const projectIdMap = new Map(
+    rawProjects.map((p) => [snapshotMap.get(p.id), p.id]),
+  );
 
   const activityFeed = (recentRunsFeed || []).slice(0, 25).map((r) => {
     const projName = projectNameMap.get(r.snapshotId) || "Workspace";
@@ -1247,13 +1348,20 @@ async function executeBuildPortfolioOverview({
           ? `${((r.durationMs || 0) / 1000).toFixed(1)}s`
           : `${Math.round(r.durationMs || 0)}ms`,
       durationMs: r.durationMs || 0,
-      timestamp: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
+      timestamp:
+        r.createdAt instanceof Date
+          ? r.createdAt.toISOString()
+          : String(r.createdAt),
       summary: `${rPassed}/${rTotal} passed (${rFailed} failed)`,
     };
   });
 
-  const runningJobsCount = (activeJobs || []).filter((j) => j.status === "RUNNING").length;
-  const queuedJobsCount = (activeJobs || []).filter((j) => j.status === "QUEUED").length;
+  const runningJobsCount = (activeJobs || []).filter(
+    (j) => j.status === "RUNNING",
+  ).length;
+  const queuedJobsCount = (activeJobs || []).filter(
+    (j) => j.status === "QUEUED",
+  ).length;
   const runnerInfrastructure = buildRunnerInfraPayload({
     runningJobsCount,
     queuedJobsCount,
@@ -1293,7 +1401,11 @@ async function executeBuildPortfolioOverview({
         activeJobCount: activeJobs?.length || 0,
         aiTestsCount: aiTestsList?.length || 0,
       });
-    portfolioCache.set(userId, { data: payload, timestamp: Date.now(), fingerprint });
+    portfolioCache.set(userId, {
+      data: payload,
+      timestamp: Date.now(),
+      fingerprint,
+    });
   }
 
   return payload;
@@ -1350,7 +1462,10 @@ function computeExecutiveKpis(projects = [], timeRoiAnalytics = {}) {
       testedCount++;
     }
 
-    if (p.pillars.unit.coveragePct !== null && p.pillars.unit.coveragePct !== undefined) {
+    if (
+      p.pillars.unit.coveragePct !== null &&
+      p.pillars.unit.coveragePct !== undefined
+    ) {
       sumUnitCov += p.pillars.unit.coveragePct;
       unitCovCount++;
     }
@@ -1361,7 +1476,10 @@ function computeExecutiveKpis(projects = [], timeRoiAnalytics = {}) {
       sumIntCov += p.pillars.integration.coveragePct;
       intCovCount++;
     }
-    if (p.pillars.system.coveragePct !== null && p.pillars.system.coveragePct !== undefined) {
+    if (
+      p.pillars.system.coveragePct !== null &&
+      p.pillars.system.coveragePct !== undefined
+    ) {
       sumSysCov += p.pillars.system.coveragePct;
       sysCovCount++;
     }
@@ -1389,7 +1507,8 @@ function computeExecutiveKpis(projects = [], timeRoiAnalytics = {}) {
     totalLowBranchUnitFiles += p.aiMetrics?.lowBranchUnitFilesCount || 0;
   }
 
-  const avgHealthScore = testedCount > 0 ? Math.round(sumHealth / testedCount) : null;
+  const avgHealthScore =
+    testedCount > 0 ? Math.round(sumHealth / testedCount) : null;
   let grade = "—";
   if (avgHealthScore !== null) {
     if (avgHealthScore >= 80) grade = "A";
@@ -1399,9 +1518,12 @@ function computeExecutiveKpis(projects = [], timeRoiAnalytics = {}) {
   }
 
   // Per-layer averages strictly over KPI-scope projects that measured that layer
-  const avgUnitCov = unitCovCount > 0 ? roundMetric(sumUnitCov / unitCovCount, 1) : null;
-  const avgIntCov = intCovCount > 0 ? roundMetric(sumIntCov / intCovCount, 1) : null;
-  const avgSysCov = sysCovCount > 0 ? roundMetric(sumSysCov / sysCovCount, 1) : null;
+  const avgUnitCov =
+    unitCovCount > 0 ? roundMetric(sumUnitCov / unitCovCount, 1) : null;
+  const avgIntCov =
+    intCovCount > 0 ? roundMetric(sumIntCov / intCovCount, 1) : null;
+  const avgSysCov =
+    sysCovCount > 0 ? roundMetric(sumSysCov / sysCovCount, 1) : null;
 
   const unifiedAgg = computeNormalizedWeightedAverage({
     unit: avgUnitCov,
@@ -1412,7 +1534,10 @@ function computeExecutiveKpis(projects = [], timeRoiAnalytics = {}) {
   const totalExecutedTests = totalUnitTests + totalIntTests + totalSysTests;
   const totalPassedTests = passedUnitTests + passedIntTests + passedSysTests;
   const totalFailedTests = failedUnitTests + failedIntTests + failedSysTests;
-  const overallPassRatePct = computePassRatePct(totalPassedTests, totalFailedTests);
+  const overallPassRatePct = computePassRatePct(
+    totalPassedTests,
+    totalFailedTests,
+  );
 
   return {
     totalProjects: total,
@@ -1440,9 +1565,21 @@ function computeExecutiveKpis(projects = [], timeRoiAnalytics = {}) {
       avgIntegrationCoveragePct: avgIntCov,
       avgSystemCoveragePct: avgSysCov,
       layerCoverageMeta: {
-        unit: { avgPct: avgUnitCov, measuredCount: unitCovCount, totalKpiProjects: total },
-        integration: { avgPct: avgIntCov, measuredCount: intCovCount, totalKpiProjects: total },
-        system: { avgPct: avgSysCov, measuredCount: sysCovCount, totalKpiProjects: total },
+        unit: {
+          avgPct: avgUnitCov,
+          measuredCount: unitCovCount,
+          totalKpiProjects: total,
+        },
+        integration: {
+          avgPct: avgIntCov,
+          measuredCount: intCovCount,
+          totalKpiProjects: total,
+        },
+        system: {
+          avgPct: avgSysCov,
+          measuredCount: sysCovCount,
+          totalKpiProjects: total,
+        },
       },
     },
     card3Scale: {
@@ -1532,7 +1669,8 @@ function computeBenchmarkAndQuadrant(projects = []) {
       grade: p.grade,
       quadrantId: classification.quadrantId,
       quadrantLabel: classification.quadrantLabel,
-      color: quadrantColorById[classification.quadrantId] || "var(--ps-neutral)",
+      color:
+        quadrantColorById[classification.quadrantId] || "var(--ps-neutral)",
       isUntested: classification.isUntested,
     };
   });
@@ -1617,7 +1755,13 @@ function getEmptyKpis(timeRoi = {}) {
   return {
     totalProjects: 0,
     timeRoi,
-    gateBreakdown: { passed: 0, atRisk: 0, blocked: 0, untested: 0, passedPct: 0 },
+    gateBreakdown: {
+      passed: 0,
+      atRisk: 0,
+      blocked: 0,
+      untested: 0,
+      passedPct: 0,
+    },
     card1Health: {
       avgHealthScore: null,
       grade: "—",

@@ -55,11 +55,22 @@ export const saveSystemGenerationDraft = async (tx, data) => {
     return tx.aiTest.create({ data });
 };
 
+const positiveEnvNumber = (name, fallback) => {
+    const value = Number.parseInt(process.env[name] || '', 10);
+    return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+
 export const createSystemGenerationDraft = async ({signal=AbortSignal.timeout(20*60*1000),onProgress=()=>{},...options}) => {
-    const deadlineAt = Date.now() + 15*60*1000;
     const fastGeneration = options.fastGeneration ?? String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? 'true').toLowerCase() !== 'false';
+    const isFastFrontendDraft = fastGeneration && String(options.executionMode || 'frontend').toLowerCase() !== 'full';
+    const deadlineAt = Date.now() + (isFastFrontendDraft
+        ? positiveEnvNumber('SYSTEM_FAST_GENERATION_TIMEOUT_MS', 6 * 60 * 1000)
+        : 15 * 60 * 1000);
     const createDraft = () => prepareSystemGenerationDraft({...options,fastGeneration,signal,deadlineAt,onProgress});
-    return currentAiJobBudget() ? createDraft() : withAiJobBudget(createAiJobBudget({maxRequests:30,signal}),createDraft);
+    return currentAiJobBudget() ? createDraft() : withAiJobBudget(createAiJobBudget({
+        maxRequests: isFastFrontendDraft ? positiveEnvNumber('SYSTEM_FAST_AI_MAX_REQUESTS', 6) : 30,
+        signal,
+    }),createDraft);
 };
 
 const findFillableSystemDraft = async (db, snapshotId, draftId) => {
@@ -97,6 +108,9 @@ export const startFillMissingSystemDraft = async ({snapshotId,draftId,userId,db=
             run: ({ signal, onProgress }) => createSystemGenerationDraft({
                 snapshotId, draftId, userId, db, dependencies, signal, onProgress,
                 framework: meta.framework, executionMode: meta.executionMode, model: meta.model, targetRoutes: meta.targetRoutes,
+                // Filling a verified draft changes an existing suite; always
+                // rerun setup/verification so the merged result is trustworthy.
+                fastGeneration: false,
             }),
         });
     }
@@ -142,7 +156,12 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
             : (model ? (prompt, instruction, config) => withGeminiChannel("E2E_TEST", () => generateText(prompt, model, instruction, config)) : ((...args) => withGeminiChannel("E2E_TEST", () => generateText(...args))));
         signal?.throwIfAborted();
         onProgress({stage:'PREPARING',message:'Preparing your project',percent:5});
-        const setup = executionMode === 'full' && !fastGeneration ? await (dependencies.setup || ensureFullSystemSetup)({ rootDir, model, dependencies: { generate: aiGenerate } }) : null;
+        // Fast generation skips starting the application and live verification,
+        // but it must not skip preparing the real-backend execution contract. The generated
+        // draft and its apply/run flow both depend on .covai/system-test.json.
+        const setup = executionMode === 'full'
+            ? await (dependencies.setup || ensureFullSystemSetup)({ rootDir, model, dependencies: { generate: aiGenerate } })
+            : null;
         signal?.throwIfAborted();
         let stack;
         let stackError;
@@ -231,7 +250,25 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
         if(signal?.aborted)throw new ServiceError('Generation canceled',409);
         const setupChanges = [...previousSetup];
         if(setup?.generated && setup.config?.database?.initSql === '.covai/generated-schema.sql')setupChanges.push({path:path.relative(context.rootDir,path.join(rootDir,setup.config.database.initSql)).replaceAll('\\','/'),content:await fs.readFile(path.join(rootDir,setup.config.database.initSql),'utf8'),beforeHash:null});
-        if(executionMode==='full' && !systemConfigExisted)setupChanges.push({path:path.relative(context.rootDir,path.join(rootDir,'.covai/system-test.json')).replaceAll('\\','/'),content:await fs.readFile(path.join(rootDir,'.covai/system-test.json'),'utf8'),beforeHash:null});
+        if (executionMode === 'full' && !systemConfigExisted) {
+            const systemConfigPath = path.join(rootDir, '.covai/system-test.json');
+            try {
+                await fs.access(systemConfigPath);
+                setupChanges.push({
+                    path: path.relative(context.rootDir, systemConfigPath).replaceAll('\\', '/'),
+                    content: await fs.readFile(systemConfigPath, 'utf8'),
+                    beforeHash: null,
+                });
+            } catch (error) {
+                const setupError = new ServiceError(
+                    'System Test setup completed without producing .covai/system-test.json. Retry generation or configure the real-backend test setup before generating System Tests.',
+                    500,
+                    'SYSTEM_SETUP_NOT_READY',
+                );
+                setupError.cause = error;
+                throw setupError;
+            }
+        }
         if(generated.configCreated && !existing.has(generated.configPath)) setupChanges.push({path:path.relative(context.rootDir,path.join(rootDir,generated.configPath)).replaceAll('\\','/'),content:await fs.readFile(path.join(rootDir,generated.configPath),'utf8'),beforeHash:null});
         const relative = path.relative(context.rootDir,path.join(rootDir,filePath)).replaceAll('\\','/');
     const retainedFailures = fill?.meta.droppedScenarios || [];
@@ -271,7 +308,7 @@ export const latestSystemGenerationDraft = async ({snapshotId,userId,db=prisma})
     const candidates=await db.aiTest.findMany({where:{snapshotId,status:'DRAFT',metaJson:{contains:'SYSTEM_GENERATION_DRAFT'}},orderBy:{createdAt:'desc'},take:20});
     for(const draft of candidates){
         const meta=JSON.parse(draft.metaJson);
-        if(meta.kind==='SYSTEM_GENERATION_DRAFT' && meta.executionMode==='full')return {aiTestId:draft.id,filePath:draft.filePath,code:draft.content,candidateHash:suiteDigest(draft.content),...meta,stale:false,verificationStatus:meta.verificationStatus||'NOT_VERIFIED',state:'DRAFT'};
+        if(meta.kind==='SYSTEM_GENERATION_DRAFT' && ['frontend','full'].includes(meta.executionMode))return {aiTestId:draft.id,filePath:draft.filePath,code:draft.content,candidateHash:suiteDigest(draft.content),...meta,stale:false,verificationStatus:meta.verificationStatus||'NOT_VERIFIED',state:'DRAFT'};
     }
     return null;
 };
@@ -353,4 +390,109 @@ export const applySystemGenerationDraft = async ({snapshotId,draftId,userId,inpu
     });
     clearAppliedSystemGenerationTask(snapshotId,draftId);
     return {...result,aiTestId:draftId,versionId:version.id,applied:true};
+};
+
+/**
+ * Removes selected scenario titles from an unapplied System Test AI generation draft.
+ * If no scenarios remain in the draft, marks the draft SUPERSEDED.
+ */
+export const removeSystemDraftScenarios = async ({
+    snapshotId,
+    draftId,
+    userId,
+    titles = [],
+    db = prisma,
+}) => {
+    await resolveSnapshotAccess({ snapshotId, userId, capability: 'files.write', db });
+    const draft = await db.aiTest.findFirst({ where: { id: draftId, snapshotId } });
+    if (!draft) throw new ServiceError('Generation draft not found', 404);
+
+    let meta = {};
+    try {
+        meta = JSON.parse(draft.metaJson || '{}');
+    } catch {
+        meta = {};
+    }
+    if (meta.kind !== 'SYSTEM_GENERATION_DRAFT' || draft.status !== 'DRAFT' || meta.applied) {
+        throw new ServiceError('This proposal is no longer an active generation draft', 409);
+    }
+
+    const titleSet = new Set(
+        (Array.isArray(titles) ? titles : [])
+            .map((t) => String(t || '').trim().toLowerCase())
+            .filter(Boolean),
+    );
+    if (titleSet.size === 0) {
+        return {
+            aiTestId: draft.id,
+            deletedCount: 0,
+            remainingCount: Array.isArray(meta.scenarios) ? meta.scenarios.length : 0,
+            superseded: false,
+        };
+    }
+
+    const originalContent = String(draft.content || '');
+    const blocks = extractSystemTestBlocks(originalContent);
+    const matchingBlocks = blocks
+        .filter((b) => titleSet.has(String(b.title || '').trim().toLowerCase()))
+        .sort((a, b) => b.start - a.start);
+
+    let nextContent = originalContent;
+    for (const block of matchingBlocks) {
+        let start = block.start;
+        let end = block.end;
+        while (start > 0 && (nextContent[start - 1] === ' ' || nextContent[start - 1] === '\t')) {
+            start--;
+        }
+        while (end < nextContent.length && (nextContent[end] === '\r' || nextContent[end] === '\n')) {
+            end++;
+            if (nextContent[end - 1] === '\n') break;
+        }
+        nextContent = nextContent.slice(0, start) + nextContent.slice(end);
+    }
+    nextContent = nextContent.replace(/\n{3,}/g, '\n\n');
+
+    const remainingBlocks = extractSystemTestBlocks(nextContent);
+    const nextScenarios = Array.isArray(meta.scenarios)
+        ? meta.scenarios.filter((s) => !titleSet.has(String(s?.title || s?.name || '').trim().toLowerCase()))
+        : [];
+    const remainingCount = remainingBlocks.length > 0 ? remainingBlocks.length : nextScenarios.length;
+    const deletedCount = matchingBlocks.length || (Array.isArray(meta.scenarios) ? meta.scenarios.length - nextScenarios.length : 0);
+
+    const nextTestPlan = meta.testPlan && Array.isArray(meta.testPlan.items)
+        ? {
+            ...meta.testPlan,
+            items: meta.testPlan.items.filter(
+                (item) => !titleSet.has(String(item?.testTitle || item?.title || '').trim().toLowerCase()),
+            ),
+        }
+        : meta.testPlan;
+
+    const nextMeta = {
+        ...meta,
+        scenarios: nextScenarios,
+        scenarioCount: remainingCount,
+        ...(nextTestPlan ? { testPlan: nextTestPlan } : {}),
+    };
+
+    const superseded = remainingCount === 0;
+    await db.aiTest.update({
+        where: { id: draft.id },
+        data: {
+            content: nextContent,
+            status: superseded ? 'SUPERSEDED' : 'DRAFT',
+            metaJson: JSON.stringify(nextMeta),
+        },
+    });
+
+    if (superseded) {
+        clearAppliedSystemGenerationTask(snapshotId, draft.id);
+    }
+
+    return {
+        aiTestId: draft.id,
+        deletedCount,
+        remainingCount,
+        superseded,
+    };
 };

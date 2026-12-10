@@ -37,7 +37,7 @@ export default function SystemTestMetricsCards({ summary, coverageTiers }) {
       : passRate >= 90
         ? "bg-emerald-500/70"
         : passRate >= 70
-          ? "bg-amber-500/70"
+          ? "bg-[var(--color-text-muted)]/70"
           : "bg-rose-400/80";
 
   return (
@@ -67,7 +67,7 @@ export default function SystemTestMetricsCards({ summary, coverageTiers }) {
           <div className="w-full h-1 rounded-md bg-[var(--color-surface-secondary)] overflow-hidden">
             <div
               className={`h-full transition-colors duration-300 ${
-                passRate !== null && passRate >= 90 ? "bg-emerald-500/65" : "bg-[var(--color-primary)]/75"
+                passRate !== null && passRate >= 90 ? "bg-emerald-500/65" : "bg-[var(--color-text)]/70"
               }`}
               style={{ width: `${passRate ?? 0}%` }}
             />
@@ -83,7 +83,7 @@ export default function SystemTestMetricsCards({ summary, coverageTiers }) {
             Scenarios
           </span>
           {blockedByExternal > 0 && (
-            <span title={externalServiceLabels || 'External services'} className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
+            <span title={externalServiceLabels || 'External services'} className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
               <PlugZap size={12} aria-hidden="true" />
               <span className="font-mono tabular-nums">{blockedByExternal}</span> need keys
             </span>

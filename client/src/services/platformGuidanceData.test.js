@@ -5,7 +5,10 @@ import {
   resolveTourKey,
 } from "../components/dashboard/guidance/platformGuidanceData.js";
 import {
+  hasCompletedOnboardingGuidance,
   hasSeenTour,
+  isManualGuidanceReplay,
+  markOnboardingGuidanceCompleted,
   markTourSeen,
   resetGuidanceTours,
 } from "../components/dashboard/guidance/guidanceStorage.js";
@@ -104,4 +107,26 @@ test("guidanceStorage tracks per-user per-tab tour completion and supports manua
 
   resetGuidanceTours(storage);
   assert.equal(hasSeenTour("user_1", "unit", storage), false);
+});
+
+test("onboarding guidance runs once per user after first login/register and suppresses returning tours", () => {
+  const storage = createMemoryStorage();
+  assert.equal(hasCompletedOnboardingGuidance("user_1", storage), false);
+
+  markOnboardingGuidanceCompleted("user_1", storage);
+  assert.equal(hasCompletedOnboardingGuidance("user_1", storage), true);
+  assert.equal(hasCompletedOnboardingGuidance("user_2", storage), false);
+
+  // Legacy per-tab marker also counts as completed onboarding so returning users are not re-prompted.
+  markTourSeen("user_legacy", "overview", storage);
+  assert.equal(hasCompletedOnboardingGuidance("user_legacy", storage), true);
+
+  // Explicit reset enables a one-time manual replay and clears prior completion markers.
+  resetGuidanceTours(storage);
+  assert.equal(hasCompletedOnboardingGuidance("user_1", storage), false);
+  assert.equal(isManualGuidanceReplay(storage), true);
+
+  markOnboardingGuidanceCompleted("user_1", storage);
+  assert.equal(isManualGuidanceReplay(storage), false);
+  assert.equal(hasCompletedOnboardingGuidance("user_1", storage), true);
 });

@@ -276,6 +276,8 @@ export function calculateTax(income, options = {}) {
             expect(result.sourceFile).toBe("src/services/tax.service.js");
             expect(result.suggestedTestCode).toBeDefined();
             expect(result.suggestedTestCode).toContain("calculateTax");
+            expect(result.generationSource).toBe("AI");
+            expect(mockGenerateText.mock.calls.at(-1)?.[2]?.signal).toBeInstanceOf(AbortSignal);
             expect(result.decisionTableSummary).toBeDefined();
             expect(result.decisionTableSummary.totalTestCases).toBeGreaterThanOrEqual(1);
         });
@@ -305,6 +307,8 @@ export function calculateTax(income, options = {}) {
             expect(result.status).toBe("GENERATED");
             expect(result.suggestedTestCode).toBeDefined();
             expect(result.suggestedTestCode).toContain("test(");
+            expect(result.generationSource).toBe("LOCAL_FALLBACK");
+            expect(result.aiGenerationError).toBe("AI Network Timeout");
         });
     });
 });
