@@ -340,6 +340,7 @@ export default function IntegrationWorkspace({
   const [activeJobStatus, setActiveJobStatus] = useState("RUNNING");
   const activeJobIdRef = useRef(null);
   const pendingExecuteJobIdRef = useRef(null);
+  const inFlightLoadRef = useRef(false);
   const hasScannedRef = useRef(hasScanned);
   hasScannedRef.current = hasScanned;
   activeJobIdRef.current = activeJobId;
@@ -460,6 +461,10 @@ export default function IntegrationWorkspace({
         setRefreshing(false);
         return;
       }
+      if (inFlightLoadRef.current && !loadOptions.forceRefresh && !loadOptions.scan) {
+        return;
+      }
+      inFlightLoadRef.current = true;
       setRefreshing(true);
       setError("");
 
@@ -590,6 +595,7 @@ export default function IntegrationWorkspace({
       } catch (err) {
         setError(err.message || "Failed to load integration test workspace.");
       } finally {
+        inFlightLoadRef.current = false;
         setLoading(false);
         setRefreshing(false);
       }
@@ -695,7 +701,7 @@ export default function IntegrationWorkspace({
   useEffect(() => {
     if (!snapshotId || hasScannedRef.current) return undefined;
     const timer = window.setInterval(() => {
-      if (!activeJobIdRef.current && !hasScannedRef.current) {
+      if (!activeJobIdRef.current && !hasScannedRef.current && !inFlightLoadRef.current) {
         void load({ scan: false });
       }
     }, 4000);

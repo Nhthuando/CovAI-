@@ -50,7 +50,11 @@ export const assessSystemWorkspace = async ({ rootDir, environmentRoot = rootDir
         if (Date.now() > deadline) throw new ServiceError('Assessment resource budget exceeded', 408);
         const baseProgress = 5 + index * 45;
         await onProgress(`Preparing independent run ${index + 1}/${input.repeatRuns}`, baseProgress);
-        await onEvent({ runIndex: index + 1, type: 'RUN_STARTED' });
+        const planned = (input.selectedTitles?.length
+            ? catalog.filter(row => input.selectedTitles.some(t => String(t).trim().toLowerCase() === String(row.title || '').trim().toLowerCase()))
+            : catalog
+        ).map(row => ({ title: row.title, testFile: row.filePath }));
+        await onEvent({ runIndex: index + 1, type: 'RUN_STARTED', ...(planned.length ? { scenarios: planned } : {}) });
         const workspace = createAssessmentWorkspace({ rootDir });
         workspace.originalRoot = environmentRoot;
         try {

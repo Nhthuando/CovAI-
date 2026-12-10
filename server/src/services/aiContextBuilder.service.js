@@ -20,12 +20,17 @@ function collectFiles(dir, isMatch, rootDir = dir) {
                 item === "coverage-report" ||
                 item === "dist" ||
                 item === "build" ||
+                item === ".covai" ||
                 item === ".covai-temp" ||
+                item === ".covai-system-test" ||
                 item === "test-results" ||
                 item === "playwright-report" ||
+                item === "uploads" ||
                 item === ".nyc_output" ||
                 item === ".next" ||
-                item === ".nuxt"
+                item === ".nuxt" ||
+                item === ".vite" ||
+                item === ".vitest"
             ) continue;
 
             const itemPath = path.join(dir, item);

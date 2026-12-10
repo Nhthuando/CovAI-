@@ -3415,38 +3415,69 @@ export default function UnitTestWorkspace({
                 </div>
               </div>
 
-              {/* 2. Runner Selector (Auto / Jest / Vitest) */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--color-text)]">
-                    Test Runner & AI Generator Engine
+              {/* 2. Runner Selector (Auto when detected, or Jest / Vitest when none detected — aligned with System Test) */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+                    Target Framework
                   </span>
-                  <span className="text-[11px] font-mono text-[var(--color-text-muted)]">
-                    Applies to Run Coverage & Generate AI Tests
-                  </span>
+                  {detectedUnitFrameworks.length > 0 ? (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
+                      Detected: {detectedUnitFrameworks.map((f) => f.toUpperCase()).join(" + ")}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)] border border-[var(--color-border)]">
+                      No unit framework detected — choose one
+                    </span>
+                  )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {[
-                    {
-                      id: "auto",
-                      title: "Auto (Per-File)",
-                      badge: "Recommended",
-                      desc: "Runs both Jest & Vitest in mixed monorepos and matches each file's existing test library.",
-                    },
-                    {
-                      id: "jest",
-                      title: "Jest",
-                      badge: "Node / CJS",
-                      desc: "Forces Jest execution & generates jest.fn / jest.mock suites with Istanbul coverage.",
-                    },
-                    {
-                      id: "vitest",
-                      title: "Vitest",
-                      badge: "ESM / Vite",
-                      desc: "Forces Vitest execution & generates vi.fn / vi.mock suites with V8 coverage.",
-                    },
-                  ].map((opt) => {
-                    const selected = unitRunnerPreference === opt.id;
+                <div className={`grid grid-cols-1 ${detectedUnitFrameworks.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-2.5`}>
+                  {(detectedUnitFrameworks.length > 0
+                    ? [
+                        {
+                          id: "auto",
+                          title:
+                            detectedUnitFrameworks.length === 1
+                              ? `Auto (${detectedUnitFrameworks[0] === "vitest" ? "Vitest" : "Jest"})`
+                              : "Auto",
+                          badge: "Recommended",
+                          desc: "Runs both Jest & Vitest in mixed monorepos and matches each file's existing test library.",
+                        },
+                        {
+                          id: "jest",
+                          title: "Jest",
+                          badge: "Node / CJS",
+                          desc: "Forces Jest execution & generates jest.fn / jest.mock suites with Istanbul coverage.",
+                        },
+                        {
+                          id: "vitest",
+                          title: "Vitest",
+                          badge: "ESM / Vite",
+                          desc: "Forces Vitest execution & generates vi.fn / vi.mock suites with V8 coverage.",
+                        },
+                      ]
+                    : [
+                        {
+                          id: "jest",
+                          title: "Jest",
+                          badge: "Node / CJS",
+                          desc: "Standard Node.js runner with jest.fn / jest.mock and Istanbul coverage.",
+                        },
+                        {
+                          id: "vitest",
+                          title: "Vitest",
+                          badge: "ESM / Vite",
+                          desc: "Modern ESM-first runner with vi.fn / vi.mock APIs and fast V8 coverage.",
+                        },
+                      ]
+                  ).map((opt) => {
+                    const effectiveChoice =
+                      detectedUnitFrameworks.length > 0
+                        ? unitRunnerPreference
+                        : unitRunnerPreference === "jest" || unitRunnerPreference === "vitest"
+                          ? unitRunnerPreference
+                          : selectedZeroTestFramework || "jest";
+                    const selected = effectiveChoice === opt.id;
                     return (
                       <button
                         key={opt.id}
@@ -3464,22 +3495,16 @@ export default function UnitTestWorkspace({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1.5">
-                          <span className="font-mono font-bold text-xs text-[var(--color-text)] flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-xs text-[var(--color-text)] flex items-center gap-1.5 whitespace-nowrap">
                             {selected && (
                               <Check
                                 size={12}
-                                className="text-[var(--color-text)]"
+                                className="text-[var(--color-text)] shrink-0"
                               />
                             )}
                             {opt.title}
                           </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono ${
-                              selected
-                                ? "bg-[var(--color-text)] text-[var(--color-bg)]"
-                                : "bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
-                            }`}
-                          >
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-[var(--color-bg)] text-[var(--color-text-muted)] border border-[var(--color-border)] shrink-0">
                             {opt.badge}
                           </span>
                         </div>
@@ -3611,7 +3636,7 @@ export default function UnitTestWorkspace({
                 <X size={16} />
               </button>
             </div>
-            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
               {[
                 {
                   id: "jest",
@@ -3632,23 +3657,23 @@ export default function UnitTestWorkspace({
                     key={fw.id}
                     type="button"
                     onClick={() => setPickerChoice(fw.id)}
-                    className={`p-3.5 rounded-md border text-left transition-colors duration-150 cursor-pointer ${
+                    className={`p-3 rounded-md border text-left transition-colors duration-150 cursor-pointer flex flex-col justify-between gap-1.5 ${
                       selected
-                        ? "bg-[var(--color-primary)]/10 border-[var(--color-primary)] text-[var(--color-text)]"
-                        : "bg-[var(--color-bg)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)]"
+                        ? "bg-[var(--color-surface-secondary)] border-[var(--color-border-strong)] text-[var(--color-text)]"
+                        : "bg-[var(--color-bg)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-border-strong)]"
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-mono font-bold text-xs text-[var(--color-text)]">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-mono font-bold text-xs text-[var(--color-text)] flex items-center gap-1.5">
+                        {selected && (
+                          <Check
+                            size={12}
+                            className="text-[var(--color-text)] shrink-0"
+                          />
+                        )}
                         {fw.title}
                       </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono ${
-                          selected
-                            ? "bg-[var(--color-primary)] text-white"
-                            : "bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)]"
-                        }`}
-                      >
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-[var(--color-bg)] text-[var(--color-text-muted)] border border-[var(--color-border)] shrink-0">
                         {fw.badge}
                       </span>
                     </div>
@@ -3678,7 +3703,7 @@ export default function UnitTestWorkspace({
                   setFrameworkPickerModal({ isOpen: false, targetPaths: null });
                   handleSuggestFiles(targets, chosen);
                 }}
-                className={TEST_UI.btnPrimary}
+                className={TEST_UI.btnWhite}
               >
                 Generate with {pickerChoice === "vitest" ? "Vitest" : "Jest"}
               </button>

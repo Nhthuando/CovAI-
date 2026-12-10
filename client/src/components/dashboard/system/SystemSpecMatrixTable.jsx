@@ -142,6 +142,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     canApplyDraft = false,
     applyingDraft = false,
     onApplyDraft = null,
+    onSelectionChange = null,
   },
   ref,
 ) {
@@ -192,34 +193,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
 
   const scenarioSelectionKey = (sc, group) =>
     `${sc.testFile || group.filePath}::${sc.title || sc.id}`;
-
-  useImperativeHandle(
-    ref,
-    () => ({
-      selectAllGroups: () => {
-        const parents = new Set();
-        const children = new Set();
-        for (const group of enrichedGroups) {
-          if (!group?.filePath) continue;
-          parents.add(group.filePath);
-          for (const sc of group.annotatedScenarios || []) {
-            children.add(scenarioSelectionKey(sc, group));
-          }
-        }
-        setSelectedFiles(parents);
-        setSelectedScenarioKeys(children);
-        saveMatrixSelection("system", snapshotId, parents, children);
-      },
-      clearSelection: () => {
-        const parents = new Set();
-        const children = new Set();
-        setSelectedFiles(parents);
-        setSelectedScenarioKeys(children);
-        saveMatrixSelection("system", snapshotId, parents, children);
-      },
-    }),
-    [enrichedGroups, snapshotId],
-  );
 
   const filteredGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -341,6 +314,84 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     }
     return out;
   }, [enrichedGroups, selectedFiles, selectedScenarioKeys]);
+
+  useEffect(() => {
+    if (!onSelectionChange) return;
+    const files = Array.from(
+      new Set(
+        selectedScenarioObjects
+          .map((s) => s.testFile || s.filePath)
+          .filter(Boolean),
+      ),
+    );
+    const titles = selectedScenarioObjects
+      .map((s) => s.title || s.testName)
+      .filter(Boolean);
+    onSelectionChange({ files, titles });
+  }, [onSelectionChange, selectedScenarioObjects]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      selectAllGroups: () => {
+        const parents = new Set();
+        const children = new Set();
+        for (const group of enrichedGroups) {
+          if (!group?.filePath) continue;
+          parents.add(group.filePath);
+          for (const sc of group.annotatedScenarios || []) {
+            children.add(scenarioSelectionKey(sc, group));
+          }
+        }
+        setSelectedFiles(parents);
+        setSelectedScenarioKeys(children);
+        saveMatrixSelection("system", snapshotId, parents, children);
+      },
+      clearSelection: () => {
+        const parents = new Set();
+        const children = new Set();
+        setSelectedFiles(parents);
+        setSelectedScenarioKeys(children);
+        saveMatrixSelection("system", snapshotId, parents, children);
+      },
+      pruneSelection: (removedItems = []) => {
+        const removedKeys = new Set();
+        for (const entry of removedItems) {
+          const sc = entry?.scenario || entry?.sc || entry;
+          const group = entry?.group;
+          if (!sc) continue;
+          const filePath = sc.testFile || sc.filePath || group?.filePath;
+          const title = sc.title || sc.testName || sc.id;
+          if (filePath && title) {
+            removedKeys.add(`${filePath}::${title}`);
+          }
+          if (group?.filePath && title) {
+            removedKeys.add(`${group.filePath}::${title}`);
+          }
+        }
+        setSelectedScenarioKeys((prev) => {
+          const next = new Set(
+            Array.from(prev).filter((key) => !removedKeys.has(key)),
+          );
+          saveMatrixSelection("system", snapshotId, selectedFiles, next);
+          return next;
+        });
+      },
+      getSelectedScope: () => ({
+        files: Array.from(
+          new Set(
+            selectedScenarioObjects
+              .map((s) => s.testFile || s.filePath)
+              .filter(Boolean),
+          ),
+        ),
+        titles: selectedScenarioObjects
+          .map((s) => s.title || s.testName)
+          .filter(Boolean),
+      }),
+    }),
+    [enrichedGroups, selectedScenarioObjects, snapshotId],
+  );
 
   const isAiOrTempSystemScenario = (sc) => {
     if (!sc) return false;
@@ -595,18 +646,18 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
             <button
               type="button"
               onClick={() => {
-                if (selectedRunnableGroups.length > 0) {
-                  onRunSelectedFiles?.(selectedRunnableGroups);
-                } else {
-                  onRunSelectedScenarios?.(selectedScenarioObjects);
+                if (selectedScenarioObjects.length > 0 && onRunSelectedScenarios) {
+                  onRunSelectedScenarios(selectedScenarioObjects);
+                } else if (selectedRunnableGroups.length > 0 && onRunSelectedFiles) {
+                  onRunSelectedFiles(selectedRunnableGroups);
                 }
               }}
               disabled={
                 !canRunTests ||
                 selectedTestCount === 0 ||
-                (selectedRunnableGroups.length > 0
-                  ? !onRunSelectedFiles
-                  : !onRunSelectedScenarios)
+                (selectedScenarioObjects.length > 0
+                  ? !onRunSelectedScenarios
+                  : !onRunSelectedFiles)
               }
               title="Run selected System Tests"
               className={TEST_UI.btnWhite}

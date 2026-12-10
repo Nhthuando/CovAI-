@@ -2,6 +2,8 @@ import fs from "fs";
 import path from "path";
 import prisma from "../config/prisma.js";
 import { currentProjectOperation,operationSnapshot,stagePreparedPublication,stagePreparedValue } from "./projectOperationWorkspace.service.js";
+import { deliverScopedProjectTransport } from "./projectSubscription.service.js";
+import { recordSystemLiveFrame } from "./systemLiveEvent.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import {
   addJobLog,
@@ -299,8 +301,73 @@ export const processSystemTestAnalysisJob = async (jobId) => {
     let completedScenarioCount = 0;
     const totalExpectedScenarios = Math.max(1, (await prisma.systemScenario.count({ where: { snapshotId: jobSnapshotId } }).catch(() => 0)) || 5);
 
+    let liveSequence = 0;
+    let liveFrameSeq = 0;
+    let lastLiveFrameAt = -Infinity;
+    const emitLiveAnalysisEvent = (type, payload = {}) => {
+      liveSequence += 1;
+      const message = {
+        snapshotId: jobSnapshotId,
+        assessmentId: null,
+        jobId,
+        sequence: liveSequence,
+        runIndex: 1,
+        type,
+        payloadJson: payload,
+        createdAt: new Date(),
+      };
+      global.io?.to?.(`user:${job.userId}`)?.emit?.("system-run:event", message);
+      if (job.projectId) {
+        void deliverScopedProjectTransport({
+          projectId: job.projectId,
+          event: "system-run:event",
+          payload: message,
+        });
+      }
+    };
+
+    emitLiveAnalysisEvent("RUN_STARTED");
+
     const onLiveEvent = async (safeEvent) => {
       if (!safeEvent) return;
+      if (safeEvent.type === "LIVE_FRAME" && safeEvent.frame) {
+        recordSystemLiveFrame({
+          assessmentId: jobId,
+          snapshotId: jobSnapshotId,
+          runIndex: 1,
+          frame: safeEvent.frame,
+          url: safeEvent.url,
+        });
+        const now = Date.now();
+        if (now - lastLiveFrameAt < 40) return;
+        lastLiveFrameAt = now;
+        const socketPayload = {
+          snapshotId: jobSnapshotId,
+          assessmentId: null,
+          jobId,
+          runIndex: 1,
+          url: safeEvent.url,
+          mime: "image/jpeg",
+          frame: Buffer.from(safeEvent.frame, "base64"),
+          seq: ++liveFrameSeq,
+        };
+        global.io?.to?.(`user:${job.userId}`)?.emit?.("system-run:frame", socketPayload);
+        if (job.projectId) {
+          void deliverScopedProjectTransport({
+            projectId: job.projectId,
+            event: "system-run:frame",
+            payload: socketPayload,
+          });
+        }
+        return;
+      }
+      if (["SCENARIO_STARTED", "STEP_STARTED", "STEP_ENDED", "SCENARIO_ENDED"].includes(safeEvent.type)) {
+        const { screenshotBody: _screenshotBody, frame: _frame, ...eventPayload } = safeEvent;
+        emitLiveAnalysisEvent(safeEvent.type, {
+          ...eventPayload,
+          testFile: eventPayload.testFile || eventPayload.filePath || null,
+        });
+      }
       if (safeEvent.type === 'SCENARIO_STARTED') {
         const currentPct = Math.min(85, 35 + Math.round((completedScenarioCount / totalExpectedScenarios) * 45));
         await broadcastJobProgress(jobId, {
@@ -367,6 +434,7 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       finishedAt,
       rootDir: job.snapshot.rootDir,
     });
+    emitLiveAnalysisEvent("RUN_ENDED", { status: testRun?.status || "COMPLETED" });
     if (sourceMap) {
       for (const scenario of testRun.scenarios || []) {
         scenario.testFile = mapSystemExecutionCopyPath(scenario.testFile, sourceMap);

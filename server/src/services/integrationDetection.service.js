@@ -29,10 +29,18 @@ const IGNORED_DIRECTORIES = new Set([
   "node_modules",
   "coverage",
   "storage",
+  "uploads",
   ".git",
   ".next",
+  ".vite",
+  ".vitest",
   "dist",
   "build",
+  "playwright-report",
+  "test-results",
+  ".covai",
+  ".covai-temp",
+  ".covai-system-test",
 ]);
 const JEST_CONFIG_FILES = [
   "jest.config.js",

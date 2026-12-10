@@ -2146,13 +2146,34 @@ const IntegrationRouteMatrixTable = forwardRef(
           onConfirm={async () => {
             if (!pendingDelete) return;
             if (pendingDelete.kind === "bulk" && onDeleteSelectedScenarios) {
-              const ok = await onDeleteSelectedScenarios(pendingDelete.items, {
+              const items = pendingDelete.items || [];
+              const keepRemaining =
+                !pendingDelete.isProjectOnly &&
+                Number(pendingDelete.protectedCount || 0) > 0;
+              const ok = await onDeleteSelectedScenarios(items, {
                 includeProjectScenarios: Boolean(pendingDelete.isProjectOnly),
               });
               setPendingDelete(null);
               if (ok !== false) {
-                setSelectedEndpointKeys(new Set());
-                setSelectedScenarioKeys(new Set());
+                if (keepRemaining) {
+                  const deletedKeys = new Set(
+                    items.map((sc) =>
+                      getScenarioIdentityKey(
+                        sc,
+                        `${(sc.method || "GET").toUpperCase()}::${sc.path || "/"}`,
+                      ),
+                    ),
+                  );
+                  setSelectedScenarioKeys((prev) => {
+                    const next = new Set(
+                      Array.from(prev).filter((key) => !deletedKeys.has(key)),
+                    );
+                    return next;
+                  });
+                } else {
+                  setSelectedEndpointKeys(new Set());
+                  setSelectedScenarioKeys(new Set());
+                }
               }
             } else if (pendingDelete.kind === "single" && onDeleteScenario) {
               onDeleteScenario(pendingDelete.sc);

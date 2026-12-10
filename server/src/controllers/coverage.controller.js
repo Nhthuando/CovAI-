@@ -5859,6 +5859,7 @@ export const getSystemTestSummary = async (req, res) => {
         ...resultFilter,
       },
       orderBy: { createdAt: "desc" },
+      take: 15,
       include: {
         // Execution payloads are fetched separately for failed scenarios in the latest run.
         scenarios: { omit: { executionDetails: true } },
@@ -5878,8 +5879,6 @@ export const getSystemTestSummary = async (req, res) => {
             id: true,
             status: true,
             filePath: true,
-            content: true,
-            metaJson: true,
             createdAt: true,
           },
         })

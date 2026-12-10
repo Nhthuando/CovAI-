@@ -420,8 +420,7 @@ export async function getIntegrationWorkspaceFingerprint(snapshotId) {
             type: {
               in: [
                 "SUPERTEST_COVERAGE",
-                "PLAYWRIGHT_API",
-                "COVERAGE_PIPELINE",
+                "PLAYWRIGHT_API_COVERAGE",
                 "AI_TESTS",
                 "ANALYSIS",
               ],
@@ -443,7 +442,11 @@ export async function getIntegrationWorkspaceFingerprint(snapshotId) {
       aiTestsCount,
       snapshotMeta,
     });
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[getIntegrationWorkspaceFingerprint] Failed:",
+      err?.message || err,
+    );
     return null;
   }
 }
@@ -1125,7 +1128,9 @@ export const getCachedIntegrationSummary = (snapshotId) => {
   return {
     summary: cached.data.summary || {},
     framework: cached.data.snapshot?.framework || "Supertest",
-    endpoints: Array.isArray(cached.data.endpoints) ? cached.data.endpoints : [],
+    endpoints: Array.isArray(cached.data.endpoints)
+      ? cached.data.endpoints
+      : [],
   };
 };
 
@@ -1229,7 +1234,11 @@ const loadIntegrationScanFromDb = (structureAnalysisRow) => {
 
 const saveIntegrationScanToDb = async (
   snapshotId,
-  { discoveredEndpoints, sourceFilesCount, resetDeletedProjectScenarios = false },
+  {
+    discoveredEndpoints,
+    sourceFilesCount,
+    resetDeletedProjectScenarios = false,
+  },
 ) => {
   if (
     !snapshotId ||
@@ -1256,7 +1265,9 @@ const saveIntegrationScanToDb = async (
     }
     const nextJson = JSON.stringify({
       ...baseObj,
-      ...(resetDeletedProjectScenarios ? { deletedIntegrationScenarios: [] } : {}),
+      ...(resetDeletedProjectScenarios
+        ? { deletedIntegrationScenarios: [] }
+        : {}),
       integrationScan: {
         explicitlyScanned: true,
         scannedAt: new Date().toISOString(),
@@ -1321,6 +1332,40 @@ const buildEndpointDescription = (ep) => {
   return `${actionVerb} requests at ${routePath}${authNote}.`;
 };
 
+const loadIntegrationStructureAnalysisRow = async (snapshotId) => {
+  if (!snapshotId) return null;
+  if (typeof prisma?.$queryRawUnsafe === "function") {
+    try {
+      const rows = await prisma.$queryRawUnsafe(
+        `SELECT "schemaVersion",
+                jsonb_build_object(
+                  'integrationScan', ("resultJson"::jsonb)->'integrationScan',
+                  'deletedIntegrationScenarios', ("resultJson"::jsonb)->'deletedIntegrationScenarios'
+                )::text AS "resultJson"
+         FROM "ProjectStructureAnalysis"
+         WHERE "snapshotId" = $1
+         LIMIT 1`,
+        snapshotId,
+      );
+      return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+    } catch (err) {
+      console.warn(
+        "[IntegrationWorkspace] Slim structureAnalysis query failed, falling back:",
+        err?.message || err,
+      );
+    }
+  }
+  if (typeof prisma?.projectStructureAnalysis?.findUnique === "function") {
+    return prisma.projectStructureAnalysis
+      .findUnique({
+        where: { snapshotId },
+        select: { schemaVersion: true, resultJson: true },
+      })
+      .catch(() => null);
+  }
+  return null;
+};
+
 const executeBuildIntegrationWorkspace = async (
   snapshotId,
   preloadedData = null,
@@ -1369,9 +1414,21 @@ const executeBuildIntegrationWorkspace = async (
     preloadedData?.jobs !== undefined
       ? Promise.resolve(preloadedData.jobs)
       : prisma.job.findMany({
-          where: { snapshotId },
+          where: {
+            snapshotId,
+            type: {
+              in: [
+                "ANALYSIS",
+                "PARSE_COVERAGE",
+                "AI_TESTS",
+                "SUPERTEST_COVERAGE",
+                "PLAYWRIGHT_API_COVERAGE",
+                "INSTALL_DEPS",
+              ],
+            },
+          },
           orderBy: { createdAt: "desc" },
-          take: 100,
+          take: 50,
           select: {
             id: true,
             type: true,
@@ -1386,14 +1443,7 @@ const executeBuildIntegrationWorkspace = async (
         }),
     preloadedData?.structureAnalysis !== undefined
       ? Promise.resolve(preloadedData.structureAnalysis)
-      : typeof prisma?.projectStructureAnalysis?.findUnique === "function"
-        ? prisma.projectStructureAnalysis
-            .findUnique({
-              where: { snapshotId },
-              select: { schemaVersion: true, resultJson: true },
-            })
-            .catch(() => null)
-        : Promise.resolve(null),
+      : loadIntegrationStructureAnalysisRow(snapshotId),
   ]);
   const coverageFiles = applyIntegrationFileCoverage(sharedCoverageFiles, jobs);
   const dbTime = Date.now() - startDb;

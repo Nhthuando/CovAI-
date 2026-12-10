@@ -183,6 +183,8 @@ export default function SystemTestWorkspace({
   const [runningTests, setRunningTests] = useState(false);
   const [runningTarget, setRunningTarget] = useState(null);
   const [jobProgress, setJobProgress] = useState(null);
+  const [selectedMatrixScope, setSelectedMatrixScope] = useState({ files: [], titles: [] });
+  const [activePlannedScenarios, setActivePlannedScenarios] = useState([]);
 
   const [syncingCatalog, setSyncingCatalog] = useState(false);
   const [applyingDraft, setApplyingDraft] = useState(false);
@@ -247,9 +249,17 @@ export default function SystemTestWorkspace({
   });
 
   const refreshData = useCallback(() => {
+    if (snapshotId) {
+      queryClient.removeQueries({ queryKey: ["systemWorkspace", snapshotId] });
+    }
+    if (projectId && snapshotId) {
+      queryClient.removeQueries({
+        queryKey: ["systemFrameworks", projectId, snapshotId],
+      });
+    }
     setLoading(true);
     setRefreshKey((k) => k + 1);
-  }, []);
+  }, [snapshotId, projectId]);
 
   // The parent keys this workspace by snapshot, so generation state starts fresh per snapshot.
   useEffect(() => {
@@ -1539,17 +1549,6 @@ export default function SystemTestWorkspace({
       setNotice(null);
 
       try {
-        const draftOnlyFiles = new Set();
-        for (const g of specGroups) {
-          if (g.hasDraftOnly) {
-            if (g.isScreenRow) {
-              for (const sf of g.specFiles || [])
-                draftOnlyFiles.add(normalizeSpecPath(sf));
-            } else if (g.filePath) {
-              draftOnlyFiles.add(normalizeSpecPath(g.filePath));
-            }
-          }
-        }
         let diskFiles = getFrameworkSpecFiles(frameworksData, activeFramework)
           .map((file) =>
             normalizeSpecPath(
@@ -1575,6 +1574,25 @@ export default function SystemTestWorkspace({
               ),
             )
             .filter(Boolean);
+        }
+        const diskFilesSet = new Set(diskFiles);
+        const draftOnlyFiles = new Set();
+        for (const g of specGroups) {
+          if (g.hasDraftOnly) {
+            if (g.isScreenRow) {
+              for (const sf of g.specFiles || []) {
+                const normalized = normalizeSpecPath(sf);
+                if (normalized && !diskFilesSet.has(normalized)) {
+                  draftOnlyFiles.add(normalized);
+                }
+              }
+            } else if (g.filePath) {
+              const normalized = normalizeSpecPath(g.filePath);
+              if (normalized && !diskFilesSet.has(normalized)) {
+                draftOnlyFiles.add(normalized);
+              }
+            }
+          }
         }
         const allSuiteFiles = Array.from(
           new Set([
@@ -1610,6 +1628,22 @@ export default function SystemTestWorkspace({
         }
 
         const runWatch = watch !== undefined ? Boolean(watch) : watchMode;
+        const planned = [];
+        const selectedTitleSet = Array.isArray(selectedTitles) && selectedTitles.length > 0
+          ? new Set(selectedTitles.map((t) => String(t).trim().toLowerCase()))
+          : null;
+        const effectiveFileSet = new Set(effectiveSelectedFiles.map(normalizeSpecPath));
+        for (const g of specGroups) {
+          for (const sc of g.scenarios || []) {
+            const title = sc.title || sc.testName;
+            const sf = normalizeSpecPath(sc.testFile || g.filePath);
+            if (!title) continue;
+            if (effectiveFileSet.size > 0 && sf && !effectiveFileSet.has(sf)) continue;
+            if (selectedTitleSet && !selectedTitleSet.has(String(title).trim().toLowerCase())) continue;
+            planned.push({ title, testFile: sf || sc.testFile || g.filePath });
+          }
+        }
+        setActivePlannedScenarios(planned);
         if (runWatch) {
           setActiveTab("live");
         }
@@ -1854,14 +1888,20 @@ export default function SystemTestWorkspace({
       if (sc.stagedTemp || String(sc.origin || "").toUpperCase() === "STAGED_ADD") {
         stagedAddItems.push({ sc, testFile, testName });
       } else if (isAiSystemDraftScenario(sc)) {
-        const draftPath = normalizeSpecPath(
-          latestDraft?.filePath ||
-            (Array.isArray(latestDraft?.files) ? latestDraft.files[0]?.filePath : ""),
+        const draftPaths = new Set(
+          [
+            latestDraft?.filePath,
+            ...(Array.isArray(latestDraft?.files)
+              ? latestDraft.files.map((f) => f?.filePath)
+              : []),
+          ]
+            .map((p) => normalizeSpecPath(p))
+            .filter(Boolean),
         );
         const matchesActiveDraft =
           latestDraft?.aiTestId &&
-          (!draftPath ||
-            normalizeSpecPath(testFile) === draftPath ||
+          (draftPaths.size === 0 ||
+            draftPaths.has(normalizeSpecPath(testFile)) ||
             String(sc.id || "").startsWith("ai::"));
         if (matchesActiveDraft) {
           draftTitlesToRemove.push(testName);
@@ -2101,8 +2141,17 @@ export default function SystemTestWorkspace({
               type="button"
               data-guide="sys-run"
               onClick={() => {
-                matrixRef.current?.selectAllGroups?.();
-                handleRunTests();
+                if (selectedMatrixScope.titles.length > 0) {
+                  handleRunTests({
+                    selectedFiles: selectedMatrixScope.files,
+                    selectedTitles: selectedMatrixScope.titles,
+                    targetLabel: `${selectedMatrixScope.titles.length} selected scenario(s)`,
+                    watch: watchMode,
+                  });
+                } else {
+                  matrixRef.current?.selectAllGroups?.();
+                  handleRunTests({ watch: watchMode });
+                }
               }}
               disabled={
                 !projectAccess.can("tests.run") ||
@@ -2630,6 +2679,7 @@ export default function SystemTestWorkspace({
               )}
               applyingDraft={applyingDraft}
               onApplyDraft={() => handleApplyDraft(latestDraft)}
+              onSelectionChange={setSelectedMatrixScope}
             />
           </div>
         )}
@@ -2657,6 +2707,21 @@ export default function SystemTestWorkspace({
             runningTests={runningTests}
             watchMode={watchMode}
             onWatchModeChange={handleWatchModeChange}
+            selectedRunScope={selectedMatrixScope}
+            plannedScenarios={activePlannedScenarios}
+            onRunSelectedSuite={(watch) => {
+              if (selectedMatrixScope.titles.length > 0) {
+                handleRunTests({
+                  selectedFiles: selectedMatrixScope.files,
+                  selectedTitles: selectedMatrixScope.titles,
+                  targetLabel: `${selectedMatrixScope.titles.length} selected scenario(s)`,
+                  watch,
+                });
+              } else {
+                handleRunTests({ watch });
+              }
+            }}
+            onRunAllSuite={(watch) => handleRunTests({ watch })}
             onRunScenario={(sc, group, watch) =>
               handleRunTests({
                 onlyFile: sc.testFile || group?.filePath,
@@ -2777,7 +2842,23 @@ export default function SystemTestWorkspace({
           initialView={generatorView}
           initialRoutes={generatorInitialRoutes}
           discoveredRoutes={catalogData?.e2eDiscovery?.routes || []}
+          onStarting={() => {
+            setError(null);
+            setNotice(null);
+            setGenerationTask({
+              id: "pending",
+              state: "QUEUED",
+              message: "Submitting test generation...",
+              percent: 5,
+              startedAt: new Date().toISOString(),
+            });
+            setGeneratorView(null);
+          }}
           onStarted={setGenerationTask}
+          onGenerationError={(message) => {
+            setGenerationTask((prev) => (prev?.id === "pending" ? null : prev));
+            setError(message);
+          }}
           onOpenSetup={openExternalSetup}
           onClose={() => setGeneratorView(null)}
           snapshotId={snapshotId}
@@ -2879,8 +2960,16 @@ export default function SystemTestWorkspace({
               pendingConfirmAction.group,
             );
           } else if (pendingConfirmAction.kind === "delete-bulk") {
-            await handleDeleteScenariosBatch(pendingConfirmAction.items || []);
-            matrixRef.current?.clearSelection?.();
+            const deletedItems = pendingConfirmAction.items || [];
+            await handleDeleteScenariosBatch(deletedItems);
+            if (
+              !pendingConfirmAction.isProjectOnly &&
+              Number(pendingConfirmAction.protectedCount || 0) > 0
+            ) {
+              matrixRef.current?.pruneSelection?.(deletedItems);
+            } else {
+              matrixRef.current?.clearSelection?.();
+            }
           } else if (pendingConfirmAction.kind === "discard") {
             const cleared = { deletes: [], updates: [], adds: [] };
             setPendingSystemOps(cleared);

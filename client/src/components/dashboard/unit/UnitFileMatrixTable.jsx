@@ -1601,9 +1601,29 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
         onConfirm={() => {
           if (!pendingDelete) return;
           if (pendingDelete.kind === "bulk" && onBulkDeleteTestCases) {
-            onBulkDeleteTestCases(pendingDelete.items);
-            setSelectedFiles(new Set());
-            setSelectedTestIds(new Set());
+            const items = pendingDelete.items || [];
+            const keepRemaining =
+              !pendingDelete.isProjectOnly &&
+              Number(pendingDelete.protectedCount || 0) > 0;
+            onBulkDeleteTestCases(items);
+            if (keepRemaining) {
+              const removedKeys = new Set();
+              for (const tc of items) {
+                if (tc?.id) removedKeys.add(tc.id);
+                if (tc?.sourceFile || tc?.testFile) {
+                  removedKeys.add(
+                    getUnitTestSelectionKey(tc, { filePath: tc.sourceFile }),
+                  );
+                }
+              }
+              setSelectedTestIds(
+                (prev) =>
+                  new Set(Array.from(prev).filter((key) => !removedKeys.has(key))),
+              );
+            } else {
+              setSelectedFiles(new Set());
+              setSelectedTestIds(new Set());
+            }
           } else if (pendingDelete.kind === "single" && onDeleteTestCase) {
             onDeleteTestCase(pendingDelete.tc, pendingDelete.entry);
           }
