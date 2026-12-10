@@ -8,8 +8,8 @@ export default defineConfig({
   retries: 0,
   timeout: 60_000,
   use: {
-    baseURL: process.env.CLIENT_URL,
-    channel: "msedge",
+    baseURL: process.env.CLIENT_URL || "http://127.0.0.1:5173",
+    ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
     headless: true,
     screenshot: "only-on-failure",
     trace: "retain-on-failure",

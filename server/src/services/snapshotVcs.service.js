@@ -57,6 +57,7 @@ import {
   buildDiffPairResult,
   diffManifests,
   findLowestCommonAncestor,
+  hasConflictMarkers,
   resolveConflictMarkersKeepBoth,
   threeWayMergeText,
 } from "./snapshotDiff3.service.js";
@@ -2700,6 +2701,13 @@ export class SnapshotVcsService {
               throw new ServiceError(
                 `Manual conflict content missing for '${relPath}'`,
                 400,
+              );
+            }
+            if (hasConflictMarkers(text)) {
+              throw new ServiceError(
+                `Unresolved conflict markers remain in '${relPath}'. Remove all <<<<<<<, =======, >>>>>>> markers before committing.`,
+                400,
+                "UNRESOLVED_CONFLICT_MARKERS",
               );
             }
             const stored = writeCasBlob(projectId, Buffer.from(text, "utf8"));

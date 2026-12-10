@@ -11,6 +11,10 @@ import {
   runQualityAnalysis,
   fetchQualityReport,
 } from "../controllers/quality.controller.js";
+import {
+  runSecurityScan,
+  fetchSecurityReport,
+} from "../controllers/securityScan.controller.js";
 
 const router = express.Router();
 router.use(authMiddleware, enforceProjectEndpointPolicy('projects'));
@@ -65,6 +69,8 @@ router.post(
 );
 router.post("/:id/quality-analysis", runQualityAnalysis);
 router.get("/:id/quality-report", fetchQualityReport);
+router.post("/:id/security-scan", runSecurityScan);
+router.get("/:id/security-scan", fetchSecurityReport);
 router.post("/:id/cfg/build", projectController.buildCfg);
 router.post("/:id/coverage/parse", projectController.parseCoverageFiles);
 router.post(

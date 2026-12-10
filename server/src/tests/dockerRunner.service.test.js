@@ -128,4 +128,50 @@ describe("Docker Runner Availability & Diagnostics", () => {
             dockerRunner.containerEnabled = origEnabled;
         }
     });
+
+    test("8. emitJobRealtimeEvent emits job:output strictly to project and user rooms (never global.io.emit)", async () => {
+        const { emitJobRealtimeEvent } = await import("../services/jobRealtime.service.js");
+        const emitted = [];
+        const origIo = global.io;
+        global.io = {
+            emit: () => { throw new Error("Unscoped global.io.emit must not be called"); },
+            to: (room) => ({
+                emit: (event, payload) => emitted.push({ room, event, payload }),
+            }),
+        };
+        try {
+            const ok = await emitJobRealtimeEvent(
+                "job-rt-1",
+                "job:output",
+                { stream: "stdout", chunk: "PASS test.js\n" },
+                { projectId: "proj-1", userId: "user-1" },
+            );
+            expect(ok).toBe(true);
+            expect(emitted).toEqual([
+                {
+                    room: "project:proj-1",
+                    event: "job:output",
+                    payload: expect.objectContaining({ jobId: "job-rt-1", projectId: "proj-1", stream: "stdout", chunk: "PASS test.js\n" }),
+                },
+                {
+                    room: "user:user-1",
+                    event: "job:output",
+                    payload: expect.objectContaining({ jobId: "job-rt-1", projectId: "proj-1", stream: "stdout", chunk: "PASS test.js\n" }),
+                },
+            ]);
+        } finally {
+            global.io = origIo;
+        }
+    });
+
+    test("9. dockerRunner assigns deterministic container --name, cleans up with docker rm -f, and jobOutput caps tail", async () => {
+        const fs = await import("node:fs");
+        const runnerSrc = fs.readFileSync(new URL("../services/dockerRunner.service.js", import.meta.url), "utf8");
+        expect(runnerSrc).toContain('"--name", containerName');
+        expect(runnerSrc).toContain('execFile("docker", ["rm", "-f", child._covaiContainerName]');
+        expect(runnerSrc).toContain('emitJobRealtimeEvent(jobId, "job:output"');
+
+        const { MAX_DB_OUTPUT_CHARS } = await import("../services/jobOutput.service.js");
+        expect(MAX_DB_OUTPUT_CHARS).toBe(512 * 1024);
+    });
 });
