@@ -81,6 +81,7 @@ export function adaptPortfolioDashboard({
       attentionQueue,
       activityFeed,
       runnerInfrastructure,
+      geminiModelUsage: payload.geminiModelUsage || null,
       lifecycleCounts,
       provenance,
       metadata: {
@@ -294,6 +295,7 @@ export function adaptPortfolioDashboard({
       isRedisConnected: false,
       mode: "local",
     },
+    geminiModelUsage: null,
     metadata: {
       activeProjectsCount: doingProjects.length,
       doingProjectsCount: doingProjects.length,

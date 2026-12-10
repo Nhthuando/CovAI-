@@ -19,6 +19,7 @@ import ProjectArchitecturePanel from "./ProjectArchitecturePanel";
 import CFGCalculator from "./CFGCalculator";
 import QualityDashboard from "./QualityDashboard";
 import TrustworthinessWorkspace from "./trustworthiness/TrustworthinessWorkspace";
+import SecurityScanWorkspace from "./security/SecurityScanWorkspace";
 import UnifiedDashboard from "./unified/UnifiedDashboard";
 import VersionControlWorkspace from "./VersionControlWorkspace";
 import LifecycleStatusBadge from "./portfolio/primitives/LifecycleStatusBadge";
@@ -27,6 +28,7 @@ import SettingsSidebar from "./settings/SettingsSidebar";
 import ProjectMembersSettings from "./settings/ProjectMembersSettings";
 import ProjectGeneralSettings from "./settings/ProjectGeneralSettings";
 import WebhookSettings from "./settings/WebhookSettings";
+import AdminAnalytics from "./settings/AdminAnalytics";
 import { shouldShowTopbarLifecycleBadge } from "./settings/lifecycleSettings.utils";
 import {
   applyProjectPatchToPortfolioCache,
@@ -316,6 +318,7 @@ function LayoutInner() {
     "architecture",
     "overview",
     "trustworthiness",
+    "security",
     "version-control",
     "git",
     "jobs",
@@ -2020,6 +2023,7 @@ function LayoutInner() {
               {activeSetting === "usage" && (
                 <Usage isActive={activeActivity === "settings"} />
               )}
+              {activeSetting === "admin-analytics" && <AdminAnalytics />}
               {activeSetting === "billing" && <Billing />}
               {activeSetting === "project-general" && project?.id && (
                 <ProjectGeneralSettings
@@ -2135,6 +2139,28 @@ function LayoutInner() {
               <TrustworthinessWorkspace
                 key={project?.id}
                 projectId={project?.id}
+              />
+            </div>
+          )}
+
+          {activeActivity === "security" && (
+            <div className="w-full h-full overflow-y-auto">
+              <SecurityScanWorkspace
+                key={project?.id || "none"}
+                projectId={project?.id}
+                snapshotId={
+                  searchParams.get("snapshotId") ||
+                  project?.activeSnapshotId ||
+                  project?.latestSnapshotId ||
+                  project?.snapshots?.[0]?.id ||
+                  testPromptSnapshotId
+                }
+                onOpenFile={handleOpenFileByPath}
+                canTrigger={
+                  projectAccess.access?.role
+                    ? projectAccess.access.role !== "VIEWER"
+                    : true
+                }
               />
             </div>
           )}

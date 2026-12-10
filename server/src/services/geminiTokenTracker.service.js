@@ -121,7 +121,17 @@ const createDefaultUsage = () => ({
   lastError: null,
 });
 
+const createDefaultModelUsage = () => ({
+  inputTokens: 0,
+  outputTokens: 0,
+  totalTokens: 0,
+  requestCount: 0,
+  lastUsedAt: null,
+  channels: {},
+});
+
 let inMemoryState = null;
+let saveDebounceTimer = null;
 
 const ensureDataDir = () => {
   try {
@@ -153,6 +163,7 @@ const loadState = () => {
       CHATBOX: createDefaultUsage(),
     },
     keys: {},
+    models: {},
   };
 
   if (!fs.existsSync(DATA_FILE)) {
@@ -174,6 +185,7 @@ const loadState = () => {
         CHATBOX: { ...createDefaultUsage(), ...(parsed.channels?.CHATBOX || {}) },
       },
       keys: parsed.keys || {},
+      models: parsed.models || {},
     };
 
     // Daily rollover
@@ -195,6 +207,7 @@ const loadState = () => {
           lastUsedAt: prev.lastUsedAt,
         };
       }
+      inMemoryState.models = {};
       saveState();
     }
   } catch (err) {
@@ -205,13 +218,45 @@ const loadState = () => {
   return inMemoryState;
 };
 
-const saveState = () => {
+const writeStateSync = () => {
   if (!inMemoryState) return;
   ensureDataDir();
   try {
     fs.writeFileSync(DATA_FILE, JSON.stringify(inMemoryState, null, 2), "utf-8");
   } catch (err) {
     console.warn("[geminiTokenTracker] Failed to write token state to disk:", err.message);
+  }
+};
+
+const flushStateAsync = async () => {
+  if (!inMemoryState) return;
+  ensureDataDir();
+  const payload = JSON.stringify(inMemoryState, null, 2);
+  const tmpFile = `${DATA_FILE}.tmp`;
+  try {
+    await fs.promises.writeFile(tmpFile, payload, "utf-8");
+    await fs.promises.rename(tmpFile, DATA_FILE);
+  } catch (err) {
+    console.warn("[geminiTokenTracker] Failed to write token state to disk:", err.message);
+  }
+};
+
+const saveState = () => {
+  if (!inMemoryState) return;
+  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.JEST_WORKER_ID);
+  if (isTestEnv) {
+    writeStateSync();
+    return;
+  }
+  if (saveDebounceTimer) {
+    clearTimeout(saveDebounceTimer);
+  }
+  saveDebounceTimer = setTimeout(() => {
+    saveDebounceTimer = null;
+    void flushStateAsync();
+  }, 250);
+  if (typeof saveDebounceTimer.unref === "function") {
+    saveDebounceTimer.unref();
   }
 };
 
@@ -268,7 +313,7 @@ export const resolveChannelKeyInfo = (channelId) => {
 export const emitAiQuotasUpdated = () => {
   try {
     if (global.io && typeof global.io.emit === "function") {
-      const snapshot = getAiQuotasSnapshot();
+      const snapshot = getAiQuotasSnapshot({ includeKeyDetails: false });
       global.io.emit("ai_quotas:updated", snapshot);
     }
   } catch (err) {
@@ -288,6 +333,7 @@ export const recordGeminiTokenUsage = ({
   const keyInfo = resolveChannelKeyInfo(channelId);
   const resolvedKey = apiKey || keyInfo.resolvedKey;
   const keyFp = fingerprintKey(resolvedKey);
+  const normalizedModel = String(modelName || "unknown").trim() || "unknown";
 
   let inputTokens = usageMetadata?.promptTokenCount;
   let outputTokens = usageMetadata?.candidatesTokenCount;
@@ -315,7 +361,7 @@ export const recordGeminiTokenUsage = ({
   ch.totalTokens += totalTokens;
   ch.requestCount += 1;
   ch.lastUsedAt = nowIso;
-  if (modelName) ch.lastModelUsed = modelName;
+  ch.lastModelUsed = normalizedModel;
   ch.rateLimitedUntil = null;
 
   // Update physical key usage
@@ -333,11 +379,37 @@ export const recordGeminiTokenUsage = ({
   k.lastUsedAt = nowIso;
   k.rateLimitedUntil = null;
 
+  // Update per-model usage
+  if (!state.models) state.models = {};
+  if (!state.models[normalizedModel]) {
+    state.models[normalizedModel] = createDefaultModelUsage();
+  }
+  const modelUsage = state.models[normalizedModel];
+  modelUsage.inputTokens += inputTokens;
+  modelUsage.outputTokens += outputTokens;
+  modelUsage.totalTokens += totalTokens;
+  modelUsage.requestCount += 1;
+  modelUsage.lastUsedAt = nowIso;
+  if (!modelUsage.channels) modelUsage.channels = {};
+  if (!modelUsage.channels[channelId]) {
+    modelUsage.channels[channelId] = {
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      requestCount: 0,
+    };
+  }
+  modelUsage.channels[channelId].inputTokens += inputTokens;
+  modelUsage.channels[channelId].outputTokens += outputTokens;
+  modelUsage.channels[channelId].totalTokens += totalTokens;
+  modelUsage.channels[channelId].requestCount += 1;
+
   saveState();
   emitAiQuotasUpdated();
 
   return {
     channelId,
+    modelName: normalizedModel,
     keyFingerprint: keyFp,
     inputTokens,
     outputTokens,
@@ -393,13 +465,13 @@ export const recordGeminiRateLimit = ({
   emitAiQuotasUpdated();
 };
 
-export const getAiQuotasSnapshot = () => {
+export const getAiQuotasSnapshot = ({ includeKeyDetails = true } = {}) => {
   const state = getOrInitState();
   const timeZone = process.env.AI_QUOTA_TIMEZONE || "Asia/Ho_Chi_Minh";
   const defaultLimit = getDefaultQuotaLimit();
   const defaultKey = process.env.GEMINI_API_KEY?.trim() || "";
   const defaultKeyConfigured = Boolean(defaultKey);
-  const defaultMaskedKey = maskApiKey(defaultKey);
+  const defaultMaskedKey = includeKeyDetails ? maskApiKey(defaultKey) : null;
   const now = Date.now();
 
   const channelKeyMap = {};
@@ -460,9 +532,9 @@ export const getAiQuotasSnapshot = () => {
       channelId: chId,
       label: descriptor.label,
       description: descriptor.description,
-      envVarName: descriptor.envVarName,
+      envVarName: includeKeyDetails ? descriptor.envVarName : null,
       keyMode: info.keyMode,
-      maskedKey: info.maskedKey,
+      maskedKey: includeKeyDetails ? info.maskedKey : null,
       sharedWithChannels,
       quotaLimit,
       channelUsedTokens: {
@@ -501,6 +573,41 @@ export const getAiQuotasSnapshot = () => {
   const totalRequests = channels.reduce((sum, ch) => sum + ch.channelUsedTokens.requestCount, 0);
   const fallbackChannelsCount = channels.filter((ch) => ch.keyMode === "FALLBACK").length;
 
+  const rawModels = Object.entries(state.models || {});
+  const totalModelTokens = rawModels.reduce(
+    (sum, [, item]) => sum + Number(item?.totalTokens || 0),
+    0,
+  );
+  const models = rawModels
+    .map(([model, item]) => {
+      const totalTokens = Number(item?.totalTokens || 0);
+      const sharePct =
+        totalModelTokens > 0
+          ? Number(((totalTokens / totalModelTokens) * 100).toFixed(1))
+          : 0;
+      const normalizedChannels = {};
+      for (const [cId, cStats] of Object.entries(item?.channels || {})) {
+        normalizedChannels[cId] = {
+          totalTokens: Number(cStats?.totalTokens || 0),
+          requestCount: Number(cStats?.requestCount || 0),
+        };
+      }
+      return {
+        model,
+        inputTokens: Number(item?.inputTokens || 0),
+        outputTokens: Number(item?.outputTokens || 0),
+        totalTokens,
+        requestCount: Number(item?.requestCount || 0),
+        sharePct,
+        lastUsedAt: item?.lastUsedAt || null,
+        channels: normalizedChannels,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.totalTokens - a.totalTokens || b.requestCount - a.requestCount || a.model.localeCompare(b.model),
+    );
+
   return {
     summary: {
       usageDate: state.usageDate,
@@ -513,10 +620,12 @@ export const getAiQuotasSnapshot = () => {
       totalEffectiveUsedTokens,
       totalRemainingTokens,
       totalRequests,
+      totalModelsUsed: models.length,
       fallbackChannelsCount,
       hasFallbackWarning: fallbackChannelsCount > 0,
     },
     channels,
+    models,
   };
 };
 
@@ -553,6 +662,21 @@ export const resetAiQuotas = (targetChannelId = null, resetLimits = false) => {
         state.keys[keyFp].rateLimitedUntil = null;
       }
     }
+
+    if (state.models) {
+      for (const [modelKey, modelEntry] of Object.entries(state.models)) {
+        const chContrib = modelEntry?.channels?.[chId];
+        if (!chContrib) continue;
+        modelEntry.inputTokens = Math.max(0, Number(modelEntry.inputTokens || 0) - Number(chContrib.inputTokens || 0));
+        modelEntry.outputTokens = Math.max(0, Number(modelEntry.outputTokens || 0) - Number(chContrib.outputTokens || 0));
+        modelEntry.totalTokens = Math.max(0, Number(modelEntry.totalTokens || 0) - Number(chContrib.totalTokens || 0));
+        modelEntry.requestCount = Math.max(0, Number(modelEntry.requestCount || 0) - Number(chContrib.requestCount || 0));
+        delete modelEntry.channels[chId];
+        if (modelEntry.requestCount <= 0 && modelEntry.totalTokens <= 0) {
+          delete state.models[modelKey];
+        }
+      }
+    }
   } else {
     // Reset all
     for (const descriptor of GEMINI_CHANNELS) {
@@ -564,6 +688,7 @@ export const resetAiQuotas = (targetChannelId = null, resetLimits = false) => {
         quotaLimit: state.keys[keyFp]?.quotaLimit || defaultLimit,
       };
     }
+    state.models = {};
   }
 
   saveState();

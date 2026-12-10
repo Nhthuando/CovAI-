@@ -249,6 +249,14 @@ export function findLowestCommonAncestor(
 }
 
 /**
+ * Returns true if text still contains unresolved conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`).
+ */
+export function hasConflictMarkers(text = "") {
+  if (typeof text !== "string" || text.length === 0) return false;
+  return /^(?:<{7}(?:\s|$)|={7}\s*$|>{7}(?:\s|$))/m.test(text);
+}
+
+/**
  * Resolves standard conflict marker blocks (`<<<<<<<`, `|||||||`, `=======`, `>>>>>>>`)
  * by keeping non-conflicting lines once and combining ours + theirs inside each
  * conflict hunk only (avoiding full-file duplication).

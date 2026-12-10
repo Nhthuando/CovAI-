@@ -1,12 +1,14 @@
 import fs from "fs";
 import os from "os";
-import { spawn, spawnSync } from "child_process";
+import { execFile, spawn, spawnSync } from "child_process";
+import { randomUUID } from "crypto";
 import path from "path";
 import { terminateProcessTree, trackProcessTree } from './processTree.service.js';
 import { withRunnerSlot } from './collectionProcess.service.js';
 import { measureUnitTestPhase, recordUnitTestWork } from './unitTestWork.service.js';
 import { ServiceError } from "../utils/serviceError.js";
 import { addJobLog } from "./job.service.js";
+import { emitJobRealtimeEvent } from "./jobRealtime.service.js";
 import { appendJobOutput } from "./jobOutput.service.js";
 import { resolveSnapshotRootDir } from "../utils/projectRootResolver.js";
 import { isolatedProcessEnvironment } from '../utils/isolatedProcessEnvironment.js';
@@ -405,9 +407,12 @@ const executeCommand = async ({ snapshotPath, command, hostCommand = command, ti
             envArgs.push("-e", `${k}=${v}`);
           }
         }
+        const rawContainerId = String(jobId || randomUUID()).replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 40);
+        const containerName = `covai-runner-${rawContainerId}`;
         const args = [
           "run",
           "--rm",
+          "--name", containerName,
           "--label", "covai.purpose=test-runner",
           ...(projectId ? ["--label", `covai.projectId=${projectId}`] : []),
           ...(jobId ? ["--label", `covai.jobId=${jobId}`] : []),
@@ -428,18 +433,78 @@ const executeCommand = async ({ snapshotPath, command, hostCommand = command, ti
           command,
         ];
         child = spawn("docker", args, { stdio: ["pipe", "pipe", "pipe"] });
+        child._covaiContainerName = containerName;
       } else {
         child = spawn(hostCommand, { shell: true, cwd: effectiveSnapshotPath, env: mergedEnv, detached: process.platform !== 'win32', windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
         if (process.platform !== 'win32') ownedProcessGroups.add(child);
       }
       trackProcessTree(child, ownedProcessGroups.has(child));
-      if (child.pid) recordUnitTestWork('runnerStarts');
+      const cleanupDockerContainer = () => {
+        if (useDocker && child?._covaiContainerName) {
+          execFile("docker", ["rm", "-f", child._covaiContainerName], { windowsHide: true }, () => {});
+        }
+      };
       try { child.stdin?.end(); } catch { }
+      if (child.pid) recordUnitTestWork('runnerStarts');
+      let heartbeatTimer = null;
+      let flushTimer = null;
+      let liveEmitTimer = null;
+      let liveStdoutChunk = "";
+      let liveStderrChunk = "";
+      const MAX_LIVE_EMIT_CHUNK = 16 * 1024;
+      let outputFlushChain = Promise.resolve();
+
+      const emitLiveChunks = () => {
+        if (!jobId) return;
+        const out = liveStdoutChunk;
+        const err = liveStderrChunk;
+        liveStdoutChunk = "";
+        liveStderrChunk = "";
+        const timestamp = new Date().toISOString();
+        if (out) {
+          void emitJobRealtimeEvent(jobId, "job:output", { stream: "stdout", chunk: out, timestamp }, { projectId }).catch(() => {});
+        }
+        if (err) {
+          void emitJobRealtimeEvent(jobId, "job:output", { stream: "stderr", chunk: err, timestamp }, { projectId }).catch(() => {});
+        }
+      };
+
+      const scheduleLiveEmit = () => {
+        if (!jobId) return;
+        if (liveStdoutChunk.length + liveStderrChunk.length >= MAX_LIVE_EMIT_CHUNK) {
+          if (liveEmitTimer) {
+            clearTimeout(liveEmitTimer);
+            liveEmitTimer = null;
+          }
+          emitLiveChunks();
+          return;
+        }
+        if (!liveEmitTimer) {
+          liveEmitTimer = setTimeout(() => {
+            liveEmitTimer = null;
+            emitLiveChunks();
+          }, 300);
+        }
+      };
+
       const abort = () => {
         canceled = true;
         timedOut = true;
         clearTimeout(timer);
+        if (heartbeatTimer) {
+          clearInterval(heartbeatTimer);
+          heartbeatTimer = null;
+        }
+        if (flushTimer) {
+          clearTimeout(flushTimer);
+          flushTimer = null;
+        }
+        if (liveEmitTimer) {
+          clearTimeout(liveEmitTimer);
+          liveEmitTimer = null;
+        }
         killProcessTree(child);
+        cleanupDockerContainer();
       };
       signal?.addEventListener('abort', abort, { once: true });
       if (signal?.aborted) abort();
@@ -449,7 +514,6 @@ const executeCommand = async ({ snapshotPath, command, hostCommand = command, ti
         if (child.stdin) child.stdin.end();
       } catch (_) { }
 
-      let heartbeatTimer = null;
       if (jobId) {
         const execStartTime = Date.now();
         heartbeatTimer = setInterval(async () => {
@@ -460,11 +524,21 @@ const executeCommand = async ({ snapshotPath, command, hostCommand = command, ti
 
       timer = setTimeout(async () => {
         timedOut = true;
+        signal?.removeEventListener('abort', abort);
         if (heartbeatTimer) {
           clearInterval(heartbeatTimer);
           heartbeatTimer = null;
         }
+        if (flushTimer) {
+          clearTimeout(flushTimer);
+          flushTimer = null;
+        }
+        if (liveEmitTimer) {
+          clearTimeout(liveEmitTimer);
+          liveEmitTimer = null;
+        }
         killProcessTree(child);
+        cleanupDockerContainer();
         if (jobId) {
           await addJobLog(jobId, "ERROR", `[DockerRunner] Execution timed out (${timeoutMs}ms)`).catch(() => { });
         }
@@ -478,26 +552,31 @@ const executeCommand = async ({ snapshotPath, command, hostCommand = command, ti
 
       let pendingStdout = "";
       let pendingStderr = "";
-      let flushTimer = null;
 
-      const flushOutput = async () => {
-        if (!jobId) return;
+      const flushOutput = () => {
+        if (!jobId) return Promise.resolve();
         const out = pendingStdout;
         const err = pendingStderr;
-        if (!out && !err) return;
+        if (!out && !err) return outputFlushChain;
         pendingStdout = "";
         pendingStderr = "";
-        await appendJobOutput(jobId, {
-          stdout: out || undefined,
-          stderr: err || undefined,
-        }).catch(() => { });
+        outputFlushChain = outputFlushChain
+          .catch(() => {})
+          .then(() =>
+            appendJobOutput(jobId, {
+              stdout: out || undefined,
+              stderr: err || undefined,
+            }),
+          )
+          .catch(() => {});
+        return outputFlushChain;
       };
 
       const scheduleFlush = () => {
         if (!flushTimer) {
-          flushTimer = setTimeout(async () => {
+          flushTimer = setTimeout(() => {
             flushTimer = null;
-            await flushOutput();
+            void flushOutput();
           }, 2000);
         }
       };
@@ -508,7 +587,9 @@ const executeCommand = async ({ snapshotPath, command, hostCommand = command, ti
         stdout = (stdout + text).slice(-MAX_CAPTURED_OUTPUT);
         if (jobId) {
           pendingStdout = (pendingStdout + text).slice(-MAX_CAPTURED_OUTPUT);
+          liveStdoutChunk = (liveStdoutChunk + text).slice(-MAX_LIVE_EMIT_CHUNK);
           scheduleFlush();
+          scheduleLiveEmit();
         }
       });
 
@@ -518,11 +599,14 @@ const executeCommand = async ({ snapshotPath, command, hostCommand = command, ti
         stderr = (stderr + text).slice(-MAX_CAPTURED_OUTPUT);
         if (jobId) {
           pendingStderr = (pendingStderr + text).slice(-MAX_CAPTURED_OUTPUT);
+          liveStderrChunk = (liveStderrChunk + text).slice(-MAX_LIVE_EMIT_CHUNK);
           scheduleFlush();
+          scheduleLiveEmit();
         }
       });
 
       child.on("error", async (err) => {
+        signal?.removeEventListener('abort', abort);
         clearTimeout(timer);
         if (heartbeatTimer) {
           clearInterval(heartbeatTimer);
@@ -532,10 +616,16 @@ const executeCommand = async ({ snapshotPath, command, hostCommand = command, ti
           clearTimeout(flushTimer);
           flushTimer = null;
         }
+        if (liveEmitTimer) {
+          clearTimeout(liveEmitTimer);
+          liveEmitTimer = null;
+        }
+        emitLiveChunks();
         await flushOutput();
         if(canceled) { reject(new ServiceError('Execution canceled or resource budget exceeded',409)); return; }
         if (timedOut) return;
         killProcessTree(child);
+        cleanupDockerContainer();
         const mode = useDocker ? "Docker" : "shell";
         if (jobId) {
           await addJobLog(jobId, "ERROR", `[DockerRunner] Failed to spawn ${mode}: ${err.message}`).catch(() => { });
@@ -554,6 +644,11 @@ const executeCommand = async ({ snapshotPath, command, hostCommand = command, ti
           clearTimeout(flushTimer);
           flushTimer = null;
         }
+        if (liveEmitTimer) {
+          clearTimeout(liveEmitTimer);
+          liveEmitTimer = null;
+        }
+        emitLiveChunks();
         await flushOutput();
         if(canceled) { reject(new ServiceError('Execution canceled or resource budget exceeded',409)); return; }
         if (timedOut) return;

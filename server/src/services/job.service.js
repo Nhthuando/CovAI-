@@ -15,6 +15,7 @@ import { assertEditorSnapshotChangeAllowed } from './projectEditorBridge.service
 import { deliverProjectEvent, publishProjectEvent } from "./projectEvent.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import { notificationService } from "./notification.service.js";
+import { emitJobRealtimeEvent } from "./jobRealtime.service.js";
 import { reuseSnapshotHistory } from "./snapshotReuse.service.js";
 import { abortJob, isJobCanceled, resetJobCancellation } from "./jobCancellation.service.js";
 import {
@@ -102,7 +103,16 @@ const emitSharedJobState = async job => {
 };
 
 export const addJobLog = async (jobId, level, message, client = prisma) => {
-  return client.jobLog.create({ data: { jobId, level, message } });
+  const created = await client.jobLog.create({ data: { jobId, level, message } });
+  void emitJobRealtimeEvent(jobId, "job:log", {
+    id: created.id,
+    level: created.level,
+    message: created.message,
+    createdAt: created.createdAt,
+  }).catch((err) => {
+    console.warn(`[addJobLog] Failed realtime emit for ${jobId}:`, err?.message || err);
+  });
+  return created;
 };
 
 export const STALE_JOB_TIMEOUT_MS = 25 * 60 * 1000; // 25 minutes for large test suites and AI batch generation
@@ -148,24 +158,16 @@ export const cleanupStaleJobsForProject = async (projectId, client = prisma) => 
     const inactiveLimit = isLongRunning ? 12 * 60 * 1000 : INACTIVE_HEARTBEAT_TIMEOUT_MS;
 
     if (elapsedMs > inactiveLimit) {
-      const [latestLog, latestOutput] = await Promise.all([
-        client.jobLog.findFirst({
-          where: { jobId: job.id },
-          orderBy: { createdAt: "desc" },
-          select: { createdAt: true },
-        }),
-        client.jobOutput.findUnique({
-          where: { jobId: job.id },
-          select: { updatedAt: true },
-        }).catch(() => null),
-      ]);
+      const latestLog = await client.jobLog.findFirst({
+        where: { jobId: job.id },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
 
       const logTime = latestLog?.createdAt ? new Date(latestLog.createdAt).getTime() : 0;
-      const outputTime = latestOutput?.updatedAt ? new Date(latestOutput.updatedAt).getTime() : 0;
-      const updateTime = job.updatedAt ? new Date(job.updatedAt).getTime() : 0;
       const startMs = startTime ? new Date(startTime).getTime() : 0;
 
-      const lastActiveMs = Math.max(logTime, outputTime, updateTime, startMs);
+      const lastActiveMs = Math.max(logTime, startMs);
       const inactiveMs = now - lastActiveMs;
 
       const isDead = inactiveMs > inactiveLimit;
@@ -216,24 +218,16 @@ export const cleanupAllStaleJobs = async (userId = null, client = prisma) => {
     const inactiveLimit = isLongRunning ? 12 * 60 * 1000 : INACTIVE_HEARTBEAT_TIMEOUT_MS;
 
     if (elapsedMs > inactiveLimit) {
-      const [latestLog, latestOutput] = await Promise.all([
-        client.jobLog.findFirst({
-          where: { jobId: job.id },
-          orderBy: { createdAt: "desc" },
-          select: { createdAt: true },
-        }),
-        client.jobOutput.findUnique({
-          where: { jobId: job.id },
-          select: { updatedAt: true },
-        }).catch(() => null),
-      ]);
+      const latestLog = await client.jobLog.findFirst({
+        where: { jobId: job.id },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
 
       const logTime = latestLog?.createdAt ? new Date(latestLog.createdAt).getTime() : 0;
-      const outputTime = latestOutput?.updatedAt ? new Date(latestOutput.updatedAt).getTime() : 0;
-      const updateTime = job.updatedAt ? new Date(job.updatedAt).getTime() : 0;
       const startMs = startTime ? new Date(startTime).getTime() : 0;
 
-      const lastActiveMs = Math.max(logTime, outputTime, updateTime, startMs);
+      const lastActiveMs = Math.max(logTime, startMs);
       const inactiveMs = now - lastActiveMs;
 
       const isDead = inactiveMs > inactiveLimit;

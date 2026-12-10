@@ -9,7 +9,6 @@
 !AGENTS.md
 !api.http
 !docker-compose.yml
-!docker-compose.prod.yml
 !package.json
 !package-lock.json
 !README.md
@@ -96,5 +95,5 @@ test-results/
 /temp/system-assessment-*
 /server/src/tests/fixtures/system-assessment/.covai-system-test/
 
+# Optional VPS-only override; canonical tracked production compose is docker-compose.yml
 docker-compose.prod.yml
-deploy.sh

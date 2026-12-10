@@ -331,33 +331,17 @@ export function syncWorkspaceFromManifest({
   let writtenCount = 0;
   let deletedCount = 0;
 
-  for (const [relPath, entry] of targetMap.entries()) {
-    const existing = currentFiles.get(relPath);
-    if (existing && existing.sha256 === entry.blobSha256) {
-      continue;
-    }
-
-    const { target } = assertContainedTargetPath(rootDir, relPath);
-    const nextBuf = readCasBlob(projectId, entry.blobSha256, baseDir);
-    let beforeText = "";
-    if (existing && !existing.isBinary && existing.byteSize <= SNAPSHOT_VCS_LIMITS.MAX_DIFF_FILE_BYTES) {
-      beforeText = fs.readFileSync(existing.fullPath, "utf8");
-    }
-
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    const tmpTarget = `${target}.vcs-tmp.${randomUUID()}`;
-    fs.writeFileSync(tmpTarget, nextBuf);
-    fs.renameSync(tmpTarget, target);
-
-    writtenCount += 1;
-    changedFiles.push({
-      path: relPath,
-      before: beforeText,
-      content: entry.isBinary || detectBinaryBuffer(nextBuf) ? "" : nextBuf.toString("utf8"),
-    });
-  }
-
   const realRoot = fs.realpathSync(rootDir);
+  const isWin32 = process.platform === "win32";
+  const realRootPrefix = (isWin32 ? realRoot.toLowerCase() : realRoot) + path.sep;
+  const isInsideRealRoot = (dirPath) => {
+    const resolved = path.resolve(dirPath);
+    const comparable = isWin32 ? resolved.toLowerCase() : resolved;
+    return comparable.startsWith(realRootPrefix);
+  };
+
+  // Delete obsolete files BEFORE writing target entries so case-only renames
+  // (e.g. src/Foo.js -> src/foo.js on Windows NTFS) never delete the newly written file.
   for (const [relPath, existing] of currentFiles.entries()) {
     if (targetMap.has(relPath)) continue;
     if (isVcsIgnoredRelativePath(relPath)) continue;
@@ -376,12 +360,38 @@ export function syncWorkspaceFromManifest({
 
     // Prune newly emptied non-ignored parent directories safely
     let dir = path.dirname(existing.fullPath);
-    while (dir.startsWith(realRoot + path.sep)) {
+    while (isInsideRealRoot(dir)) {
       const entriesLeft = fs.readdirSync(dir);
       if (entriesLeft.length > 0) break;
       fs.rmdirSync(dir);
       dir = path.dirname(dir);
     }
+  }
+
+  for (const [relPath, entry] of targetMap.entries()) {
+    const existing = currentFiles.get(relPath);
+    if (existing && existing.sha256 === entry.blobSha256 && fs.existsSync(existing.fullPath)) {
+      continue;
+    }
+
+    const { target } = assertContainedTargetPath(rootDir, relPath);
+    const nextBuf = readCasBlob(projectId, entry.blobSha256, baseDir);
+    let beforeText = "";
+    if (existing && !existing.isBinary && existing.byteSize <= SNAPSHOT_VCS_LIMITS.MAX_DIFF_FILE_BYTES && fs.existsSync(existing.fullPath)) {
+      beforeText = fs.readFileSync(existing.fullPath, "utf8");
+    }
+
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const tmpTarget = `${target}.vcs-tmp.${randomUUID()}`;
+    fs.writeFileSync(tmpTarget, nextBuf);
+    fs.renameSync(tmpTarget, target);
+
+    writtenCount += 1;
+    changedFiles.push({
+      path: relPath,
+      before: beforeText,
+      content: entry.isBinary || detectBinaryBuffer(nextBuf) ? "" : nextBuf.toString("utf8"),
+    });
   }
 
   clearWorkingTreeStatCache(rootDir);

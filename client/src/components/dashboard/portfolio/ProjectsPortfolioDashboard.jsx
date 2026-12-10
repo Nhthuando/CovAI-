@@ -319,6 +319,7 @@ export function ProjectsPortfolioDashboard({
           {isMetricsLoading ? <Skeleton className="h-[260px] w-full" /> : <PortfolioActivityAndInfraZone
             activityFeed={filteredVm?.activityFeed}
             runnerInfrastructure={filteredVm?.runnerInfrastructure}
+            geminiModelUsage={filteredVm?.geminiModelUsage}
             onInspectRun={handleInspectRun}
           />}
         </ZoneErrorBoundary>

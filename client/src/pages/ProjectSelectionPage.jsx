@@ -8,7 +8,11 @@ import {
   AlertTriangle,
   PanelRightClose,
   PanelRightOpen,
+  BarChart3,
+  X,
 } from "lucide-react";
+import { getUserProfileApi } from "../services/user.service";
+import AdminAnalytics from "../components/dashboard/settings/AdminAnalytics";
 import CovaiLogo from "../components/common/CovaiLogo";
 import SpotlightTourOverlay from "../components/dashboard/guidance/SpotlightTourOverlay";
 import { deleteProjectApi, invalidateFileContentCache } from "../services/project.service";
@@ -63,6 +67,23 @@ export default function ProjectSelectionPage() {
   const [projectToDelete, setProjectToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [isAdminUser, setIsAdminUser] = useState(false);
+  const [showAdminModal, setShowAdminModal] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!userId) return undefined;
+    getUserProfileApi()
+      .then((profile) => {
+        if (!cancelled) setIsAdminUser(Boolean(profile?.isAdmin));
+      })
+      .catch(() => {
+        if (!cancelled) setIsAdminUser(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   // AI Assistant Sidebar state (collapsed by default across pages)
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
@@ -273,6 +294,18 @@ export default function ProjectSelectionPage() {
           <ThemeSelector compact />
 
           <NotificationCenter userId={user?.id} size={14} />
+
+          {isAdminUser && (
+            <button
+              type="button"
+              onClick={() => setShowAdminModal(true)}
+              className="h-8 px-2.5 rounded-[var(--radius-md)] border border-[var(--ps-line)] bg-[var(--ps-surface-2)]/60 text-xs font-medium text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Open Admin System Analytics"
+            >
+              <BarChart3 size={13} />
+              <span className="hidden sm:inline">Admin</span>
+            </button>
+          )}
 
           {/* Toggle COV AI Assistant Sidebar */}
           <button
@@ -513,9 +546,37 @@ export default function ProjectSelectionPage() {
         tourKey="portfolio"
         userId={userId}
         suppressed={
-          showImport || showLogoutConfirm || Boolean(projectToDelete)
+          showImport || showLogoutConfirm || Boolean(projectToDelete) || showAdminModal
         }
       />
+
+      {showAdminModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Admin System Analytics"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75"
+        >
+          <div className="w-full max-w-6xl max-h-[90vh] rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-bg)] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
+              <span className="text-xs font-mono font-semibold text-[var(--color-text-secondary)]">
+                Platform Administration
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAdminModal(false)}
+                aria-label="Close Admin Analytics"
+                className="p-1.5 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <AdminAnalytics />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -8,6 +8,7 @@
 
 import prisma from "../config/prisma.js";
 import { membershipWhere } from "./projectAccess.service.js";
+import { getAiQuotasSnapshot } from "./geminiTokenTracker.service.js";
 import { getCachedIntegrationSummary } from "./integrationWorkspace.service.js";
 import { coverageSummaryFor } from "./systemAssessmentContract.service.js";
 import { getQueueRuntimeTelemetry } from "./queue.service.js";
@@ -231,6 +232,32 @@ function buildRunnerInfraPayload({ runningJobsCount = 0, queuedJobsCount = 0 } =
   };
 }
 
+function buildGeminiModelUsagePayload() {
+  try {
+    const snapshot = getAiQuotasSnapshot({ includeKeyDetails: false });
+    return {
+      usageDate: snapshot?.summary?.usageDate || null,
+      nextResetAt: snapshot?.summary?.nextResetAt || null,
+      totalQuotaPool: Number(snapshot?.summary?.totalQuotaPool || 0),
+      totalEffectiveUsedTokens: Number(
+        snapshot?.summary?.totalEffectiveUsedTokens || 0,
+      ),
+      totalRemainingTokens: Number(
+        snapshot?.summary?.totalRemainingTokens || 0,
+      ),
+      totalRequests: Number(snapshot?.summary?.totalRequests || 0),
+      models: Array.isArray(snapshot?.models) ? snapshot.models : [],
+      channels: Array.isArray(snapshot?.channels) ? snapshot.channels : [],
+    };
+  } catch (err) {
+    console.warn(
+      "[PortfolioDashboard] Failed to read AI quota snapshot:",
+      err?.message || err,
+    );
+    return null;
+  }
+}
+
 /**
  * Main Batch Aggregator for Portfolio Dashboard (with Singleflight & O(1) DB rounds)
  */
@@ -349,6 +376,7 @@ async function executeBuildPortfolioOverview({
       attentionQueue: [],
       activityFeed: [],
       runnerInfrastructure: buildRunnerInfraPayload(),
+      geminiModelUsage: buildGeminiModelUsagePayload(),
       provenance: {
         queriedAt: new Date().toISOString(),
         totalProjectsInDb: 0,
@@ -1246,6 +1274,7 @@ async function executeBuildPortfolioOverview({
     attentionQueue,
     activityFeed,
     runnerInfrastructure,
+    geminiModelUsage: buildGeminiModelUsagePayload(),
     provenance: {
       queriedAt: new Date().toISOString(),
       totalProjectsInDb: rawProjects.length,

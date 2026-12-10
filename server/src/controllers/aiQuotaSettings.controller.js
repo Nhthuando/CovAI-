@@ -3,13 +3,18 @@ import {
   resetAiQuotas,
   updateQuotaLimit,
 } from "../services/geminiTokenTracker.service.js";
+import { isUserAdmin } from "../middlewares/adminOnly.middleware.js";
 
 export const getAiQuotas = async (req, res) => {
   try {
-    const snapshot = getAiQuotasSnapshot();
+    const canManageQuotas = await isUserAdmin(req.user?.id, req.user?.email);
+    const snapshot = getAiQuotasSnapshot({ includeKeyDetails: canManageQuotas });
     return res.status(200).json({
       success: true,
-      data: snapshot,
+      data: {
+        ...snapshot,
+        permissions: { canManageQuotas },
+      },
     });
   } catch (error) {
     console.error("[aiQuotaSettings] Error fetching AI quotas:", error);
@@ -29,7 +34,10 @@ export const resetAiQuotasEndpoint = async (req, res) => {
       message: channelId
         ? `Token usage counters reset for channel ${channelId}.`
         : "Token usage counters reset for all Gemini channels.",
-      data: snapshot,
+      data: {
+        ...snapshot,
+        permissions: { canManageQuotas: true },
+      },
     });
   } catch (error) {
     console.error("[aiQuotaSettings] Error resetting AI quotas:", error);
@@ -61,7 +69,10 @@ export const updateAiQuotaLimitEndpoint = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: `Quota limit updated for channel ${channelId}.`,
-      data: snapshot,
+      data: {
+        ...snapshot,
+        permissions: { canManageQuotas: true },
+      },
     });
   } catch (error) {
     console.error("[aiQuotaSettings] Error updating quota limit:", error);

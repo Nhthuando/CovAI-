@@ -187,4 +187,102 @@ describe("Gemini Token Quota Settings & Tracking Engine", () => {
     expect(() => updateQuotaLimit("UNIT_TEST", 500)).toThrow(); // Below 10,000
     expect(() => updateQuotaLimit("UNIT_TEST", 200000000)).toThrow(); // Above 100,000,000
   });
+
+  it("tracks per-model token consumption, share percentages, and clears on reset", () => {
+    recordGeminiTokenUsage({
+      taskType: "unit",
+      modelName: "gemini-2.5-flash",
+      usageMetadata: { promptTokenCount: 400, candidatesTokenCount: 200, totalTokenCount: 600 },
+    });
+    recordGeminiTokenUsage({
+      taskType: "chatbox",
+      modelName: "gemini-2.5-pro",
+      usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 500, totalTokenCount: 1500 },
+    });
+    recordGeminiTokenUsage({
+      taskType: "chatbox",
+      modelName: "openai/gpt-4o-mini",
+      usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 300, totalTokenCount: 900 },
+    });
+
+    const snapshot = getAiQuotasSnapshot();
+    expect(snapshot.summary.totalModelsUsed).toBe(3);
+    expect(snapshot.models.map((m) => m.model)).toEqual([
+      "gemini-2.5-pro",
+      "openai/gpt-4o-mini",
+      "gemini-2.5-flash",
+    ]);
+    expect(snapshot.models[0]).toMatchObject({
+      model: "gemini-2.5-pro",
+      inputTokens: 1000,
+      outputTokens: 500,
+      totalTokens: 1500,
+      requestCount: 1,
+      sharePct: 50,
+    });
+    expect(snapshot.models[1].sharePct).toBe(30);
+    expect(snapshot.models[2].sharePct).toBe(20);
+
+    const afterChatReset = resetAiQuotas("CHATBOX");
+    expect(afterChatReset.models.map((m) => m.model)).toEqual(["gemini-2.5-flash"]);
+
+    const afterAllReset = resetAiQuotas(null);
+    expect(afterAllReset.models).toEqual([]);
+  });
+
+  it("redacts API key previews and env var names when includeKeyDetails is false", () => {
+    const redacted = getAiQuotasSnapshot({ includeKeyDetails: false });
+    expect(redacted.summary.defaultMaskedKey).toBeNull();
+    for (const ch of redacted.channels) {
+      expect(ch.maskedKey).toBeNull();
+      expect(ch.envVarName).toBeNull();
+    }
+  });
+
+  it("enforces adminOnly on quota mutations and exposes permissions metadata on GET", async () => {
+    process.env.ADMIN_EMAILS = "admin@covai.test";
+    const express = (await import("express")).default;
+    const request = (await import("supertest")).default;
+    const {
+      getAiQuotas,
+      resetAiQuotasEndpoint,
+      updateAiQuotaLimitEndpoint,
+    } = await import("../controllers/aiQuotaSettings.controller.js");
+    const { adminOnly } = await import("../middlewares/adminOnly.middleware.js");
+
+    const buildApp = (user) => {
+      const app = express();
+      app.use(express.json());
+      app.use((req, _res, next) => {
+        req.user = user;
+        next();
+      });
+      app.get("/api/settings/ai-quotas", getAiQuotas);
+      app.post("/api/settings/ai-quotas/reset", adminOnly, resetAiQuotasEndpoint);
+      app.patch("/api/settings/ai-quotas/limit", adminOnly, updateAiQuotaLimitEndpoint);
+      return app;
+    };
+
+    const userApp = buildApp({ id: "u-1", email: "dev@covai.test", systemRole: "USER" });
+    const memberGet = await request(userApp).get("/api/settings/ai-quotas");
+    expect(memberGet.status).toBe(200);
+    expect(memberGet.body.data.permissions.canManageQuotas).toBe(false);
+    expect(memberGet.body.data.summary.defaultMaskedKey).toBeNull();
+
+    const memberReset = await request(userApp).post("/api/settings/ai-quotas/reset").send({});
+    expect(memberReset.status).toBe(403);
+    const memberLimit = await request(userApp)
+      .patch("/api/settings/ai-quotas/limit")
+      .send({ channelId: "UNIT_TEST", quotaLimit: 500000 });
+    expect(memberLimit.status).toBe(403);
+
+    const adminApp = buildApp({ id: "a-1", email: "admin@covai.test", systemRole: "ADMIN" });
+    const adminGet = await request(adminApp).get("/api/settings/ai-quotas");
+    expect(adminGet.status).toBe(200);
+    expect(adminGet.body.data.permissions.canManageQuotas).toBe(true);
+    expect(adminGet.body.data.summary.defaultMaskedKey).toContain("...");
+
+    const adminReset = await request(adminApp).post("/api/settings/ai-quotas/reset").send({});
+    expect(adminReset.status).toBe(200);
+  });
 });

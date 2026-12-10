@@ -1,3 +1,4 @@
+import { isAdminEmail } from "../middlewares/adminOnly.middleware.js";
 import prisma from "../config/prisma.js";
 import {
   AUTH_PROVIDERS,
@@ -25,6 +26,8 @@ export const getUserById = async (userId, { authProvider = null } = {}) => {
       aiUsageDate: true,
       aiUsageCount: true,
       aiTokenUsage: true,
+      systemRole: true,
+      isSuspended: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -56,6 +59,11 @@ export const getUserById = async (userId, { authProvider = null } = {}) => {
     hasLocalPassword: Boolean(user.passwordHash),
     authProvider: effectiveAuthProvider,
     vcMode: resolveVersionControlMode(effectiveAuthProvider),
+    systemRole: user.systemRole || "USER",
+    isAdmin: Boolean(
+      !user.isSuspended &&
+      (isAdminEmail(user.email) || ["ADMIN", "SUPERADMIN"].includes(user.systemRole)),
+    ),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     aiQuota: {
