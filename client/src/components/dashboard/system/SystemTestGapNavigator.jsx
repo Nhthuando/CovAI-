@@ -50,9 +50,9 @@ export default function SystemTestGapNavigator({ gaps = [], onOpenFile }) {
   const getKindBadge = (kind) => {
     switch (kind) {
       case 'MEASURED_UNCOVERED_BRANCH':
-        return <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--color-surface-secondary)] text-amber-400/90 border border-amber-500/25"><GitBranch size={10} /> Branch</span>;
+        return <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"><GitBranch size={10} /> Branch</span>;
       case 'MEASURED_UNCOVERED_STATEMENT':
-        return <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--color-surface-secondary)] text-sky-400/90 border border-sky-500/25"><Code2 size={10} /> Statement</span>;
+        return <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"><Code2 size={10} /> Statement</span>;
       case 'MEASURED_UNCOVERED_FUNCTION':
         return <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--color-surface-secondary)] text-[var(--color-primary)] border border-[var(--color-primary)]/25">Function</span>;
       default:
@@ -78,7 +78,7 @@ export default function SystemTestGapNavigator({ gaps = [], onOpenFile }) {
     <details className="group" open>
       <summary className="cursor-pointer list-none flex items-center justify-between gap-4 font-medium text-sm text-[var(--color-text)] hover:text-[var(--color-text-secondary)] transition-colors">
         <div className="flex items-center gap-2">
-          <ShieldAlert size={16} className="text-amber-500/80 shrink-0" />
+          <ShieldAlert size={16} className="text-[var(--color-text-secondary)] shrink-0" />
           <span className="font-semibold text-xs">Uncovered Code &amp; Dimension Gap Insights ({gaps.length})</span>
           <span className="px-2 py-0.5 text-[10.5px] font-mono font-medium rounded-md bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
             Target: 95% Coverage

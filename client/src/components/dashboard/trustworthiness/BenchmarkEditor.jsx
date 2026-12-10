@@ -37,7 +37,7 @@ export default function BenchmarkEditor({
               ))}
             </select>
           ) : (
-            <span className="font-semibold tracking-tight">{selectedProfile?.name || profiles[0]?.name || 'Test set'}</span>
+            <span className="font-medium ">{selectedProfile?.name || profiles[0]?.name || 'Test set'}</span>
           )}
           {version.data && <>
             {versions.length <= 1 && <Badge variant="outline" className="font-mono tabular-nums">v{version.data.version}</Badge>}
@@ -76,7 +76,7 @@ export default function BenchmarkEditor({
           <Button variant="ghost" onClick={() => setShowCreate(false)}>Cancel</Button>
         </form>
       )}
-      {version.error && <p role="alert" className="text-sm text-rose-400">{version.error.message}</p>}
+      {version.error && <p role="alert" className="text-sm text-[var(--color-danger)]">{version.error.message}</p>}
       {version.isFetching && !version.data && versionId && (
         <div role="status" aria-label="Loading test set" className="space-y-4">
           <Skeleton rounded="rounded-lg" className="h-16 w-full" />

@@ -60,6 +60,7 @@ describe("Snapshot CAS Storage, Diff, 3-Way Merge & GC Unit Tests", () => {
   let tempRoot;
 
   beforeEach(async () => {
+    await testDb.db.project.deleteMany({});
     await testDb.resetAuthTables();
     tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "covai-cas-unit-"));
   });
@@ -379,5 +380,37 @@ describe("Snapshot CAS Storage, Diff, 3-Way Merge & GC Unit Tests", () => {
     expect(fs.existsSync(getBlobDiskPath(project.id, stagedBlob.sha256, baseDir))).toBe(true);
     expect(fs.existsSync(getBlobDiskPath(project.id, recentOrphanBlob.sha256, baseDir))).toBe(true);
     expect(fs.existsSync(getBlobDiskPath(project.id, expiredOrphanBlob.sha256, baseDir))).toBe(false);
+  });
+
+  it("preserves case-only renamed files (src/Foo.js -> src/foo.js) on Windows NTFS without data loss", async () => {
+    const baseDir = path.join(tempRoot, "cas-case-rename");
+    const ws = path.join(tempRoot, "live-case-ws");
+    const projectId = "proj_case_rename_1";
+
+    await fsp.mkdir(path.join(ws, "src"), { recursive: true });
+    await fsp.writeFile(path.join(ws, "src", "Foo.js"), "export const v = 'upper';\n", "utf8");
+
+    const lowerBlob = writeCasBlob(
+      projectId,
+      Buffer.from("export const v = 'lower';\n", "utf8"),
+      baseDir,
+    );
+
+    const syncRes = syncWorkspaceFromManifest({
+      projectId,
+      rootDir: ws,
+      baseDir,
+      targetEntries: [
+        { relativePath: "src/foo.js", blobSha256: lowerBlob.sha256, isBinary: false },
+      ],
+    });
+
+    expect(syncRes.deletedCount).toBe(1);
+    expect(syncRes.writtenCount).toBe(1);
+    const srcEntries = await fsp.readdir(path.join(ws, "src"));
+    expect(srcEntries).toContain("foo.js");
+    expect(await fsp.readFile(path.join(ws, "src", "foo.js"), "utf8")).toBe(
+      "export const v = 'lower';\n",
+    );
   });
 });

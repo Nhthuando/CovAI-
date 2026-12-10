@@ -1,4 +1,4 @@
-﻿import { chromium, expect, firefox, webkit } from "@playwright/test";
+import { chromium, expect, firefox, webkit } from "@playwright/test";
 import { dismissTours, test } from "../../helpers/ui.mjs";
 
 const timeout = { timeout: 20_000 };
@@ -89,7 +89,7 @@ test("TC_DEMO_02 opens the IDE preview in Chromium, Firefox and WebKit", async (
   test.setTimeout(120_000);
   for (const engine of [chromium, firefox, webkit]) {
     const browser = await engine.launch({
-      channel: engine === chromium ? "msedge" : undefined,
+      channel: engine === chromium && process.env.PLAYWRIGHT_CHANNEL ? process.env.PLAYWRIGHT_CHANNEL : undefined,
       headless: true,
     });
     try {

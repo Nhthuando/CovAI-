@@ -3,8 +3,6 @@ import { useProjectAccess } from "../../../hooks/useProjectAccess";
 import { useEffect, useState } from "react";
 import {
   X,
-  Plus,
-  Trash2,
   Check,
   AlertCircle,
   Loader2,
@@ -17,8 +15,6 @@ import { DraftVerification } from "./ExternalTestKeyNotices.jsx";
 import { generateColdStartSystemTests } from "../../../services/systemTest.service.js";
 import { summarizeSystemTestPlan } from "../../../../../shared/systemTestPlan.js";
 
-const DEFAULT_ROUTES = ["/"];
-
 export default function SystemTestGeneratorModal({
   isOpen,
   onClose,
@@ -29,8 +25,9 @@ export default function SystemTestGeneratorModal({
   frameworksData = null,
   initialView = "latest",
   initialRoutes = [],
-  discoveredRoutes = [],
+  onStarting,
   onStarted,
+  onGenerationError,
   onSuccess,
   onOpenSetup,
 }) {
@@ -38,11 +35,24 @@ export default function SystemTestGeneratorModal({
   const [reviewed, setReviewed] = useState(false);
   const [setupApproved, setSetupApproved] = useState(true);
   const [applying, setApplying] = useState(false);
-  const [framework, setFramework] = useState(initialFramework);
-  const [routes, setRoutes] = useState(() =>
-    Array.isArray(initialRoutes) && initialRoutes.length > 0 ? [...new Set(initialRoutes)] : [],
+  const detectedFramework =
+    frameworksData &&
+    !frameworksData.needsUserSelection &&
+    (frameworksData.recommendedFramework === "playwright" ||
+      frameworksData.recommendedFramework === "cypress")
+      ? frameworksData.recommendedFramework
+      : null;
+  const [frameworkMode, setFrameworkMode] = useState(() =>
+    detectedFramework ? "auto" : initialFramework || "playwright",
   );
-  const [newRoute, setNewRoute] = useState("");
+  const resolvedFramework =
+    frameworkMode === "auto"
+      ? detectedFramework || initialFramework || "playwright"
+      : frameworkMode;
+  const selectedRoutes =
+    Array.isArray(initialRoutes) && initialRoutes.length > 0
+      ? [...new Set(initialRoutes)]
+      : [];
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
@@ -54,7 +64,7 @@ export default function SystemTestGeneratorModal({
     systemEvidenceRequest(snapshotId, "generation-drafts/latest")
       .then((data) => {
         if (!current) return;
-        if (data?.executionMode === "full") setResult(data);
+        if (data?.executionMode === "full" || data?.executionMode === "frontend") setResult(data);
         else if (initialView === "review") setError("The latest draft is unavailable.");
       })
       .catch(error => {
@@ -72,52 +82,30 @@ export default function SystemTestGeneratorModal({
 
   if (!isOpen) return null;
 
-  const handleAddRoute = () => {
-    const trimmed = newRoute.trim();
-    if (!trimmed) return;
-    const formatted = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-    if (!routes.includes(formatted)) {
-      setRoutes([...routes, formatted]);
-    }
-    setNewRoute("");
-  };
-
-  const handleRemoveRoute = (routeToRemove) => {
-    setRoutes(routes.filter((r) => r !== routeToRemove));
-  };
-
-  const handleToggleDefaultRoute = (route) => {
-    if (routes.includes(route)) {
-      setRoutes(routes.filter((r) => r !== route));
-    } else {
-      setRoutes([...routes, route]);
-    }
-  };
-
   const handleGenerate = async (draftId) => {
-    setGenerating(true);
     setError(null);
+    // Close the modal immediately on submit and hand off progress to the workspace strip.
+    onStarting?.({ framework: resolvedFramework, routes: selectedRoutes });
+    onClose?.();
     try {
-      const task = draftId ? await fillMissingSystemTests(snapshotId, draftId) : await generateColdStartSystemTests(snapshotId, {
-        framework,
-        routes,
-        executionMode,
-      });
+      const task = draftId
+        ? await fillMissingSystemTests(snapshotId, draftId)
+        : await generateColdStartSystemTests(snapshotId, {
+            framework: resolvedFramework,
+            routes: selectedRoutes,
+            executionMode,
+          });
       onStarted?.(task);
-      onClose();
     } catch (err) {
       if (draftId && err.response?.data?.code === "GENERATION_IN_PROGRESS" && err.response.data.data) {
         onStarted?.(err.response.data.data);
-        onClose();
         return;
       }
-      setError(
+      onGenerationError?.(
         err.response?.data?.message ||
           err.message ||
           (draftId ? "Failed to generate missing tests." : "Failed to generate system tests."),
       );
-    } finally {
-      setGenerating(false);
     }
   };
 
@@ -157,7 +145,7 @@ export default function SystemTestGeneratorModal({
   const verificationTone = verified
     ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
     : needsTestKey
-      ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+      ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"
       : "bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)]";
   const canApply =
     !!result &&
@@ -167,34 +155,61 @@ export default function SystemTestGeneratorModal({
     access.can("evidence.approve") &&
     (!hasSetupChanges || setupApproved);
 
-  const frameworkButtonClass = (name) =>
-    `px-4 py-3 rounded-lg border text-sm text-left flex items-center justify-between cursor-pointer transition-colors ${
-      framework === name
-        ? "bg-[var(--color-primary)]/10 border-[var(--color-primary)] text-[var(--color-primary)] font-semibold shadow-xs"
-        : "bg-[var(--color-surface-secondary)]/50 border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-    }`;
+  const frameworkOptions = detectedFramework
+    ? [
+        {
+          id: "auto",
+          title: "Auto",
+          badge: detectedFramework === "cypress" ? "Cypress" : "Playwright",
+          desc: `Matches your project's ${frameworksData?.detectionSource === "package_json" ? "installed library" : "existing spec files"}.`,
+        },
+        {
+          id: "playwright",
+          title: "Playwright",
+          badge: "Multi-Tab",
+          desc: "Generates Playwright E2E specs with auto-waiting & trace diagnostics.",
+        },
+        {
+          id: "cypress",
+          title: "Cypress",
+          badge: "DOM Runner",
+          desc: "Generates Cypress E2E specs for interactive browser execution.",
+        },
+      ]
+    : [
+        {
+          id: "playwright",
+          title: "Playwright",
+          badge: "Multi-Tab",
+          desc: "Standard Node/Chromium E2E runner with auto-waiting and full trace capture.",
+        },
+        {
+          id: "cypress",
+          title: "Cypress",
+          badge: "DOM Runner",
+          desc: "Interactive DOM-first E2E runner with time-travel spec debugging.",
+        },
+      ];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/65 font-sans">
       <div
-        className={`w-full ${
-          result ? "max-w-2xl" : "max-w-xl"
-        } bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg overflow-hidden flex flex-col max-h-[88vh]`}
+        className="w-full max-w-2xl bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg overflow-hidden flex flex-col max-h-[88vh]"
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-[var(--color-border)] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] text-[var(--color-primary)] shrink-0">
+            <div className="p-2 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] shrink-0">
               <FileCode2 size={17} />
             </div>
             <div>
               <h3 className="text-base font-semibold text-[var(--color-text)] leading-tight">
-                {result || (loadingDraft && initialView === "review") ? "Generated Test Suite" : "Generate Full Stack Tests"}
+                {result || (loadingDraft && initialView === "review") ? "Generated Test Suite" : "Generate System Tests"}
               </h3>
               <p className="text-xs text-[var(--color-text-secondary)] mt-1">
                 {result
                   ? "Review scenarios and apply to your workspace"
-                  : "Automated E2E tests from your application routes and workflows"}
+                  : "Create browser tests from your application routes and workflows"}
               </p>
             </div>
           </div>
@@ -225,7 +240,7 @@ export default function SystemTestGeneratorModal({
             <div className="space-y-5">
               <DraftVerification draft={result} onOpenSetup={onOpenSetup} />
               {result.stale && (
-                <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs">
+                <div className="p-3.5 rounded-lg bg-[var(--color-surface-secondary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] text-xs">
                   Workspace changed after this draft was generated. Click <strong>Regenerate</strong> before applying.
                 </div>
               )}
@@ -416,121 +431,51 @@ export default function SystemTestGeneratorModal({
             </div>
           ) : (
             <div className="space-y-6">
-              {/* Framework Selector */}
+              {/* Framework Selector (matches Unit Test: Auto when detected, or choose between Playwright / Cypress when missing) */}
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2.5">
                   <label className="block text-xs font-medium text-[var(--color-text-secondary)]">
                     Target Framework
                   </label>
-                  {frameworksData && !frameworksData.needsUserSelection && frameworksData.recommendedFramework ? (
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
-                      Auto: {frameworksData.recommendedFramework.toUpperCase()} ({frameworksData.detectionSource === "package_json" ? "installed lib" : "test syntax"})
+                  {detectedFramework ? (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
+                      Detected: {detectedFramework.toUpperCase()} ({frameworksData.detectionSource === "package_json" ? "installed lib" : "test syntax"})
                     </span>
-                  ) : frameworksData?.needsUserSelection ? (
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/25">
-                      Zero-test project — choose 1 of 2
+                  ) : (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)] border border-[var(--color-border)]">
+                      No E2E framework detected — choose one
                     </span>
-                  ) : null}
+                  )}
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setFramework("playwright")}
-                    className={frameworkButtonClass("playwright")}
-                  >
-                    <span>Playwright</span>
-                    {framework === "playwright" && (
-                      <Check size={16} className="text-[var(--color-primary)]" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFramework("cypress")}
-                    className={frameworkButtonClass("cypress")}
-                  >
-                    <span>Cypress</span>
-                    {framework === "cypress" && (
-                      <Check size={16} className="text-[var(--color-primary)]" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {/* Target Routes */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-medium text-[var(--color-text-secondary)]">
-                    Target Routes
-                  </label>
-                  <span className="text-[11px] text-[var(--color-text-muted)]">
-                    Default routes recommended
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap gap-2 mb-3">
-                  {Array.from(new Set([...DEFAULT_ROUTES, ...(discoveredRoutes || []), ...(initialRoutes || [])])).map((route) => {
-                    const isSelected = routes.includes(route);
+                <div className={`grid grid-cols-1 ${detectedFramework ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-2.5`}>
+                  {frameworkOptions.map((opt) => {
+                    const selected = (detectedFramework ? frameworkMode : resolvedFramework) === opt.id;
                     return (
                       <button
-                        key={route}
+                        key={opt.id}
                         type="button"
-                        onClick={() => handleToggleDefaultRoute(route)}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-mono transition-colors cursor-pointer ${
-                          isSelected
-                            ? "bg-[var(--color-primary)]/15 border-[var(--color-primary)]/50 text-[var(--color-primary)] font-medium"
-                            : "bg-[var(--color-surface-secondary)]/40 border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                        onClick={() => setFrameworkMode(opt.id)}
+                        className={`p-3 rounded-md border text-left transition-colors duration-150 cursor-pointer flex flex-col justify-between gap-1.5 ${
+                          selected
+                            ? "bg-[var(--color-surface-secondary)] border-[var(--color-border-strong)] text-[var(--color-text)]"
+                            : "bg-[var(--color-bg)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-border-strong)]"
                         }`}
                       >
-                        {route}
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-mono font-bold text-xs text-[var(--color-text)] flex items-center gap-1.5 whitespace-nowrap">
+                            {selected && <Check size={12} className="text-[var(--color-text)] shrink-0" />}
+                            {opt.title}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-[var(--color-bg)] text-[var(--color-text-muted)] border border-[var(--color-border)] shrink-0">
+                            {opt.badge}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed m-0">
+                          {opt.desc}
+                        </p>
                       </button>
                     );
                   })}
-                </div>
-
-                {routes.length > 0 && (
-                  <div className="space-y-1.5 mb-3 max-h-32 overflow-y-auto pr-1">
-                    {routes.map((route) => (
-                      <div
-                        key={route}
-                        className="flex items-center justify-between px-3 py-1.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg font-mono text-xs"
-                      >
-                        <span className="text-[var(--color-text)]">
-                          {route}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveRoute(route)}
-                          className="text-[var(--color-text-muted)] hover:text-[var(--color-danger)] transition-colors cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newRoute}
-                    onChange={(e) => setNewRoute(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddRoute();
-                      }
-                    }}
-                    placeholder="/custom-page or /profile"
-                    className="flex-1 h-9 bg-[var(--color-surface-secondary)]/60 border border-[var(--color-border)] rounded-lg px-3 text-xs text-[var(--color-text)] font-mono focus:outline-hidden focus:border-[var(--color-primary)]"
-                  />
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    icon={Plus}
-                    onClick={handleAddRoute}
-                  >
-                    Add
-                  </Button>
                 </div>
               </div>
             </div>

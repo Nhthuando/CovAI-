@@ -7,7 +7,7 @@ export default function SystemTestZeroStateBanner({ onOpenGenerator, canGenerate
       <FlaskConical size={26} className="mb-4 text-[var(--color-primary)]" aria-hidden="true" />
       <h1 className="text-lg font-semibold tracking-tight text-[var(--color-text)]">No system tests yet</h1>
       <p className="mt-2.5 max-w-sm text-xs leading-5 text-[var(--color-text-secondary)]">
-        Generate Full Stack tests, review the draft, then apply it to get started.
+        Generate System Tests, review the draft, then apply them to get started.
       </p>
       <Button className="mt-5" icon={FileCode2} disabled={!canGenerate} onClick={onOpenGenerator}>Generate tests</Button>
       {!canGenerate && <p className="mt-3 text-xs text-[var(--color-text-muted)]">You need AI generation permission for this project.</p>}

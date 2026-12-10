@@ -36,7 +36,7 @@ export default function LiveRunScreen({
     <div className="grid items-start gap-5 xl:grid-cols-[17rem_minmax(0,1fr)]">
       <aside className="min-w-0 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] xl:sticky xl:top-4">
         <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3">
-          <h2 className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+          <h2 className="flex items-center gap-2 text-sm font-medium ">
             <History className="size-4 text-[var(--color-text-muted)]" aria-hidden="true" />Runs
           </h2>
           <Button size="sm" onClick={() => setStartOpen(true)}><Plus aria-hidden="true" />New run</Button>
@@ -54,8 +54,8 @@ export default function LiveRunScreen({
                   className={cn('flex w-full cursor-pointer items-center gap-3 border-l-2 px-4 py-3 text-left transition-colors duration-150 outline-none focus-visible:bg-[var(--color-surface-secondary)]',
                     selected ? 'border-l-[var(--color-primary)] bg-[var(--color-surface-secondary)]' : 'border-l-transparent hover:bg-[var(--color-surface-secondary)]/60')}>
                   <span className="relative flex size-2 shrink-0">
-                    {status.running && <span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-70" />}
-                    <span className={cn('relative inline-flex size-2 rounded-full', dotTone[status.tone] || 'bg-[var(--color-text-disabled)]')} />
+                    {status.running && <span className="absolute inline-flex size-full rounded-md bg-[var(--color-info)] opacity-70" />}
+                    <span className={cn('relative inline-flex size-2 rounded-sm', dotTone[status.tone] || 'bg-[var(--color-text-disabled)]')} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm text-[var(--color-text)]">{status.label}
@@ -86,7 +86,7 @@ export default function LiveRunScreen({
             <Skeleton rounded="rounded-lg" className="h-80 w-full" />
           </div>
         )}
-        {report.error && <p role="alert" className="rounded-md border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-400">The run could not be loaded. Try again later.</p>}
+        {report.error && <p role="alert" className="rounded-md border border-[var(--color-danger)]/20 bg-[var(--color-danger)]/10 px-4 py-3 text-sm text-[var(--color-danger)]">The run could not be loaded. Try again later.</p>}
         {run && (active ? (
           <RunProgress key={run.id} run={run} progress={live} api={api} act={act} busy={busy} />
         ) : (
@@ -163,7 +163,7 @@ function StartRunSheet({ open, onOpenChange, data, api, act, busy, navigateView 
                 ))}
               </select>
             </Field>
-            {!approvedVersions.length && <p className="text-sm text-amber-400">Approve a set of test questions first (step 3).</p>}
+            {!approvedVersions.length && <p className="text-sm text-[var(--color-warning)]">Approve a set of test questions first (step 3).</p>}
             {managed && (
               <SecretInput label="LLM provider API key" value={llmApiKey} onChange={setLlmApiKey}
                 hint="Held in RAM only and cleared after the request." />
@@ -230,7 +230,7 @@ function RunToolbar({ run, data, projectId, api, act, busy, navigateView }) {
           onClick={() => act(() => downloadEvaluation(projectId, run.id, 'json'))}><FileJson aria-hidden="true" /></Button>
       </Hint>
       <Hint text="Delete run">
-        <Button variant="ghost" size="icon" aria-label="Delete run" disabled={busy} className="hover:text-rose-400"
+        <Button variant="ghost" size="icon" aria-label="Delete run" disabled={busy} className="hover:text-[var(--color-danger)]"
           onClick={() => setRemove(true)}><Trash2 aria-hidden="true" /></Button>
       </Hint>
       <Sheet open={rerunOpen} onOpenChange={setRerunOpen}>
@@ -271,11 +271,11 @@ function RunNotices({ run, data, api, act, busy, navigateView, live }) {
   return (
     <div className="space-y-3">
       {probeFailed && (
-        <div className="space-y-3 rounded-lg border border-amber-500/25 bg-amber-500/5 p-4">
+        <div className="space-y-3 rounded-lg border border-[var(--color-warning)]/25 bg-[var(--color-warning)]/5 p-4">
           <div className="flex items-start gap-3">
-            <DatabaseZap className="mt-0.5 size-5 shrink-0 text-amber-400" aria-hidden="true" />
+            <DatabaseZap className="mt-0.5 size-5 shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
             <div className="min-w-0 space-y-1">
-              <h3 className="text-sm font-semibold text-amber-300">Your chatbot doesn't seem to know your documents</h3>
+              <h3 className="text-sm font-medium text-[var(--color-warning)]">Your chatbot doesn't seem to know your documents</h3>
               <p className="text-sm text-[var(--color-text-muted)]">Check that it can read them before running again.</p>
             </div>
           </div>
@@ -295,16 +295,16 @@ function RunNotices({ run, data, api, act, busy, navigateView, live }) {
         </div>
       )}
       {(ungraded > 0 || regrading) && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-sky-500/25 bg-sky-500/5 px-4 py-3">
-          <RefreshCcw className={cn('size-5 shrink-0 text-sky-400', regrading && 'animate-spin')} aria-hidden="true" />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-[var(--color-info)]/25 bg-[var(--color-info)]/5 px-4 py-3">
+          <RefreshCcw className={cn('size-5 shrink-0 text-[var(--color-info)]', regrading && 'animate-spin')} aria-hidden="true" />
           <div className="min-w-[220px] flex-1">
             {regrading ? (
               <div>
-                <p role="status" className="text-sm font-medium text-sky-300">
+                <p role="status" className="text-sm font-medium text-[var(--color-info)]">
                   Grading again…{Number.isFinite(live?.completed) && Number.isFinite(live?.total)
                     && <span className="ml-1.5 font-mono tabular-nums">{live.completed}/{live.total}</span>}
                 </p>
-                {live?.judgeNotice && <p className="mt-1 text-xs text-amber-300">{live.judgeNotice}</p>}
+                {live?.judgeNotice && <p className="mt-1 text-xs text-[var(--color-warning)]">{live.judgeNotice}</p>}
               </div>
             ) : (
               <>
@@ -312,7 +312,7 @@ function RunNotices({ run, data, api, act, busy, navigateView, live }) {
                 <p className="text-xs text-[var(--color-text-muted)]">The grading AI was busy. Grade them again from the saved answers — your chatbot isn't called again.</p>
               </>
             )}
-            {live?.phase === 'REGRADE_FAILED' && <p role="alert" className="mt-1 text-xs text-rose-400">Grading again didn't finish. Try again later.</p>}
+            {live?.phase === 'REGRADE_FAILED' && <p role="alert" className="mt-1 text-xs text-[var(--color-danger)]">Grading again didn't finish. Try again later.</p>}
           </div>
           {!regrading && (
             <Button disabled={busy} onClick={() => act(async () => {

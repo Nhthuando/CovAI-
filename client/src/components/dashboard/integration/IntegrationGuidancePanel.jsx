@@ -21,8 +21,8 @@ const getSeverityMeta = (severity) => {
       };
     case "WARNING":
       return {
-        icon: <AlertTriangle className="text-amber-500/75" size={15} />,
-        dot: "bg-amber-500/65",
+        icon: <AlertTriangle className="text-[var(--color-text-secondary)]" size={15} />,
+        dot: "bg-[var(--color-text-muted)]/70",
         label: "Warning",
         text: "text-[var(--color-text-secondary)]",
       };

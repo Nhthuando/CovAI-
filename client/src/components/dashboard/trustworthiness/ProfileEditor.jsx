@@ -247,7 +247,7 @@ function ProfileVersionEditor({
 
   return (
     <div className="space-y-5">
-      {sameModel && <p role="alert" className="rounded-md border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-400">The AI that writes questions and the AI that grades must be different models. Change one in Settings.</p>}
+      {sameModel && <p role="alert" className="rounded-md border border-[var(--color-danger)]/20 bg-[var(--color-danger)]/10 px-4 py-3 text-sm text-[var(--color-danger)]">The AI that writes questions and the AI that grades must be different models. Change one in Settings.</p>}
 
       <div className="flex flex-wrap items-stretch overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
         <div className="grid min-w-0 flex-1 grid-cols-2 divide-x divide-[var(--color-border)] md:grid-cols-3">
@@ -330,14 +330,14 @@ function ProfileVersionEditor({
             {renderGenerate('secondary')}
           </>}
           {generating && (
-            <div role="status" className="flex min-w-[240px] flex-1 items-center gap-3 rounded-md border border-sky-500/20 bg-sky-500/10 px-3 py-2 text-sm text-sky-300">
+            <div role="status" className="flex min-w-[240px] flex-1 items-center gap-3 rounded-md border border-[var(--color-info)]/20 bg-[var(--color-info)]/10 px-3 py-2 text-sm text-[var(--color-info)]">
               <span className="relative flex size-2 shrink-0">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-75" />
-                <span className="relative inline-flex size-2 rounded-full bg-sky-500" />
+                <span className="absolute inline-flex size-full rounded-md bg-[var(--color-info)] opacity-75" />
+                <span className="relative inline-flex size-2 rounded-sm bg-[var(--color-info)]" />
               </span>
               <span className="min-w-0 flex-1 truncate">{preparationPhaseLabels[preparationProgress.phase] || 'Writing questions…'}</span>
-              <span className="h-1.5 w-24 overflow-hidden rounded-md bg-sky-500/20" aria-hidden="true">
-                <span className="block h-full bg-sky-400 transition-colors duration-300" style={{ width: `${preparationProgress.progress ?? 0}%` }} />
+              <span className="h-1.5 w-24 overflow-hidden rounded-md bg-[var(--color-info)]/20" aria-hidden="true">
+                <span className="block h-full bg-[var(--color-info)] transition-colors duration-300" style={{ width: `${preparationProgress.progress ?? 0}%` }} />
               </span>
               <span className="font-mono tabular-nums">{preparationProgress.progress ?? 0}%</span>
             </div>
@@ -345,11 +345,11 @@ function ProfileVersionEditor({
         </div>
       ) : null}
       {preparationProgress && preparationStatus === 'FAILED' && (
-        <p role="alert" className="rounded-md border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-400">
+        <p role="alert" className="rounded-md border border-[var(--color-danger)]/20 bg-[var(--color-danger)]/10 px-4 py-3 text-sm text-[var(--color-danger)]">
           {generationErrorMessage(preparationProgress.errorMessage)}
         </p>
       )}
-      {proposal.error && <p role="alert" className="text-sm text-rose-400">{proposal.error.message}</p>}
+      {proposal.error && <p role="alert" className="text-sm text-[var(--color-danger)]">{proposal.error.message}</p>}
 
       {draft && !!cases.length && (
         <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-raised)] px-4 py-3">

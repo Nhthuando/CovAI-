@@ -1,14 +1,14 @@
 export const interactive =
   'transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50';
-export const buttonClass = `${interactive} active:scale-[0.98] rounded-md`;
+export const buttonClass = `${interactive} rounded-md`;
 // Matches the shadcn/ui Input in components/ui/input.jsx.
 export const inputClass =
   'w-full min-w-0 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3 py-2 text-sm leading-relaxed text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] transition-colors duration-150 outline-none hover:border-[var(--color-border-strong)] focus-visible:border-[var(--color-primary)]/60 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/30 disabled:cursor-not-allowed disabled:opacity-60';
 export const tones = {
-  emerald: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
-  rose: 'bg-rose-500/10 text-rose-400 border border-rose-500/20',
-  amber: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
-  sky: 'bg-sky-500/10 text-sky-400 border border-sky-500/20',
+  emerald: 'bg-[var(--color-success)]/10 text-[var(--color-success)] border border-[var(--color-success)]/25',
+  rose: 'bg-[var(--color-danger)]/10 text-[var(--color-danger)] border border-[var(--color-danger)]/25',
+  amber: 'bg-[var(--color-warning)]/10 text-[var(--color-warning)] border border-[var(--color-warning)]/25',
+  sky: 'bg-[var(--color-info)]/10 text-[var(--color-info)] border border-[var(--color-info)]/25',
 };
 
 export const taskLabels = {

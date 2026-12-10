@@ -342,6 +342,7 @@ export const queueIntegrationTestGenerationService = async ({
   framework = "supertest",
   targetEndpoints = [],
   force = false,
+  validationMode = "fast",
   model,
   requestId,
 }) => {
@@ -356,9 +357,39 @@ export const queueIntegrationTestGenerationService = async ({
   });
   const normFramework = normalizeFramework(framework);
 
-  // Non-destructive generation policy: existing user/manual scenarios are preserved
-  // alongside newly generated AI scenarios cleanly.
-  void force;
+  // Non-destructive generation policy: existing user/manual scenarios are
+  // preserved and must never be overwritten by an AI regeneration unless the
+  // caller explicitly opts into force.
+  if (!force) {
+    const existingRows = await prisma.aiTest.findMany({
+      where: { snapshotId },
+      select: { id: true, metaJson: true, filePath: true },
+    });
+    const hasUserEditedScenario = existingRows.some((row) => {
+      try {
+        const meta = row?.metaJson ? JSON.parse(row.metaJson) : {};
+        return (meta.requests || []).some(
+          (request) =>
+            request?.userEdited === true ||
+            ["USER_ADDED", "USER_MODIFIED"].includes(
+              String(request?.origin || "").toUpperCase(),
+            ),
+        );
+      } catch (parseError) {
+        console.warn(
+          "[Integration AI] Could not inspect existing scenario ownership:",
+          parseError?.message || parseError,
+        );
+        return false;
+      }
+    });
+    if (hasUserEditedScenario) {
+      throw new ServiceError(
+        "Cannot overwrite user-edited integration scenarios. Set force=true or edit the existing scenario directly.",
+        409,
+      );
+    }
+  }
 
   const payload = {
     mode: "INTEGRATION_GENERATION",
@@ -366,7 +397,8 @@ export const queueIntegrationTestGenerationService = async ({
     targetEndpoints,
     force,
     model,
-    fastGeneration: String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? "true").toLowerCase() !== "false",
+    validationMode,
+    fastGeneration: validationMode !== "full",
   };
   const job = await createSnapshotJob({
     projectId: snapshot.projectId,
@@ -393,6 +425,7 @@ export const runIntegrationGenerationPipeline = async ({
   projectId,
   framework = "SUPERTEST",
   targetEndpoints = [],
+  validationMode = "fast",
   abortSignal = null,
   model,
 }) => {
@@ -527,10 +560,36 @@ export const runIntegrationGenerationPipeline = async ({
     return {
       ...ep,
       existingScenarios,
-      // Always generate the exact N required cases (existing user tests stay preserved separately)
-      missingCoverageRequested: requiredCases.map((rc) => rc.promptHint),
+      // Existing project tests already satisfy their case slot for generation purposes.
+      // Keep them in the workspace and generate only the missing case categories.
+      missingCoverageRequested: requiredCases
+        .filter((rc) => !coveredKeys.has(rc.key))
+        .map((rc) => rc.promptHint),
     };
   });
+
+  const endpointsNeedingGeneration = endpointsToGenerate.filter(
+    (ep) =>
+      Array.isArray(ep.missingCoverageRequested) &&
+      ep.missingCoverageRequested.length > 0,
+  );
+  if (endpointsNeedingGeneration.length === 0) {
+    await addJobLog(
+      jobId,
+      "INFO",
+      "[Integration AI] All required endpoint cases are already covered by existing project tests. No duplicate AI scenarios were generated.",
+    ).catch(() => {});
+    await updateJobStatus({ jobId, progress: 100, status: "SUCCESS" }).catch(
+      () => {},
+    );
+    return {
+      aiTestId: null,
+      filePath: null,
+      scenariosCount: 0,
+      telemetry: null,
+      skipped: true,
+    };
+  }
 
   // 2.5 Build multi-scenario prompt
   await updateJobStatus({ jobId, progress: 45 }).catch(() => {});
@@ -1066,8 +1125,10 @@ export const runIntegrationGenerationPipeline = async ({
         process.env.COVAI_INTEGRATION_GENERATION_VERIFY_PASSES || "1",
         10,
       );
-      const maxVerifyPasses = Number.isFinite(configuredPasses)
-        ? Math.max(1, Math.min(3, configuredPasses))
+      const maxVerifyPasses = validationMode === "full"
+        ? (Number.isFinite(configuredPasses)
+          ? Math.max(1, Math.min(3, configuredPasses))
+          : 1)
         : 1;
       const configuredRunnerTimeout = Number.parseInt(
         process.env.COVAI_INTEGRATION_GENERATION_RUNNER_TIMEOUT_MS || "45000",
@@ -1390,6 +1451,15 @@ export const runIntegrationGenerationPipeline = async ({
       expectedStatus: r.expectedStatus,
       expectedStatuses: r.expectedStatuses,
     });
+    const existingCaseKeys = new Set(
+      (matchedEp.existingScenarios || [])
+        .map((existing) => existing.caseKey)
+        .filter(Boolean),
+    );
+    if (existingCaseKeys.has(caseKey)) {
+      prunedRequests.push(r);
+      continue;
+    }
     const usedCases = seenGeneratedCaseKeys.get(epKey) || new Set();
     if (reqCaseSet.has(caseKey) && usedCases.has(caseKey)) {
       prunedRequests.push(r);
@@ -1410,8 +1480,11 @@ export const runIntegrationGenerationPipeline = async ({
       prunedRequests,
     );
   }
-  const testRequests =
-    keptRequests.length > 0 ? keptRequests : originalTestRequests;
+  // Never re-introduce requests that were deliberately pruned because the
+  // project already owns the same required case. Falling back to the raw AI
+  // output here was the last path that allowed duplicate scenarios back into
+  // the persisted draft.
+  const testRequests = keptRequests;
   const requestsMeta = testRequests.map((r) => ({
     scenarioId: crypto.randomUUID(),
     testName: r.testName,
@@ -1556,6 +1629,8 @@ export const runIntegrationGenerationPipeline = async ({
           } catch (_) {}
         }
       }
+      if (requestsMeta.length === 0) return null;
+
       return tx.aiTest.create({
         data: {
           id: plannedId,
@@ -1567,6 +1642,11 @@ export const runIntegrationGenerationPipeline = async ({
           metaJson: JSON.stringify({
             framework: normFramework,
             status: verificationSummary?.passed ? "VERIFIED" : "DRAFT",
+            verificationStatus: verificationSummary?.passed
+              ? "VERIFIED"
+              : verificationSummary
+                ? "NEEDS_REVIEW"
+                : "NOT_RUN",
             isValid: true,
             requests: requestsMeta,
             telemetry,
@@ -1592,7 +1672,7 @@ export const runIntegrationGenerationPipeline = async ({
   ).catch(() => {});
 
   return {
-    aiTestId: createdAiTest.id,
+    aiTestId: createdAiTest?.id || null,
     filePath: targetFilePath,
     scenariosCount: requestsMeta.length,
     telemetry,
@@ -1990,9 +2070,9 @@ const applyIntegrationTestsInWorkspace = async ({
     totalScenarios += scenariosWritten;
   }
 
-  const flushedDeletes = await (await import("./scenarioManager.service.js"))
-    .flushStagedIntegrationDeletesToDisk({ snapshotId, userId })
-    .catch(() => ({ appliedDeletions: 0, filesUpdated: [] }));
+  // Workspace deletions of project-existing scenarios are draft-only so main repository
+  // test files stay intact and reappear on Rescan.
+  const flushedDeletes = { appliedDeletions: 0, filesUpdated: [] };
 
   if (
     appliedFiles.length === 0 &&

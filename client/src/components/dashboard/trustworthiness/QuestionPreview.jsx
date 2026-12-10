@@ -20,7 +20,7 @@ function highlightQuote(quote, facts) {
   const escaped = [...needles].sort((a, b) => b.length - a.length).map(value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const pattern = new RegExp(`(${escaped.join('|')})`, 'giu');
   return quote.split(pattern).map((part, index) => (index % 2 === 1
-    ? <mark key={index} className="rounded-[3px] bg-amber-400/20 px-0.5 text-[var(--color-text)]">{part}</mark>
+    ? <mark key={index} className="rounded-[3px] bg-[var(--color-warning)]/20 px-0.5 text-[var(--color-text)]">{part}</mark>
     : part));
 }
 
@@ -71,7 +71,7 @@ export default function QuestionPreview({ item }) {
                   <li key={fact}>
                     <Hint text={exact ? 'Checked by rules: the number must match exactly' : 'Checked by the grading AI'}>
                       <span className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs ${exact
-                        ? 'border-sky-500/20 bg-sky-500/10 text-sky-300'
+                        ? 'border-[var(--color-info)]/20 bg-[var(--color-info)]/10 text-[var(--color-info)]'
                         : 'border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]'}`}>
                         <Icon className="size-3.5 shrink-0" aria-hidden="true" />
                         {fact}

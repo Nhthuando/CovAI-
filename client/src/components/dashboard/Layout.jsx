@@ -19,6 +19,7 @@ import ProjectArchitecturePanel from "./ProjectArchitecturePanel";
 import CFGCalculator from "./CFGCalculator";
 import QualityDashboard from "./QualityDashboard";
 import TrustworthinessWorkspace from "./trustworthiness/TrustworthinessWorkspace";
+import SecurityScanWorkspace from "./security/SecurityScanWorkspace";
 import UnifiedDashboard from "./unified/UnifiedDashboard";
 import VersionControlWorkspace from "./VersionControlWorkspace";
 import LifecycleStatusBadge from "./portfolio/primitives/LifecycleStatusBadge";
@@ -27,6 +28,7 @@ import SettingsSidebar from "./settings/SettingsSidebar";
 import ProjectMembersSettings from "./settings/ProjectMembersSettings";
 import ProjectGeneralSettings from "./settings/ProjectGeneralSettings";
 import WebhookSettings from "./settings/WebhookSettings";
+import AdminAnalytics from "./settings/AdminAnalytics";
 import { shouldShowTopbarLifecycleBadge } from "./settings/lifecycleSettings.utils";
 import {
   applyProjectPatchToPortfolioCache,
@@ -67,8 +69,10 @@ import {
   Network,
   Layers,
   FileText,
+  Loader2,
 } from "lucide-react";
 import CovaiLogo from "../common/CovaiLogo";
+import TestWorkspaceKpiSkeleton from "./shared/TestWorkspaceKpiSkeleton.jsx";
 import "./portfolio/portfolio.css";
 
 import { useAuth } from "../../hooks/useAuth";
@@ -106,6 +110,49 @@ import {
 const INITIAL_TABS = [];
 const DEFAULT_SIDEBAR_WIDTH = 260;
 const DEFAULT_AI_PANEL_WIDTH = 380;
+
+function SystemWorkspaceLoading() {
+  return (
+    <div
+      className="flex h-full min-h-[400px] flex-col gap-4 bg-[var(--color-bg)] px-5 py-4 text-[var(--color-text)]"
+      aria-busy="true"
+      aria-label="Loading System Test workspace"
+    >
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--color-border)] pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex size-7 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]">
+            <Layers size={15} aria-hidden="true" />
+          </div>
+          <h1 className="text-sm font-semibold tracking-tight">System Test Coverage</h1>
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-2 py-1 text-[10px] font-mono text-[var(--color-text-muted)]">
+            <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+            Loading
+          </span>
+        </div>
+        <span className="flex items-center gap-1.5 text-xs font-mono text-[var(--color-text-muted)]">
+          <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+          Loading system data...
+        </span>
+      </header>
+
+      <TestWorkspaceKpiSkeleton />
+
+      <div className="min-h-[240px] flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
+        <div className="mb-4 flex items-center justify-between border-b border-[var(--color-border)] pb-3">
+          <div className="h-3 w-36 animate-pulse rounded-sm bg-[var(--color-surface-secondary)]" />
+          <div className="h-5 w-20 animate-pulse rounded-md bg-[var(--color-surface-secondary)]" />
+        </div>
+        <div className="space-y-3" aria-hidden="true">
+          {["w-5/6", "w-2/3", "w-3/4", "w-1/2"].map((width) => (
+            <div key={width} className="h-8 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/45">
+              <div className={`h-full ${width} animate-pulse rounded-md bg-[var(--color-surface-secondary)]`} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const COVERAGE_TEST_TABS = [
   { key: "unit", label: "Unit Test", shortLabel: "Unit", icon: FlaskConical },
@@ -316,6 +363,7 @@ function LayoutInner() {
     "architecture",
     "overview",
     "trustworthiness",
+    "security",
     "version-control",
     "git",
     "jobs",
@@ -457,7 +505,7 @@ function LayoutInner() {
       ? localStorage.getItem(`latestSnapshot_${project.id}`)
       : null) ||
     testPromptSnapshotId;
-  const workspaceWarmup = useProjectWorkspaceWarmup({
+  useProjectWorkspaceWarmup({
     projectId: project?.id,
     snapshotId: chatSnapshotId,
   });
@@ -1988,15 +2036,6 @@ function LayoutInner() {
           className="flex flex-1 min-w-0 min-h-0 relative"
           variants={panelVariants}
         >
-          {workspaceWarmup.isWarming && (
-            <div className="absolute right-3 top-3 z-30 flex items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3 py-2 text-xs text-[var(--color-text-secondary)] shadow-lg">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--color-accent)] opacity-60" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--color-accent)]" />
-              </span>
-              Preparing workspace data in the background
-            </div>
-          )}
           {(activeActivity === "settings" || visitedPanels.has("settings")) && (
             <div
               className={
@@ -2020,6 +2059,7 @@ function LayoutInner() {
               {activeSetting === "usage" && (
                 <Usage isActive={activeActivity === "settings"} />
               )}
+              {activeSetting === "admin-analytics" && <AdminAnalytics />}
               {activeSetting === "billing" && <Billing />}
               {activeSetting === "project-general" && project?.id && (
                 <ProjectGeneralSettings
@@ -2135,6 +2175,28 @@ function LayoutInner() {
               <TrustworthinessWorkspace
                 key={project?.id}
                 projectId={project?.id}
+              />
+            </div>
+          )}
+
+          {activeActivity === "security" && (
+            <div className="w-full h-full overflow-y-auto">
+              <SecurityScanWorkspace
+                key={project?.id || "none"}
+                projectId={project?.id}
+                snapshotId={
+                  searchParams.get("snapshotId") ||
+                  project?.activeSnapshotId ||
+                  project?.latestSnapshotId ||
+                  project?.snapshots?.[0]?.id ||
+                  testPromptSnapshotId
+                }
+                onOpenFile={handleOpenFileByPath}
+                canTrigger={
+                  projectAccess.access?.role
+                    ? projectAccess.access.role !== "VIEWER"
+                    : true
+                }
               />
             </div>
           )}
@@ -2308,12 +2370,7 @@ function LayoutInner() {
                         onOpenFile={handleOpenFileByPath}
                       />
                     ) : (
-                      <div
-                        className="flex min-h-[400px] items-center justify-center text-sm text-[var(--color-text-secondary)]"
-                        aria-busy="true"
-                      >
-                        Loading project...
-                      </div>
+                      <SystemWorkspaceLoading />
                     )}
                   </RetainedPanel>
                 </div>

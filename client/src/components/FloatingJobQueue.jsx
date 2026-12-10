@@ -12,6 +12,7 @@ import { getAccessToken } from "../lib/authSession.js";
 import {
   FLOATING_QUEUE_OPEN_EVENT,
   FLOATING_QUEUE_VISIBILITY_EVENT,
+  OTHER_TASK_EVENT,
   clampFloatingPos,
   getDefaultFloatingPos,
   hasSavedFloatingJobQueuePos,
@@ -49,6 +50,7 @@ export default function FloatingJobQueue() {
   const [isDragging, setIsDragging] = useState(false);
 
   const [jobs, setJobs] = useState([]);
+  const [otherTasks, setOtherTasks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [domainFilter, setDomainFilter] = useState("all");
@@ -71,6 +73,21 @@ export default function FloatingJobQueue() {
     const match = location.pathname.match(/^\/project\/([^/]+)/);
     return match ? match[1] : null;
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    const handleOtherTask = (event) => {
+      const detail = event?.detail || {};
+      const task = detail.task || detail;
+      if (!task?.id) return;
+      if (task.projectId && currentProjectId && task.projectId !== currentProjectId) return;
+      setOtherTasks((previous) => {
+        const next = previous.filter((item) => item.id !== task.id);
+        return [...next, { ...task, type: "OTHER", isLocal: true }].slice(-30);
+      });
+    };
+    window.addEventListener(OTHER_TASK_EVENT, handleOtherTask);
+    return () => window.removeEventListener(OTHER_TASK_EVENT, handleOtherTask);
+  }, [currentProjectId]);
 
   const hiddenRoute = !hasToken || isPublicRoute(location.pathname);
 
@@ -222,10 +239,12 @@ export default function FloatingJobQueue() {
     return () => window.removeEventListener("covai:job-created", handleJobCreated);
   }, [currentProjectId, fetchJobs]);
 
+  const queueJobs = useMemo(() => [...jobs, ...otherTasks], [jobs, otherTasks]);
+
   // Initial fetch & adaptive polling
   const activeCount = useMemo(
-    () => jobs.filter((job) => ACTIVE_STATUSES.has(job.status)).length,
-    [jobs],
+    () => queueJobs.filter((job) => ACTIVE_STATUSES.has(job.status)).length,
+    [queueJobs],
   );
   const totalActiveCount = activeCount + admissionNotices.length;
 
@@ -254,7 +273,7 @@ export default function FloatingJobQueue() {
     setPosition((prev) =>
       prev.x === centered.x && prev.y === centered.y ? prev : centered,
     );
-  }, [hiddenRoute, visible, totalActiveCount, jobs.length, primaryEtaLabel]);
+  }, [hiddenRoute, visible, totalActiveCount, queueJobs.length, primaryEtaLabel]);
 
   useEffect(() => {
     if (hiddenRoute || (!visible && !isOpen)) return undefined;
@@ -423,7 +442,7 @@ export default function FloatingJobQueue() {
                     {currentProjectId ? "Project Job Queue" : "All Projects Job Queue"}
                   </h2>
                   <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5 truncate">
-                    Background execution history across Import, Unit, Integration, System, and AI Evaluation
+                    Background execution history across Import, Unit, Integration, System, AI Evaluation, and Other
                   </p>
                 </div>
               </div>
@@ -489,7 +508,7 @@ export default function FloatingJobQueue() {
             )}
 
             <JobTaskList
-              jobs={jobs}
+              jobs={queueJobs}
               loading={loading}
               error={error}
               currentProjectId={currentProjectId}

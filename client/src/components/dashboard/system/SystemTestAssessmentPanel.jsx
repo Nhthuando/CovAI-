@@ -238,7 +238,7 @@ export default function SystemTestAssessmentPanel({
         {!!assessment?.reportJson?.input?.excludedTests?.length && (
           <details className="text-xs text-[var(--color-text-secondary)] bg-[var(--color-bg)] p-3 rounded-md border border-[var(--color-border)]">
             <summary className="cursor-pointer font-medium hover:text-[var(--color-text)]">
-              {assessment.reportJson.input.testFiles.length} files selected for Full Stack; {assessment.reportJson.input.excludedTests.length} mocked files belong to Frontend mode
+              {assessment.reportJson.input.testFiles.length} files selected for System Test; {assessment.reportJson.input.excludedTests.length} files were excluded from this run
             </summary>
             <ul className="mt-2 space-y-1 font-mono text-[11px] text-[var(--color-text-muted)] pl-4 list-disc">
               {assessment.reportJson.input.excludedTests.map(file => (
@@ -268,12 +268,12 @@ export default function SystemTestAssessmentPanel({
         ) : (
           <>
             {assessment?.stale && (
-              <div className="p-3 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] border-l-2 border-l-amber-500/70 text-[var(--color-text-secondary)] text-xs flex items-center justify-between">
+              <div className="p-3 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] border-l-2 border-l-[var(--color-border-strong)] text-[var(--color-text-secondary)] text-xs flex items-center justify-between">
                 <span>Source or tests changed. Run again to refresh these measurements.</span>
                 <button
                   type="button"
                   onClick={() => onRerun?.()}
-                  className="px-2.5 py-1 rounded-md border border-amber-500/35 bg-amber-500/[0.08] text-amber-400 hover:bg-amber-500/15 font-medium transition-colors cursor-pointer"
+                  className="px-2.5 py-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] font-medium transition-colors cursor-pointer"
                 >
                   Run Now
                 </button>

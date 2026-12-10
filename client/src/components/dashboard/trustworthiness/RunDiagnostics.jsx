@@ -44,7 +44,7 @@ export default function RunDiagnostics({ run, api, act, busy }) {
     <section className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] px-5 py-4">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight">Question results</h2>
+          <h2 className="text-sm font-medium ">Question results</h2>
           <p className="mt-1 text-xs text-[var(--color-text-muted)]">Click a row to see the conversation and why it was graded that way.</p>
         </div>
         <div className="flex gap-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-[3px]" role="group" aria-label="Filter results">

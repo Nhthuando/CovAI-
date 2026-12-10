@@ -137,7 +137,7 @@ export default function TrustworthinessWorkspace({ projectId }) {
   }
   if (capabilities.error) {
     return (
-      <div role="alert" className="space-y-3 p-5 text-rose-400">
+      <div role="alert" className="space-y-3 p-5 text-[var(--color-danger)]">
         <p>{capabilities.error.status === 403
           ? 'Only the project owner can evaluate the chatbot.' : capabilities.error.message}</p>
         <Button className={buttonClass} variant="secondary" onClick={() => capabilities.refetch()}>
@@ -171,59 +171,43 @@ export default function TrustworthinessWorkspace({ projectId }) {
               ? 'Chatbot Evaluation is ON — click to turn OFF'
               : 'Chatbot Evaluation is OFF — click to turn ON'
         }
-        className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
-          canToggle ? 'cursor-pointer active:scale-[0.98]' : 'cursor-not-allowed opacity-60'
-        } ${
-          projectEnabled
-            ? 'border-emerald-500/45 bg-[var(--color-surface)] text-[var(--color-text)] hover:border-emerald-400'
-            : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-text)]'
-        }`}
+        className={`inline-flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-[var(--color-text-secondary)] transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/50 ${canToggle ? 'cursor-pointer hover:bg-[var(--color-surface-secondary)]' : 'cursor-not-allowed opacity-60'}`}
       >
-        <Power size={13} className={projectEnabled ? 'text-emerald-400' : 'text-[var(--color-text-muted)]'} aria-hidden="true" />
         <span>Chatbot Evaluation</span>
-        <span
-          aria-hidden="true"
-          className={`inline-flex h-4 w-7 items-center rounded p-0.5 transition-colors duration-150 ${
-            projectEnabled
-              ? 'justify-end border border-emerald-500/50 bg-emerald-500/20'
-              : 'justify-start border border-[var(--color-border)] bg-[var(--color-surface-secondary)]'
-          }`}
-        >
-          <span className={`h-2.5 w-2.5 rounded-sm ${projectEnabled ? 'bg-emerald-400' : 'bg-[var(--color-text-muted)]'}`} />
+        <span aria-hidden="true" className={`relative inline-flex h-5 w-9 items-center rounded-md border transition-colors duration-150 ${projectEnabled ? 'border-transparent bg-[var(--color-primary)]' : 'border-[var(--color-border)] bg-[var(--color-surface-muted)]'}`}>
+          <span className={`size-3.5 rounded-sm transition-transform duration-150 ${projectEnabled ? 'translate-x-[18px] bg-[var(--color-primary-foreground)]' : 'translate-x-[2px] bg-[var(--color-text-muted)]'}`} />
         </span>
-        <span className={`font-mono text-[11px] font-semibold tabular-nums ${projectEnabled ? 'text-emerald-400' : 'text-[var(--color-text-muted)]'}`}>
-          {projectEnabled ? 'ON' : 'OFF'}
-        </span>
+        <span className="w-6 text-left text-xs text-[var(--color-text-muted)]">{projectEnabled ? 'On' : 'Off'}</span>
       </button>
     );
   };
   return (
     <TooltipProvider delayDuration={200}>
     <section ref={workspaceRef} data-guide="eval-workspace" aria-label="Project chatbot evaluation"
-      className="mx-auto w-full max-w-[1400px] space-y-6 bg-[var(--color-bg)] px-4 py-5 text-[var(--color-text)] sm:px-8 sm:py-7">
+      className="mx-auto w-full max-w-[1400px] space-y-6 bg-[var(--color-bg)] px-4 py-6 text-[var(--color-text)] sm:px-8 sm:py-8">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <div className="min-w-0">
-            <h1 className="text-lg font-semibold tracking-tight">Chatbot evaluation</h1>
+            <h1 className="text-xl font-medium">Chatbot evaluation</h1>
             <p className="text-sm text-[var(--color-text-muted)]">Test how well your chatbot answers questions about your business.</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {projectEnabled && !connected && (
-            <span role="status" className="inline-flex items-center gap-2 text-xs font-medium text-amber-400">
-              <span aria-hidden="true" className="size-2 rounded-full bg-amber-400" />Reconnecting…
+            <span role="status" className="inline-flex items-center gap-2 text-xs text-[var(--color-warning)]">
+              <span aria-hidden="true" className="size-2 rounded-sm bg-[var(--color-warning)]" />Reconnecting…
             </span>
           )}
           {renderOnOffSwitch()}
         </div>
       </header>
-      {error && <p role="alert" className="rounded-md border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-400">{error}</p>}
-      {notice && <p role="status" className="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-400">{notice}</p>}
+      {error && <p role="alert" className="rounded-md border border-[var(--color-danger)]/25 bg-[var(--color-danger)]/5 px-4 py-3 text-sm text-[var(--color-danger)]">{error}</p>}
+      {notice && <p role="status" className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-text-secondary)]">{notice}</p>}
       {!projectEnabled ? (
         <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-6 space-y-3">
           <div className="flex items-center gap-2.5">
             <Power size={16} className="text-[var(--color-text-muted)]" aria-hidden="true" />
-            <h2 className="text-sm font-semibold text-[var(--color-text)]">Chatbot evaluation is OFF</h2>
+            <h2 className="text-sm font-medium text-[var(--color-text)]">Chatbot evaluation is OFF</h2>
           </div>
           <p className="max-w-xl text-sm text-[var(--color-text-muted)]">
             Chatbot evaluation is currently turned off for this project. Saved targets, business documents, test questions, and previous evaluation reports remain preserved.
@@ -261,18 +245,14 @@ export default function TrustworthinessWorkspace({ projectId }) {
           return (
             <button key={key} type="button" id={`evaluation-tab-${key}`} role="tab" aria-selected={active}
               aria-controls={`evaluation-panel-${key}`} tabIndex={active ? 0 : -1}
-              className={`relative -mb-px inline-flex h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors duration-150 outline-none focus-visible:bg-[var(--color-surface-secondary)] ${key === 'review' ? 'ml-auto' : ''} ${active
-                ? 'border-[var(--color-primary)] text-[var(--color-text)]'
+              className={`relative -mb-px inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm transition-colors duration-150 outline-none focus-visible:bg-[var(--color-surface-secondary)] ${key === 'review' ? 'ml-auto' : ''} ${active
+                ? 'border-[var(--color-primary)] font-medium text-[var(--color-text)]'
                 : 'border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
               onClick={() => navigateView(key)}>
               {step ? (
-                <span className={`flex size-5 items-center justify-center rounded-md text-[11px] font-mono tabular-nums ${step.done
-                  ? 'bg-emerald-500/15 text-emerald-400'
-                  : active || next === key
-                    ? 'bg-[var(--color-primary)]/15 text-[var(--color-primary)]'
-                    : 'bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)]'}`}>
-                  {step.done ? <Check className="size-3" aria-label="Done" /> : label[0]}
-                </span>
+                step.done
+                  ? <Check className="size-3.5 text-[var(--color-success)]" aria-label="Done" />
+                  : <span className={`w-3.5 text-center font-mono text-xs tabular-nums ${active || next === key ? 'text-[var(--color-primary)]' : 'text-[var(--color-text-muted)]'}`}>{label[0]}</span>
               ) : TabIcon && <TabIcon className="size-4" aria-hidden="true" />}
               <span>{step ? label.slice(2) : label}</span>
             </button>
@@ -285,7 +265,7 @@ export default function TrustworthinessWorkspace({ projectId }) {
         </div>
       )}
       {workspace.error && (
-        <div role="alert" className="space-y-3 rounded-md border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-rose-400">
+        <div role="alert" className="space-y-3 rounded-md border border-[var(--color-danger)]/25 bg-[var(--color-danger)]/5 px-4 py-3 text-[var(--color-danger)]">
           <p>{workspace.error.message}</p>
           <Button className={buttonClass} variant="secondary" onClick={() => workspace.refetch()}>
             Retry
@@ -299,8 +279,8 @@ export default function TrustworthinessWorkspace({ projectId }) {
           {step && (
             <div className="space-y-6">
               <header className="space-y-1">
-                <p className="text-xs font-medium text-[var(--color-text-muted)]">Step <span className="font-mono tabular-nums">{step.number}</span> of <span className="font-mono tabular-nums">4</span></p>
-                <h2 className="text-xl font-semibold tracking-tight">{step.title}</h2>
+                <p className="text-xs text-[var(--color-text-muted)]">Step <span className="font-mono tabular-nums">{step.number}</span> of <span className="font-mono tabular-nums">4</span></p>
+                <h2 className="text-lg font-medium">{step.title}</h2>
                 <p className="text-sm text-[var(--color-text-muted)]">{step.description}</p>
               </header>
               <StepScreen key={`${projectId}-${view}`} {...common} capabilities={capabilities.data}

@@ -20,6 +20,7 @@ import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
 import { Hint } from '../../ui/tooltip';
 import LiveFrameCanvas from './LiveFrameCanvas.jsx';
+import { TEST_UI } from '../shared/testingUiTokens.js';
 
 const socketUrl = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
 const getToken = () => {
@@ -46,12 +47,14 @@ function assessmentState(record) {
   };
 }
 
-function summarizeScenarios(events, runIndex) {
+function summarizeScenarios(events, runIndex, fallbackPlanned = null) {
   const runEvents = events.filter(event => Number(event.runIndex || 1) === Number(runIndex));
   const start = runEvents.find(event => event.type === 'RUN_STARTED')?.payloadJson;
   const end = runEvents.findLast(event => event.type === 'RUN_ENDED');
   const summary = { ...start, ...end?.payloadJson };
-  const planned = start?.scenarios;
+  const planned = Array.isArray(start?.scenarios) && start.scenarios.length > 0
+    ? start.scenarios
+    : fallbackPlanned;
   const scenarios = new Map();
   const keysByTitle = new Map();
 
@@ -299,6 +302,10 @@ export default function SystemTestLiveRun({
   runningTests = false,
   watchMode = undefined,
   onWatchModeChange = null,
+  selectedRunScope = null,
+  plannedScenarios = [],
+  onRunSelectedSuite = null,
+  onRunAllSuite = null,
   onRunScenario = null,
 }) {
   const access = useProjectAccess(projectId);
@@ -335,7 +342,9 @@ export default function SystemTestLiveRun({
   const currentJobStatus = completedJob?.status || (activeJobId
     ? currentJob?.status
     : currentAssessment?.status);
-  const events = assessmentId && storedEvents[0]?.assessmentId === assessmentId ? storedEvents : [];
+  const events = assessmentId
+    ? (storedEvents[0]?.assessmentId === assessmentId ? storedEvents : [])
+    : (runJobId && storedEvents[0]?.jobId === runJobId ? storedEvents : []);
   const preparationLogs = currentJob?.logs || [];
   const liveState = deriveLiveRunState({ events, jobStatus: currentJobStatus });
   const isAllFinished = liveState.isTerminal;
@@ -428,7 +437,7 @@ export default function SystemTestLiveRun({
       setStopping(false);
       setAccessRevoked(false);
     });
-    if (!assessmentId) return () => { active = false; };
+    if (!assessmentId && !runJobId) return () => { active = false; };
 
     const merge = incoming => {
       if (!active || !incoming?.sequence) return;
@@ -448,7 +457,7 @@ export default function SystemTestLiveRun({
     let socketFrameCount = 0;
     let socket = null;
     const replay = async () => {
-      if (replaying || finalReplayDone) return;
+      if (!assessmentId || replaying || finalReplayDone) return;
       replaying = true;
       // One last replay after the job ends collects the closing events.
       const finishing = jobTerminal.current;
@@ -528,13 +537,19 @@ export default function SystemTestLiveRun({
     });
 
     socket.on('system-run:event', event => {
-      if (event.snapshotId === snapshotId && (!assessmentId || event.assessmentId === assessmentId)) {
+      const matchesTarget = assessmentId
+        ? event.assessmentId === assessmentId
+        : (runJobId && event.jobId === runJobId);
+      if (event.snapshotId === snapshotId && matchesTarget) {
         merge(event);
       }
     });
 
     socket.on('system-run:frame', event => {
-      if (active && event.snapshotId === snapshotId && event.assessmentId === assessmentId && event.frame) {
+      const matchesTarget = assessmentId
+        ? event.assessmentId === assessmentId
+        : (runJobId && event.jobId === runJobId);
+      if (active && event.snapshotId === snapshotId && matchesTarget && event.frame) {
         socketFrameCount++;
         canvasRef.current?.push(event.frame, event.mime, event.url);
       }
@@ -546,7 +561,7 @@ export default function SystemTestLiveRun({
       if (projectId) socket.emit('project:unsubscribe', { projectId });
       socket.disconnect();
     };
-  }, [projectId, snapshotId, assessmentId]);
+  }, [projectId, snapshotId, assessmentId, runJobId]);
 
   // Resolve screenshot checkpoint & active scenario
   const currentScenario = events.findLast(event => event.type === 'SCENARIO_STARTED' &&
@@ -632,10 +647,31 @@ export default function SystemTestLiveRun({
       });
     }
   }
+  const hasSelectedScope = Boolean(selectedRunScope?.titles?.length);
+  const defaultSelectorKey = hasSelectedScope
+    ? '__SELECTED__'
+    : liveScenarios.length > 1
+      ? '__ALL__'
+      : (liveScenarios[0]?.key || '');
+  const effectiveSelectorKey =
+    selectedCaseKey &&
+    (selectedCaseKey === '__SELECTED__'
+      ? hasSelectedScope
+      : selectedCaseKey === '__ALL__'
+        ? liveScenarios.length > 0
+        : liveScenarios.some((item) => item.key === selectedCaseKey))
+      ? selectedCaseKey
+      : defaultSelectorKey;
   const activeSelectedCase =
-    liveScenarios.find((item) => item.key === selectedCaseKey) || liveScenarios[0] || null;
+    effectiveSelectorKey === '__SELECTED__' || effectiveSelectorKey === '__ALL__'
+      ? null
+      : (liveScenarios.find((item) => item.key === effectiveSelectorKey) || liveScenarios[0] || null);
 
-  const run = summarizeScenarios(events, liveState.activeRunIndex || 1);
+  const run = summarizeScenarios(
+    events,
+    liveState.activeRunIndex || 1,
+    activeJobId && plannedScenarios?.length ? plannedScenarios : null,
+  );
   const testStatus = completedJob?.testStatus ||
     (runJobId && jobTestResult?.jobId === runJobId ? jobTestResult.status : null);
   const failed = currentAssessment?.failed ?? (testStatus === 'FAILED' || events.some(event => (
@@ -695,11 +731,17 @@ export default function SystemTestLiveRun({
             <>
               <select
                 aria-label="Test case"
-                value={activeSelectedCase?.key || ''}
+                value={effectiveSelectorKey}
                 onChange={event => setSelectedCaseKey(event.target.value)}
                 disabled={runningTests}
                 className="h-8 min-w-0 max-w-full truncate rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-xs text-[var(--color-text)] outline-none focus-visible:border-[var(--color-primary)] disabled:opacity-50 sm:max-w-[260px]"
               >
+                {hasSelectedScope && (
+                  <option value="__SELECTED__">Selected tests ({selectedRunScope.titles.length})</option>
+                )}
+                {liveScenarios.length > 1 && (
+                  <option value="__ALL__">All tests ({liveScenarios.length})</option>
+                )}
                 {liveScenarios.map(item => (
                   <option key={item.key} value={item.key}>[{item.originLabel}] {item.screenName || item.filePath} › {item.title}</option>
                 ))}
@@ -722,15 +764,31 @@ export default function SystemTestLiveRun({
                   ))}
                 </div>
               </div>
-              <Button
-                size="sm"
-                disabled={runningTests || !activeSelectedCase}
-                onClick={() => activeSelectedCase && onRunScenario(activeSelectedCase.scenario, activeSelectedCase.group, speed === 'watch')}
-                title="Run selected test case live"
+              <button
+                type="button"
+                disabled={runningTests || (!effectiveSelectorKey && !activeSelectedCase)}
+                onClick={() => {
+                  const watchFlag = speed === 'watch';
+                  if (effectiveSelectorKey === '__SELECTED__' && onRunSelectedSuite) {
+                    onRunSelectedSuite(watchFlag);
+                  } else if (effectiveSelectorKey === '__ALL__' && onRunAllSuite) {
+                    onRunAllSuite(watchFlag);
+                  } else if (activeSelectedCase) {
+                    onRunScenario(activeSelectedCase.scenario, activeSelectedCase.group, watchFlag);
+                  }
+                }}
+                title={
+                  effectiveSelectorKey === '__SELECTED__'
+                    ? 'Run all selected test cases in Live Run'
+                    : effectiveSelectorKey === '__ALL__'
+                      ? 'Run all test cases in Live Run'
+                      : 'Run selected test case live'
+                }
+                className={TEST_UI.btnWhite}
               >
-                <Play aria-hidden="true" />
-                Run
-              </Button>
+                <Play size={11} fill="currentColor" aria-hidden="true" />
+                <span>Run</span>
+              </button>
             </>
           )}
           <Button

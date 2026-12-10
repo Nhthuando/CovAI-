@@ -21,7 +21,7 @@ export function QuestionFilters({ filters, value, onChange }) {
             value === key
               ? 'border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 text-[var(--color-text)]'
               : 'border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-text)]')}>
-          {Icon && <Icon className={cn('size-3.5', warn && 'text-amber-400')} aria-hidden="true" />}
+          {Icon && <Icon className={cn('size-3.5', warn && 'text-[var(--color-warning)]')} aria-hidden="true" />}
           {label}
           <span className="font-mono tabular-nums text-[var(--color-text-muted)]">{count}</span>
         </button>
@@ -42,7 +42,7 @@ export function QuestionListItem({ item, index, selected, onSelect }) {
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className={cn('truncate text-sm', selected ? 'font-medium text-[var(--color-text)]' : 'text-[var(--color-text-secondary)]')}>{item.title}</span>
-          {item.referenceUnverified && <TriangleAlert className="size-3.5 shrink-0 text-amber-400" aria-label="Source not verified" />}
+          {item.referenceUnverified && <TriangleAlert className="size-3.5 shrink-0 text-[var(--color-warning)]" aria-label="Source not verified" />}
         </span>
         <span className="mt-0.5 block truncate text-xs text-[var(--color-text-muted)]">{firstUserMessage(item)}</span>
       </span>
@@ -58,7 +58,7 @@ export function QuestionDetailHeader({ item, index, editing, onToggleEdit, canEd
           <span className="font-mono tabular-nums">#{index + 1}</span>
           <Badge variant="outline"><GroupIcon type={item.taskType} aria-hidden="true" />{questionTypes[item.taskType] || item.taskType}</Badge>
         </div>
-        <h3 className="text-base font-semibold leading-snug tracking-tight">{item.title}</h3>
+        <h3 className="text-base font-medium leading-snug ">{item.title}</h3>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {actions}

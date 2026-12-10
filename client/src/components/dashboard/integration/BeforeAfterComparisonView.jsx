@@ -578,7 +578,7 @@ export default function BeforeAfterComparisonView({
 
       {/* 2. DIAGNOSTICS & AMBIGUITY ALERTS BANNER */}
       {diagnostics?.isSameRun && (
-        <div className="px-5 py-2.5 bg-amber-500/10 border-b border-amber-500/25 flex items-center justify-between text-xs text-amber-700 dark:text-amber-300">
+        <div className="px-5 py-2.5 bg-[var(--color-surface-secondary)] border-b border-[var(--color-border)] flex items-center justify-between text-xs text-[var(--color-text-secondary)]">
           <div className="flex items-center gap-2">
             <AlertTriangle size={15} className="shrink-0" />
             <span>
@@ -593,7 +593,7 @@ export default function BeforeAfterComparisonView({
                   setCurrentRunId(currentRuns[0].id);
                 }
               }}
-              className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-xs font-semibold cursor-pointer border border-amber-500/30"
+              className="px-2.5 py-1 rounded bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-raised)] text-xs font-semibold cursor-pointer border border-[var(--color-border-strong)]"
             >
               Auto-Select Distinct Runs
             </button>
@@ -602,7 +602,7 @@ export default function BeforeAfterComparisonView({
       )}
 
       {diagnostics?.isAmbiguousBaseline && diagnostics?.ambiguityNotice && !diagnostics.isSameRun && (
-        <div className="px-5 py-2 bg-blue-500/10 border-b border-blue-500/20 flex items-center gap-2 text-xs text-blue-700 dark:text-blue-300">
+        <div className="px-5 py-2 bg-[var(--color-surface-secondary)] border-b border-[var(--color-border)] flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
           <Info size={14} className="shrink-0" />
           <span>{diagnostics.ambiguityNotice}</span>
         </div>
@@ -738,7 +738,7 @@ export default function BeforeAfterComparisonView({
                 <span className="text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--color-text-secondary)]">
                   4. Project Code Revision
                 </span>
-                <FileCode size={16} className="text-amber-500" />
+                <FileCode size={16} className="text-[var(--color-text-secondary)]" />
               </div>
               <div>
                 <div className="text-sm font-extrabold text-[var(--color-text)]">
@@ -820,7 +820,7 @@ export default function BeforeAfterComparisonView({
                 Unchanged
               </span>
             ) : (
-              <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold">
+              <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] font-semibold">
                 {sourceFilesList.length} files
               </span>
             )}
@@ -900,7 +900,7 @@ export default function BeforeAfterComparisonView({
 
                   <div className="bg-[var(--color-surface)] border border-[var(--color-border)] p-2.5 rounded-[var(--radius-md)]">
                     <div className="text-[10px] uppercase text-[var(--color-text-muted)]">Unexecuted</div>
-                    <div className="font-bold text-sm text-amber-500 mt-0.5">
+                    <div className="font-bold text-sm text-[var(--color-text-secondary)] mt-0.5">
                       {unexecutedCount}
                     </div>
                   </div>
@@ -964,12 +964,12 @@ export default function BeforeAfterComparisonView({
                               ? f.alert
                                 ? "bg-rose-500 text-white border-rose-500 font-bold"
                                 : f.amber
-                                ? "bg-amber-500 text-white border-amber-500 font-bold"
+                                ? "bg-[var(--color-text)] text-[var(--color-bg)] border-[var(--color-text)] font-bold"
                                 : "bg-[var(--color-primary)] text-[var(--color-primary-foreground)] border-[var(--color-primary)] font-semibold"
                               : f.alert
                               ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30 font-bold"
                               : f.amber
-                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 font-bold"
+                              ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)] font-bold"
                               : "bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:bg-[var(--color-surface-hover)]"
                           }`}
                         >
@@ -1025,7 +1025,7 @@ export default function BeforeAfterComparisonView({
                                       : isFix
                                       ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40"
                                       : isUnexecuted
-                                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40"
+                                      ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
                                       : "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
                                   }`}
                                 >
@@ -1081,7 +1081,7 @@ export default function BeforeAfterComparisonView({
                             {isExpanded && (
                               <div className="mt-1 p-3 rounded bg-[var(--color-bg)] border border-[var(--color-border)] flex flex-col gap-2 text-[11px]">
                                 {sc.unexecutedReason && (
-                                  <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-semibold">
+                                  <div className="flex items-center gap-2 text-[var(--color-text-secondary)] font-semibold">
                                     <AlertTriangle size={13} />
                                     <span>{sc.unexecutedReason}</span>
                                   </div>
@@ -1204,7 +1204,7 @@ export default function BeforeAfterComparisonView({
                         ep.coverageStatus === "COVERED_IN_BOTH"
                           ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
                           : ep.coverageStatus === "NEWLY_COVERED"
-                          ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/25"
+                          ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
                           : ep.coverageStatus === "LOST_COVERAGE"
                           ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25"
                           : "bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)] border-[var(--color-border)]";
@@ -1360,7 +1360,7 @@ export default function BeforeAfterComparisonView({
                                 sc.diffStatus === "NEW"
                                   ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
                                   : sc.diffStatus === "MODIFIED"
-                                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
+                                  ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
                                   : sc.diffStatus === "REMOVED"
                                   ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25"
                                   : "bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)] border-[var(--color-border)]"
@@ -1380,7 +1380,7 @@ export default function BeforeAfterComparisonView({
                         </div>
 
                         {sc.changedFields?.length > 0 && (
-                          <div className="text-[11px] text-amber-600 dark:text-amber-400 bg-amber-500/5 px-2 py-1 rounded border border-amber-500/20">
+                          <div className="text-[11px] text-[var(--color-text-secondary)] bg-[var(--color-surface-secondary)] px-2 py-1 rounded border border-[var(--color-border)]">
                             Changed: {sc.changedFields.join(", ")}
                           </div>
                         )}
@@ -1450,7 +1450,7 @@ export default function BeforeAfterComparisonView({
                             ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
                             : file.status === "DELETED"
                             ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25"
-                            : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25";
+                            : "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]";
 
                         return (
                           <div

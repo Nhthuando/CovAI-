@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { io } from "socket.io-client";
 import {
   X,
   Loader2,
@@ -14,6 +15,8 @@ import {
   ChevronUp,
   Pause,
   Play,
+  Copy,
+  Check,
 } from "lucide-react";
 import {
   JOB_DOMAIN_BADGES,
@@ -27,6 +30,13 @@ import {
   getJobDetailApi,
 } from "../../services/job.service.js";
 import { useToast } from "../dashboard/ToastContext.jsx";
+import {
+  SOCKET_URL,
+  attachSocketAuthRecovery,
+  socketAuth,
+} from "../../lib/authSession.js";
+import { useAuth } from "../../hooks/useAuth.js";
+import { stripAnsi } from "../../utils/stripAnsi.js";
 
 const ACTIVE_STATUSES = new Set(["QUEUED", "RUNNING"]);
 const VISIBLE_ACTIVE_STATUSES = new Set(["QUEUED", "RUNNING", "PAUSED"]);
@@ -52,6 +62,13 @@ const STATUS_BADGE = {
     dotClass: "bg-emerald-500/70",
     iconClass: "text-[var(--color-text-secondary)]",
     icon: CheckCircle2,
+  },
+  PARTIAL: {
+    label: "Partial",
+    textClass: "text-amber-300/90",
+    dotClass: "bg-amber-400/80",
+    iconClass: "text-amber-300/90",
+    icon: AlertCircle,
   },
   FAILED: {
     label: "Failed",
@@ -154,14 +171,85 @@ export default function JobTaskList({
   onRefresh,
 }) {
   const { showToast } = useToast();
+  const { userId } = useAuth();
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [cancelingId, setCancelingId] = useState(null);
   const [mutatingJobId, setMutatingJobId] = useState(null);
   const [expandedJobId, setExpandedJobId] = useState(null);
+  const [detailTab, setDetailTab] = useState("logs");
+  const [autoScrollOutput, setAutoScrollOutput] = useState(true);
+  const [copiedOutputId, setCopiedOutputId] = useState(null);
   const [jobDetailsMap, setJobDetailsMap] = useState({});
   const [loadingDetailId, setLoadingDetailId] = useState(null);
+  const outputContainerRef = useRef(null);
   const setDomainFilter = onDomainFilterChange;
+
+  const expandedJob = useMemo(
+    () => (expandedJobId ? jobs.find((j) => j.id === expandedJobId) || null : null),
+    [expandedJobId, jobs],
+  );
+  const expandedProjectId = expandedJob?.projectId || currentProjectId || null;
+
+  useEffect(() => {
+    if (!expandedJobId || expandedJob?.isLocal) return undefined;
+    const socket = io(SOCKET_URL, {
+      auth: socketAuth,
+      transports: ["websocket", "polling"],
+      reconnectionAttempts: 10,
+      reconnectionDelay: 1000,
+    });
+    attachSocketAuthRecovery(socket, {
+      onReauthenticated: () => {
+        if (userId) socket.emit("subscribe_notifications", userId);
+        if (expandedProjectId) socket.emit("project:subscribe", { projectId: expandedProjectId });
+      },
+    });
+    socket.on("connect", () => {
+      if (userId) socket.emit("subscribe_notifications", userId);
+      if (expandedProjectId) socket.emit("project:subscribe", { projectId: expandedProjectId });
+    });
+
+    socket.on("job:log", (evt) => {
+      if (!evt || evt.jobId !== expandedJobId) return;
+      setJobDetailsMap((prev) => {
+        const cur = prev[expandedJobId] || { id: expandedJobId, logs: [], output: { stdout: "", stderr: "" } };
+        const existingLogs = Array.isArray(cur.logs) ? cur.logs : [];
+        if (evt.id && existingLogs.some((l) => l.id === evt.id)) return prev;
+        const nextLogs = [{ id: evt.id || `${evt.createdAt}-${existingLogs.length}`, level: evt.level || "INFO", message: evt.message, createdAt: evt.createdAt || new Date().toISOString() }, ...existingLogs].slice(0, 500);
+        return { ...prev, [expandedJobId]: { ...cur, logs: nextLogs } };
+      });
+    });
+
+    socket.on("job:output", (evt) => {
+      if (!evt || evt.jobId !== expandedJobId || !evt.chunk) return;
+      const streamKey = evt.stream === "stderr" ? "stderr" : "stdout";
+      const MAX_LIVE_BUFFER = 200 * 1024;
+      setJobDetailsMap((prev) => {
+        const cur = prev[expandedJobId] || { id: expandedJobId, logs: [], output: { stdout: "", stderr: "" } };
+        const curOut = cur.output || { stdout: "", stderr: "" };
+        const merged = `${curOut[streamKey] || ""}${evt.chunk}`;
+        const capped = merged.length > MAX_LIVE_BUFFER ? merged.slice(-MAX_LIVE_BUFFER) : merged;
+        return {
+          ...prev,
+          [expandedJobId]: {
+            ...cur,
+            output: { ...curOut, [streamKey]: capped },
+          },
+        };
+      });
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [expandedJobId, expandedJob?.isLocal, expandedProjectId, userId]);
+
+  useEffect(() => {
+    if (autoScrollOutput && detailTab === "output" && outputContainerRef.current) {
+      outputContainerRef.current.scrollTop = outputContainerRef.current.scrollHeight;
+    }
+  }, [autoScrollOutput, detailTab, jobDetailsMap, expandedJobId]);
 
   const handleCancelJob = async (jobId) => {
     try {
@@ -212,10 +300,11 @@ export default function JobTaskList({
       return;
     }
     setExpandedJobId(job.id);
+    if (job.isLocal) return;
     if (!jobDetailsMap[job.id] || VISIBLE_ACTIVE_STATUSES.has(job.status)) {
       setLoadingDetailId(job.id);
       try {
-        const res = await getJobDetailApi(job.id, { summary: true, includeLogs: true });
+        const res = await getJobDetailApi(job.id, { summary: true, includeLogs: true, includeOutput: true });
         if (res?.job) {
           setJobDetailsMap((prev) => ({ ...prev, [job.id]: res.job }));
         }
@@ -228,7 +317,7 @@ export default function JobTaskList({
   };
 
   const stats = useMemo(() => {
-    const domainCounts = { all: jobs.length, import: 0, unit: 0, integration: 0, system: 0, ai_eval: 0 };
+    const domainCounts = { all: jobs.length, import: 0, unit: 0, integration: 0, system: 0, ai_eval: 0, other: 0 };
     let active = 0;
     let completed = 0;
     let failed = 0;
@@ -242,7 +331,7 @@ export default function JobTaskList({
       }
       if (job.status === "PAUSED") paused += 1;
       else if (ACTIVE_STATUSES.has(job.status)) active += 1;
-      else if (job.status === "SUCCESS") completed += 1;
+      else if (["SUCCESS", "PARTIAL"].includes(job.status)) completed += 1;
       else if (job.status === "FAILED") failed += 1;
       else if (job.status === "CANCELED") canceled += 1;
     }
@@ -256,11 +345,12 @@ export default function JobTaskList({
       const meta = getJobTypeMeta(job.type, job);
       if (domainFilter !== "all" && meta.domain !== domainFilter) return false;
       if (statusFilter === "ACTIVE" && !VISIBLE_ACTIVE_STATUSES.has(job.status)) return false;
-      if (statusFilter === "COMPLETED" && job.status !== "SUCCESS") return false;
+      if (statusFilter === "COMPLETED" && !["SUCCESS", "PARTIAL"].includes(job.status)) return false;
       if (statusFilter === "FAILED" && job.status !== "FAILED") return false;
       if (!needle) return true;
       return (
         meta.label.toLowerCase().includes(needle) ||
+        String(job.localDescription || job.message || "").toLowerCase().includes(needle) ||
         String(job.type || "").toLowerCase().includes(needle) ||
         String(job.project?.name || "").toLowerCase().includes(needle) ||
         String(job.id || "").toLowerCase().includes(needle)
@@ -384,7 +474,7 @@ export default function JobTaskList({
           No tasks match the current filter
         </p>
         <p className="mt-1 text-[11px] text-[var(--color-text-muted)]">
-          Queued or completed jobs from Import, Unit, Integration, System, and Chatbot Evaluation appear here.
+          Queued or completed jobs from Import, Unit, Integration, System, Chatbot Evaluation, and Other appear here.
         </p>
       </div>
     ) : (
@@ -397,7 +487,7 @@ export default function JobTaskList({
         const eta = formatEta(job);
         const progressPct = Math.min(
           100,
-          Math.max(0, Number(job.progress ?? (job.status === "SUCCESS" ? 100 : 0))),
+          Math.max(0, Number(job.progress ?? (["SUCCESS", "PARTIAL"].includes(job.status) ? 100 : 0))),
         );
         const isExpanded = expandedJobId === job.id;
         const detail = jobDetailsMap[job.id];
@@ -438,7 +528,7 @@ export default function JobTaskList({
                     )}
                   </div>
                   <p className="mt-0.5 text-xs text-[var(--color-text-muted)] truncate">
-                    {meta.description}
+                    {job.localDescription || job.message || meta.description}
                   </p>
                 </div>
               </div>
@@ -458,7 +548,7 @@ export default function JobTaskList({
                   <span>{statusCfg.label}</span>
                 </span>
 
-                {job.status === "PAUSED" && (
+                {!job.isLocal && job.status === "PAUSED" && (
                   <button
                     type="button"
                     onClick={() => handleResumeJob(job.id)}
@@ -470,7 +560,7 @@ export default function JobTaskList({
                   </button>
                 )}
 
-                {ACTIVE_STATUSES.has(job.status) && job.type !== "INGEST" && (
+                {!job.isLocal && ACTIVE_STATUSES.has(job.status) && job.type !== "INGEST" && (
                   <button
                     type="button"
                     onClick={() => handlePauseJob(job.id)}
@@ -482,7 +572,7 @@ export default function JobTaskList({
                   </button>
                 )}
 
-                {isActive && (
+                {!job.isLocal && isActive && (
                   <button
                     type="button"
                     onClick={() => handleCancelJob(job.id)}
@@ -545,19 +635,110 @@ export default function JobTaskList({
                   </div>
                 )}
                 <div className="overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-bg)]">
-                  <div className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3 py-1.5 text-[11px] text-[var(--color-text-muted)]">
-                    <span className="font-medium text-[var(--color-text-secondary)]">Execution Logs</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3 py-1.5 text-[11px] text-[var(--color-text-muted)]">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDetailTab("logs")}
+                        className={`px-2 py-0.5 rounded font-medium transition-colors cursor-pointer ${
+                          job.isLocal || detailTab === "logs"
+                            ? "bg-[var(--color-surface)] text-[var(--color-text)] border border-[var(--color-border)]"
+                            : "text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]"
+                        }`}
+                      >
+                        Execution Logs ({detail?.logs?.length || 0})
+                      </button>
+                      {!job.isLocal && (
+                        <button
+                          type="button"
+                          onClick={() => setDetailTab("output")}
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-medium transition-colors cursor-pointer ${
+                            detailTab === "output"
+                              ? "bg-[var(--color-surface)] text-[var(--color-text)] border border-[var(--color-border)]"
+                              : "text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]"
+                          }`}
+                        >
+                          {job.status === "RUNNING" && (
+                            <span className="relative flex h-1.5 w-1.5">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--color-success)] opacity-75" />
+                              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[var(--color-success)]" />
+                            </span>
+                          )}
+                          <span>Live Runner Output</span>
+                        </button>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2 font-mono tabular-nums">
-                      {loadingDetailId === job.id ? (
+                      {!job.isLocal && detailTab === "output" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setAutoScrollOutput((v) => !v)}
+                            className={`px-1.5 py-0.5 rounded border text-[10px] cursor-pointer transition-colors ${
+                              autoScrollOutput
+                                ? "border-[var(--color-primary)]/40 text-[var(--color-primary)] bg-[var(--color-primary)]/10"
+                                : "border-[var(--color-border)] text-[var(--color-text-muted)]"
+                            }`}
+                          >
+                            Auto-scroll
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const combined = stripAnsi(
+                                [detail?.output?.stdout, detail?.output?.stderr].filter(Boolean).join("\n"),
+                              );
+                              if (combined) {
+                                navigator.clipboard?.writeText(combined).catch(() => {});
+                                setCopiedOutputId(job.id);
+                                setTimeout(() => setCopiedOutputId(null), 1500);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[var(--color-border)] text-[10px] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] cursor-pointer"
+                          >
+                            {copiedOutputId === job.id ? <Check size={10} /> : <Copy size={10} />}
+                            <span>{copiedOutputId === job.id ? "Copied" : "Copy"}</span>
+                          </button>
+                        </>
+                      )}
+                      {loadingDetailId === job.id && (
                         <span className="inline-flex items-center gap-1 text-[var(--color-text-secondary)]">
                           <Loader2 size={10} className="animate-spin" /> Loading...
                         </span>
-                      ) : (
-                        <span>{detail?.logs?.length || 0} lines</span>
                       )}
                     </div>
                   </div>
-                  {detail?.logs?.length ? (
+                  {job.isLocal ? (
+                    <p className="px-3 py-2.5 text-[11px] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words">
+                      {job.message || job.localDescription || "This local workspace task does not have runner logs."}
+                    </p>
+                  ) : detailTab === "output" ? (
+                    detail?.output?.stdout || detail?.output?.stderr ? (
+                      <div
+                        ref={outputContainerRef}
+                        className="max-h-60 overflow-y-auto px-3 py-2 space-y-2 font-mono text-[11px] leading-relaxed"
+                      >
+                        {detail?.output?.stdout && (
+                          <pre className="m-0 whitespace-pre-wrap break-words text-[var(--color-text-secondary)]">
+                            {stripAnsi(detail.output.stdout)}
+                          </pre>
+                        )}
+                        {detail?.output?.stderr && (
+                          <pre className="m-0 whitespace-pre-wrap break-words text-[var(--color-danger)] border-t border-[var(--color-border)] pt-2">
+                            {stripAnsi(detail.output.stderr)}
+                          </pre>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="px-3 py-2.5 text-[11px] text-[var(--color-text-muted)] font-mono">
+                        {loadingDetailId === job.id
+                          ? "Fetching live output..."
+                          : job.status === "RUNNING"
+                            ? "Waiting for runner stdout/stderr..."
+                            : "No stdout/stderr output recorded for this job."}
+                      </p>
+                    )
+                  ) : detail?.logs?.length ? (
                     <div className="max-h-52 overflow-y-auto px-3 py-2 space-y-1 font-mono text-[11px] leading-relaxed">
                       {[...detail.logs].reverse().map((entry) => (
                         <div key={entry.id} className="flex items-start gap-3">

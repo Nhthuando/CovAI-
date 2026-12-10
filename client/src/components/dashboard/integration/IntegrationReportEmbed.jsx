@@ -788,7 +788,7 @@ export default function IntegrationReportEmbed({
                       ? "bg-rose-400/75"
                       : verdict === "PENDING_ANALYSIS"
                         ? "bg-[var(--color-border-strong)]"
-                        : "bg-amber-500/60"
+                        : "bg-[var(--color-text-muted)]/70"
                 }`}
               />
               {verdict === "PENDING_ANALYSIS"
@@ -1534,7 +1534,7 @@ export default function IntegrationReportEmbed({
                           </span>
                         ) : r.status === "PARTIAL" ? (
                           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-text-muted)] font-mono tabular-nums">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500/60" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-text-muted)]/70" />
                             Partial ({cc.passedCasesCount}/{cc.totalRequired})
                           </span>
                         ) : r.status === "FAILED" || r.status === "FAIL" ? (

@@ -10,10 +10,12 @@ import {
   Settings,
   Users,
   SlidersHorizontal,
+  BarChart3,
 } from "lucide-react";
 import { useAuth } from "../../../hooks/useAuth";
 import { useNavigate } from "react-router-dom";
 import ConfirmDialog from "../../common/ConfirmDialog";
+import { getUserProfileApi } from "../../../services/user.service";
 
 const SETTINGS_OPTIONS = [
   {
@@ -54,11 +56,42 @@ export default function SettingsSidebar({
   onSelectSetting,
   variant = "sidebar",
   project,
+  isAdmin: isAdminProp,
 }) {
   const { logout } = useAuth();
   const navigate = useNavigate();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [resolvedAdmin, setResolvedAdmin] = useState(Boolean(isAdminProp));
   const tabsRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof isAdminProp === "boolean") return undefined;
+    let cancelled = false;
+    getUserProfileApi()
+      .then((profile) => {
+        if (!cancelled) setResolvedAdmin(Boolean(profile?.isAdmin));
+      })
+      .catch(() => {
+        if (!cancelled) setResolvedAdmin(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdminProp]);
+
+  const isAdmin = typeof isAdminProp === "boolean" ? isAdminProp : resolvedAdmin;
+
+  const settingsOptions = isAdmin
+    ? [
+        ...SETTINGS_OPTIONS,
+        {
+          id: "admin-analytics",
+          label: "Admin Analytics",
+          icon: BarChart3,
+          desc: "Platform usage & jobs",
+        },
+      ]
+    : SETTINGS_OPTIONS;
   useEffect(() => {
     if (variant === "tabs") tabsRef.current?.querySelector(`[data-setting="${activeSetting}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [variant, activeSetting]);
@@ -73,7 +106,7 @@ export default function SettingsSidebar({
     return (
       <div ref={tabsRef} className="flex gap-1.5 p-2.5 overflow-x-auto border-b border-[var(--color-border)] bg-[var(--color-surface)] sticky top-0 z-10 font-sans">
         {[
-          ...SETTINGS_OPTIONS,
+          ...settingsOptions,
           ...(project?.id
             ? [
                 {
@@ -136,7 +169,7 @@ export default function SettingsSidebar({
         </div>
 
         <div className="flex flex-col gap-1 px-2.5">
-          {SETTINGS_OPTIONS.map((option) => {
+          {settingsOptions.map((option) => {
             const Icon = option.icon;
             const isActive = activeSetting === option.id;
             return (
