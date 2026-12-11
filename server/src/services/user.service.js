@@ -69,8 +69,8 @@ export const getUserById = async (userId, { authProvider = null } = {}) => {
     vcMode: resolveVersionControlMode(effectiveAuthProvider),
     systemRole,
     isSuspended: Boolean(user.isSuspended),
-    isAdmin,
-    isSuperAdmin,
+    isAdmin: Boolean(!user.isSuspended && isAdmin),
+    isSuperAdmin: Boolean(!user.isSuspended && isSuperAdmin),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     aiQuota: {

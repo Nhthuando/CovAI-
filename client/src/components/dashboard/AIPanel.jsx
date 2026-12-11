@@ -66,6 +66,7 @@ import { useProjectAccess } from "../../hooks/useProjectAccess";
 import { invalidateCoverageQueries } from "../../hooks/useCoverageQuery";
 import { evaluateUnitTestApplyResponse } from "../../services/unitTestReview";
 import { isTestFile } from "./CoverageTypeDashboard";
+import { publishOtherTask } from "../../lib/floatingJobQueuePrefs.js";
 import {
   createProjectFileAttachment,
   formatComposerAttachmentLabel,
@@ -1036,9 +1037,15 @@ function ChatMessage({
                       key={opt.label}
                       type="button"
                       onClick={() => opt.onClick && opt.onClick(opt.action)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] border border-[var(--color-border-strong)] text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 cursor-pointer"
+                      disabled={Boolean(opt.disabled || opt.loading)}
+                      title={opt.title}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--color-bg)] border border-[var(--color-border-strong)] text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-wait"
                     >
-                      <Check size={12} className="text-emerald-400" />
+                      {opt.loading ? (
+                        <Loader2 size={12} className="animate-spin text-[var(--color-text-secondary)]" />
+                      ) : (
+                        <Check size={12} className="text-emerald-400" />
+                      )}
                       <span>{opt.label}</span>
                     </button>
                   ))}
@@ -1693,6 +1700,7 @@ export default function AIPanel({
   const [isRestoring, setIsRestoring] = useState(true);
   const [contextDialog, setContextDialog] = useState(null);
   const [integrationFixContext, setIntegrationFixContext] = useState(null);
+  const [applyingIntegrationFixKey, setApplyingIntegrationFixKey] = useState(null);
   const contextRequestRef = useRef(0);
   const sendRef = useRef(false);
   const storageKey = useMemo(() => {
@@ -2845,6 +2853,25 @@ export default function AIPanel({
   const handleApplyIntegrationFix = useCallback(
     async (ctx, code) => {
       if (!ctx?.snapshotId || !ctx?.aiTestId || !ctx?.scenarioId || !code) return;
+      const taskId = `other-ai-fix-${ctx.snapshotId}-${ctx.aiTestId}-${ctx.scenarioId}`;
+      if (applyingIntegrationFixKey === taskId) return;
+      setApplyingIntegrationFixKey(taskId);
+      setMessages((previous) => previous.map((message) => ({
+        ...message,
+        options: message.options?.map((option) => option.fixKey === taskId
+          ? { ...option, label: "Applying…", loading: true, disabled: true }
+          : option),
+      })));
+      publishOtherTask({
+        id: taskId,
+        projectId,
+        localLabel: "Apply Integration Scenario Fix",
+        localDescription: `Updating ${ctx.testName || "the selected scenario"}`,
+        message: `Updating ${ctx.testName || "the selected scenario"}`,
+        status: "RUNNING",
+        progress: 20,
+        createdAt: new Date().toISOString(),
+      });
       try {
         const res = await mutateIntegrationScenarioApi({
           snapshotId: ctx.snapshotId,
@@ -2863,23 +2890,66 @@ export default function AIPanel({
         invalidateCoverageQueries(ctx.snapshotId);
         window.dispatchEvent(
           new CustomEvent("covai:integration-updated", {
-            detail: { snapshotId: ctx.snapshotId },
+            detail: {
+              snapshotId: ctx.snapshotId,
+              scenarioId: ctx.scenarioId,
+              aiTestId: ctx.aiTestId,
+              forceRefresh: true,
+            },
           }),
         );
+        setMessages((previous) => previous.map((message) => ({
+          ...message,
+          options: message.options?.map((option) => option.fixKey === taskId
+            ? { ...option, label: "Fix Applied", loading: false, disabled: true }
+            : option),
+        })));
+        publishOtherTask({
+          id: taskId,
+          projectId,
+          localLabel: "Integration Scenario Fix Applied",
+          localDescription: `Updated ${ctx.testName || "the selected scenario"}; run coverage to verify it`,
+          message: `Updated ${ctx.testName || "the selected scenario"}; run coverage to verify it`,
+          status: "SUCCESS",
+          progress: 100,
+          finishedAt: new Date().toISOString(),
+        });
         showToast({
           type: "success",
           title: "Scenario Fix Applied",
-          message: `Updated "${ctx.testName}" for ${ctx.endpointLabel}. Re-run coverage to verify.`,
+          message: `Updated "${ctx.testName}" for ${ctx.endpointLabel}. The matrix was refreshed; re-run coverage to verify.`,
+          queue: false,
         });
       } catch (err) {
+        setMessages((previous) => previous.map((message) => ({
+          ...message,
+          options: message.options?.map((option) => option.fixKey === taskId
+            ? { ...option, label: "Apply Fix to Scenario", loading: false, disabled: false }
+            : option),
+        })));
+        publishOtherTask({
+          id: taskId,
+          projectId,
+          localLabel: "Apply Integration Scenario Fix",
+          localDescription: err?.message || "Could not update the integration scenario",
+          message: err?.message || "Could not update the integration scenario",
+          status: "FAILED",
+          progress: 100,
+          error: err?.message || "Could not update the integration scenario",
+          finishedAt: new Date().toISOString(),
+        });
         showToast({
           type: "error",
           title: "Failed to Apply Fix",
           message: err?.message || "Could not update the integration test scenario.",
+          queue: false,
         });
       }
+      finally {
+        setApplyingIntegrationFixKey(null);
+      }
     },
-    [showToast],
+    [applyingIntegrationFixKey, projectId, showToast],
   );
 
   const handleSend = (text, attachments = [], retryContext = null, replaceFailedMessageId = null, activeFixCtx = integrationFixContext) => {
@@ -2956,6 +3026,9 @@ export default function AIPanel({
         fixTarget && !fixTarget.isProjectExisting && fixTarget.aiTestId && fixTarget.scenarioId
           ? extractScenarioCodeFromReply(res.data.reply)
           : null;
+      const fixKey = fixTarget && candidateCode
+        ? `other-ai-fix-${fixTarget.snapshotId}-${fixTarget.aiTestId}-${fixTarget.scenarioId}`
+        : null;
 
       const answer = {
         id: res.data.assistantMessageId || getNextId(),
@@ -2972,6 +3045,10 @@ export default function AIPanel({
                 {
                   label: "Apply Fix to Scenario",
                   action: "apply_integration_fix",
+                  fixKey,
+                  loading: false,
+                  disabled: false,
+                  title: "Apply this AI suggestion to the scenario, then run coverage to verify the result.",
                   onClick: () => handleApplyIntegrationFix(fixTarget, candidateCode),
                 },
               ],

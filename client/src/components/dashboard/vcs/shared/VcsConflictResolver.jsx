@@ -31,6 +31,7 @@ export default function VcsConflictResolver({
   const [draftsByPath, setDraftsByPath] = useState({});
   const [snapshotResolutions, setSnapshotResolutions] = useState({});
   const [manualOpen, setManualOpen] = useState(false);
+  const [manualError, setManualError] = useState("");
 
   const activeConflict = useMemo(() => {
     return (
@@ -51,8 +52,17 @@ export default function VcsConflictResolver({
       ""
     : "";
 
+  const containsConflictMarkers = (text) =>
+    typeof text === "string" &&
+    /^(?:<{7}(?:\s|$)|={7}\s*$|>{7}(?:\s|$))/m.test(text);
+
   const handleResolveGit = async (resolution, manualContent) => {
     if (!activeConflict || !onResolveFile) return;
+    if (resolution === "manual" && containsConflictMarkers(manualContent)) {
+      setManualError("Remove all conflict markers (<<<<<<<, =======, >>>>>>>) before saving.");
+      return;
+    }
+    setManualError("");
     await onResolveFile({
       filePath: activeConflict.path,
       resolution,
@@ -63,6 +73,11 @@ export default function VcsConflictResolver({
 
   const handleMarkSnapshot = (resolution, manualContent) => {
     if (!activeConflict) return;
+    if (resolution === "manual" && containsConflictMarkers(manualContent)) {
+      setManualError("Remove all conflict markers (<<<<<<<, =======, >>>>>>>) before saving.");
+      return;
+    }
+    setManualError("");
     setSnapshotResolutions((prev) => ({
       ...prev,
       [activeConflict.path]:
@@ -269,12 +284,13 @@ export default function VcsConflictResolver({
                       language={activeConflict.language || "plaintext"}
                       theme={resolvedTheme === "light" ? "vs" : "vs-dark"}
                       value={currentManualText}
-                      onChange={(val) =>
+                      onChange={(val) => {
+                        setManualError("");
                         setDraftsByPath((prev) => ({
                           ...prev,
                           [activeConflict.path]: val ?? "",
-                        }))
-                      }
+                        }));
+                      }}
                       options={{
                         minimap: { enabled: false },
                         fontSize: 12.5,
@@ -283,7 +299,10 @@ export default function VcsConflictResolver({
                       }}
                     />
                   </div>
-                  <div className="flex justify-end gap-2 px-3.5 py-2 border-t border-[var(--color-border)] bg-[var(--color-bg)]">
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-t border-[var(--color-border)] bg-[var(--color-bg)]">
+                    <span className="text-[11px] font-mono text-[var(--color-danger)] truncate">
+                      {manualError}
+                    </span>
                     <Button
                       size="sm"
                       variant="primary"

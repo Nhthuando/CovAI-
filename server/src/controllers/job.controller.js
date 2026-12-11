@@ -32,6 +32,8 @@ const DEFAULT_JOB_ESTIMATES_MS = Object.freeze({
 const attachJobMode = (rows = []) =>
   rows.map(({ payloadJson, ...rest }) => {
     let mode = null;
+    let resultStatus = null;
+    let resultSummary = null;
     if (payloadJson) {
       try {
         const parsed =
@@ -39,9 +41,27 @@ const attachJobMode = (rows = []) =>
             ? JSON.parse(payloadJson)
             : payloadJson;
         if (parsed?.mode) mode = String(parsed.mode);
-      } catch (_) {}
+        if (parsed?.resultStatus) resultStatus = String(parsed.resultStatus).toUpperCase();
+        if (parsed?.resultSummary && typeof parsed.resultSummary === "object") {
+          resultSummary = parsed.resultSummary;
+        }
+      } catch (error) {
+        console.warn(`[job.controller] Could not parse job payload for ${rest.id}:`, error?.message || error);
+      }
     }
-    return mode ? { ...rest, mode } : rest;
+    const decorated = {
+      ...rest,
+      ...(mode ? { mode } : {}),
+      ...(resultStatus ? { resultStatus } : {}),
+      ...(resultSummary ? { resultSummary } : {}),
+    };
+    // JobStatus intentionally remains SUCCESS in Prisma because the shared job
+    // state enum is used by all runners. Expose Unit Test partial completion as
+    // a read-model status so the queue does not present 30/36 files as complete.
+    if (rest.type === "UNIT_TEST_SUGGEST" && resultStatus === "PARTIAL") {
+      decorated.status = "PARTIAL";
+    }
+    return decorated;
   });
 
 const toMs = (value) => {
@@ -281,6 +301,7 @@ export const getJobDetail = async (req, res) => {
     const { jobId } = req.params;
     const isSummaryOnly = req.query?.summary === "1" || req.query?.summary === "true";
     const includeLogs = req.query?.includeLogs === "1" || req.query?.includeLogs === "true";
+    const includeOutput = req.query?.includeOutput === "1" || req.query?.includeOutput === "true";
 
     const job = await withDbRetry(() =>
       prisma.job.findUnique({
@@ -304,6 +325,13 @@ export const getJobDetail = async (req, res) => {
                       orderBy: { createdAt: "desc" },
                       take: 50,
                       select: { id: true, level: true, message: true, createdAt: true },
+                    },
+                  }
+                : {}),
+              ...(includeOutput
+                ? {
+                    output: {
+                      select: { stdout: true, stderr: true },
                     },
                   }
                 : {}),
@@ -332,10 +360,25 @@ export const getJobDetail = async (req, res) => {
     const jobAccess = await resolveProjectAccess({projectId:job.projectId,userId,capability:'project.read'});
     if (['AI_EVALUATION', 'AI_EVALUATION_PREPARE'].includes(job.type) && jobAccess.role !== 'OWNER') throw new ServiceError('Only the project owner can access evaluation jobs', 403, 'OWNER_REQUIRED');
 
+    const MAX_DETAIL_OUTPUT_CHARS = 100 * 1024;
+    const cappedOutput = job.output
+      ? {
+          stdout:
+            typeof job.output.stdout === "string" && job.output.stdout.length > MAX_DETAIL_OUTPUT_CHARS
+              ? job.output.stdout.slice(-MAX_DETAIL_OUTPUT_CHARS)
+              : job.output.stdout || "",
+          stderr:
+            typeof job.output.stderr === "string" && job.output.stderr.length > MAX_DETAIL_OUTPUT_CHARS
+              ? job.output.stderr.slice(-MAX_DETAIL_OUTPUT_CHARS)
+              : job.output.stderr || "",
+        }
+      : undefined;
+
     return res.status(200).json({
       message: "Job details retrieved successfully",
       job: {
         ...job,
+        ...(cappedOutput !== undefined ? { output: cappedOutput } : {}),
         payload: job.payloadJson ? JSON.parse(job.payloadJson) : null,
         result: job.resultJson ? JSON.parse(job.resultJson) : null,
         payloadJson: undefined,

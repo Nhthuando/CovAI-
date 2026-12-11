@@ -1734,6 +1734,33 @@ function composeTestCandidate(rootDir, suggestion, relTestPath, write = false) {
         }
         newContent = additive.content;
     }
+
+    // Fail closed after every sanitizer/composition step. A malformed draft
+    // must never reach durable storage, even when it came from an older job or
+    // was restored from the browser draft cache.
+    const finalSyntax = parseJavaScriptCode(newContent, { filePath: relTestPath });
+    if (!finalSyntax.success) {
+        throw new ServiceError(
+            `Cannot apply '${relTestPath}': generated test syntax is invalid. ${finalSyntax.error || 'Review or regenerate the draft.'}`,
+            422,
+            'INVALID_GENERATED_TEST_SYNTAX',
+        );
+    }
+
+    // Placeholder assertions are not a runnable quality signal. Existing
+    // project tests may contain them, but a newly supplied AI/user proposal
+    // must not introduce one as a way to manufacture a passing result.
+    const proposedCode = String(rawCodeToAdd || fullContentProvided || '');
+    if (
+        newContent !== originalContent &&
+        /expect\s*\(\s*(?:true|1)\s*\)\s*\.toBe\s*\(\s*(?:true|1)\s*\)/.test(proposedCode)
+    ) {
+        throw new ServiceError(
+            `Cannot apply '${relTestPath}': placeholder assertions are not allowed. Add an assertion against the real unit behavior.`,
+            422,
+            'INVALID_PLACEHOLDER_ASSERTION',
+        );
+    }
     const verifiedContent = writeContent(newContent);
     const changed = verifiedContent !== originalContent;
 

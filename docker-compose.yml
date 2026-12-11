@@ -13,6 +13,7 @@ services:
       - REDIS_URL=redis://redis:6379
       - COVAI_WORKER_CONCURRENCY=${COVAI_WORKER_CONCURRENCY:-4}
       - DISABLE_DOCKER_RUNNER=true
+      - COVAI_USE_DOCKER_DB=false
       - GIT_TERMINAL_PROMPT=0
       - GIT_CONFIG_COUNT=1
       - GIT_CONFIG_KEY_0=safe.directory
@@ -70,7 +71,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: covai_redis_prod
-    command: redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru
+    command: redis-server --maxmemory 200mb --maxmemory-policy noeviction
     ports:
       - "127.0.0.1:6379:6379"
     mem_limit: 256m

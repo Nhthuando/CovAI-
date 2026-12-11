@@ -255,6 +255,9 @@ describe("Unified Dashboard R1/R2/R3 Metrics, Persistence & Service Contract", (
         avgDurationMs: null,
         lastRunAt: null,
         lastStatus: "NOT_RUN",
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
       });
     });
 

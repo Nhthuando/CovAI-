@@ -4,6 +4,48 @@ function storageKey(scope, snapshotId) {
   return snapshotId ? `covai:stagedOps:${scope}:${snapshotId}` : null;
 }
 
+function hiddenStorageKey(scope, snapshotId) {
+  return snapshotId ? `covai:hiddenProjectTests:${scope}:${snapshotId}` : null;
+}
+
+export function loadHiddenProjectTests(scope, snapshotId) {
+  const key = hiddenStorageKey(scope, snapshotId);
+  if (!key) return [];
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveHiddenProjectTests(scope, snapshotId, items = []) {
+  const key = hiddenStorageKey(scope, snapshotId);
+  if (!key) return;
+  try {
+    if (!Array.isArray(items) || items.length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(items));
+    }
+  } catch {
+    // Ignore quota errors in browser storage
+  }
+}
+
+export function hideProjectTestEntries(list = [], items = []) {
+  const next = Array.isArray(list) ? [...list] : [];
+  for (const item of items) {
+    if (!item) continue;
+    if (!next.some((existing) => matchesStagedTarget(existing, item))) {
+      next.push(item);
+    }
+  }
+  return next;
+}
+
 export function normPath(p = "") {
   return String(p || "").replace(/\\/g, "/").replace(/^\/+/, "").trim().toLowerCase();
 }

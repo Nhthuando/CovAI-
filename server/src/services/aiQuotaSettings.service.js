@@ -54,8 +54,8 @@ function extractAllChannelsAuditState(snapshot) {
   };
 }
 
-export function getAiQuotaStatus() {
-  return getAiQuotasSnapshot();
+export function getAiQuotaStatus(options = {}) {
+  return getAiQuotasSnapshot(options);
 }
 
 export async function updateChannelQuotaLimit({

@@ -17,7 +17,7 @@ import { systemEvidenceRequest } from '../../../services/systemTest.service.js';
 import ExternalServicesPanel from './ExternalServicesPanel.jsx';
 
 const buttonMotion = 'transition-colors duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/40';
-const warningTone = 'bg-amber-500/10 text-amber-400 border border-amber-500/20';
+const warningTone = 'bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]';
 const errorTone = 'bg-rose-500/10 text-rose-400 border border-rose-500/20';
 
 const databaseEngineLabel = {
@@ -194,7 +194,7 @@ export default function SystemTestSetupDialog({
               <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium ${statusLabel === 'Ready'
                 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
                 : warningTone}`}>
-                <span className={`size-1.5 rounded-full ${statusLabel === 'Ready' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                <span className={`size-1.5 rounded-full ${statusLabel === 'Ready' ? 'bg-emerald-500' : 'bg-[var(--color-text-muted)]'}`} />
                 {statusLabel}
               </span>
             )}
@@ -265,7 +265,7 @@ export default function SystemTestSetupDialog({
                         <dd className="mt-1 break-words font-mono tabular-nums">{value}</dd>
                         {label === 'Database' && (
                           <dd className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--color-text-muted)]">
-                            <span className={`size-1.5 shrink-0 rounded-full ${runtimeAvailable ? 'bg-emerald-500' : 'bg-amber-500'}`} aria-hidden="true" />
+                            <span className={`size-1.5 shrink-0 rounded-full ${runtimeAvailable ? 'bg-emerald-500' : 'bg-[var(--color-text-muted)]'}`} aria-hidden="true" />
                             {runtimeAvailable ? 'Runtime available' : runtimeReason}
                           </dd>
                         )}

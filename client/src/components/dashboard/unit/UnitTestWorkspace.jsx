@@ -42,6 +42,7 @@ import {
   getUnitTestVersions,
   installMissingDependencies,
   runCoverageByType,
+  scanUnitFunctionsApi,
   suggestAllUnitTestcases,
   switchUnitTestVersion,
 } from "../../../services/coverage.service.js";
@@ -54,8 +55,11 @@ import {
   countStagedOps,
   matchesStagedTarget,
   extractBlockTitle,
+  loadHiddenProjectTests,
+  saveHiddenProjectTests,
+  hideProjectTestEntries,
 } from "../../../lib/stagedScenarioOps.js";
-import TestSetupStatus from "../TestSetupStatus.jsx";
+import ProjectFrameworkBadge from "../shared/ProjectFrameworkBadge.jsx";
 import {
   cancelJobApi,
   getJobDetailApi,
@@ -70,6 +74,7 @@ import {
 import { needsUnitTestSuggestion } from "../../../services/unitTestSuggestionQueue.js";
 import { getAccessToken } from "../../../lib/authSession.js";
 import { saveMatrixSelection } from "../../../lib/matrixSelectionStorage.js";
+import { getTestGenerationMode } from "../../../lib/testGenerationPreferences.js";
 import { useToast } from "../ToastContext";
 import UnitTestPackageInstaller from "../UnitTestPackageInstaller.jsx";
 import UnitTestVersionHistoryView from "../UnitTestVersionHistoryView.jsx";
@@ -83,6 +88,7 @@ import UnitReportEmbed from "./UnitReportEmbed.jsx";
 import UnitTestCaseEditorModal from "./UnitTestCaseEditorModal.jsx";
 import UnitFileAnalysisModal from "./UnitFileAnalysisModal.jsx";
 import ConfirmDialog from "../../common/ConfirmDialog.jsx";
+import TestWorkspaceKpiSkeleton from "../shared/TestWorkspaceKpiSkeleton.jsx";
 import { TEST_UI, calmProgressFillClass } from "../shared/testingUiTokens.js";
 import { cleanDisplayPath } from "../CoverageTypeDashboard.jsx";
 import { extractMissingPackageFromError } from "../UnitTestTraceabilityMatrix.jsx";
@@ -231,6 +237,12 @@ export default function UnitTestWorkspace({
   const [pendingAction, setPendingAction] = useState(null);
   const [runningTargetKey, setRunningTargetKey] = useState(null);
   const [fixingTestId, setFixingTestId] = useState(null);
+  const [generationFailures, setGenerationFailures] = useState([]);
+  const [dismissedGenerationFailureKey, setDismissedGenerationFailureKey] =
+    useState("");
+  const [dismissedSuiteLoadErrorKey, setDismissedSuiteLoadErrorKey] =
+    useState("");
+  const [draftPreviewFiles, setDraftPreviewFiles] = useState(() => new Set());
 
   // Draft suggestions map keyed by source filePath
   const [inlineSuggestions, setInlineSuggestions] = useState(() =>
@@ -239,16 +251,24 @@ export default function UnitTestWorkspace({
   const [pendingUnitOps, setPendingUnitOps] = useState(() =>
     loadStagedOps("unit", snapshotId),
   );
+  const [hiddenUnitTests, setHiddenUnitTests] = useState(() =>
+    loadHiddenProjectTests("unit", snapshotId),
+  );
   const [isApplyingPending, setIsApplyingPending] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
   useEffect(() => {
     setPendingUnitOps(loadStagedOps("unit", snapshotId));
+    setHiddenUnitTests(loadHiddenProjectTests("unit", snapshotId));
   }, [snapshotId]);
 
   useEffect(() => {
     saveStagedOps("unit", snapshotId, pendingUnitOps);
   }, [snapshotId, pendingUnitOps]);
+
+  useEffect(() => {
+    saveHiddenProjectTests("unit", snapshotId, hiddenUnitTests);
+  }, [snapshotId, hiddenUnitTests]);
 
   const pendingOpsCount = countStagedOps(pendingUnitOps);
   const [unitTestVersions, setUnitTestVersions] = useState({});
@@ -545,6 +565,10 @@ export default function UnitTestWorkspace({
 
       try {
         if (finishedType === "SCAN" && completedJobId) {
+          setHiddenUnitTests([]);
+          saveHiddenProjectTests("unit", snapshotId, []);
+          invalidateCoverageQueries(snapshotId);
+          await refetch();
           const detail = await getJobDetailApi(completedJobId).catch(() => null);
           const resultData = parseJobResultPayload(detail);
           const fileCount = Number(resultData?.fileCount ?? 0);
@@ -562,6 +586,10 @@ export default function UnitTestWorkspace({
         } else if (finishedType === "GENERATE" && completedJobId) {
           const detail = await getJobDetailApi(completedJobId);
           const resultData = parseJobResultPayload(detail);
+          const failedFiles = Array.isArray(resultData?.failedFiles)
+            ? resultData.failedFiles
+            : [];
+          setGenerationFailures(failedFiles);
           const sugList = Array.isArray(resultData?.suggestions)
             ? resultData.suggestions
             : [];
@@ -583,15 +611,24 @@ export default function UnitTestWorkspace({
               return next;
             });
             setNotice(
-              `Generated ${sugList.length} AI unit test draft(s). Review or click Apply in the matrix.`,
+              failedFiles.length > 0
+                ? `Generated ${sugList.length} AI unit test draft(s); ${failedFiles.length} file(s) failed. Review the failure details below.`
+                : `Generated ${sugList.length} AI unit test draft(s). Review or click Apply in the matrix.`,
             );
             addToast?.({
-              type: "success",
+              type: failedFiles.length > 0 ? "warning" : "success",
               title: "AI Unit Tests Generated",
-              message: `${sugList.length} test draft(s) ready to review & apply.`,
+              message:
+                failedFiles.length > 0
+                  ? `${sugList.length} draft(s) ready; ${failedFiles.length} file(s) need retry.`
+                  : `${sugList.length} test draft(s) ready to review & apply.`,
             });
           } else {
-            setNotice("AI test generation completed.");
+            setNotice(
+              failedFiles.length > 0
+                ? `AI generation finished with ${failedFiles.length} failed file(s).`
+                : "AI test generation completed.",
+            );
           }
         } else if (finishedType === "APPLY" && completedJobId) {
           const detail = await getJobDetailApi(completedJobId);
@@ -623,15 +660,84 @@ export default function UnitTestWorkspace({
               () => null,
             );
             const resultData = parseJobResultPayload(detail);
+            const draftExecution = resultData?.draftExecution;
+            const previewPassed =
+              draftExecution &&
+              Number(draftExecution.executedScenarios || 0) > 0 &&
+              !resultData?.hasTestFailures &&
+              Number(resultData?.exitCode ?? 1) === 0;
+            if (previewPassed && draftPreviewFiles.size > 0) {
+              setInlineSuggestions((prev) => {
+                const next = { ...prev };
+                for (const [sourceFile, list] of Object.entries(next)) {
+                  const suggestions = Array.isArray(list) ? list : [list];
+                  const hasPreviewedDraft = suggestions.some((suggestion) =>
+                    draftPreviewFiles.has(
+                      String(
+                        suggestion?.targetTestFile || suggestion?.testFile || "",
+                      )
+                        .replace(/\\/g, "/")
+                        .replace(/^\/+/, "")
+                        .toLowerCase(),
+                    ),
+                  );
+                  if (!hasPreviewedDraft) continue;
+                  next[sourceFile] = suggestions.map((suggestion) =>
+                    draftPreviewFiles.has(
+                      String(
+                        suggestion?.targetTestFile || suggestion?.testFile || "",
+                      )
+                        .replace(/\\/g, "/")
+                        .replace(/^\/+/, "")
+                        .toLowerCase(),
+                    )
+                      ? {
+                          ...suggestion,
+                          validation: {
+                            ...(suggestion.validation || {}),
+                            status: "VERIFIED_DRAFT",
+                            validationState: "PREVIEW_VERIFIED",
+                            message: "Draft passed isolated preview.",
+                          },
+                        }
+                      : suggestion,
+                  );
+                }
+                return next;
+              });
+            }
+            setDraftPreviewFiles(new Set());
+            if (
+              draftExecution &&
+              Number(draftExecution.executedScenarios || 0) === 0
+            ) {
+              setError(
+                `The runner discovered ${Number(
+                  draftExecution.discoveredFiles || 0,
+                )}/${Number(
+                  draftExecution.requestedFiles || 0,
+                )} draft file(s), but executed no draft scenarios. Coverage was not attributed to the selected drafts.`,
+              );
+            }
             if (resultData?.scopedCoverage?.files?.length > 0) {
               setLastScopedAnalysis(resultData.scopedCoverage);
               const lPct = resultData.scopedCoverage.total?.lines?.pct ?? 0;
+              const draftNotice =
+                draftExecution &&
+                Number(draftExecution.executedScenarios || 0) > 0
+                  ? ` ${draftExecution.executedScenarios} draft scenario(s) executed.`
+                  : "";
               setNotice(
-                `Scoped coverage analysis completed for ${resultData.scopedCoverage.files.length} selected business logic file(s): ${lPct}% lines coverage.`,
+                `Scoped coverage analysis completed for ${resultData.scopedCoverage.files.length} selected business logic file(s): ${lPct}% lines coverage.${draftNotice}`,
               );
             } else {
               setLastScopedAnalysis(null);
-              setNotice("Unit test coverage analysis completed.");
+              setNotice(
+                draftExecution &&
+                  Number(draftExecution.executedScenarios || 0) > 0
+                  ? `${draftExecution.executedScenarios} draft scenario(s) executed. Unit test coverage analysis completed.`
+                  : "Unit test coverage analysis completed.",
+              );
             }
           } else {
             setLastScopedAnalysis(null);
@@ -657,6 +763,7 @@ export default function UnitTestWorkspace({
       addToast,
       refetch,
       loadUnitTestVersions,
+      draftPreviewFiles,
     ],
   );
 
@@ -667,6 +774,7 @@ export default function UnitTestWorkspace({
       setPendingAction(null);
       setRunningTargetKey(null);
       setError(err?.message || "Unit test task failed.");
+      setDraftPreviewFiles(new Set());
       invalidateCoverageQueries(snapshotId);
       refetch?.();
     },
@@ -772,6 +880,30 @@ export default function UnitTestWorkspace({
     }
     return errors;
   }, [allExecutedScenarios]);
+
+  const suiteLoadErrorKey = useMemo(
+    () =>
+      suiteLoadErrors
+        .map((item) => `${item.testFile}:${item.message}`)
+        .join("\n"),
+    [suiteLoadErrors],
+  );
+  const generationFailureKey = useMemo(
+    () =>
+      generationFailures
+        .map((item) => `${item.filePath || "file"}:${item.message || ""}`)
+        .join("\n"),
+    [generationFailures],
+  );
+  const showSuiteLoadErrorBanner =
+    suiteLoadErrors.length > 0 &&
+    dismissedSuiteLoadErrorKey !== suiteLoadErrorKey;
+
+  useEffect(() => {
+    if (suiteLoadErrors.length === 0 && dismissedSuiteLoadErrorKey) {
+      setDismissedSuiteLoadErrorKey("");
+    }
+  }, [suiteLoadErrors.length, dismissedSuiteLoadErrorKey]);
 
   // Build Unit File Entries (Source Files + Functions + Matched Executed Scenarios + AI Drafts)
   const fileEntries = useMemo(() => {
@@ -1111,9 +1243,13 @@ export default function UnitTestWorkspace({
               testFile: tc.testFile,
               testName: tc.title || tc.testName,
             };
-            return !(pendingUnitOps.deletes || []).some((d) =>
+            const stagedDeleted = (pendingUnitOps.deletes || []).some((d) =>
               matchesStagedTarget(d, t),
             );
+            const hiddenInWorkspace = (hiddenUnitTests || []).some((h) =>
+              matchesStagedTarget(h, t),
+            );
+            return !stagedDeleted && !hiddenInWorkspace;
           })
           .map((tc) => {
             const t = {
@@ -1379,7 +1515,7 @@ export default function UnitTestWorkspace({
 
       return Array.from(byTestFile.values());
     },
-    [inlineSuggestions, pendingUnitOps, activeFramework],
+    [inlineSuggestions, pendingUnitOps, hiddenUnitTests, activeFramework],
   );
 
   // Select all business logic files & their existing tests when top Run Coverage is clicked (mirrors Integration)
@@ -1423,6 +1559,18 @@ export default function UnitTestWorkspace({
       const draftTests = includeDrafts
         ? buildDraftTestsForRun(targetFiles)
         : [];
+      setDraftPreviewFiles(
+        new Set(
+          draftTests
+            .map((draft) =>
+              String(draft?.testFile || "")
+                .replace(/\\/g, "/")
+                .replace(/^\/+/, "")
+                .toLowerCase(),
+            )
+            .filter(Boolean),
+        ),
+      );
       const res = await runCoverageByType(
         snapshotId,
         "unit",
@@ -1447,6 +1595,7 @@ export default function UnitTestWorkspace({
     } catch (err) {
       setError(err.message || "Failed to start unit test coverage run.");
       setRunningTargetKey(null);
+      setDraftPreviewFiles(new Set());
     } finally {
       setPendingAction(null);
     }
@@ -1459,6 +1608,7 @@ export default function UnitTestWorkspace({
     if (!snapshotId || isJobActive) return;
     setError("");
     setNotice("");
+    setGenerationFailures([]);
     const hasExplicitTargets =
       Array.isArray(targetFilePaths) && targetFilePaths.length > 0;
     // The first dashboard response is intentionally paginated while the full
@@ -1504,7 +1654,7 @@ export default function UnitTestWorkspace({
         filePaths: paths,
         projectId,
         framework: frameworkToSend,
-        validationMode: "full",
+        validationMode: getTestGenerationMode(),
         async: true,
       });
       const payload = res?.data || res;
@@ -1536,6 +1686,7 @@ export default function UnitTestWorkspace({
     if (!snapshotId || !suggestionsToApply?.length || isJobActive) return;
     setError("");
     setNotice("");
+
     setPendingAction("APPLY");
     try {
       const cleaned = suggestionsToApply.map((s) => ({
@@ -1718,6 +1869,31 @@ export default function UnitTestWorkspace({
     }
   };
 
+  const handleScanFunctions = async () => {
+    if (!snapshotId || isJobActive) return;
+    setError("");
+    setNotice("");
+    setHiddenUnitTests([]);
+    saveHiddenProjectTests("unit", snapshotId, []);
+    setPendingUnitOps((prev) => {
+      if (!prev?.deletes?.length) return prev;
+      return { ...prev, deletes: [] };
+    });
+    try {
+      const res = await scanUnitFunctionsApi(snapshotId);
+      const payload = res?.data || res;
+      if (payload?.jobId || payload?.job?.id) {
+        setActiveJobId(payload.jobId || payload.job.id);
+        setActiveJobType("SCAN");
+      } else {
+        invalidateCoverageQueries(snapshotId);
+        await refetch();
+      }
+    } catch (err) {
+      setError(err.message || "Failed to start unit function scan.");
+    }
+  };
+
   const handleDeleteTestCase = async (tc, entry) => {
     if (!snapshotId) return;
     setError("");
@@ -1807,18 +1983,36 @@ export default function UnitTestWorkspace({
       return;
     }
 
-    setPendingUnitOps((prev) =>
-      stageDeleteOp(prev, {
-        key: tc.id,
-        id: tc.id,
-        sourceFile: entry?.filePath || "",
-        testFile: tc.testFile,
-        testName: tc.title || tc.testName,
-        title: tc.title || tc.testName,
-      }),
+    if (tc.origin === "STAGED_ADD" || tc.stagedTemp) {
+      setPendingUnitOps((prev) =>
+        stageDeleteOp(prev, {
+          key: tc.id,
+          id: tc.id,
+          sourceFile: entry?.filePath || "",
+          testFile: tc.testFile,
+          testName: tc.title || tc.testName,
+          title: tc.title || tc.testName,
+        }),
+      );
+      setNotice(`Removed temporary unit test "${tc.title}".`);
+      return;
+    }
+
+    // Hide project-owned test in draft workspace only (never mutate main source/test files)
+    setHiddenUnitTests((prev) =>
+      hideProjectTestEntries(prev, [
+        {
+          key: tc.id,
+          id: tc.id,
+          sourceFile: entry?.filePath || "",
+          testFile: tc.testFile,
+          testName: tc.title || tc.testName,
+          title: tc.title || tc.testName,
+        },
+      ]),
     );
     setNotice(
-      `Removed "${tc.title}" in UI (Temp). Click Apply Changes to update source files.`,
+      `Removed "${tc.title}" from draft view (main code untouched; Rescan Functions to restore).`,
     );
   };
 
@@ -1831,117 +2025,136 @@ export default function UnitTestWorkspace({
       return;
     setError("");
     const draftItems = [];
+    const stagedAddItems = [];
     const existingItems = [];
     for (const tc of selectedItems) {
       if (tc?.origin === "AI_DRAFT" && !tc?.isApplied) draftItems.push(tc);
+      else if (tc?.origin === "STAGED_ADD" || tc?.stagedTemp) stagedAddItems.push(tc);
       else if (tc) existingItems.push(tc);
     }
 
-    if (draftItems.length > 0) {
-      setInlineSuggestions((prev) => {
-        const next = { ...prev };
-        for (const tc of draftItems) {
-          const key = cleanDisplayPath(tc.sourceFile || "");
-          const list = Array.isArray(next[key]) ? next[key] : [];
-          const targetTitleNorm = String(tc.title || tc.testName || "")
-            .trim()
-            .toLowerCase();
-          const targetSugId =
-            tc.suggestionObj?.suggestionId || tc.suggestionObj?.id;
-          const updatedList = [];
-          for (const s of list) {
-            const sid = s?.suggestionId || s?.id;
-            if (targetSugId && sid && sid !== targetSugId) {
-              updatedList.push(s);
-              continue;
-            }
-            const codeStr =
-              s.fullUpdatedContent ||
-              s.suggestedTestCode ||
-              s.generatedCode ||
-              s.testCode ||
-              "";
-            const blocks = extractTestCasesFromCode(codeStr);
-            const targetBlock = blocks.find(
-              (b) =>
-                String(b.title || "")
-                  .trim()
-                  .toLowerCase() === targetTitleNorm,
-            );
-            const nextFull = targetBlock
-              ? (
-                  codeStr.slice(0, targetBlock.startIndex) +
-                  codeStr.slice(targetBlock.endIndex)
-                ).replace(/\n{3,}/g, "\n\n")
-              : codeStr;
-            const nextTestCases = Array.isArray(s.testCases)
-              ? s.testCases.filter(
-                  (item) =>
-                    String(item.title || item.testName || "")
-                      .trim()
-                      .toLowerCase() !== targetTitleNorm,
-                )
-              : [];
-            const origTitles = new Set(
-              extractTestCasesFromCode(s.originalCode || "").map((b) =>
-                String(b.title || "")
-                  .trim()
-                  .toLowerCase(),
-              ),
-            );
-            const remainingAiBlocks = extractTestCasesFromCode(nextFull).filter(
-              (b) =>
-                !origTitles.has(
+    const aiCount = draftItems.length + stagedAddItems.length;
+    if (aiCount > 0) {
+      if (draftItems.length > 0) {
+        setInlineSuggestions((prev) => {
+          const next = { ...prev };
+          for (const tc of draftItems) {
+            const key = cleanDisplayPath(tc.sourceFile || "");
+            const list = Array.isArray(next[key]) ? next[key] : [];
+            const targetTitleNorm = String(tc.title || tc.testName || "")
+              .trim()
+              .toLowerCase();
+            const targetSugId =
+              tc.suggestionObj?.suggestionId || tc.suggestionObj?.id;
+            const updatedList = [];
+            for (const s of list) {
+              const sid = s?.suggestionId || s?.id;
+              if (targetSugId && sid && sid !== targetSugId) {
+                updatedList.push(s);
+                continue;
+              }
+              const codeStr =
+                s.fullUpdatedContent ||
+                s.suggestedTestCode ||
+                s.generatedCode ||
+                s.testCode ||
+                "";
+              const blocks = extractTestCasesFromCode(codeStr);
+              const targetBlock = blocks.find(
+                (b) =>
+                  String(b.title || "")
+                    .trim()
+                    .toLowerCase() === targetTitleNorm,
+              );
+              const nextFull = targetBlock
+                ? (
+                    codeStr.slice(0, targetBlock.startIndex) +
+                    codeStr.slice(targetBlock.endIndex)
+                  ).replace(/\n{3,}/g, "\n\n")
+                : codeStr;
+              const nextTestCases = Array.isArray(s.testCases)
+                ? s.testCases.filter(
+                    (item) =>
+                      String(item.title || item.testName || "")
+                        .trim()
+                        .toLowerCase() !== targetTitleNorm,
+                  )
+                : [];
+              const origTitles = new Set(
+                extractTestCasesFromCode(s.originalCode || "").map((b) =>
                   String(b.title || "")
                     .trim()
                     .toLowerCase(),
                 ),
-            );
-            if (remainingAiBlocks.length === 0 && nextTestCases.length === 0)
-              continue;
-            updatedList.push({
-              ...s,
-              fullUpdatedContent: nextFull,
-              suggestedTestCode: nextFull,
-              generatedCode: nextFull,
-              testCode: nextFull,
-              ...(Array.isArray(s.testCases)
-                ? { testCases: nextTestCases }
-                : {}),
+              );
+              const remainingAiBlocks = extractTestCasesFromCode(nextFull).filter(
+                (b) =>
+                  !origTitles.has(
+                    String(b.title || "")
+                      .trim()
+                      .toLowerCase(),
+                  ),
+              );
+              if (remainingAiBlocks.length === 0 && nextTestCases.length === 0)
+                continue;
+              updatedList.push({
+                ...s,
+                fullUpdatedContent: nextFull,
+                suggestedTestCode: nextFull,
+                generatedCode: nextFull,
+                testCode: nextFull,
+                ...(Array.isArray(s.testCases)
+                  ? { testCases: nextTestCases }
+                  : {}),
+              });
+            }
+            next[key] = updatedList;
+          }
+          return next;
+        });
+      }
+
+      if (stagedAddItems.length > 0) {
+        setPendingUnitOps((prev) => {
+          let next = prev;
+          for (const tc of stagedAddItems) {
+            next = stageDeleteOp(next, {
+              key: tc.id,
+              id: tc.id,
+              sourceFile: tc.sourceFile || "",
+              testFile: tc.testFile,
+              testName: tc.title || tc.testName,
+              title: tc.title || tc.testName,
             });
           }
-          next[key] = updatedList;
-        }
-        return next;
-      });
+          return next;
+        });
+      }
+
+      setNotice(
+        `Removed ${aiCount} AI draft${aiCount === 1 ? "" : "s"}${existingItems.length > 0 ? `; kept ${existingItems.length} existing project test${existingItems.length === 1 ? "" : "s"}.` : "."}`,
+      );
+      return;
     }
 
     if (existingItems.length > 0) {
-      setPendingUnitOps((prev) => {
-        let next = prev;
-        for (const tc of existingItems) {
-          next = stageDeleteOp(next, {
+      setHiddenUnitTests((prev) =>
+        hideProjectTestEntries(
+          prev,
+          existingItems.map((tc) => ({
             key: tc.id,
             id: tc.id,
             sourceFile: tc.sourceFile || "",
             testFile: tc.testFile,
             testName: tc.title || tc.testName,
             title: tc.title || tc.testName,
-          });
-        }
-        return next;
-      });
-    }
-
-    const parts = [];
-    if (draftItems.length > 0) parts.push(`${draftItems.length} AI draft(s)`);
-    if (existingItems.length > 0)
-      parts.push(
-        `${existingItems.length} existing test(s) staged for deletion`,
+          })),
+        ),
       );
-    setNotice(
-      `Removed ${parts.join(" and ")}.${existingItems.length > 0 ? " Click Apply Changes to update source files." : ""}`,
-    );
+      setNotice(
+        `Removed ${existingItems.length} project test${existingItems.length === 1 ? "" : "s"} from draft view (main code untouched; Rescan Functions to restore).`,
+      );
+    }
   };
 
   const handleSwitchVersion = async (payload) => {
@@ -2124,6 +2337,7 @@ export default function UnitTestWorkspace({
       Number(summary?.totalLines || 0) > 0 ||
       Number(summary?.linesPct || 0) > 0,
   );
+  const workspaceLoading = isFetching || !hasScannedUnit;
 
   // Header telemetry ALWAYS shows real project-wide Unit Coverage across ALL business logic files
   // (never inflated by a targeted subset), matching Integration Test's header behavior.
@@ -2169,8 +2383,8 @@ export default function UnitTestWorkspace({
     <div className="flex flex-col h-full min-h-0 bg-[var(--color-bg)] text-[var(--color-text)] font-sans select-text overflow-hidden">
       {/* ── 1. SLEEK INDUSTRIAL COCKPIT HEADER ── */}
       <header className="shrink-0 bg-[var(--color-surface)] border-b border-[var(--color-border)] z-20 relative">
-        {isFetching && (
-          <div className="absolute top-0 left-0 right-0 h-0.5 bg-[var(--color-surface-secondary)] overflow-hidden">
+        {workspaceLoading && (
+          <div className="absolute top-0 left-0 right-0 h-0.5 bg-[var(--color-surface-secondary)] overflow-hidden z-30">
             <div className="h-full bg-[var(--color-text-muted)]/60 animate-pulse w-full" />
           </div>
         )}
@@ -2183,14 +2397,12 @@ export default function UnitTestWorkspace({
             <h1 className="text-sm font-semibold text-[var(--color-text)] tracking-tight m-0">
               Unit Test Coverage
             </h1>
-            <button
-              type="button"
+            <ProjectFrameworkBadge
+              frameworks={detectedUnitFrameworks}
+              loading={!frameworks}
               onClick={() => setSetupDrawerOpen(true)}
-              className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors cursor-pointer"
-              title="Click to configure Jest / Vitest runner mode in Test Setup"
-            >
-              {activeFrameworkBadgeLabel}
-            </button>
+              title="Frameworks detected in the uploaded project. Open Test Setup to configure execution."
+            />
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
@@ -2212,8 +2424,6 @@ export default function UnitTestWorkspace({
                 </span>
               )}
             </button>
-            <TestSetupStatus setup={unitGenerationSetup} compact />
-
             <button
               type="button"
               onClick={() => refetch()}
@@ -2230,7 +2440,7 @@ export default function UnitTestWorkspace({
             {!hasScannedUnit ? (
               <span
                 data-guide="unit-scan-primary"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-sky-500/20 bg-sky-500/10 text-xs font-medium text-sky-400"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-xs font-medium text-[var(--color-text-secondary)]"
                 title="Unit function discovery runs automatically in the background after project import"
               >
                 <Loader2 size={12} className="animate-spin" />
@@ -2298,7 +2508,7 @@ export default function UnitTestWorkspace({
         </div>
 
         {/* ── 2. UNIFIED TELEMETRY STRIP (Unit Metrics Preserved) ── */}
-        {hasScannedUnit && (
+        {hasScannedUnit ? (
         <div
           data-guide="unit-telemetry"
           className="px-5 py-3 border-t border-[var(--color-border)] bg-[var(--color-bg)]/60"
@@ -2418,6 +2628,13 @@ export default function UnitTestWorkspace({
             </button>
           </div>
         </div>
+        ) : (
+          <div
+            data-guide="unit-telemetry-loading"
+            className="px-5 py-3 border-t border-[var(--color-border)] bg-[var(--color-bg)]/60"
+          >
+            <TestWorkspaceKpiSkeleton />
+          </div>
         )}
 
         {/* ── 3. TWO-TAB NAVIGATION BAR ── */}
@@ -2478,9 +2695,10 @@ export default function UnitTestWorkspace({
             })}
           </div>
 
-          {isFetching && (
+          {workspaceLoading && (
             <span className="flex items-center gap-1 text-[11px] font-mono text-[var(--color-text-muted)]">
-              <RefreshCw size={11} className="animate-spin" /> Syncing...
+              <RefreshCw size={11} className="animate-spin" />
+              <span>{isFetching ? "Loading unit data..." : "Discovering unit functions..."}</span>
             </span>
           )}
         </div>
@@ -2518,8 +2736,54 @@ export default function UnitTestWorkspace({
           </div>
         )}
 
+        {generationFailures.length > 0 &&
+          dismissedGenerationFailureKey !== generationFailureKey && (
+          <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-4 py-3 text-xs space-y-2">
+            <div className="flex items-center gap-2 font-medium text-[var(--color-text-secondary)]">
+              <AlertTriangle size={14} className="text-[var(--color-text-muted)] shrink-0" />
+              <span>
+                {generationFailures.length} selected source file(s) did not produce a draft
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  handleSuggestFiles(
+                    generationFailures.map((item) => item.filePath).filter(Boolean),
+                  )
+                }
+                disabled={isJobActive || pendingAction === "GENERATE"}
+                className={`${TEST_UI.btnSecondary} ml-auto`}
+              >
+                Retry failed
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedGenerationFailureKey(generationFailureKey)}
+                aria-label="Dismiss generation failures"
+                title="Dismiss"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 active:scale-[0.98]"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="space-y-1 pl-5 font-mono text-[11px] text-[var(--color-text-secondary)]">
+              {generationFailures.slice(0, 8).map((item, index) => (
+                <div key={`${item.filePath || "file"}-${index}`} className="break-words">
+                  <span className="text-[var(--color-text-secondary)]">{item.filePath || "Unknown file"}:</span>{" "}
+                  {item.message || "Generation failed."}
+                </div>
+              ))}
+              {generationFailures.length > 8 && (
+                <div className="text-[var(--color-text-muted)]">
+                  +{generationFailures.length - 8} more failure(s) in the job log.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Suite-Level Load Failure Warning Banner (matches Integration Test) */}
-        {suiteLoadErrors.length > 0 && (
+        {showSuiteLoadErrorBanner && (
           <div className="rounded-lg border border-rose-500/20 bg-rose-500/[0.05] px-4 py-3 text-xs space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-medium text-rose-300/90">
@@ -2533,13 +2797,24 @@ export default function UnitTestWorkspace({
                   load/import before executing assertions
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setSetupDrawerOpen(true)}
-                className={TEST_UI.btnSecondary}
-              >
-                Open Test Setup
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSetupDrawerOpen(true)}
+                  className={TEST_UI.btnSecondary}
+                >
+                  Open Test Setup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedSuiteLoadErrorKey(suiteLoadErrorKey)}
+                  aria-label="Dismiss suite load errors"
+                  title="Dismiss"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 active:scale-[0.98]"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
             </div>
             <div className="space-y-1 pl-5 font-mono text-[11px] text-[var(--color-text-secondary)]">
               {suiteLoadErrors.slice(0, 3).map((item, i) => (
@@ -2700,7 +2975,7 @@ export default function UnitTestWorkspace({
                           Number(sf.linesPct || 0) >= 80
                             ? "text-emerald-400"
                             : Number(sf.linesPct || 0) > 0
-                              ? "text-amber-400"
+                              ? "text-[var(--color-text-secondary)]"
                               : "text-rose-400"
                         }`}
                       >
@@ -2723,7 +2998,7 @@ export default function UnitTestWorkspace({
               isScanning={
                 isJobActive && activeJobType === "SCAN"
               }
-              onScanFunctions={null}
+              onScanFunctions={handleScanFunctions}
               onSuggestSelected={(paths) => handleSuggestFiles(paths)}
               onSuggestAllUncovered={() => handleSuggestFiles(null)}
               onApplySelected={(sugs) => handleApplySuggestions(sugs)}

@@ -10,12 +10,14 @@ export function useProjectAccess(projectId) {
     queryKey: projectAccessKey(userId, projectId),
     queryFn: () => getProjectAccessApi(projectId),
     enabled: !!userId && !!projectId,
-    staleTime: 5000,
+    staleTime: 60000,
     refetchOnMount: true,
     refetchOnWindowFocus: true,
-    refetchInterval: 15000,
-    retry: (count, error) => error?.status >= 500 && count < 1,
+    refetchInterval: 60000,
+    placeholderData: (prev) => prev,
+    retry: (count, error) => (!error?.status || error?.status >= 500) && count < 3,
   });
-  const access = query.error ? null : query.data;
+  const isDeniedError = query.error?.status === 403 || query.error?.status === 404;
+  const access = isDeniedError ? null : (query.data ?? null);
   return { ...query, access, role: access?.role, can: capability => !!access?.capabilities?.includes(capability) };
 }

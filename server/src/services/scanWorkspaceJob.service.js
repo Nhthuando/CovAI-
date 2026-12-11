@@ -18,7 +18,6 @@ import { ServiceError } from "../utils/serviceError.js";
 import { extractFunctions } from "./cyclomaticFunctionExtractor.service.js";
 import {
   isBusinessLogicSourceFile,
-  isUnitScanSourceFile,
   extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
 import { findLogicSourceFiles } from "./runTestsJob.service.js";
@@ -189,7 +188,10 @@ export const processParseCoverageJob = async (jobId) => {
 
     for (const lf of discoveredLogicFiles) {
       const can = resolveProjectRelativePath(lf.relativePath, effectiveRoot);
-      if (!can || !isUnitScanSourceFile(can, configExclusions)) continue;
+      // Unit coverage must use the same business-logic boundary as the
+      // runner and coverage aggregator. Routes and bootstrap entrypoints
+      // belong to Integration/System coverage and must not enter this matrix.
+      if (!can || !isBusinessLogicSourceFile(can, configExclusions)) continue;
       if (seenPaths.has(can)) continue;
       seenPaths.add(can);
       targetFiles.push({ relativePath: can, absolutePath: lf.absolutePath });

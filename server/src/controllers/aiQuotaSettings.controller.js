@@ -8,13 +8,22 @@ import {
   quotaResetSchema,
 } from "../validators/admin.validation.js";
 import { extractRequestMetadata } from "../utils/requestMetadata.js";
+import { resolveEffectiveAdminFlags } from "../middlewares/admin.middleware.js";
 
 export const getAiQuotas = async (req, res) => {
   try {
-    const snapshot = getAiQuotaStatus();
+    const canManageQuotas = Boolean(
+      req.user &&
+      !req.user.isSuspended &&
+      resolveEffectiveAdminFlags(req.user).isAdmin,
+    );
+    const snapshot = getAiQuotaStatus({ includeKeyDetails: canManageQuotas });
     return res.status(200).json({
       success: true,
-      data: snapshot,
+      data: {
+        ...snapshot,
+        permissions: { canManageQuotas },
+      },
     });
   } catch (error) {
     console.error("[aiQuotaSettings] Error fetching AI quotas:", error);
@@ -51,7 +60,10 @@ export const resetAiQuotasEndpoint = async (req, res) => {
       message: channelId
         ? `Token usage counters reset for channel ${channelId}.`
         : "Token usage counters reset for all Gemini channels.",
-      data: snapshot,
+      data: {
+        ...snapshot,
+        permissions: { canManageQuotas: true },
+      },
     });
   } catch (error) {
     console.error("[aiQuotaSettings] Error resetting AI quotas:", error);
@@ -88,7 +100,10 @@ export const updateAiQuotaLimitEndpoint = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: `Quota limit updated for channel ${channelId}.`,
-      data: snapshot,
+      data: {
+        ...snapshot,
+        permissions: { canManageQuotas: true },
+      },
     });
   } catch (error) {
     console.error("[aiQuotaSettings] Error updating quota limit:", error);

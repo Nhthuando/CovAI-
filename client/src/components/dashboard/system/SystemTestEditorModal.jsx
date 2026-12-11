@@ -32,7 +32,7 @@ export default function SystemTestEditorModal({
   scenarioId = null,
   initialMode = null,
   framework = "playwright",
-  executionMode = "frontend",
+  executionMode = "full",
   onSaved,
   onRunFinished,
 }) {

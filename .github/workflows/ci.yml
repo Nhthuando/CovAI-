@@ -80,7 +80,12 @@ jobs:
             src/tests/portfolioGovernance.test.js \
             src/tests/portfolioEngine.phase1.test.js \
             src/tests/portfolioReport.service.test.js \
-            src/tests/crossDashboardParity.test.js
+            src/tests/crossDashboardParity.test.js \
+            src/tests/unifiedDashboardMetrics.test.js \
+            src/tests/dockerRunner.service.test.js \
+            src/tests/analytics.route.test.js \
+            src/tests/securityScanner.service.test.js \
+            src/tests/geminiTokenQuotaSettings.test.js
 
       - name: Run Portfolio Node unit tests
         env:
@@ -159,3 +164,115 @@ jobs:
 
       - name: Build client production bundle
         run: npm run build
+
+  playwright-e2e:
+    name: Playwright E2E Smoke (Chromium)
+    needs: [server-verify, client-verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: covai
+          POSTGRES_PASSWORD: covai_ci_password
+          POSTGRES_DB: covai_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U covai -d covai_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install server, client, and E2E dependencies
+        run: |
+          npm --prefix server ci
+          npm --prefix client ci --no-audit --no-fund || npm --prefix client install --no-audit --no-fund
+          npm --prefix tests ci --no-audit --no-fund || npm --prefix tests install --no-audit --no-fund
+
+      - name: Install Playwright Chromium browser
+        run: npx --prefix tests playwright install --with-deps chromium
+
+      - name: Sync Prisma schema to CI Postgres
+        working-directory: server
+        env:
+          DATABASE_URL: postgresql://covai:covai_ci_password@127.0.0.1:5432/covai_ci?schema=public
+        run: |
+          npx prisma generate
+          npx prisma db push --accept-data-loss
+
+      - name: Start server and client & run Playwright smoke suite
+        env:
+          NODE_ENV: test
+          PORT: "5000"
+          DATABASE_URL: postgresql://covai:covai_ci_password@127.0.0.1:5432/covai_ci?schema=public
+          REDIS_URL: redis://127.0.0.1:6379
+          PROJECT_STORAGE_DRIVER: local
+          PROJECT_STORAGE_ROOT: /tmp/covai-e2e-storage
+          JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+          JWT_REFRESH_SECRET: ci-test-refresh-secret-must-be-at-least-32
+          JWT_ACCESS_EXPIRES_IN: 15m
+          ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          GITHUB_CLIENT_ID: ci-github-client-id
+          GITHUB_CLIENT_SECRET: ci-github-client-secret
+          CLIENT_URL: http://127.0.0.1:5173
+          API_URL: http://127.0.0.1:5000/api
+          LOGIN_IP_RATE_LIMIT_MAX: "1000"
+          DISABLE_DOCKER_RUNNER: "true"
+          DOTENV_CONFIG_QUIET: "true"
+          ADMIN_EMAILS: admin@covai.test
+        run: |
+          mkdir -p /tmp/covai-e2e-storage
+          nohup node server/index.js > /tmp/covai-server.log 2>&1 &
+          SERVER_PID=$!
+          nohup npm --prefix client run dev -- --host 127.0.0.1 --port 5173 > /tmp/covai-client.log 2>&1 &
+          CLIENT_PID=$!
+          trap 'kill $SERVER_PID $CLIENT_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5000/api/health >/dev/null 2>&1 && curl -fsS http://127.0.0.1:5173 >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+
+          if ! curl -fsS http://127.0.0.1:5000/api/health >/dev/null 2>&1; then
+            echo "Server failed to start"; cat /tmp/covai-server.log || true; exit 1
+          fi
+          if ! curl -fsS http://127.0.0.1:5173 >/dev/null 2>&1; then
+            echo "Client failed to start"; cat /tmp/covai-client.log || true; exit 1
+          fi
+
+          npm --prefix tests run test:ui:smoke
+
+      - name: Upload Playwright reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-report
+          path: |
+            tests/reports/ui-html
+            tests/reports/ui-artifacts
+          retention-days: 7

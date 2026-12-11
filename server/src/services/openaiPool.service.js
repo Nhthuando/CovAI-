@@ -193,6 +193,35 @@ function redactKey(text, apiKey) {
     return (apiKey ? raw.replaceAll(apiKey, '[redacted]') : raw).replace(/\s+/g, ' ').slice(0, 300);
 }
 
+function responseRequestId(response) {
+    return response?.headers?.get?.('x-request-id') || response?.headers?.get?.('request-id') || null;
+}
+
+function responseProcessingMs(response) {
+    const raw = response?.headers?.get?.('openai-processing-ms');
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : null;
+}
+
+function buildOpenAiHttpError({ response, detail, model, endpoint, apiKey }) {
+    const requestId = responseRequestId(response);
+    const error = Object.assign(
+        new Error(`OpenAI HTTP ${response.status}: ${redactKey(detail, apiKey)}`),
+        {
+            status: response.status,
+            retryAfterMs: Number.isFinite(Number(response.headers?.get?.('retry-after')))
+                ? Number(response.headers.get('retry-after')) * 1000
+                : undefined,
+            provider: 'openai',
+            model,
+            endpoint,
+            requestId,
+            processingMs: responseProcessingMs(response),
+        },
+    );
+    return error;
+}
+
 function buildInstructionText(systemInstruction, { wantsJson, responseSchema } = {}) {
     const parts = [];
     if (systemInstruction && String(systemInstruction).trim()) {
@@ -312,6 +341,7 @@ export async function invokeOpenAiModel({
                 return {
                     text: choice?.message?.content || '',
                     actualModel: `openai/${json?.model || model}`,
+                    requestId: responseRequestId(response),
                     usage: normalizeUsage(json?.usage),
                     finishReason: choice?.finish_reason === 'length' ? 'MAX_TOKENS' : (choice?.finish_reason || null),
                 };
@@ -347,14 +377,13 @@ export async function invokeOpenAiModel({
                 continue;
             }
 
-            const retryHeader = Number(response.headers?.get?.('retry-after'));
-            throw Object.assign(
-                new Error(`OpenAI HTTP ${response.status}: ${redactKey(detail, apiKey)}`),
-                {
-                    status: response.status,
-                    retryAfterMs: Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader * 1000 : undefined,
-                },
-            );
+            throw buildOpenAiHttpError({
+                response,
+                detail,
+                model,
+                endpoint: `${baseUrl}/chat/completions`,
+                apiKey,
+            });
         }
     };
 
@@ -386,6 +415,7 @@ export async function invokeOpenAiModel({
                 return {
                     text: parseResponsesOutputText(json),
                     actualModel: `openai/${json?.model || model}`,
+                    requestId: responseRequestId(response),
                     usage: normalizeUsage(json?.usage),
                     finishReason: json?.incomplete_details?.reason === 'max_output_tokens' ? 'MAX_TOKENS' : (json?.status || null),
                 };
@@ -410,14 +440,13 @@ export async function invokeOpenAiModel({
                 continue;
             }
 
-            const retryHeader = Number(response.headers?.get?.('retry-after'));
-            throw Object.assign(
-                new Error(`OpenAI HTTP ${response.status}: ${redactKey(detail, apiKey)}`),
-                {
-                    status: response.status,
-                    retryAfterMs: Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader * 1000 : undefined,
-                },
-            );
+            throw buildOpenAiHttpError({
+                response,
+                detail,
+                model,
+                endpoint: `${baseUrl}/responses`,
+                apiKey,
+            });
         }
     };
 
