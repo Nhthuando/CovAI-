@@ -225,7 +225,6 @@ export async function listAdminUsers({
   ]);
 
   const roleSummary = {
-    SUPERADMIN: 0,
     ADMIN: 0,
     OPERATOR: 0,
     USER: 0,

@@ -74,7 +74,7 @@ export function attachAdminGateway(io) {
         .map((e) => e.trim().toLowerCase())
         .filter(Boolean);
       if (adminEmails.includes(userEmail)) {
-        systemRole = "SUPERADMIN";
+        systemRole = "ADMIN";
       }
 
       if (!isAdminRole(systemRole)) {

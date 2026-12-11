@@ -402,7 +402,6 @@ export async function handleGithubLoginCallback({
       authProvider,
       systemRole,
       isAdmin,
-      isSuperAdmin,
     } = await issueSessionTokensForUser(
       updatedUser,
       {},
@@ -419,7 +418,6 @@ export async function handleGithubLoginCallback({
       refreshToken,
       systemRole,
       isAdmin,
-      isSuperAdmin,
     };
   }
 
@@ -483,7 +481,6 @@ export async function handleGithubLoginCallback({
       authProvider,
       systemRole,
       isAdmin,
-      isSuperAdmin,
     } = await issueSessionTokensForUser(
       createdUser,
       {},
@@ -500,7 +497,6 @@ export async function handleGithubLoginCallback({
       refreshToken,
       systemRole,
       isAdmin,
-      isSuperAdmin,
     };
   }
 
@@ -796,7 +792,6 @@ export async function confirmGithubAccountLink({
     authProvider,
     systemRole,
     isAdmin,
-    isSuperAdmin,
   } = await issueSessionTokensForUser(
     linkedUser,
     {},
@@ -826,7 +821,6 @@ export async function confirmGithubAccountLink({
     refreshToken,
     systemRole,
     isAdmin,
-    isSuperAdmin,
   };
 }
 

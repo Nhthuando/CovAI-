@@ -4,14 +4,12 @@
  */
 
 export const SYSTEM_ROLES = Object.freeze({
-  SUPERADMIN: "SUPERADMIN",
   ADMIN: "ADMIN",
   OPERATOR: "OPERATOR",
   USER: "USER",
 });
 
 export const SYSTEM_ROLE_VALUES = Object.freeze([
-  SYSTEM_ROLES.SUPERADMIN,
   SYSTEM_ROLES.ADMIN,
   SYSTEM_ROLES.OPERATOR,
   SYSTEM_ROLES.USER,
@@ -19,18 +17,18 @@ export const SYSTEM_ROLE_VALUES = Object.freeze([
 
 export const ADMIN_SYSTEM_ROLES = Object.freeze([
   SYSTEM_ROLES.ADMIN,
-  SYSTEM_ROLES.SUPERADMIN,
 ]);
 
 export const ASSIGNABLE_SYSTEM_ROLES = Object.freeze([
   SYSTEM_ROLES.USER,
+  SYSTEM_ROLES.OPERATOR,
   SYSTEM_ROLES.ADMIN,
-  SYSTEM_ROLES.SUPERADMIN,
 ]);
 
 export function normalizeSystemRole(role) {
   if (typeof role !== "string") return SYSTEM_ROLES.USER;
   const normalized = role.trim().toUpperCase();
+  if (normalized === "SUPERADMIN") return SYSTEM_ROLES.ADMIN;
   return SYSTEM_ROLE_VALUES.includes(normalized)
     ? normalized
     : SYSTEM_ROLES.USER;
@@ -38,10 +36,6 @@ export function normalizeSystemRole(role) {
 
 export function isAdminSystemRole(role) {
   return ADMIN_SYSTEM_ROLES.includes(normalizeSystemRole(role));
-}
-
-export function isSuperAdminSystemRole(role) {
-  return normalizeSystemRole(role) === SYSTEM_ROLES.SUPERADMIN;
 }
 
 export function isAdminEmail(email, adminEmails) {
@@ -84,5 +78,5 @@ export function hasAdminAccess(subject = {}, adminEmails = []) {
 }
 
 export function canChangeSystemRole(actorRole) {
-  return isSuperAdminSystemRole(actorRole);
+  return isAdminSystemRole(actorRole);
 }

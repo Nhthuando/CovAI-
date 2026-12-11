@@ -24,7 +24,7 @@ function StatusPill({ value }) {
   let colorClasses = "bg-[var(--admin-surface-overlay)] text-[var(--admin-text-medium)] border-[var(--admin-border-subtle)]";
   let dotColor = "bg-[var(--admin-text-medium)]";
 
-  if (["ACTIVE", "COMPLETED", "SUCCESS", "ONLINE", "HEALTHY", "READY", "PROD", "SUPERADMIN"].includes(str)) {
+  if (["ACTIVE", "COMPLETED", "SUCCESS", "ONLINE", "HEALTHY", "READY", "PROD", "ADMIN"].includes(str)) {
     colorClasses = "bg-[var(--admin-accent-primary-muted)] text-[var(--admin-accent-primary)] border-[var(--admin-border-accent)]";
     dotColor = "bg-[var(--admin-accent-primary)]";
   } else if (["FAILED", "ERROR", "DANGER", "DEGRADED", "SUSPENDED", "BLOCKED"].includes(str)) {

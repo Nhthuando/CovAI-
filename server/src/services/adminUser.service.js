@@ -46,7 +46,7 @@ export class AdminUserService {
     const allowedSortFields = ["createdAt", "name", "email", "aiTokenUsage", "aiUsageCount", "systemRole"];
     const effectiveSortBy = allowedSortFields.includes(sortBy) ? sortBy : "createdAt";
 
-    const [users, total] = await Promise.all([
+    const [users, total, totalAll, suspendedCount, roleGroups] = await Promise.all([
       prisma.user.findMany({
         where,
         take,
@@ -73,10 +73,29 @@ export class AdminUserService {
         },
       }),
       prisma.user.count({ where }),
+      prisma.user.count(),
+      prisma.user.count({ where: { isSuspended: true } }),
+      prisma.user.groupBy({
+        by: ["systemRole"],
+        _count: { id: true },
+      }),
     ]);
+
+    const byRole = { ADMIN: 0, OPERATOR: 0, USER: 0 };
+    for (const row of roleGroups) {
+      if (row.systemRole in byRole) {
+        byRole[row.systemRole] = row._count.id;
+      }
+    }
 
     return {
       users,
+      aggregates: {
+        total: totalAll,
+        active: Math.max(0, totalAll - suspendedCount),
+        suspended: suspendedCount,
+        byRole,
+      },
       meta: {
         total,
         page: pageNum,
@@ -101,7 +120,7 @@ export class AdminUserService {
       throw new ServiceError("Target user not found.", 404, "USER_NOT_FOUND");
     }
 
-    // Prevent suspending the initial superadmin or oneself
+    // Prevent suspending oneself
     if (existing.id === actorId && isSuspended) {
       throw new ServiceError("You cannot suspend your own administrative account.", 400, "CANNOT_SUSPEND_SELF");
     }
@@ -145,14 +164,14 @@ export class AdminUserService {
   }
 
   /**
-   * Update user systemRole (SUPERADMIN, ADMIN, OPERATOR, USER)
+   * Update user systemRole (ADMIN, OPERATOR, USER)
    */
   async updateUserRole(userId, { systemRole }, { actorRole, actorId, req } = {}) {
-    if (actorRole && actorRole !== SYSTEM_ROLES.SUPERADMIN) {
+    if (actorRole && actorRole !== SYSTEM_ROLES.ADMIN) {
       throw new ServiceError(
-        "Only SUPERADMIN can promote or demote user roles.",
+        "Only ADMIN can promote or demote user roles.",
         403,
-        "SUPERADMIN_REQUIRED"
+        "ADMIN_REQUIRED"
       );
     }
 
@@ -164,18 +183,50 @@ export class AdminUserService {
       );
     }
 
+    if (actorId && userId === actorId) {
+      throw new ServiceError(
+        "You cannot change your own system role.",
+        400,
+        "CANNOT_CHANGE_OWN_ROLE"
+      );
+    }
+
     const existing = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, systemRole: true },
+      select: { id: true, email: true, systemRole: true, isSuspended: true },
     });
 
     if (!existing) {
       throw new ServiceError("Target user not found.", 404, "USER_NOT_FOUND");
     }
 
+    if (
+      existing.systemRole === SYSTEM_ROLES.ADMIN &&
+      systemRole !== SYSTEM_ROLES.ADMIN
+    ) {
+      const activeAdmins = await prisma.user.count({
+        where: {
+          systemRole: SYSTEM_ROLES.ADMIN,
+          isSuspended: false,
+          id: { not: userId },
+        },
+      });
+      if (activeAdmins === 0) {
+        throw new ServiceError(
+          "Cannot demote the last active ADMIN account.",
+          400,
+          "LAST_ADMIN_PROTECTED"
+        );
+      }
+    }
+
     const updated = await prisma.user.update({
       where: { id: userId },
-      data: { systemRole },
+      data: {
+        systemRole,
+        // Force fresh token claims on next session refresh when role changes
+        refreshToken: existing.systemRole !== systemRole ? null : undefined,
+      },
       select: {
         id: true,
         email: true,

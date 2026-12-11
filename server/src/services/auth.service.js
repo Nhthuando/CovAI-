@@ -118,7 +118,6 @@ export const issueSessionTokensForUser = async (
       authProvider,
       systemRole: roleFlags.systemRole,
       isAdmin: roleFlags.isAdmin,
-      isSuperAdmin: roleFlags.isSuperAdmin,
     },
     process.env.JWT_SECRET,
     { expiresIn: getAccessTokenTtl() },
@@ -153,7 +152,6 @@ export const issueSessionTokensForUser = async (
     authProvider,
     systemRole: roleFlags.systemRole,
     isAdmin: roleFlags.isAdmin,
-    isSuperAdmin: roleFlags.isSuperAdmin,
   };
 };
 
@@ -271,7 +269,6 @@ export const register = async (name, email, password) => {
     authProvider,
     systemRole,
     isAdmin,
-    isSuperAdmin,
   } = await issueSessionTokensForUser(
     user,
     {},
@@ -288,7 +285,6 @@ export const register = async (name, email, password) => {
     userEmail: user.email,
     systemRole,
     isAdmin,
-    isSuperAdmin,
   };
 };
 
@@ -424,7 +420,6 @@ export const login = async (
     authProvider,
     systemRole,
     isAdmin,
-    isSuperAdmin,
   } = await issueSessionTokensForUser(
     user,
     {
@@ -444,6 +439,5 @@ export const login = async (
     email: user.email,
     systemRole,
     isAdmin,
-    isSuperAdmin,
   };
 };

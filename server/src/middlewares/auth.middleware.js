@@ -100,7 +100,6 @@ export const authMiddleware = async (req, res, next) => {
     authProvider,
     systemRole: adminFlags.systemRole,
     isAdmin: adminFlags.isAdmin,
-    isSuperAdmin: adminFlags.isSuperAdmin,
     isSuspended: Boolean(dbUser?.isSuspended),
   };
 

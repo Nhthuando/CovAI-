@@ -1,6 +1,6 @@
 import express from "express";
 import { adminUserController } from "../../controllers/admin/adminUser.controller.js";
-import { requireAdminPermission, requireSuperAdmin } from "../../middlewares/adminAuth.middleware.js";
+import { requireAdminPermission, requireAdminRoleOnly } from "../../middlewares/adminAuth.middleware.js";
 import { ADMIN_PERMISSIONS } from "../../../../shared/adminRoles.js";
 
 const router = express.Router();
@@ -24,15 +24,15 @@ router.put(
   adminUserController.updateUserStatus
 );
 
-// PATCH/PUT /api/admin/users/:id/role -> Promote / demote role (SUPERADMIN only)
+// PATCH/PUT /api/admin/users/:id/role -> Promote / demote role (ADMIN only)
 router.patch(
   "/:id/role",
-  requireSuperAdmin,
+  requireAdminRoleOnly,
   adminUserController.updateUserRole
 );
 router.put(
   "/:id/role",
-  requireSuperAdmin,
+  requireAdminRoleOnly,
   adminUserController.updateUserRole
 );
 

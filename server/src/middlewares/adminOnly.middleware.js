@@ -1,6 +1,6 @@
 import prisma from "../config/prisma.js";
 
-const ADMIN_SYSTEM_ROLES = new Set(["ADMIN", "SUPERADMIN"]);
+const ADMIN_SYSTEM_ROLES = new Set(["ADMIN"]);
 
 export const isAdminEmail = (email) => {
   const normalized = typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -32,7 +32,7 @@ export const isUserAdmin = async (userId, email = null) => {
 
 /**
  * Admin-only middleware.
- * Authorizes users listed in ADMIN_EMAILS or holding DB systemRole ADMIN/SUPERADMIN (unless suspended).
+ * Authorizes users listed in ADMIN_EMAILS or holding DB systemRole ADMIN (unless suspended).
  */
 export const adminOnly = async (req, res, next) => {
   const authorized = await isUserAdmin(req.user?.id, req.user?.email);

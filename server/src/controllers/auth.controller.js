@@ -138,7 +138,6 @@ export const register = async (req, res) => {
       userEmail: response.userEmail,
       systemRole: response.systemRole,
       isAdmin: response.isAdmin,
-      isSuperAdmin: response.isSuperAdmin,
     });
   } catch (error) {
     if (error instanceof ServiceError) {
@@ -182,7 +181,6 @@ export const login = async (req, res) => {
       email: response.email,
       systemRole: response.systemRole,
       isAdmin: response.isAdmin,
-      isSuperAdmin: response.isSuperAdmin,
     });
   } catch (error) {
     if (error instanceof ServiceError) {
@@ -527,7 +525,6 @@ export const oAuthGithub = async (req, res) => {
       avatarUrl: result.user.avatarUrl,
       systemRole: result.systemRole,
       isAdmin: result.isAdmin,
-      isSuperAdmin: result.isSuperAdmin,
     });
   } catch (error) {
     if (error instanceof GithubNetworkError || error instanceof ServiceError) {
@@ -585,7 +582,6 @@ export const confirmGithubLink = async (req, res) => {
       avatarUrl: result.user.avatarUrl,
       systemRole: result.systemRole,
       isAdmin: result.isAdmin,
-      isSuperAdmin: result.isSuperAdmin,
     });
   } catch (error) {
     if (error instanceof ServiceError) {

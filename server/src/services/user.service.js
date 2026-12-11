@@ -46,7 +46,7 @@ export const getUserById = async (userId, { authProvider = null } = {}) => {
       ? AUTH_PROVIDERS.GITHUB
       : AUTH_PROVIDERS.EMAIL);
   const githubScopes = parseGithubScopes(user.githubOAuthScopes);
-  const { systemRole, isAdmin, isSuperAdmin } =
+  const { systemRole, isAdmin } =
     resolveEffectiveAdminFlags(user);
   const tokenLimit = Number.isFinite(Number(user.aiTokenQuotaLimit))
     ? Number(user.aiTokenQuotaLimit)
@@ -70,7 +70,6 @@ export const getUserById = async (userId, { authProvider = null } = {}) => {
     systemRole,
     isSuspended: Boolean(user.isSuspended),
     isAdmin: Boolean(!user.isSuspended && isAdmin),
-    isSuperAdmin: Boolean(!user.isSuspended && isSuperAdmin),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     aiQuota: {

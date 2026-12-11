@@ -85,7 +85,6 @@ function persistAuthenticatedSession(data) {
       email,
       systemRole: data.systemRole,
       isAdmin: data.isAdmin,
-      isSuperAdmin: data.isSuperAdmin,
       isSuspended: data.isSuspended,
     },
     tokenPayload,
@@ -100,7 +99,6 @@ function persistAuthenticatedSession(data) {
     hasGithubRepoWriteScope: Boolean(data.hasGithubRepoWriteScope),
     ...(hasExplicitRole ? { systemRole: roles.systemRole } : {}),
     isAdmin: roles.isAdmin,
-    isSuperAdmin: roles.isSuperAdmin,
     isSuspended: roles.isSuspended,
     token: accessToken,
   };
@@ -108,6 +106,7 @@ function persistAuthenticatedSession(data) {
   localStorage.setItem("user", JSON.stringify(userPayload));
   localStorage.setItem("userName", data.name || "");
   localStorage.setItem("userEmail", email);
+  return roles;
 }
 
 export default function GithubCallbackPage() {
@@ -208,10 +207,21 @@ export default function GithubCallbackPage() {
         return;
       }
 
-      persistAuthenticatedSession(data);
+      const roles = persistAuthenticatedSession(data);
       const target = consumeAuthReturn();
+      const isAdminAccount =
+        roles.isAdmin ||
+        roles.systemRole === "ADMIN" ||
+        roles.systemRole === "OPERATOR";
+      const nextPath = isAdminAccount
+        ? target.startsWith("/admin")
+          ? target
+          : "/admin"
+        : target.startsWith("/admin")
+          ? "/projects"
+          : target;
       queryClient.clear();
-      navigate(target, { replace: true });
+      navigate(nextPath, { replace: true });
       window.dispatchEvent(new Event("covai:auth-change"));
     };
 
@@ -263,10 +273,21 @@ export default function GithubCallbackPage() {
         linkToken: pendingLink.linkToken,
         password,
       });
-      persistAuthenticatedSession(data);
+      const roles = persistAuthenticatedSession(data);
       const target = consumeAuthReturn();
+      const isAdminAccount =
+        roles.isAdmin ||
+        roles.systemRole === "ADMIN" ||
+        roles.systemRole === "OPERATOR";
+      const nextPath = isAdminAccount
+        ? target.startsWith("/admin")
+          ? target
+          : "/admin"
+        : target.startsWith("/admin")
+          ? "/projects"
+          : target;
       queryClient.clear();
-      navigate(target, { replace: true });
+      navigate(nextPath, { replace: true });
       window.dispatchEvent(new Event("covai:auth-change"));
     } catch (err) {
       setConfirmBusy(false);

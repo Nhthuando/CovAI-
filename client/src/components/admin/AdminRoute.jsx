@@ -7,10 +7,10 @@ import { isAdminRole } from "../../shared/adminRoles.js";
 
 /**
  * AdminRoute — Security Gate for Admin Console
- * Restricts access to users with SUPERADMIN, ADMIN, or OPERATOR roles.
+ * Restricts access to users with ADMIN or OPERATOR roles.
  */
 export function AdminRoute({ children }) {
-  const { user, isLoading } = useAuth();
+  const { user, isAdmin, isLoading } = useAuth();
 
   const token =
     localStorage.getItem("token") ||
@@ -36,7 +36,7 @@ export function AdminRoute({ children }) {
 
   // Verify administrative role
   const userRole = user?.systemRole;
-  if (!isAdminRole(userRole)) {
+  if (!isAdmin && !isAdminRole(userRole)) {
     console.warn(`[AdminRoute] Access denied: User ${user?.email || "unknown"} with role ${userRole} is not an administrator.`);
     return (
       <div className="admin-scope flex flex-col items-center justify-center h-screen w-screen bg-[#07090D] text-[#F8FAFC] p-6 font-mono text-center select-none">
@@ -45,7 +45,7 @@ export function AdminRoute({ children }) {
         </div>
         <h1 className="text-lg font-bold tracking-wider text-red-400 mb-2">403 — ACCESS RESTRICTED</h1>
         <p className="text-xs text-neutral-400 max-w-md mb-6 leading-relaxed">
-          The CovAI Mission Control Console is strictly reserved for platform administrators (SUPERADMIN, ADMIN, OPERATOR). Your current account ({user?.email || "unknown"}) has role <span className="text-amber-400 font-bold">{userRole || "USER"}</span>.
+          The CovAI Mission Control Console is strictly reserved for platform administrators (ADMIN, OPERATOR). Your current account ({user?.email || "unknown"}) has role <span className="text-amber-400 font-bold">{userRole || "USER"}</span>.
         </p>
         <button
           type="button"

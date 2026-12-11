@@ -136,15 +136,15 @@ export function canUnlockUser(user) {
 
 export function canEditUserRole({
   actorRole,
-  actorIsSuperAdmin = false,
+  actorIsAdmin = false,
   actorUserId,
   targetUserId,
 } = {}) {
   if (!targetUserId || targetUserId === actorUserId) {
     return false;
   }
-  const effectiveRole = actorIsSuperAdmin
-    ? SYSTEM_ROLES.SUPERADMIN
+  const effectiveRole = actorIsAdmin
+    ? SYSTEM_ROLES.ADMIN
     : normalizeSystemRole(actorRole);
   return canChangeSystemRole(effectiveRole);
 }
@@ -169,8 +169,7 @@ export function getRoleOptionsForUser(currentRole) {
 
 export function getSystemRoleBadgeVariant(role) {
   const normalized = normalizeSystemRole(role);
-  if (normalized === SYSTEM_ROLES.SUPERADMIN) return "default";
-  if (normalized === SYSTEM_ROLES.ADMIN) return "info";
+  if (normalized === SYSTEM_ROLES.ADMIN) return "default";
   if (normalized === SYSTEM_ROLES.OPERATOR) return "warning";
   return "secondary";
 }

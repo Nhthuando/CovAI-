@@ -171,7 +171,7 @@ export const adminService = {
     if (params.limit) query.set("limit", params.limit);
     if (params.q) query.set("q", params.q);
     if (params.role) query.set("role", params.role);
-    if (params.suspended !== undefined) query.set("suspended", params.suspended);
+    if (params.suspended !== undefined) query.set("isSuspended", String(params.suspended));
 
     const qs = query.toString();
     const res = await adminRequest(`/users${qs ? `?${qs}` : ""}`);

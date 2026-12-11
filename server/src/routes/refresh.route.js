@@ -131,7 +131,6 @@ router.post("/", async (req, res) => {
         authProvider: issued.authProvider,
         systemRole: issued.systemRole,
         isAdmin: issued.isAdmin,
-        isSuperAdmin: issued.isSuperAdmin,
       });
     } catch (err) {
       console.error(
@@ -149,7 +148,6 @@ router.post("/", async (req, res) => {
       authProvider,
       systemRole: roleFlags.systemRole,
       isAdmin: roleFlags.isAdmin,
-      isSuperAdmin: roleFlags.isSuperAdmin,
     },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m" },
@@ -160,7 +158,6 @@ router.post("/", async (req, res) => {
     authProvider,
     systemRole: roleFlags.systemRole,
     isAdmin: roleFlags.isAdmin,
-    isSuperAdmin: roleFlags.isSuperAdmin,
   });
 });
 

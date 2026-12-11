@@ -1,6 +1,6 @@
 import express from "express";
 import { adminHealthController } from "../../controllers/admin/adminHealth.controller.js";
-import { requireAdminPermission, requireSuperAdmin } from "../../middlewares/adminAuth.middleware.js";
+import { requireAdminPermission, requireAdminRoleOnly } from "../../middlewares/adminAuth.middleware.js";
 import { ADMIN_PERMISSIONS } from "../../../../shared/adminRoles.js";
 
 const router = express.Router();
@@ -17,15 +17,15 @@ router.get(
   adminHealthController.getOverview
 );
 
-// POST /api/admin/health/cleanup-temp and /cleanup-storage -> Remove old runner workspace folders (SUPERADMIN only)
+// POST /api/admin/health/cleanup-temp and /cleanup-storage -> Remove old runner workspace folders (ADMIN only)
 router.post(
   "/cleanup-temp",
-  requireSuperAdmin,
+  requireAdminRoleOnly,
   adminHealthController.cleanupTemp
 );
 router.post(
   "/cleanup-storage",
-  requireSuperAdmin,
+  requireAdminRoleOnly,
   adminHealthController.cleanupTemp
 );
 

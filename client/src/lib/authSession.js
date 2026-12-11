@@ -9,7 +9,6 @@ import {
 } from "../../../shared/versionControlMode.js";
 import {
   normalizeSystemRole,
-  isSuperAdminSystemRole,
   hasAdminAccess,
 } from "../../../shared/systemRoles.js";
 import {
@@ -140,20 +139,11 @@ export function resolveNormalizedUserRoles(raw = {}, tokenPayload = null) {
     email,
     isAdmin: rawIsAdmin,
   });
-  const rawIsSuperAdmin =
-    source.isSuperAdmin !== undefined
-      ? source.isSuperAdmin
-      : hasRawRole
-        ? undefined
-        : tokenPayload?.isSuperAdmin;
-  const isSuperAdmin =
-    Boolean(rawIsSuperAdmin) || isSuperAdminSystemRole(systemRole);
   const isSuspended = Boolean(source.isSuspended);
 
   return {
-    systemRole,
+    systemRole: isAdmin ? "ADMIN" : systemRole,
     isAdmin,
-    isSuperAdmin,
     isSuspended,
   };
 }
@@ -229,11 +219,6 @@ export function setStoredAccessToken(accessToken, extra = {}) {
               : tokenPayload?.isAdmin !== undefined
                 ? { isAdmin: tokenPayload.isAdmin }
                 : {}),
-            ...(extra?.isSuperAdmin !== undefined
-              ? { isSuperAdmin: extra.isSuperAdmin }
-              : tokenPayload?.isSuperAdmin !== undefined
-                ? { isSuperAdmin: tokenPayload.isSuperAdmin }
-                : {}),
             ...(extra?.isSuspended !== undefined
               ? { isSuspended: extra.isSuspended }
               : {}),
@@ -243,12 +228,10 @@ export function setStoredAccessToken(accessToken, extra = {}) {
         if (
           parsed.systemRole !== mergedRoles.systemRole ||
           parsed.isAdmin !== mergedRoles.isAdmin ||
-          parsed.isSuperAdmin !== mergedRoles.isSuperAdmin ||
           Boolean(parsed.isSuspended) !== mergedRoles.isSuspended
         ) {
           parsed.systemRole = mergedRoles.systemRole;
           parsed.isAdmin = mergedRoles.isAdmin;
-          parsed.isSuperAdmin = mergedRoles.isSuperAdmin;
           parsed.isSuspended = mergedRoles.isSuspended;
           changed = true;
         }
@@ -267,7 +250,6 @@ export function setStoredAccessToken(accessToken, extra = {}) {
         authProvider: effectiveProvider,
         systemRole: resolvedRoles.systemRole,
         isAdmin: resolvedRoles.isAdmin,
-        isSuperAdmin: resolvedRoles.isSuperAdmin,
         isSuspended: resolvedRoles.isSuspended,
       },
     }),
@@ -398,7 +380,6 @@ async function requestTokenRefreshOnce() {
     authProvider: data.authProvider,
     systemRole: data.systemRole,
     isAdmin: data.isAdmin,
-    isSuperAdmin: data.isSuperAdmin,
   });
   return { token: data.accessToken, invalidSession: false, status: response.status };
 }

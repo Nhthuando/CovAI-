@@ -61,7 +61,6 @@ export function readUserFromStorage() {
       hasGithubRepoWriteScope: Boolean(storedUser?.hasGithubRepoWriteScope),
       systemRole: roles.systemRole,
       isAdmin: roles.isAdmin,
-      isSuperAdmin: roles.isSuperAdmin,
       isSuspended: roles.isSuspended,
       token,
     };
@@ -155,7 +154,6 @@ export async function syncCurrentUserProfile(token, { force = false } = {}) {
             : Boolean(storedUser.hasGithubRepoWriteScope),
         systemRole: roles.systemRole,
         isAdmin: roles.isAdmin,
-        isSuperAdmin: roles.isSuperAdmin,
         isSuspended: roles.isSuspended,
         token,
       };
@@ -163,7 +161,6 @@ export async function syncCurrentUserProfile(token, { force = false } = {}) {
       const changed =
         storedUser.systemRole !== nextStored.systemRole ||
         Boolean(storedUser.isAdmin) !== nextStored.isAdmin ||
-        Boolean(storedUser.isSuperAdmin) !== nextStored.isSuperAdmin ||
         Boolean(storedUser.isSuspended) !== nextStored.isSuspended ||
         storedUser.name !== nextStored.name ||
         storedUser.email !== nextStored.email ||
@@ -226,7 +223,6 @@ export const useAuth = () => {
       vcMode,
       systemRole: roles.systemRole,
       isAdmin: roles.isAdmin,
-      isSuperAdmin: roles.isSuperAdmin,
       isSuspended: roles.isSuspended,
       token,
     };
@@ -342,7 +338,6 @@ export const useAuth = () => {
     vcMode,
     systemRole: user?.systemRole || (user ? SYSTEM_ROLES.USER : null),
     isAdmin: Boolean(user?.isAdmin),
-    isSuperAdmin: Boolean(user?.isSuperAdmin),
     isSuspended: Boolean(user?.isSuspended),
     isGitHubSession: authProvider === AUTH_PROVIDERS.GITHUB,
     isEmailSession: Boolean(user) && authProvider !== AUTH_PROVIDERS.GITHUB,

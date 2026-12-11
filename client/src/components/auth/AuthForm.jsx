@@ -46,7 +46,6 @@ function persistAuthSessionPayload(data, fallbackEmail, isLogin) {
       email,
       systemRole: data.systemRole,
       isAdmin: data.isAdmin,
-      isSuperAdmin: data.isSuperAdmin,
       isSuspended: data.isSuspended,
     },
     tokenPayload,
@@ -58,7 +57,6 @@ function persistAuthSessionPayload(data, fallbackEmail, isLogin) {
     authProvider: data.authProvider || "email",
     ...(hasExplicitRole ? { systemRole: roles.systemRole } : {}),
     isAdmin: roles.isAdmin,
-    isSuperAdmin: roles.isSuperAdmin,
     isSuspended: roles.isSuspended,
     token: data.accessToken,
   };
@@ -66,6 +64,7 @@ function persistAuthSessionPayload(data, fallbackEmail, isLogin) {
   localStorage.setItem("user", JSON.stringify(userPayload));
   localStorage.setItem("userName", name);
   localStorage.setItem("userEmail", email);
+  return roles;
 }
 
 function GithubIcon({ size = 16, className = "" }) {
@@ -156,30 +155,34 @@ export default function AuthForm({
       await queryClient.cancelQueries();
       queryClient.clear();
       const normalizedEmail = formData.email.trim().toLowerCase();
-      let authRole = "USER";
+      let authRoles = { systemRole: "USER", isAdmin: false };
       if (isLogin) {
         const data = await loginApi({
           email: normalizedEmail,
           password: formData.password,
         });
-        persistAuthSessionPayload(data, normalizedEmail, true);
-        authRole = data.systemRole || "USER";
+        authRoles = persistAuthSessionPayload(data, normalizedEmail, true);
       } else {
         const data = await registerApi({
           name: formData.name.trim(),
           email: normalizedEmail,
           password: formData.password,
         });
-        persistAuthSessionPayload(data, normalizedEmail, false);
-        authRole = data.systemRole || "USER";
+        authRoles = persistAuthSessionPayload(data, normalizedEmail, false);
       }
 
       const targetPath = consumeAuthReturn();
       setStatus("success");
-      const nextPath =
-        targetPath === "/projects" &&
-        (authRole === "SUPERADMIN" || authRole === "ADMIN" || authRole === "OPERATOR")
-          ? "/admin"
+      const isAdminAccount =
+        authRoles.isAdmin ||
+        authRoles.systemRole === "ADMIN" ||
+        authRoles.systemRole === "OPERATOR";
+      const nextPath = isAdminAccount
+        ? targetPath.startsWith("/admin")
+          ? targetPath
+          : "/admin"
+        : targetPath.startsWith("/admin")
+          ? "/projects"
           : targetPath;
       navigate(nextPath, { replace: true });
       window.dispatchEvent(new Event("covai:auth-change"));

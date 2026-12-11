@@ -61,7 +61,6 @@ const STATUS_FILTER_OPTIONS = [
 
 const ROLE_FILTER_OPTIONS = [
   { value: "ALL", label: "All Roles" },
-  { value: "SUPERADMIN", label: "SUPERADMIN" },
   { value: "ADMIN", label: "ADMIN" },
   { value: "OPERATOR", label: "OPERATOR" },
   { value: "USER", label: "USER" },
@@ -100,7 +99,7 @@ function UsersTableSkeleton() {
 }
 
 export default function AdminUsersTab() {
-  const { userId: currentUserId, systemRole, isSuperAdmin } = useAuth();
+  const { userId: currentUserId, systemRole, isAdmin } = useAuth();
   const { showToast } = useToast();
 
   const [searchInput, setSearchInput] = useState("");
@@ -403,15 +402,15 @@ export default function AdminUsersTab() {
         </div>
       </div>
 
-      {!isSuperAdmin && (
+      {!isAdmin && (
         <div
           data-testid="admin-role-permission-notice"
           className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-4 py-2.5 flex items-center gap-2.5 text-xs text-[var(--color-text-secondary)]"
         >
           <Info className="w-4 h-4 text-[var(--color-primary)] shrink-0" />
           <span>
-            Signed in as <strong className="font-mono">{systemRole || "ADMIN"}</strong>. System role changes are restricted to{" "}
-            <strong className="font-mono">SUPERADMIN</strong> accounts.
+            Signed in as <strong className="font-mono">{systemRole || "OPERATOR"}</strong>. System role changes are restricted to{" "}
+            <strong className="font-mono">ADMIN</strong> accounts.
           </span>
         </div>
       )}
@@ -577,7 +576,7 @@ export default function AdminUsersTab() {
                 const isSelf = u.id === currentUserId;
                 const roleEditable = canEditUserRole({
                   actorRole: systemRole,
-                  actorIsSuperAdmin: isSuperAdmin,
+                  actorIsAdmin: isAdmin,
                   actorUserId: currentUserId,
                   targetUserId: u.id,
                 });
@@ -587,8 +586,8 @@ export default function AdminUsersTab() {
                 const tokenUsed = Number(u.aiTokenUsage || 0);
                 const roleDisabledReason = isSelf
                   ? "You cannot change your own system role"
-                  : !isSuperAdmin
-                    ? "Only SUPERADMIN accounts can modify system roles"
+                  : !isAdmin
+                    ? "Only ADMIN accounts can modify system roles"
                     : undefined;
 
                 return (

@@ -4,13 +4,13 @@ import { ServiceError } from "../../utils/serviceError.js";
 class AdminUserController {
   async listUsers(req, res) {
     try {
-      const { page, limit, q, role, isSuspended, sortBy, sortOrder } = req.query;
+      const { page, limit, q, role, isSuspended, suspended, sortBy, sortOrder } = req.query;
       const result = await adminUserService.listUsers({
         page,
         limit,
         q,
         role,
-        isSuspended,
+        isSuspended: isSuspended !== undefined ? isSuspended : suspended,
         sortBy,
         sortOrder,
       });
@@ -18,6 +18,7 @@ class AdminUserController {
       return res.status(200).json({
         success: true,
         data: result.users,
+        aggregates: result.aggregates,
         meta: result.meta,
       });
     } catch (error) {
@@ -78,7 +79,11 @@ class AdminUserController {
       const updated = await adminUserService.updateUserRole(
         id,
         { systemRole },
-        { actorId: req.user?.id, req }
+        {
+          actorId: req.user?.id,
+          actorRole: req.adminRole || req.user?.systemRole,
+          req,
+        }
       );
 
       return res.status(200).json({

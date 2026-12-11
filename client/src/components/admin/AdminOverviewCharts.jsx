@@ -22,10 +22,9 @@ const STATUS_HEX = {
   neutral: "#64748B",
 };
 
-const ROLE_ORDER = ["SUPERADMIN", "ADMIN", "OPERATOR", "USER"];
+const ROLE_ORDER = ["ADMIN", "OPERATOR", "USER"];
 
 const ROLE_BAR_CLASS = {
-  SUPERADMIN: "bg-sky-500/20",
   ADMIN: "bg-indigo-500/20",
   OPERATOR: "bg-amber-500/20",
   USER: "bg-emerald-500/20",

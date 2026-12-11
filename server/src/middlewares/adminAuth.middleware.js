@@ -114,7 +114,7 @@ export const adminAuthMiddleware = async (req, res, next) => {
     let effectiveRole = user.systemRole;
 
     if (adminEmails.includes(userEmail) && effectiveRole === SYSTEM_ROLES.USER) {
-      effectiveRole = SYSTEM_ROLES.SUPERADMIN;
+      effectiveRole = SYSTEM_ROLES.ADMIN;
     }
 
     if (!isAdminRole(effectiveRole)) {
@@ -173,17 +173,17 @@ export const requireAdminPermission = (permission) => {
 };
 
 /**
- * SuperAdmin Only Guard Middleware
+ * Admin Only Guard Middleware (excludes OPERATOR)
  */
-export const requireSuperAdmin = (req, res, next) => {
+export const requireAdminRoleOnly = (req, res, next) => {
   const role = req.adminRole || req.user?.systemRole;
-  if (role === SYSTEM_ROLES.SUPERADMIN) {
+  if (role === SYSTEM_ROLES.ADMIN) {
     return next();
   }
 
   return res.status(403).json({
     success: false,
-    message: "This operation strictly requires SUPERADMIN privileges.",
-    code: "FORBIDDEN_SUPERADMIN_ONLY",
+    message: "This operation strictly requires ADMIN privileges.",
+    code: "FORBIDDEN_ADMIN_ONLY",
   });
 };

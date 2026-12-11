@@ -1580,7 +1580,6 @@ enum Severity {
 }
 
 enum SystemRole {
-  SUPERADMIN
   ADMIN
   OPERATOR
   USER

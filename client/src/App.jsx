@@ -30,6 +30,7 @@ import { useAuth } from "./hooks/useAuth";
 import { getAccessToken } from "./lib/authSession";
 import GlobalErrorBoundary from "./components/common/GlobalErrorBoundary";
 import { AdminRoute } from "./components/admin/AdminRoute";
+import { isAdminRole } from "./shared/adminRoles";
 import {
   AdminOverviewDashboard,
   AdminDatabaseExplorer,
@@ -75,11 +76,15 @@ function LandingPage() {
   );
 }
 
-/* ── Protected Route ────────────────────────────────────────── */
+/* ── Protected Route (Standard User Workspace only) ────────── */
 function ProtectedRoute({ children }) {
   const token = getAccessToken();
+  const { isAdmin, systemRole } = useAuth();
   if (!token) {
     return <Navigate to="/" replace />;
+  }
+  if (isAdmin || isAdminRole(systemRole)) {
+    return <Navigate to="/admin" replace />;
   }
   return children;
 }
@@ -87,7 +92,11 @@ function ProtectedRoute({ children }) {
 /* ── Redirect if Authenticated ─────────────────────────────── */
 function RedirectIfAuthenticated({ children }) {
   const token = getAccessToken();
+  const { isAdmin, systemRole } = useAuth();
   if (token) {
+    if (isAdmin || isAdminRole(systemRole)) {
+      return <Navigate to="/admin" replace />;
+    }
     return <Navigate to="/projects" replace />;
   }
   return children;
@@ -95,7 +104,8 @@ function RedirectIfAuthenticated({ children }) {
 
 /* ── App Router ───────────────────────────────────────────── */
 function AppContent() {
-  const { userId } = useAuth();
+  const { userId, isAdmin, systemRole } = useAuth();
+  const isAdminSession = Boolean(isAdmin || isAdminRole(systemRole));
 
   return (
     <>
@@ -237,7 +247,7 @@ function AppContent() {
           }
         />
       </Routes>
-      <FloatingJobQueue />
+      {!isAdminSession && <FloatingJobQueue />}
     </>
   );
 }

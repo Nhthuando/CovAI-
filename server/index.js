@@ -77,6 +77,7 @@ import snapshotVcsRoute from "./src/routes/snapshotVcs.route.js";
 import portfolioRoute from "./src/routes/portfolio.route.js";
 import aiQuotaSettingsRoute from "./src/routes/aiQuotaSettings.route.js";
 import adminRoute from "./src/routes/admin/index.js";
+import { blockAdminOnUserRoutes } from "./src/middlewares/admin.middleware.js";
 import { globalLimiter } from "./src/middlewares/rateLimit.middleware.js";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -166,19 +167,19 @@ app.use(globalLimiter);
 app.use("/api/auth", authRoute);
 app.use("/api/refresh", refreshRoute);
 app.use("/api/users", userRoute);
-app.use('/api/ai-agents', aiAgentRoutes);
-app.use('/api/projects', projectEditorRoutes);
-app.use('/api/projects', projectMemberRoutes);
-app.use('/api/projects', projectEventRoutes);
-app.use('/api/invitations', projectInvitationRoutes);
+app.use('/api/ai-agents', blockAdminOnUserRoutes, aiAgentRoutes);
+app.use('/api/projects', blockAdminOnUserRoutes, projectEditorRoutes);
+app.use('/api/projects', blockAdminOnUserRoutes, projectMemberRoutes);
+app.use('/api/projects', blockAdminOnUserRoutes, projectEventRoutes);
+app.use('/api/invitations', blockAdminOnUserRoutes, projectInvitationRoutes);
 app.get('/api/health', async (_req, res) => {
   try { await prisma.$queryRaw`SELECT 1`; res.json({ success: true }); }
   catch { res.status(503).json({ success: false }); }
 });
-app.use('/api/projects/:projectId/ai-evaluations', aiEvaluationRoutes);
-app.use('/api/projects/:projectId/snapshot-vcs', snapshotVcsRoute);
-app.use('/api/projects/:projectId/vcs/snapshots', snapshotVcsRoute);
-app.use("/api/projects", projectRoutes);
+app.use('/api/projects/:projectId/ai-evaluations', blockAdminOnUserRoutes, aiEvaluationRoutes);
+app.use('/api/projects/:projectId/snapshot-vcs', blockAdminOnUserRoutes, snapshotVcsRoute);
+app.use('/api/projects/:projectId/vcs/snapshots', blockAdminOnUserRoutes, snapshotVcsRoute);
+app.use("/api/projects", blockAdminOnUserRoutes, projectRoutes);
 if (process.env.AI_EVALUATION_ENABLED !== 'false') {
   let recoveringEvaluation = false;
   let startupReconciled = false;
@@ -197,23 +198,24 @@ if (process.env.AI_EVALUATION_ENABLED !== 'false') {
   void recover();
   setInterval(recover, 30000).unref();
 }
-app.use("/api/pipeline", pipelineRoutes);
-app.use("/api/upload", uploadRoute);
-app.use("/api/job", jobRoute);
-app.use("/api/coverage", systemAssessmentRoute);
-app.use("/api/coverage", coverageRoute);
+app.use("/api/pipeline", blockAdminOnUserRoutes, pipelineRoutes);
+app.use("/api/upload", blockAdminOnUserRoutes, uploadRoute);
+app.use("/api/job", blockAdminOnUserRoutes, jobRoute);
+app.use("/api/coverage", blockAdminOnUserRoutes, systemAssessmentRoute);
+app.use("/api/coverage", blockAdminOnUserRoutes, coverageRoute);
 app.use("/api/github", githubRoute);
-app.use("/api/cyclomatic", cyclomaticRoute);
-app.use("/api/ai-suggestions", aiSuggestionRoute);
-app.use("/api/ai-tests", aiTestRoute);
-app.use("/api/files", fileRoutes);
-app.use("/api/notifications", notificationRoute);
+app.use("/api/cyclomatic", blockAdminOnUserRoutes, cyclomaticRoute);
+app.use("/api/ai-suggestions", blockAdminOnUserRoutes, aiSuggestionRoute);
+app.use("/api/ai-tests", blockAdminOnUserRoutes, aiTestRoute);
+app.use("/api/files", blockAdminOnUserRoutes, fileRoutes);
+app.use("/api/notifications", blockAdminOnUserRoutes, notificationRoute);
 app.use("/api/analytics", analyticsRoute);
-app.use("/api/code-hygiene", codeHygieneRoute);
-app.use("/api/file-manager", fileManagerRoute);
-app.use("/api/git", gitRoute);
+app.use("/api/code-hygiene", blockAdminOnUserRoutes, codeHygieneRoute);
+app.use("/api/file-manager", blockAdminOnUserRoutes, fileManagerRoute);
+app.use("/api/git", blockAdminOnUserRoutes, gitRoute);
 app.use(
   "/api/projects/:projectId/git",
+  blockAdminOnUserRoutes,
   (req, _res, next) => {
     if (req.method === "GET" || req.method === "HEAD") {
       req.query = { ...req.query, projectId: req.params.projectId };
@@ -224,9 +226,9 @@ app.use(
   },
   gitRoute,
 );
-app.use("/api/portfolio", portfolioRoute);
+app.use("/api/portfolio", blockAdminOnUserRoutes, portfolioRoute);
 app.use("/api/settings/ai-quotas", aiQuotaSettingsRoute);
-app.use("/api/reports", reportRoute);
+app.use("/api/reports", blockAdminOnUserRoutes, reportRoute);
 app.use("/api/admin", adminRoute);
 app.use("/webhook", webhookRoute);
 // Same router under /api so the client (same-origin /api proxy) can manage webhooks

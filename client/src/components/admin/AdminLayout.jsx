@@ -17,7 +17,6 @@ import {
   Menu,
   X,
   RefreshCw,
-  FolderKanban,
 } from "lucide-react";
 import { CommandPalette } from "./CommandPalette.jsx";
 import { adminService } from "../../services/admin.service.js";
@@ -186,16 +185,6 @@ export function AdminLayout({ children, user = null }) {
               {currentUserRole}
             </span>
           </div>
-
-          {/* Link back to Workspace without logging out */}
-          <Link
-            to="/projects"
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded text-[var(--admin-text-medium)] hover:text-[var(--admin-text-high)] hover:bg-[var(--admin-surface-overlay)] border border-[var(--admin-border-subtle)] transition-colors admin-tactile-btn"
-            title="Switch to Projects Workspace"
-          >
-            <FolderKanban size={13} />
-            <span className="hidden sm:inline">Workspace</span>
-          </Link>
 
           {/* Exit Admin & Log Out to /login */}
           <button
