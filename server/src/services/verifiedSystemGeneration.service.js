@@ -97,18 +97,55 @@ export const waitForSystemGenerationQuota = async (error, {
   return waitMs;
 };
 
-const splitPlanItems = (items) => Array.from(
-  { length: Math.ceil(items.length / PLAN_CHUNK_SIZE) },
-  (_, index) => items.slice(index * PLAN_CHUNK_SIZE, (index + 1) * PLAN_CHUNK_SIZE),
-);
+const splitPlanItems = (items, chunkSize = PLAN_CHUNK_SIZE) => {
+  const size = Number.isInteger(chunkSize) && chunkSize > 0 ? chunkSize : PLAN_CHUNK_SIZE;
+  return Array.from(
+    { length: Math.ceil(items.length / size) },
+    (_, index) => items.slice(index * size, (index + 1) * size),
+  );
+};
 
 const repairPlaywrightMistakenTestCalls = (code) => {
   if (!code || typeof code !== "string") return code;
-  // LLMs occasionally write `test.goto(...)` or `test.locator(...)` instead of `page.goto(...)` / `page.locator(...)`
-  return code.replace(
-    /\btest\.(goto|locator|getByRole|getByText|getByLabel|getByPlaceholder|getByTestId|getByAltText|getByTitle|waitForURL|waitForSelector|waitForLoadState|reload|screenshot|url|title|fill|click)\s*\(/g,
-    "page.$1(",
-  );
+  // LLMs occasionally write `test.goto(...)`, `@test/playwright`, `Action: TOKEN: ...`,
+  // or place `// covers: <id>` on the first line inside `test(...)` instead of directly above it.
+  return code
+    .replace(/(from\s+)(['"])[^'"]*playwright[^'"]*\2/gi, "$1'@playwright/test'")
+    .replace(/(require\s*\(\s*)(['"])[^'"]*playwright[^'"]*\2(\s*\))/gi, "$1'@playwright/test'$3")
+    .replace(
+      /(^[ \t]*)((?:test|it)\s*\([^{\n]*=>\s*\{\s*\r?\n)[ \t]*(\/\/[ \t]*covers[ \t]*:[^\r\n]+\r?\n)/gm,
+      "$1$3$1$2",
+    )
+    .replace(
+      /(['"`]Action:\s*(?:CREATE|DELETE|UPDATE|TOGGLE|CANCEL|VALIDATION|READ|NAVIGATION|OTHER))\s*:\s*/g,
+      "$1 - ",
+    )
+    .replace(
+      /\btest\.(goto|locator|getByRole|getByText|getByLabel|getByPlaceholder|getByTestId|getByAltText|getByTitle|waitForURL|waitForSelector|waitForLoadState|reload|screenshot|url|title|fill|click)\s*\(/g,
+      "page.$1(",
+    );
+};
+
+const normalizeUiText = (value) => String(value).replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+const collectUiStrings = (value, out = [], depth = 0) => {
+  if (depth > 8 || value == null) return out;
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const item of value) collectUiStrings(item, out, depth + 1);
+  else if (typeof value === "object") for (const item of Object.values(value)) collectUiStrings(item, out, depth + 1);
+  return out;
+};
+const UI_LITERAL_LOCATOR = /\b(?:getByRole\(\s*(['"])[\w-]+\1\s*,\s*\{[^}]*?\bname\s*:\s*|getBy(?:Text|Label|Placeholder|Title|AltText)\(\s*)(['"`])((?:\\.|(?!\2)[^\\])*)\2/g;
+
+/** Exact-name locator text that appears nowhere in the application source or live page snapshots. */
+export const findInventedUiLiterals = (code, corpus) => {
+  if (!corpus) return [];
+  const invented = new Set();
+  for (const match of String(code).matchAll(UI_LITERAL_LOCATOR)) {
+    if (match[2] === "`" && match[3].includes("${")) continue;
+    const text = normalizeUiText(match[3].replace(/\\(.)/g, "$1"));
+    if (text.length >= 2 && !corpus.includes(text)) invented.add(match[3]);
+  }
+  return [...invented];
 };
 
 export const extractSystemTestCode = (response) => {
@@ -312,7 +349,14 @@ ${context.sourceCode.map((file) => `FILE ${file.path}\n${file.content}\nEND FILE
     "system-test",
   );
 
-const readFailureFeedback = (reportPath) => {
+// Playwright titles this section "Page snapshot" after an action timeout, but adds the same tree
+// without a title after a failed assertion.
+export const readPageSnapshot = (errorContext) => {
+  const [details] = errorContext.split("# Test source");
+  return details.split("# Page snapshot")[1] ?? /```yaml\r?\n[\s\S]*?```/.exec(details)?.[0];
+};
+
+export const readFailureFeedback = (reportPath) => {
   const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
   const feedback = [];
   const walk = (suite) => {
@@ -340,10 +384,8 @@ const readFailureFeedback = (reportPath) => {
               .startsWith("..") === false &&
             fs.existsSync(attachment.path)
           )
-            entry.pageSnapshot = redactSystemTestSecrets(fs
-              .readFileSync(attachment.path, "utf8")
-              .split("# Page snapshot")[1]
-              ?.split("# Test source")[0])
+            entry.pageSnapshot = redactSystemTestSecrets(readPageSnapshot(fs
+              .readFileSync(attachment.path, "utf8")))
               ?.slice(0, 16000);
           feedback.push(entry);
         }
@@ -778,7 +820,49 @@ export const buildColdStartSystemPrompt = ({
     testPlan.items.map(({ route, component, filePath }) => [route, component, filePath]),
   ]));
   const authenticationRule = hasAuth ? `
-Authentication: pages behind a login guard must be tested while signed in. ${normFramework === "cypress" ? "In the test's setup" : "In the test's Setup step"} create a fresh unique user (e.g. \`qa+\${Date.now()}@example.test\`, strong password) through the app's real registration flow${normFramework === "cypress" ? " or the real backend registration endpoint (cy.request, using a supplied API configuration and endpoint path)" : " or the real backend registration endpoint (request fixture, path from the supplied backend endpoints)"}, then sign in through the UI. Never guess credentials for an existing account. If source shows registration needs email verification or an admin role that cannot be created through supplied endpoints, test the guard behaviour instead and do not fabricate tokens, cookies or database rows.` : "";
+Authentication: pages behind a login guard must be tested while signed in. ${normFramework === "cypress" ? "In the test's setup" : "In the test's Setup step"} create a fresh unique user (e.g. \`qa+\${Date.now()}@example.com\`, strong password) through the app's real registration flow${normFramework === "cypress" ? " or the real backend registration endpoint (cy.request, using a supplied API configuration and endpoint path)" : " or the real backend registration endpoint (request fixture, path from the supplied backend endpoints)"}, then sign in through the UI. Never guess credentials for an existing account. If source shows registration needs email verification or an admin role that cannot be created through supplied endpoints, test the guard behaviour instead and do not fabricate tokens, cookies or database rows.` : "";
+
+  const componentNavigationGuide = (() => {
+    const interactive = Array.isArray(context.interactiveComponents)
+      ? context.interactiveComponents.filter((c) => typeof c?.navigationHint === "string" && c.navigationHint)
+      : [];
+    const rootDefaults = Array.isArray(context.interactiveComponents?.rootDefaultViews)
+      ? context.interactiveComponents.rootDefaultViews
+      : [];
+    if (!interactive.length && !rootDefaults.length) return "";
+    const targetComponents = new Set(
+      testPlan.items.map((item) => item.component).filter(Boolean),
+    );
+    const targetFiles = new Set();
+    for (const item of testPlan.items) {
+      if (item.filePath) targetFiles.add(String(item.filePath).replace(/\\/g, "/"));
+      for (const ev of item.evidence || []) {
+        const clean = String(ev || "").replace(/:\d+(?::\d+)?$/, "").replace(/\\/g, "/");
+        if (clean.includes("/")) targetFiles.add(clean);
+      }
+    }
+    const includesRoot = testPlan.items.some((item) => item.route === "/");
+    const lines = [];
+    if (includesRoot) {
+      for (const v of rootDefaults) {
+        lines.push(
+          `- ${v.name} (${v.filePath}): rendered on "/" by default (visible headings: ${v.headings.map((h) => JSON.stringify(h)).join(", ")})`,
+        );
+      }
+    }
+    for (const c of interactive) {
+      const normPath = String(c.filePath || "").replace(/\\/g, "/");
+      if (
+        targetComponents.has(c.name) ||
+        targetFiles.has(normPath) ||
+        (includesRoot && Array.isArray(c.navigationSteps) && c.navigationSteps.length === 0)
+      ) {
+        lines.push(`- ${c.name} (${c.filePath}): ${c.navigationHint}`);
+      }
+    }
+    if (!lines.length) return "";
+    return `\nComponent reachability from '/' (execute these exact UI clicks inside 'Setup:' after await page.goto('/')):\n${lines.join("\n")}`;
+  })();
 
   if (normFramework === "cypress") {
     return withAgentContext(
@@ -836,7 +920,7 @@ ${PLAYWRIGHT_ANIMATED_CONTROLS_RULE}
 ${testDesignPromptSection(context, { markers: false })}
 
 Generate EXACTLY ${testPlan.items.length} focused Playwright test(s): one per required test plan item below, no more, no fewer. If an item is genuinely unreachable from the supplied source and page snapshots, skip it rather than fabricating behaviour.
-${formatSystemPlanForPrompt(testPlan)}
+${formatSystemPlanForPrompt(testPlan)}${componentNavigationGuide}
 
 INSTRUCTIONS:
 1. Return JSON {"content":"complete Playwright JavaScript code","scenarios":[{"id":"stable draft ID","title":"exact test title","planItemId":"the covers id of this test","criterionIds":[],"preconditions":[],"inputs":[],"actions":["main action"],"expected":["observable outcome"],"sourceReferences":["exact supplied file path"]}]}. Describe each test exactly once; criterionIds may reference confirmed criteria only.
@@ -853,7 +937,20 @@ ${PLAYWRIGHT_ANIMATED_CONTROLS_RULE}
 6. Do NOT import child_process or use eval/process.exit.
 7. Provide clear, descriptive English scenario titles with web-first assertions (await expect(...)).
 8. Return only valid JavaScript syntax.
-9. Every test.step label MUST start with Setup:, Action:, Assert:, Evidence: or Cleanup:. Example: 'Action: READ - open home'. Never use unlabeled steps.
+9. Every test.step label MUST start with Setup:, Action:, Assert:, Evidence: or Cleanup:. Follow this exact skeleton in every test: optional "await test.step('Setup: ...', async () => { ... });", EXACTLY ONE "await test.step('Action: <CREATE|DELETE|UPDATE|TOGGLE|CANCEL|VALIDATION|READ|NAVIGATION|OTHER> - <description>', async () => { ... });" (use a hyphen " - ", never a colon), "await test.step('Assert: ...', async () => { await expect(...).to...(); });", and "await test.step('Evidence: verified outcome', async () => { await test.info().attach('evidence', { body: await page.screenshot(), contentType: 'image/png' }); });". Never use unlabeled steps.
+9a. Tests run IN PARALLEL in separate browsers against one shared backend: every test creates its own unique data (e.g. \`qa+\${Date.now()}-\${Math.random().toString(36).slice(2,8)}@example.com\`) and never depends on records made by another test.
+9b. Signing in: sign in through the app's own login form in the browser, inside 'Setup:' steps (never an 'Action:' step; each test has exactly ONE 'Action:' step for the behaviour under test). If the test title already exists in the current suite, choose a different, more specific title. NEVER call context.addCookies, page.setExtraHTTPHeaders, or write tokens into localStorage/sessionStorage, and never destructure guessed fields (such as { token }) from an API response; if you call a backend endpoint, read the exact response shape from the supplied backend source and assert response.ok() first.
+9c. Every locator must match exactly ONE element: prefer getByRole(role, { name, exact: true }), getByLabel, getByPlaceholder, or scope inside a specific form/dialog/row locator. Never use bare tag selectors ('header', 'button', 'form'), 'text=...' selectors, ':has-text(...)' CSS selectors, or unescaped Tailwind utility classes containing '/' or ':' (such as '.bg-blue-50/70' or '.sm:flex') in page.locator(...).
+9d. Assert only text that appears literally in the supplied source (JSX/HTML strings) or page snapshots, copied exactly. Never invent headings, labels, toast or error wording; for rejected input without a known message, assert that the URL did not change or that the submit did not create the record.
+9e. Accessible names come from the real markup: a button's name is ALL text inside it joined by spaces (e.g. <button><span>Admin</span><span>Jordan H.</span></button> is named 'Admin Jordan H.'), or its aria-label/title. Never invent a name like 'Quick Login (Admin)' or 'Sign In'; copy the literal JSX text, and when the element has several text parts use getByRole('button', { name: /^Admin/ }) with one literal part. If the target sits inside a modal, dialog, drawer or menu that starts closed, first click the control whose onClick opens it (trace the open/isOpen prop or state setter in the supplied source), then wait for the dialog's literal heading before interacting. If no rendered element ever calls that opener (for example an onOpenLogin prop that is passed in but never used), the form is unreachable: do not sign in through it; use the control the UI really offers to change user or role (such as a role or view switcher tab), or test the page as a guest.
+9f. Root-to-component navigation: inspect the root App, router, navigation bar, sidebar and floating launcher files in sourceCode to see what view renders at '/' by default. If the component under test lives in a non-default view, tab, role/view dropdown or floating widget, click the real UI controls step-by-step inside 'Setup:' before interacting with that component. In multi-step 'Setup:' navigation, chain standard .click() calls directly (NEVER { force: true }; Playwright's .click() auto-waits for visibility and actionability). For conditional sub-components (such as an escalation banner or offline modal), trigger the real prerequisite UI action shown in its parent component's JSX inside 'Setup:'. If a button has a disabled={...} loading state in JSX, await expect(button).toBeEnabled() before clicking it.
+9g. Strict mode & disabled controls: ALWAYS use getByRole('heading', { name: '...', exact: true }) instead of getByText('...') whenever asserting an <h1>/<h2>/<h3>/<h4> title or header (because brand, assistant, or section names often repeat in messages, badges, or navbars). Pass { exact: true } to string-literal getByRole/getByText calls when the label could appear inside another control. Never assert an unscoped page.getByText('...') for common status words or drawer/modal titles that also appear in filter buttons or list badges; scope to the target container. Check the JSX for disabled={...} conditions: for empty/invalid-input tests where the submit button is disabled, assert await expect(submitButton).toBeDisabled() — NEVER call .click() on a disabled button.
+9f2. Routes with parameters: when the router declares a path such as '/items/:category', open it with a parameter value that really exists in the supplied source or seed data (or click the real link that leads there); never open the bare parent path and expect the child page's content. A page rendered only for signed-in users (PrivateRoute, an auth redirect in its source) needs the sign-in steps in 'Setup:' first. When two forms on one page have the same field label, scope every field to its own form or region.
+9h. Native browser dialogs: Playwright auto-dismisses window.confirm() and window.alert() unless handled. Whenever a click handler in the supplied source calls window.confirm(...) or confirm(...) (such as delete or clear/reset buttons), register page.once('dialog', dialog => dialog.accept()); immediately BEFORE clicking that button.${
+  executionMode === "full"
+    ? "\n9i. Validation checklist items (\"check:*\"): check the item's Evidence file path. ONLY when Evidence points to a backend file (starting with server/, backend/, or api/): destructure { page, request }, call await page.goto('/') in 'Setup:', send the payload with request.post/put/patch('/api/...') to that exact backend endpoint in 'Action: VALIDATION - ...' (NEVER call login/signin/session/token endpoints via request), and check the backend route source carefully — if the route rejects missing/invalid input with 4xx, assert await expect(res.status()).toBeGreaterThanOrEqual(400); if the route supplies a default fallback (such as customerId = uuidv4()) and returns 200/201, assert await expect(res.ok()).toBe(true). When Evidence points to a frontend UI file (client/, frontend/, src/, .jsx, .tsx, .vue, .svelte): NEVER call request.post — open that UI component in the browser using its Component reachability from '/' steps (opening any sub-menu or modal that houses the input), leave the input empty/invalid, and assert browser validation (e.g. await expect(await input.evaluate(el => el.validity.valid)).toBe(false) for HTML5 required/type=\"email\" fields, or await expect(submitBtn).toBeDisabled(), or visible validation text). Always attach await page.screenshot() in 'Evidence:'."
+    : ""
+}
 ${
   executionMode === "full"
     ? "10. Real Backend Integration: This test runs in Full Stack mode against the live backend and database. Do NOT use page.route, route.fulfill, abort, or request interception. Tests MUST make real network requests to the backend."
@@ -1001,6 +1098,7 @@ export const generateColdStartSystemTests = async ({
   missingPlan,
   baseDraft,
   fastGeneration = false,
+  planChunkSize = PLAN_CHUNK_SIZE,
 }) => {
   const normFramework =
     String(framework).toLowerCase() === "cypress" ? "cypress" : "playwright";
@@ -1045,21 +1143,31 @@ export const generateColdStartSystemTests = async ({
     liveSnapshots,
   };
   const prompt = buildColdStartSystemPrompt({ ...promptArgs, testPlan });
+  const sourcePathSet = new Set((context.sourceCode || []).map((f) => f.path));
+  const resolveItemFilePath = (item) => {
+    if (item?.filePath) return item.filePath;
+    if (!Array.isArray(item?.evidence)) return undefined;
+    for (const ev of item.evidence) {
+      const candidate = String(ev || "").replace(/:\d+(?::\d+)?$/, "").replace(/\\/g, "/");
+      if (sourcePathSet.has(candidate)) return candidate;
+    }
+    return undefined;
+  };
   const buildChunkPrompt = (items) => {
     const chunkRoutes = [...new Set(items.map(({ route }) => route).filter(Boolean))];
-    const chunkReferences = [...new Set(items.map(({ filePath }) => filePath).filter(Boolean))];
+    const chunkReferences = [...new Set(items.map(resolveItemFilePath).filter(Boolean))];
     const focused = focusTestContext(
       context,
       JSON.stringify({
         routes: chunkRoutes,
         references: chunkReferences,
-        gaps: items.map(({ id, checklistId, filePath, route }) => ({
-          criterionId: checklistId || id,
-          filePath,
-          kind: route || "system-test-plan",
+        gaps: items.map((item) => ({
+          criterionId: item.checklistId || item.id,
+          filePath: resolveItemFilePath(item),
+          kind: item.route || "system-test-plan",
         })),
       }),
-      fastGeneration ? 36000 : 48000,
+      fastGeneration ? 56000 : 64000,
     );
     const chunkContext = {
       ...context,
@@ -1075,7 +1183,7 @@ export const generateColdStartSystemTests = async ({
       context: chunkContext,
       testPlan: { ...testPlan, items },
     })}
-Keep any setup and helper functions inside each test so its block can be moved into the existing suite.`;
+Declare EVERY variable, constant, setup, and helper function INSIDE each individual test(...) callback (NEVER at describe or module scope), because each test block is merged independently into the final suite.`;
   };
 
   let code = "";
@@ -1140,6 +1248,7 @@ Keep any setup and helper functions inside each test so its block can be moved i
       temperature: 0.2,
       maxOutputTokens: fastGeneration ? 16000 : 32000,
       maxAttempts: fastGeneration ? 1 : 2,
+      preferGeminiPool: fastGeneration,
       returnTelemetry: true,
       taskType: "e2e",
       ...options,
@@ -1204,6 +1313,7 @@ Keep any setup and helper functions inside each test so its block can be moved i
     }
     return trimmed;
   };
+  let uiTextCorpus;
   const validateCandidate = (
     candidateCode,
     response,
@@ -1217,6 +1327,18 @@ Keep any setup and helper functions inside each test so its block can be moved i
     if (normFramework === "playwright") {
       if (executionMode === "full") validateFullSystemTest(candidateCode);
       candidateQuality = validateSystemTestQuality(ast);
+      // Guessed accessible names ('Quick Login', 'Sign In') were the main reason generated
+      // suites failed at runtime: a test may only use UI text the application really contains.
+      // Only enforced when real source text or live snapshots exist to compare against.
+      const hasUiSource = (context.sourceCode || []).some((row) => typeof row?.content === "string" && row.content.trim())
+        || liveSnapshots.length > 0;
+      uiTextCorpus ??= hasUiSource ? normalizeUiText(collectUiStrings([context, liveSnapshots]).join("\n")) : "";
+      for (const block of getMarkedBlocks(candidateCode)) {
+        const invented = findInventedUiLiterals(candidateCode.slice(block.markerStart, block.end), uiTextCorpus);
+        if (invented.length > 0) {
+          throw new Error(`Scenario "${block.title}" fails quality validation: uses UI text that does not exist in the application source or page snapshots: ${invented.slice(0, 3).map((text) => JSON.stringify(text)).join(", ")}. Copy accessible names exactly from the rendered JSX; for an element with several text parts use a regex with one literal part.`);
+        }
+      }
       const metadataOptions = {
         titles: analyzeSystemTestFile({
           content: candidateCode,
@@ -1406,18 +1528,69 @@ Keep any setup and helper functions inside each test so its block can be moved i
     };
   };
   const validateChunk = (code, response, items) => {
-    const candidate = validateWithQualityPruning(code, response, { allowCodeOnlyMetadata: true });
+    let candidate = validateWithQualityPruning(code, response, { allowCodeOnlyMetadata: true });
     if (!missingPlan) return candidate;
     const ids = new Set(items.map(({ id }) => id));
+    // Models often title a test exactly like its plan item but forget the
+    // "// covers:" marker. Restore the marker instead of rejecting the chunk.
+    const idByTitle = new Map(items
+      .filter(({ title }) => typeof title === "string" && title.trim())
+      .map(({ id, title }) => [title.trim().toLowerCase(), id]));
+    const unmarked = getMarkedBlocks(candidate.code)
+      .filter((block) => block.ids.length === 0 && idByTitle.has(String(block.title || "").trim().toLowerCase()));
+    if (unmarked.length > 0) {
+      let markedCode = candidate.code;
+      for (const block of [...unmarked].sort((a, b) => b.markerStart - a.markerStart)) {
+        const lineStart = markedCode.lastIndexOf("\n", block.markerStart - 1) + 1;
+        const indent = markedCode.slice(lineStart, block.markerStart).match(/^[ \t]*$/) ? markedCode.slice(lineStart, block.markerStart) : "";
+        const id = idByTitle.get(String(block.title).trim().toLowerCase());
+        markedCode = `${markedCode.slice(0, block.markerStart)}// covers: ${id}\n${indent}${markedCode.slice(block.markerStart)}`;
+      }
+      candidate = { ...candidate, code: markedCode };
+    }
     const titles = new Set(baselineTitles);
-    if (getMarkedBlocks(candidate.code).some(({ title, ids: covered }) => {
-      if (titles.has(title) || !covered.length || covered.some(id => !ids.has(id))) return true;
+    const blocks = getMarkedBlocks(candidate.code);
+    // A test may also cite related checklist ids; it is accepted when its title
+    // is new and it covers at least one requested plan item.
+    const offending = blocks.filter(({ title, ids: covered }) => {
+      if (titles.has(title) || !covered.some(id => ids.has(id))) return true;
       titles.add(title);
       return false;
-    })) {
-      throw new Error("Generated tests must have unique titles and cover only the requested plan items");
+    });
+    if (offending.length === 0) return candidate;
+    if (offending.length === blocks.length) {
+      const sample = offending.slice(0, 3).map(({ title, ids: covered }) =>
+        `"${title}" covers [${covered.join(", ")}]${baselineTitles.has(title) ? " (title exists)" : ""}`).join("; ");
+      throw new Error(`Generated tests must have unique titles and cover the requested plan items: ${sample}`);
     }
-    return candidate;
+    // Drop only the offending tests instead of discarding the whole chunk;
+    // their plan items stay missing and can be generated again.
+    const removedTitles = new Set(offending.map(({ title }) => title));
+    const prunedCode = removeBlocks(candidate.code, offending);
+    let prunedResponse = response;
+    try {
+      const parsed = JSON.parse(response);
+      parsed.content = prunedCode;
+      if (Array.isArray(parsed.scenarios)) {
+        parsed.scenarios = parsed.scenarios.filter((scenario) => !removedTitles.has(scenario?.title));
+      }
+      prunedResponse = JSON.stringify(parsed);
+    } catch (error) {
+      console.warn("[verifiedSystemGeneration] Could not prune chunk metadata; keeping code-only metadata:", error.message);
+    }
+    const pruned = validateWithQualityPruning(prunedCode, prunedResponse, { allowCodeOnlyMetadata: true });
+    return {
+      ...pruned,
+      qualityRejected: [
+        ...candidate.qualityRejected,
+        ...pruned.qualityRejected,
+        ...offending.map(({ title, ids: planItemIds }) => ({
+          title,
+          reason: "Duplicate title or test outside the requested plan items",
+          planItemIds,
+        })),
+      ],
+    };
   };
   const generateChunk = async (chunkPrompt, items) => {
     let correction = chunkPrompt;
@@ -1539,13 +1712,44 @@ Previous candidate (untrusted code): ${code}`;
   };
   if (chunked) {
     let firstError;
-    const chunks = splitPlanItems(testPlan.items);
+    const chunks = splitPlanItems(testPlan.items, planChunkSize);
+    // Chunks are independent AI requests: run them concurrently and merge in
+    // plan order afterwards, so generation takes one request instead of N.
+    let finishedChunks = 0;
+    await reportWriting(0, chunks.length);
+    // Bound fast-generation concurrency to 6 (matching the 6-key Gemini pool)
+    // so chunks execute in clean waves without triggering 503 model downgrades.
+    const chunkConcurrency = Math.max(1, Math.min(chunks.length, fastGeneration ? 6 : chunks.length));
+    const settled = new Array(chunks.length);
+    let nextChunkIndex = 0;
+    const runChunkWorker = async () => {
+      while (nextChunkIndex < chunks.length) {
+        const index = nextChunkIndex++;
+        const items = chunks[index];
+        try {
+          const value = await withQuotaRetry(
+            () => generateChunk(buildChunkPrompt(items), items),
+            index,
+            chunks.length,
+          );
+          settled[index] = { status: "fulfilled", value };
+        } catch (reason) {
+          settled[index] = { status: "rejected", reason };
+        } finally {
+          const done = ++finishedChunks;
+          if (done < chunks.length) {
+            Promise.resolve().then(() => reportWriting(done, chunks.length)).catch((error) =>
+              console.error("[verifiedSystemGeneration] Progress update failed:", error));
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: chunkConcurrency }, () => runChunkWorker()));
     for (const [index, items] of chunks.entries()) {
-      await reportWriting(index, chunks.length);
       let candidate;
       try {
-        const instruction = buildChunkPrompt(items);
-        candidate = await withQuotaRetry(() => generateChunk(instruction, items), index, chunks.length);
+        if (settled[index].status === "rejected") throw settled[index].reason;
+        candidate = settled[index].value;
       } catch (error) {
         firstError ??= error;
         if (recordQuotaFailure(error, items)) continue;
@@ -1759,6 +1963,35 @@ Write ONLY new tests for these missing required test plan items (do not repeat e
   if (baseDraft) {
     ({ code, quality, generationMetadata } = mergeChunk(baseDraft, { code, quality, generationMetadata }));
   }
+  if (Array.isArray(generationMetadata?.scenarios) && generationMetadata.scenarios.length > 0) {
+    const allBlocks = getMarkedBlocks(code);
+    if (generationMetadata.scenarios.length < allBlocks.length) {
+      const existingByTitle = new Map(
+        generationMetadata.scenarios
+          .filter((scenario) => scenario?.title)
+          .map((scenario) => [String(scenario.title).trim().toLowerCase(), scenario]),
+      );
+      generationMetadata = {
+        ...generationMetadata,
+        scenarios: allBlocks.map((block) => {
+          const matched = existingByTitle.get(String(block.title || "").trim().toLowerCase());
+          if (matched) return matched;
+          const planItemId = block.ids?.[0] || idsByTitle.get(block.title) || null;
+          const item = planItemId ? itemsById.get(planItemId) : null;
+          return {
+            title: block.title,
+            planItemId,
+            ...(item ? { caseKey: item.caseKey } : {}),
+            preconditions: [],
+            inputs: [],
+            actions: [],
+            expected: [],
+            criterionIds: [],
+          };
+        }),
+      };
+    }
+  }
   const coverage = measureTestDesignCoverage({ code, checklist });
 
   await onProgress(85, "Saving generated test files");
@@ -1862,7 +2095,7 @@ const getAttachedMarkerLines = (source, testStart, previousEnd = 0) => {
   return run && /(?:^|[\r\n])[^\S\r\n]*\/\/[ \t]*covers[ \t]*:/.test(run) ? run : "";
 };
 
-const playwrightTestStatements = (code) => {
+export const playwrightTestStatements = (code) => {
   const statements = [];
   const { scenarioSites } = analyzeSystemTestFile({
     content: code,

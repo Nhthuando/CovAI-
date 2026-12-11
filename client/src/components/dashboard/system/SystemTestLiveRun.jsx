@@ -1,4 +1,4 @@
-import { attachSocketAuthRecovery, socketAuth } from "../../../lib/authSession.js";
+import { attachSocketAuthRecovery, getAccessToken, socketAuth } from "../../../lib/authSession.js";
 import { deriveLiveRunState, contiguousCursor } from './systemLiveRunModel.js';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
@@ -22,13 +22,6 @@ import { Hint } from '../../ui/tooltip';
 import LiveFrameCanvas from './LiveFrameCanvas.jsx';
 
 const socketUrl = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
-const getToken = () => {
-  try {
-    return localStorage.getItem('token') || JSON.parse(localStorage.getItem('user') || 'null')?.token;
-  } catch {
-    return localStorage.getItem('token');
-  }
-};
 
 const scenarioEvent = /^SCENARIO_(?:QUEUED|PENDING|STARTED|ENDED|PASSED|FAILED)$/;
 const runEvent = /^(?:ASSESSMENT|RUN)_(?:STARTED|ENDED)$/;
@@ -330,12 +323,13 @@ export default function SystemTestLiveRun({
   const runJobId = activeJobId || completedJob?.jobId;
   const assessmentId = initialAssessmentId ||
     (runJobId && assessment?.jobId === runJobId && assessment.snapshotId === snapshotId ? assessment.id : null);
+  const streamKey = assessmentId || runJobId;
   const currentAssessment = assessment?.id === assessmentId ? assessment : null;
   const currentJob = runJobId && jobActor?.jobId === runJobId ? jobActor : null;
   const currentJobStatus = completedJob?.status || (activeJobId
     ? currentJob?.status
     : currentAssessment?.status);
-  const events = assessmentId && storedEvents[0]?.assessmentId === assessmentId ? storedEvents : [];
+  const events = streamKey && storedEvents[0]?.streamKey === streamKey ? storedEvents : [];
   const preparationLogs = currentJob?.logs || [];
   const liveState = deriveLiveRunState({ events, jobStatus: currentJobStatus });
   const isAllFinished = liveState.isTerminal;
@@ -372,6 +366,7 @@ export default function SystemTestLiveRun({
         .map(log => ({ id: log.id || `${log.createdAt}:${log.message}`, level: log.level, time: log.createdAt, message: log.message.replace(/^Assessment stage: /, '') }));
       setJobActor(previous => ({
         jobId: activeJobId,
+        type: job?.type || previous?.type || null,
         userId: job?.userId || null,
         status,
         logs,
@@ -392,6 +387,7 @@ export default function SystemTestLiveRun({
   // Resolve an assessment by its job when admission did not return an assessment ID.
   useEffect(() => {
     if (!activeJobId || assessmentId) return;
+    if (currentJob?.type && currentJob.type !== 'SYSTEM_TEST_ASSESSMENT') return;
     let active = true;
     let timer;
     const resolveRecord = async () => {
@@ -413,9 +409,9 @@ export default function SystemTestLiveRun({
       active = false;
       clearTimeout(timer);
     };
-  }, [snapshotId, activeJobId, assessmentId]);
+  }, [snapshotId, activeJobId, assessmentId, currentJob?.type]);
 
-  // Event stream listener & polling replay
+  // Event stream listener & polling replay (supports both assessmentId and jobId-only Watch Mode runs)
   useEffect(() => {
     let active = true;
     cursor.current = 0;
@@ -428,7 +424,7 @@ export default function SystemTestLiveRun({
       setStopping(false);
       setAccessRevoked(false);
     });
-    if (!assessmentId) return () => { active = false; };
+    if (!streamKey) return () => { active = false; };
 
     const merge = incoming => {
       if (!active || !incoming?.sequence) return;
@@ -436,8 +432,9 @@ export default function SystemTestLiveRun({
       received.current.add(incoming.sequence);
       cursor.current = contiguousCursor(cursor.current, received.current);
       for (const sequence of received.current) if (sequence <= cursor.current) received.current.delete(sequence);
+      const tagged = { ...incoming, streamKey };
       setEvents(previous => {
-        const next = [...previous, incoming].sort((a, b) => a.sequence - b.sequence);
+        const next = [...previous, tagged].sort((a, b) => a.sequence - b.sequence);
         // Keep run and scenario milestones available after the step log reaches its limit.
         return next.slice(0, -300).filter(event => runEvent.test(event.type) || scenarioEvent.test(event.type)).concat(next.slice(-300));
       });
@@ -446,9 +443,10 @@ export default function SystemTestLiveRun({
     let replaying = false;
     let finalReplayDone = false;
     let socketFrameCount = 0;
+    let lastFrameSeq = -1;
     let socket = null;
     const replay = async () => {
-      if (replaying || finalReplayDone) return;
+      if (!assessmentId || replaying || finalReplayDone) return;
       replaying = true;
       // One last replay after the job ends collects the closing events.
       const finishing = jobTerminal.current;
@@ -490,18 +488,23 @@ export default function SystemTestLiveRun({
       }
     };
 
-    replay();
-    const intervalTimer = setInterval(replay, 1800);
-    const token = getToken();
+    if (assessmentId) replay();
+    const intervalTimer = assessmentId ? setInterval(replay, 1800) : null;
     socket = io(socketUrl, { auth: socketAuth });
     attachSocketAuthRecovery(socket);
+
+    const matchesStream = event => {
+      if (event?.snapshotId !== snapshotId) return false;
+      if (assessmentId) return event.assessmentId === assessmentId;
+      return !event.assessmentId && (!runJobId || !event.jobId || event.jobId === runJobId);
+    };
 
     socket.on('connect', () => {
       if (projectId) socket.timeout(12000).emit('project:subscribe', { projectId }, (timeout, result) => {
         if (!active) return;
         if (timeout) { setError('Live updates are unavailable. Saved execution events continue to refresh.'); return; }
         if (!result?.ok) {
-          active = false; clearInterval(intervalTimer);
+          active = false; if (intervalTimer) clearInterval(intervalTimer);
           setAccessRevoked(true); setEvents([]); canvasRef.current?.clear(); setCheckpoint(null);
           lastStoredFrame.current = null;
           setError('Project access unavailable. Reopen the project to check your access.');
@@ -511,16 +514,17 @@ export default function SystemTestLiveRun({
         setError('');
       });
       try {
-        const userId = JSON.parse(atob(token.split('.')[1])).userId;
-        if (userId) socket.emit('subscribe_notifications', userId);
+        const token = getAccessToken();
+        const notifyUserId = userId || (token ? JSON.parse(atob(token.split('.')[1]))?.userId : null);
+        if (notifyUserId) socket.emit('subscribe_notifications', notifyUserId);
       } catch {
         /* Replay fallback continues */
       }
-      replay();
+      if (assessmentId) replay();
     });
     socket.on('project:access-changed', event => {
       if (event.projectId !== projectId || !event.revoked) return;
-      active = false; clearInterval(intervalTimer);
+      active = false; if (intervalTimer) clearInterval(intervalTimer);
       setAccessRevoked(true); setEvents([]); canvasRef.current?.clear(); setCheckpoint(null);
       lastStoredFrame.current = null;
       setError('Your access to this project has been removed.');
@@ -528,13 +532,15 @@ export default function SystemTestLiveRun({
     });
 
     socket.on('system-run:event', event => {
-      if (event.snapshotId === snapshotId && (!assessmentId || event.assessmentId === assessmentId)) {
+      if (matchesStream(event)) {
         merge(event);
       }
     });
 
     socket.on('system-run:frame', event => {
-      if (active && event.snapshotId === snapshotId && event.assessmentId === assessmentId && event.frame) {
+      if (active && matchesStream(event) && event.frame) {
+        if (Number.isFinite(event.seq) && event.seq <= lastFrameSeq) return;
+        if (Number.isFinite(event.seq)) lastFrameSeq = event.seq;
         socketFrameCount++;
         canvasRef.current?.push(event.frame, event.mime, event.url);
       }
@@ -542,11 +548,11 @@ export default function SystemTestLiveRun({
 
     return () => {
       active = false;
-      clearInterval(intervalTimer);
+      if (intervalTimer) clearInterval(intervalTimer);
       if (projectId) socket.emit('project:unsubscribe', { projectId });
       socket.disconnect();
     };
-  }, [projectId, snapshotId, assessmentId]);
+  }, [projectId, snapshotId, assessmentId, streamKey, runJobId, userId]);
 
   // Resolve screenshot checkpoint & active scenario
   const currentScenario = events.findLast(event => event.type === 'SCENARIO_STARTED' &&

@@ -13,6 +13,7 @@ import { runtimeIgnoredDirectories } from './projectRuntimePlan.service.js';
 import { hashOperationInput } from '../utils/projectOperationIdentity.js';
 import { canAdvanceAcrossBenignTestRevisions, isTestArtifactOnlyPath } from '../utils/projectOperationConcurrency.js';
 import { withCheckpointGuard, commitCheckpointFiles } from './projectEditorCheckpointStore.service.js';
+import { MANIFEST_FILE_NAME, VERSIONS_DIR_NAME } from './unitTestVersion.service.js';
 import { isVcsSecretFileName } from '../../../shared/versionControlMode.js';
 
 const secret = isVcsSecretFileName;
@@ -61,7 +62,9 @@ export const publishPreparedWorkspace = async ({projectId,snapshotId,userId,capa
     for (const name of paths) {
         const next = afterFiles.get(name);
         const isGitFile = includeGitMetadata && name.startsWith('.git/');
-        if (next?.size > (isGitFile ? 64 * 1024 * 1024 : MAX_PROJECT_FILE_BYTES)) throw projectFileError('FILE_TOO_LARGE','A changed file exceeds its publication size limit',413);
+        // CovAI's own test history holds every version of every suite, so it has more room than a file of the project.
+        const isTestHistory = name.endsWith(`${VERSIONS_DIR_NAME}/${MANIFEST_FILE_NAME}`);
+        if (next?.size > (isGitFile ? 64 * 1024 * 1024 : isTestHistory ? 12 * 1024 * 1024 : MAX_PROJECT_FILE_BYTES)) throw projectFileError('FILE_TOO_LARGE',`A changed file exceeds its publication size limit: ${name} (${(next.size / 1024 / 1024).toFixed(1)} MB)`,413);
         const content = next ? await fs.readFile(path.join(preparedRoot,name)) : null;
         total += content?.length || 0;
         changes.push({path:name,beforeHash:beforeFiles.get(name)?.sha256 || null,afterHash:next?.sha256 || null,content});

@@ -1,3 +1,5 @@
+import { PRISMA_MODULE_STUB_SOURCE } from "../utils/prismaModuleStub.js";
+import { collectProjectRecordSets, matchProjectRecords, readMongooseModels } from "../utils/mongooseSeedData.js";
 import fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
@@ -449,6 +451,11 @@ export const parseMongooseSchemaModels = (rootDir, preloadedFiles = null) => {
 
   for (const file of files) {
     if (!/mongoose|Schema/i.test(file.content)) continue;
+    const declared = readMongooseModels(file.content);
+    if (declared && Object.keys(declared).length > 0) {
+      Object.assign(models, declared);
+      continue;
+    }
     const schemaVars = new Map();
     const schemaDeclRegex =
       /(?:const|let|var)\s+(\w+)\s*=\s*new\s+(?:mongoose\.)?Schema\s*\(\s*\{([\s\S]*?)\}\s*(?:,|\))/g;
@@ -481,7 +488,35 @@ export const parseMongooseSchemaModels = (rootDir, preloadedFiles = null) => {
 
   // Build 4 seed documents per Mongoose model
   const hexSuffixes = ["ea", "eb", "ec", "ed"];
+  const recordSets = Object.keys(models).length > 0 ? collectProjectRecordSets(rootDir) : [];
+  let recordId = 0;
+  const nextRecordId = () => (++recordId).toString(16).padStart(24, "5a0000000000000000000000");
+  // Nested documents need their own values: a list rendered from `items[].name` stays empty with [].
+  const nestedValue = (field, label, i) => {
+    if (field?.type === "Array") {
+      return field.item && field.item.type !== "ObjectId" ? [0, 1].map((n) => nestedValue(field.item, label, n)) : [];
+    }
+    if (field?.type === "Object") {
+      return Object.fromEntries(
+        Object.entries(field.fields || {})
+          .filter(([name]) => !/^_?id$/.test(name) )
+          .map(([name, inner]) => [name, nestedValue(inner, name, i)])
+          .concat([["_id", nextRecordId()]]),
+      );
+    }
+    if (field?.enumValues?.length) return field.enumValues[i % field.enumValues.length];
+    if (field?.type === "Number") return 10 * (i + 1);
+    if (field?.type === "Boolean") return i % 2 === 0;
+    if (field?.type === "Date") return `2025-0${i + 1}-15T00:00:00.000Z`;
+    if (field?.type === "ObjectId") return `507f191e810c19729de860${hexSuffixes[0]}`;
+    return `${label} ${i + 1}`;
+  };
   for (const [modelName, meta] of Object.entries(models)) {
+    const projectRows = matchProjectRecords(modelName, meta, recordSets, nextRecordId);
+    if (projectRows) {
+      seeds[modelName] = projectRows;
+      continue;
+    }
     const docs = [];
     for (let i = 0; i < 4; i++) {
       const oid = `507f191e810c19729de860${hexSuffixes[i]}`;
@@ -503,8 +538,8 @@ export const parseMongooseSchemaModels = (rootDir, preloadedFiles = null) => {
           ).toISOString();
         } else if (fMeta.type === "ObjectId") {
           doc[fName] = `507f191e810c19729de860${hexSuffixes[0]}`;
-        } else if (fMeta.type === "Array") {
-          doc[fName] = [];
+        } else if (fMeta.type === "Array" || fMeta.type === "Object") {
+          doc[fName] = nestedValue(fMeta, fName, i);
         } else if (/email/.test(lower)) {
           doc[fName] = `user${i + 1}@example.com`;
         } else if (/password|hash/.test(lower)) {
@@ -1089,6 +1124,77 @@ try {
   };
   global.__covai_restore_supertest__ = restoreSupertestPrototype;
 
+  // 2.1. Accept module objects such as { app, server, createApp } and self-starting
+  // HTTP servers that do not export an Express/http.Server instance (e.g. Simple/server.js).
+  if (!supertest.Test.prototype.__covai_unwrap_app__) {
+    const http = require('http');
+    const mod = require('module');
+    if (!http.__covaiCreateServerWrapped) {
+      const origCreateServer = http.createServer;
+      http.createServer = function (...args) {
+        const srv = origCreateServer.apply(this, args);
+        global.__covai_last_http_server__ = srv;
+        return srv;
+      };
+      http.__covaiCreateServerWrapped = true;
+      try { mod.syncBuiltinESMExports && mod.syncBuiltinESMExports(); } catch (_) {}
+    }
+    if (!http.Server.prototype.__covaiSupertestListenWrapped) {
+      const origListen = http.Server.prototype.listen;
+      http.Server.prototype.listen = function (...args) {
+        global.__covai_last_http_server__ = this;
+        const inTest = Boolean(process.env.JEST_WORKER_ID || process.env.NODE_ENV === 'test');
+        let nextArgs = args;
+        if (inTest && args.length > 0) {
+          const first = args[0];
+          if ((typeof first === 'number' && first > 0) || (typeof first === 'string' && /^\\d+$/.test(first) && Number(first) > 0)) {
+            nextArgs = [0, ...args.slice(1)];
+          } else if (first && typeof first === 'object' && typeof first.port === 'number' && first.port > 0) {
+            nextArgs = [{ ...first, port: 0 }, ...args.slice(1)];
+          }
+        }
+        const res = origListen.apply(this, nextArgs);
+        if (inTest) {
+          try { if (res && typeof res.unref === 'function') res.unref(); } catch (_) {}
+        }
+        return res;
+      };
+      http.Server.prototype.__covaiSupertestListenWrapped = true;
+    }
+    const pristineServerAddress = supertest.Test.prototype.serverAddress;
+    supertest.Test.prototype.serverAddress = function (app, urlPath) {
+      if (app && typeof app === 'object' && typeof app.address !== 'function') {
+        let candidate = null;
+        if (typeof app.app === 'function' || (app.app && typeof app.app.address === 'function')) {
+          candidate = app.app;
+        } else if (app.server && typeof app.server.address === 'function') {
+          candidate = app.server;
+        } else if (typeof app.default === 'function' || (app.default && typeof app.default.address === 'function')) {
+          candidate = app.default;
+        } else if (typeof app.createApp === 'function') {
+          if (!app.__covaiBuiltApp) {
+            const built = app.createApp();
+            app.__covaiBuiltApp = (built && built.app) ? built.app : built;
+          }
+          candidate = app.__covaiBuiltApp;
+        }
+        if (typeof candidate === 'function') {
+          app = http.createServer(candidate);
+          this.app = app;
+        } else if (candidate && typeof candidate.address === 'function') {
+          app = candidate;
+          this.app = app;
+        }
+      }
+      if ((!app || (typeof app === 'object' && typeof app.address !== 'function')) && global.__covai_last_http_server__) {
+        app = global.__covai_last_http_server__;
+        this.app = app;
+      }
+      return pristineServerAddress.call(this, app, urlPath);
+    };
+    supertest.Test.prototype.__covai_unwrap_app__ = true;
+  }
+
   // 3. Automated Lifecycle Teardown Hooks
   if (typeof afterAll !== 'undefined') {
     afterAll(() => {
@@ -1180,16 +1286,26 @@ try {
           const targetDirs = [path.dirname(evidenceFile), path.dirname(tempEvidenceFile)];
           targetDirs.forEach(d => { if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true }); });
 
-          let existing = [];
-          try {
-            if (fs.existsSync(evidenceFile)) {
-              existing = JSON.parse(fs.readFileSync(evidenceFile, 'utf8'));
-            }
-          } catch (_) {}
-
-          existing.push(evidenceRecord);
-          fs.writeFileSync(evidenceFile, JSON.stringify(existing, null, 2), 'utf8');
-          try { fs.writeFileSync(tempEvidenceFile, JSON.stringify(existing, null, 2), 'utf8'); } catch (_) {}
+          if (process.env.COVAI_EVIDENCE_SHARD_MODE === 'jsonl') {
+            // Append per-PID JSONL lines (O(1) & parallel-worker safe); merged into runtime-evidence.json after Jest exits.
+            const line = JSON.stringify(evidenceRecord) + '\\n';
+            const pidShard = path.join(path.dirname(evidenceFile), 'runtime-evidence.' + process.pid + '.jsonl');
+            fs.appendFileSync(pidShard, line, 'utf8');
+            try {
+              const tempPidShard = path.join(path.dirname(tempEvidenceFile), 'runtime-evidence.' + process.pid + '.jsonl');
+              fs.appendFileSync(tempPidShard, line, 'utf8');
+            } catch (_) {}
+          } else {
+            let existing = [];
+            try {
+              if (fs.existsSync(evidenceFile)) {
+                existing = JSON.parse(fs.readFileSync(evidenceFile, 'utf8'));
+              }
+            } catch (_) {}
+            existing.push(evidenceRecord);
+            fs.writeFileSync(evidenceFile, JSON.stringify(existing, null, 2), 'utf8');
+            try { fs.writeFileSync(tempEvidenceFile, JSON.stringify(existing, null, 2), 'utf8'); } catch (_) {}
+          }
         } catch (recordErr) {}
 
         if (fn) return fn(err, res);
@@ -1862,6 +1978,7 @@ try {
     };
   }, { virtual: true });
 
+  ${PRISMA_MODULE_STUB_SOURCE}
   const _relPrismaPaths = [
     '../lib/prisma', '../lib/prisma.js',
     '../../lib/prisma', '../../lib/prisma.js',
@@ -1876,9 +1993,14 @@ try {
   ];
   for (const _rp of _relPrismaPaths) {
     try {
-      jest.mock(_rp, () => {
+      jest.doMock(_rp, () => {
         const client = global.__covai_prisma_mock__;
-        return { __esModule: true, prisma: client, default: client };
+        return covaiPrismaModule(_rp, client, {
+          getPrismaClient: () => client,
+          getPrisma: () => client,
+          disconnectPrisma: async () => {},
+          closePrisma: async () => {},
+        });
       }, { virtual: true });
     } catch (_) {}
   }
@@ -1896,6 +2018,10 @@ ${
 try {
   const _mongooseSeeds = ${JSON.stringify(dbInfo.mongooseSeeds || {})};
   const _mongooseStores = new Map();
+  // Schemas passed to mongoose.model(name, schema), so documents keep the
+  // app's schema.methods (e.g. comparePassword) and models keep schema.statics.
+  const _mongooseSchemas = new Map();
+  const _storeModelNames = new WeakMap();
 
   const _getMongooseStore = (name) => {
     const key = String(name || 'Item');
@@ -1905,13 +2031,38 @@ try {
       ];
       _mongooseStores.set(key, seeds.map(s => ({ ...s })));
     }
-    return _mongooseStores.get(key);
+    const store = _mongooseStores.get(key);
+    _storeModelNames.set(store, key);
+    return store;
+  };
+
+  // Data a test file seeds in beforeAll must survive the per-test reset, as it
+  // would in a real database. The first beforeEach (which runs after every
+  // beforeAll) captures a baseline; later resets restore it instead of wiping.
+  let _mongooseBaseline = null;
+  global.__covai_capture_mongoose_baseline__ = () => {
+    if (_mongooseBaseline) return;
+    _mongooseBaseline = new Map();
+    for (const [key, docs] of _mongooseStores) {
+      _mongooseBaseline.set(key, docs.map(d => ({ ...d })));
+    }
   };
 
   const _prevMongooseReset = global.__covai_reset_mock_db__;
   global.__covai_reset_mock_db__ = () => {
     if (typeof _prevMongooseReset === 'function') _prevMongooseReset();
     _mongooseStores.clear();
+    if (_mongooseBaseline) {
+      for (const [key, docs] of _mongooseBaseline) {
+        _mongooseStores.set(key, docs.map(d => ({ ...d })));
+      }
+    }
+  };
+
+  let _mongooseIdCounter = 0;
+  const _nextObjectId = () => {
+    _mongooseIdCounter += 1;
+    return '64c0ffee0000000000' + _mongooseIdCounter.toString(16).padStart(6, '0');
   };
 
   const _matchesMongoFilter = (doc, filter) => {
@@ -1936,7 +2087,12 @@ try {
         if (!v.test(String(docVal || ''))) return false;
         continue;
       }
-      if (docVal !== undefined && String(docVal) !== String(v)) return false;
+      // Like MongoDB: a missing field only matches null/undefined.
+      if (docVal === undefined || docVal === null) {
+        if (v !== null && v !== undefined) return false;
+        continue;
+      }
+      if (String(docVal) !== String(v)) return false;
     }
     return true;
   };
@@ -1959,11 +2115,23 @@ try {
         }),
         enumerable: false,
         writable: true,
+        configurable: true,
       },
-      toObject: { value: jest.fn(() => ({ ...instance })), enumerable: false, writable: true },
-      toJSON: { value: jest.fn(() => ({ ...instance })), enumerable: false, writable: true },
-      populate: { value: jest.fn(async () => instance), enumerable: false, writable: true },
+      toObject: { value: jest.fn(() => ({ ...instance })), enumerable: false, writable: true, configurable: true },
+      toJSON: { value: jest.fn(() => ({ ...instance })), enumerable: false, writable: true, configurable: true },
+      populate: { value: jest.fn(async () => instance), enumerable: false, writable: true, configurable: true },
     });
+    const schema = _mongooseSchemas.get(_storeModelNames.get(store));
+    const docMethods = (schema && schema.methods) || {};
+    for (const methodName of Object.keys(docMethods)) {
+      if (typeof docMethods[methodName] !== 'function') continue;
+      Object.defineProperty(instance, methodName, {
+        value: docMethods[methodName].bind(instance),
+        enumerable: false,
+        writable: true,
+        configurable: true,
+      });
+    }
     return instance;
   };
 
@@ -1990,7 +2158,7 @@ try {
     const mockModel = (name) => {
       const Model = jest.fn().mockImplementation((data = {}) => {
         const store = _getMongooseStore(name);
-        const newId = data._id || '507f191e810c19729de860' + Math.floor(10 + store.length).toString(16).slice(0, 2);
+        const newId = data._id || _nextObjectId();
         return _wrapDoc({ ...data, _id: newId }, store);
       });
 
@@ -2001,15 +2169,15 @@ try {
       });
       Model.findOne = jest.fn((filter = {}) => {
         const store = _getMongooseStore(name);
-        const found = store.find(d => _matchesMongoFilter(d, filter)) || store[0] || null;
+        const found = store.find(d => _matchesMongoFilter(d, filter)) || null;
         return createQueryChain(found ? _wrapDoc(found, store) : null);
       });
       Model.findById = jest.fn((id) => {
         const store = _getMongooseStore(name);
-        const found = store.find(d => String(d._id) === String(id)) || (store[0] ? { ...store[0], _id: id } : null);
+        const found = store.find(d => String(d._id) === String(id)) || null;
         return createQueryChain(found ? _wrapDoc(found, store) : null);
       });
-      Model.findByIdAndUpdate = jest.fn((id, update = {}) => {
+      Model.findByIdAndUpdate = jest.fn((id, update = {}, options = {}) => {
         const store = _getMongooseStore(name);
         const patch = update.$set ? update.$set : update;
         const idx = store.findIndex(d => String(d._id) === String(id));
@@ -2017,41 +2185,46 @@ try {
           store[idx] = { ...store[idx], ...patch, _id: id };
           return createQueryChain(_wrapDoc(store[idx], store));
         }
-        const created = { ...(store[0] || {}), ...patch, _id: id };
+        if (!(options && options.upsert)) return createQueryChain(null);
+        const created = { ...patch, _id: id };
+        store.push(created);
         return createQueryChain(_wrapDoc(created, store));
       });
-      Model.findOneAndUpdate = jest.fn((filter = {}, update = {}) => {
+      Model.findOneAndUpdate = jest.fn((filter = {}, update = {}, options = {}) => {
         const store = _getMongooseStore(name);
         const patch = update.$set ? update.$set : update;
-        const found = store.find(d => _matchesMongoFilter(d, filter)) || store[0];
+        const found = store.find(d => _matchesMongoFilter(d, filter));
         if (found) {
           Object.assign(found, patch);
           return createQueryChain(_wrapDoc(found, store));
         }
-        return createQueryChain(_wrapDoc({ _id: '507f191e810c19729de860ea', ...patch }, store));
+        if (!(options && options.upsert)) return createQueryChain(null);
+        const created = { ...(filter || {}), ...patch, _id: _nextObjectId() };
+        store.push(created);
+        return createQueryChain(_wrapDoc(created, store));
       });
       Model.findByIdAndDelete = jest.fn((id) => {
         const store = _getMongooseStore(name);
         const idx = store.findIndex(d => String(d._id) === String(id));
-        const removed = idx >= 0 ? store.splice(idx, 1)[0] : { _id: id };
+        const removed = idx >= 0 ? store.splice(idx, 1)[0] : null;
         return createQueryChain(_wrapDoc(removed, store));
       });
       Model.findOneAndDelete = jest.fn((filter = {}) => {
         const store = _getMongooseStore(name);
         const idx = store.findIndex(d => _matchesMongoFilter(d, filter));
-        const removed = idx >= 0 ? store.splice(idx, 1)[0] : (store[0] || { _id: '507f191e810c19729de860ea' });
+        const removed = idx >= 0 ? store.splice(idx, 1)[0] : null;
         return createQueryChain(_wrapDoc(removed, store));
       });
       Model.create = jest.fn(async (data) => {
         const store = _getMongooseStore(name);
         if (Array.isArray(data)) {
           return data.map(item => {
-            const doc = { _id: item._id || '507f191e810c19729de860ea', ...item };
+            const doc = { _id: item._id || _nextObjectId(), ...item };
             store.push(doc);
             return _wrapDoc(doc, store);
           });
         }
-        const doc = { _id: (data && data._id) || '507f191e810c19729de860ea', ...(data || {}) };
+        const doc = { _id: (data && data._id) || _nextObjectId(), ...(data || {}) };
         store.push(doc);
         return _wrapDoc(doc, store);
       });
@@ -2059,7 +2232,7 @@ try {
         const store = _getMongooseStore(name);
         const list = Array.isArray(docs) ? docs : [docs];
         return list.map(item => {
-          const doc = { _id: item._id || '507f191e810c19729de860ea', ...item };
+          const doc = { _id: item._id || _nextObjectId(), ...item };
           store.push(doc);
           return _wrapDoc(doc, store);
         });
@@ -2088,7 +2261,8 @@ try {
     };
 
     const ObjectId = function(id) {
-      this.id = id || '507f191e810c19729de860ea';
+      // A fresh ObjectId must not collide with seeded documents (fakeId tests).
+      this.id = id || _nextObjectId();
       this.toString = () => String(this.id);
       this.equals = (other) => String(this.id) === String(other);
     };
@@ -2104,27 +2278,56 @@ try {
       this.set = jest.fn().mockReturnThis();
       this.methods = {};
       this.statics = {};
+      this.method = (methodName, fn) => { this.methods[methodName] = fn; return this; };
+      this.static = (staticName, fn) => { this.statics[staticName] = fn; return this; };
       return this;
     });
     SchemaCtor.Types = { ObjectId, Mixed: Object, String, Number, Boolean, Date, Array, Map };
 
     const mongooseObj = {
-      connect: jest.fn().mockResolvedValue(true),
-      disconnect: jest.fn().mockResolvedValue(true),
+      connect: jest.fn(async () => { mongooseObj.connection.readyState = 1; return mongooseObj; }),
+      disconnect: jest.fn(async () => { mongooseObj.connection.readyState = 0; return true; }),
       set: jest.fn(),
       Types: { ObjectId },
       connection: {
-        readyState: 1,
+        // Like the real driver: closed until the project connects. Code with an offline fallback relies on it.
+        readyState: 0,
         on: jest.fn(),
         once: jest.fn(),
         close: jest.fn().mockResolvedValue(true),
-        db: { admin: () => ({ ping: jest.fn().mockResolvedValue({ ok: 1 }) }) },
+        dropDatabase: jest.fn(async () => {
+          if (typeof global.__covai_reset_mock_db__ === 'function') global.__covai_reset_mock_db__();
+          return true;
+        }),
+        dropCollection: jest.fn().mockResolvedValue(true),
+        collections: {},
+        db: {
+          admin: () => ({ ping: jest.fn().mockResolvedValue({ ok: 1 }) }),
+          dropDatabase: jest.fn().mockResolvedValue(true),
+        },
       },
       Schema: SchemaCtor,
       models: {},
-      model: jest.fn((name) => {
+      model: jest.fn((name, schema) => {
+        if (schema && typeof schema === 'object') _mongooseSchemas.set(String(name), schema);
         if (!models.has(name)) {
           const m = mockModel(name);
+          // jest.spyOn(Model, 'find') returns these jest.fn methods as-is, so a
+          // later spy.mockRestore() or mockReset() would wipe their
+          // implementation and break every following test. Re-apply it.
+          for (const key of Object.keys(m)) {
+            const fn = m[key];
+            if (!jest.isMockFunction(fn) || typeof fn.getMockImplementation !== 'function') continue;
+            const impl = fn.getMockImplementation();
+            if (!impl) continue;
+            const originalReset = fn.mockReset.bind(fn);
+            fn.mockReset = () => { originalReset(); fn.mockImplementation(impl); return fn; };
+            fn.mockRestore = () => { originalReset(); fn.mockImplementation(impl); };
+          }
+          const statics = (schema && schema.statics) || {};
+          for (const staticName of Object.keys(statics)) {
+            if (typeof statics[staticName] === 'function') m[staticName] = statics[staticName].bind(m);
+          }
           models.set(name, m);
           mongooseObj.models[name] = m;
         }
@@ -2155,6 +2358,9 @@ if (
   try {
     beforeEach(() => {
       try {
+        if (typeof global.__covai_capture_mongoose_baseline__ === 'function') {
+          global.__covai_capture_mongoose_baseline__();
+        }
         if (typeof global.__covai_reset_mock_db__ === 'function') {
           global.__covai_reset_mock_db__();
         }
@@ -2532,46 +2738,399 @@ const createMysqlConn = () => {
 const mysqlPkgMock = { __esModule: true, createPool: () => createMysqlConn(), createConnection: () => createMysqlConn() };
 mysqlPkgMock.default = mysqlPkgMock;
 
-// Mongoose runtime mock
-const createQueryChain = (res) => ({
-  sort() { return this; }, limit() { return this; }, skip() { return this; },
-  select() { return this; }, populate() { return this; }, lean() { return this; }, where() { return this; },
-  exec: async () => res,
-  then: (resolve, reject) => Promise.resolve(res).then(resolve, reject),
-  catch: (reject) => Promise.resolve(res).catch(reject),
-});
-const mongooseModels = new Map();
-const getMongoModel = (name) => {
-  if (mongooseModels.has(name)) return mongooseModels.get(name);
-  const getDocs = (state) => {
-    if (!Array.isArray(state.mongoose[name])) {
-      state.mongoose[name] = [{ _id: '507f191e810c19729de860ea', id: '507f191e810c19729de860ea', name: 'Sample ' + name, status: 'ACTIVE' }];
+// Mongoose runtime mock (in-memory + file-backed, starts empty so app seedDatabase() runs cleanly)
+let _oidCounter = 1;
+const _nextObjectId = () => {
+  const ts = Math.floor(Date.now() / 1000).toString(16).padStart(8, '0').slice(-8);
+  const seq = (_oidCounter++).toString(16).padStart(16, '0');
+  return ts + seq;
+};
+const _getNestedValue = (obj, keyPath) => {
+  if (!obj || typeof obj !== 'object') return undefined;
+  if (Object.prototype.hasOwnProperty.call(obj, keyPath)) return obj[keyPath];
+  const parts = String(keyPath).split('.');
+  let cur = obj;
+  for (const part of parts) {
+    if (cur == null) return undefined;
+    cur = cur[part];
+  }
+  return cur;
+};
+const _normalizeIdVal = (v) => (v && typeof v === 'object' && typeof v.toString === 'function' && v.toString !== Object.prototype.toString ? v.toString() : v);
+const _matchesMongoFilter = (doc, filter) => {
+  if (!filter || typeof filter !== 'object' || Object.keys(filter).length === 0) return true;
+  for (const [key, cond] of Object.entries(filter)) {
+    if (key === '$or' && Array.isArray(cond)) {
+      if (!cond.some((sub) => _matchesMongoFilter(doc, sub))) return false;
+      continue;
     }
+    if (key === '$and' && Array.isArray(cond)) {
+      if (!cond.every((sub) => _matchesMongoFilter(doc, sub))) return false;
+      continue;
+    }
+    const rawVal = _getNestedValue(doc, key);
+    const val = _normalizeIdVal(rawVal);
+    if (cond instanceof RegExp) {
+      if (!cond.test(String(val ?? ''))) return false;
+      continue;
+    }
+    if (cond && typeof cond === 'object' && !Array.isArray(cond) && !(cond instanceof Date) && Object.keys(cond).some((k) => k.startsWith('$'))) {
+      if ('$in' in cond && Array.isArray(cond.$in)) {
+        const set = cond.$in.map(_normalizeIdVal);
+        if (Array.isArray(rawVal)) {
+          if (!rawVal.some((item) => set.includes(_normalizeIdVal(item)))) return false;
+        } else if (!set.includes(val)) return false;
+      }
+      if ('$nin' in cond && Array.isArray(cond.$nin)) {
+        const set = cond.$nin.map(_normalizeIdVal);
+        if (set.includes(val)) return false;
+      }
+      if ('$ne' in cond && val === _normalizeIdVal(cond.$ne)) return false;
+      if ('$gt' in cond && !(val > cond.$gt)) return false;
+      if ('$gte' in cond && !(val >= cond.$gte)) return false;
+      if ('$lt' in cond && !(val < cond.$lt)) return false;
+      if ('$lte' in cond && !(val <= cond.$lte)) return false;
+      if ('$exists' in cond && Boolean(rawVal !== undefined) !== Boolean(cond.$exists)) return false;
+      if ('$regex' in cond) {
+        const re = cond.$regex instanceof RegExp ? cond.$regex : new RegExp(cond.$regex, cond.$options || '');
+        if (!re.test(String(val ?? ''))) return false;
+      }
+      continue;
+    }
+    const expected = _normalizeIdVal(cond);
+    if (Array.isArray(rawVal)) {
+      if (!rawVal.map(_normalizeIdVal).includes(expected)) return false;
+    } else if (String(val) !== String(expected)) {
+      if (val !== expected) return false;
+    }
+  }
+  return true;
+};
+const _applyMongoUpdate = (target, update = {}) => {
+  if (!update || typeof update !== 'object') return target;
+  const hasOperators = Object.keys(update).some((k) => k.startsWith('$'));
+  if (!hasOperators) {
+    Object.assign(target, update);
+  } else {
+    if (update.$set && typeof update.$set === 'object') Object.assign(target, update.$set);
+    if (update.$inc && typeof update.$inc === 'object') {
+      for (const [k, delta] of Object.entries(update.$inc)) target[k] = (Number(target[k]) || 0) + Number(delta || 0);
+    }
+    if (update.$push && typeof update.$push === 'object') {
+      for (const [k, item] of Object.entries(update.$push)) {
+        if (!Array.isArray(target[k])) target[k] = [];
+        if (item && typeof item === 'object' && Array.isArray(item.$each)) target[k].push(...item.$each);
+        else target[k].push(item);
+      }
+    }
+    if (update.$addToSet && typeof update.$addToSet === 'object') {
+      for (const [k, item] of Object.entries(update.$addToSet)) {
+        if (!Array.isArray(target[k])) target[k] = [];
+        if (!target[k].includes(item)) target[k].push(item);
+      }
+    }
+    if (update.$unset && typeof update.$unset === 'object') {
+      for (const k of Object.keys(update.$unset)) delete target[k];
+    }
+  }
+  target.updatedAt = new Date().toISOString();
+  return target;
+};
+const createQueryChain = (getResult) => {
+  let sortSpec = null;
+  let limitVal = null;
+  let skipVal = 0;
+  let selectSpec = null;
+  const run = () => {
+    let res = typeof getResult === 'function' ? getResult() : getResult;
+    if (Array.isArray(res)) {
+      res = res.slice();
+      if (sortSpec && typeof sortSpec === 'object') {
+        const entries = Object.entries(sortSpec);
+        res.sort((a, b) => {
+          for (const [field, dir] of entries) {
+            const av = _getNestedValue(a, field);
+            const bv = _getNestedValue(b, field);
+            if (av === bv) continue;
+            const cmp = av == null ? -1 : bv == null ? 1 : (av > bv ? 1 : -1);
+            return dir < 0 ? -cmp : cmp;
+          }
+          return 0;
+        });
+      }
+      if (skipVal > 0) res = res.slice(skipVal);
+      if (typeof limitVal === 'number' && limitVal >= 0) res = res.slice(0, limitVal);
+    }
+    if (selectSpec && typeof selectSpec === 'string' && res) {
+      const excluded = selectSpec.split(/\s+/).filter((t) => t.startsWith('-')).map((t) => t.slice(1));
+      if (excluded.length) {
+        const strip = (item) => {
+          if (!item || typeof item !== 'object') return item;
+          const copy = { ...item };
+          for (const k of excluded) delete copy[k];
+          return copy;
+        };
+        res = Array.isArray(res) ? res.map(strip) : strip(res);
+      }
+    }
+    return res;
+  };
+  const chain = {
+    sort(spec) {
+      if (typeof spec === 'string') {
+        sortSpec = {};
+        for (const token of spec.split(/\s+/).filter(Boolean)) {
+          if (token.startsWith('-')) sortSpec[token.slice(1)] = -1;
+          else sortSpec[token] = 1;
+        }
+      } else if (spec && typeof spec === 'object') {
+        sortSpec = spec;
+      }
+      return chain;
+    },
+    limit(n) { limitVal = Number(n); return chain; },
+    skip(n) { skipVal = Number(n) || 0; return chain; },
+    select(spec) { selectSpec = spec; return chain; },
+    populate() { return chain; },
+    lean() { return chain; },
+    where() { return chain; },
+    exec: async () => run(),
+    then: (resolve, reject) => Promise.resolve().then(run).then(resolve, reject),
+    catch: (reject) => Promise.resolve().then(run).catch(reject),
+  };
+  return chain;
+};
+const mongooseModels = new Map();
+const getMongoModel = (name, schema) => {
+  if (mongooseModels.has(name)) return mongooseModels.get(name);
+  const schemaDef = schema?.obj || {};
+  const schemaMethods = schema?.methods || {};
+  const schemaStatics = schema?.statics || {};
+  const getDocs = (state) => {
+    if (!Array.isArray(state.mongoose[name])) state.mongoose[name] = [];
     return state.mongoose[name];
   };
-  const Model = function(data = {}) {
-    const doc = { _id: data._id || '507f191e810c19729de860ea', ...data };
-    doc.save = async () => { const s = loadState(); getDocs(s).push({ ...data, _id: doc._id }); saveState(s); return doc; };
-    doc.toObject = () => ({ ...doc });
-    doc.toJSON = () => ({ ...doc });
+  const applyDefaults = (data = {}) => {
+    const out = { ...data };
+    for (const [k, def] of Object.entries(schemaDef)) {
+      if (out[k] === undefined && def && typeof def === 'object' && 'default' in def) {
+        out[k] = typeof def.default === 'function' ? def.default() : def.default;
+      }
+    }
+    if (!out._id) out._id = _nextObjectId();
+    if (!out.createdAt) out.createdAt = new Date().toISOString();
+    if (!out.updatedAt) out.updatedAt = out.createdAt;
+    return out;
+  };
+  const hydrateDoc = (raw) => {
+    if (!raw || typeof raw !== 'object') return raw;
+    const doc = Object.assign({}, raw);
+    for (const [mName, mFn] of Object.entries(schemaMethods)) {
+      if (typeof mFn === 'function') doc[mName] = mFn.bind(doc);
+    }
+    doc.save = async () => {
+      const s = loadState();
+      const docs = getDocs(s);
+      const plain = {};
+      for (const [k, v] of Object.entries(doc)) {
+        if (typeof v !== 'function') plain[k] = v;
+      }
+      plain.updatedAt = new Date().toISOString();
+      const idx = docs.findIndex((d) => String(d._id) === String(plain._id));
+      if (idx >= 0) docs[idx] = plain;
+      else docs.push(plain);
+      saveState(s);
+      Object.assign(doc, plain);
+      return doc;
+    };
+    doc.toObject = () => {
+      const plain = {};
+      for (const [k, v] of Object.entries(doc)) if (typeof v !== 'function') plain[k] = v;
+      return plain;
+    };
+    doc.toJSON = () => doc.toObject();
     return doc;
   };
-  Model.find = () => { const s = loadState(); return createQueryChain(getDocs(s)); };
-  Model.findOne = () => { const s = loadState(); return createQueryChain(getDocs(s)[0] || null); };
-  Model.findById = (id) => { const s = loadState(); const docs = getDocs(s); return createQueryChain(docs.find(d => String(d._id) === String(id)) || docs[0] || null); };
-  Model.create = async (data = {}) => { const s = loadState(); const doc = { _id: data._id || '507f191e810c19729de860ea', ...data }; getDocs(s).push(doc); saveState(s); return doc; };
-  Model.findByIdAndUpdate = (id, u = {}) => { const s = loadState(); const docs = getDocs(s); const patch = u.$set || u; const found = docs.find(d => String(d._id) === String(id)) || docs[0] || {}; Object.assign(found, patch); saveState(s); return createQueryChain(found); };
-  Model.findByIdAndDelete = (id) => { const s = loadState(); const docs = getDocs(s); const idx = docs.findIndex(d => String(d._id) === String(id)); const r = idx >= 0 ? docs.splice(idx, 1)[0] : { _id: id }; saveState(s); return createQueryChain(r); };
-  Model.deleteOne = async () => ({ acknowledged: true, deletedCount: 1 });
-  Model.deleteMany = async () => ({ acknowledged: true, deletedCount: 1 });
-  Model.updateOne = async () => ({ acknowledged: true, matchedCount: 1, modifiedCount: 1 });
-  Model.countDocuments = () => { const s = loadState(); return createQueryChain(getDocs(s).length); };
-  Model.aggregate = async () => [];
+  const Model = function(data = {}) {
+    return hydrateDoc(applyDefaults(data));
+  };
+  Model.modelName = name;
+  Model.find = (filter = {}) => createQueryChain(() => {
+    const s = loadState();
+    return getDocs(s).filter((d) => _matchesMongoFilter(d, filter)).map(hydrateDoc);
+  });
+  Model.findOne = (filter = {}) => createQueryChain(() => {
+    const s = loadState();
+    const found = getDocs(s).find((d) => _matchesMongoFilter(d, filter));
+    return found ? hydrateDoc(found) : null;
+  });
+  Model.findById = (id) => createQueryChain(() => {
+    const s = loadState();
+    const found = getDocs(s).find((d) => String(d._id) === String(_normalizeIdVal(id)));
+    return found ? hydrateDoc(found) : null;
+  });
+  Model.create = async (data = {}) => {
+    const s = loadState();
+    const docs = getDocs(s);
+    if (Array.isArray(data)) {
+      const created = data.map((item) => {
+        const plain = applyDefaults(item);
+        docs.push(plain);
+        return hydrateDoc(plain);
+      });
+      saveState(s);
+      return created;
+    }
+    const plain = applyDefaults(data);
+    docs.push(plain);
+    saveState(s);
+    return hydrateDoc(plain);
+  };
+  Model.insertMany = async (items = []) => Model.create(Array.isArray(items) ? items : [items]);
+  Model.findOneAndUpdate = (filter = {}, update = {}, opts = {}) => createQueryChain(() => {
+    const s = loadState();
+    const docs = getDocs(s);
+    let found = docs.find((d) => _matchesMongoFilter(d, filter));
+    if (!found && opts?.upsert) {
+      found = applyDefaults(typeof filter === 'object' ? { ...filter } : {});
+      docs.push(found);
+    }
+    if (!found) return null;
+    const before = { ...found };
+    _applyMongoUpdate(found, update);
+    saveState(s);
+    return hydrateDoc(opts?.new === false ? before : found);
+  });
+  Model.findByIdAndUpdate = (id, update = {}, opts = {}) => Model.findOneAndUpdate({ _id: _normalizeIdVal(id) }, update, opts);
+  Model.findOneAndDelete = (filter = {}) => createQueryChain(() => {
+    const s = loadState();
+    const docs = getDocs(s);
+    const idx = docs.findIndex((d) => _matchesMongoFilter(d, filter));
+    if (idx < 0) return null;
+    const [removed] = docs.splice(idx, 1);
+    saveState(s);
+    return hydrateDoc(removed);
+  });
+  Model.findByIdAndDelete = (id) => Model.findOneAndDelete({ _id: _normalizeIdVal(id) });
+  Model.deleteOne = async (filter = {}) => {
+    const s = loadState();
+    const docs = getDocs(s);
+    const idx = docs.findIndex((d) => _matchesMongoFilter(d, filter));
+    if (idx >= 0) { docs.splice(idx, 1); saveState(s); return { acknowledged: true, deletedCount: 1 }; }
+    return { acknowledged: true, deletedCount: 0 };
+  };
+  Model.deleteMany = async (filter = {}) => {
+    const s = loadState();
+    const docs = getDocs(s);
+    const kept = docs.filter((d) => !_matchesMongoFilter(d, filter));
+    const deletedCount = docs.length - kept.length;
+    s.mongoose[name] = kept;
+    saveState(s);
+    return { acknowledged: true, deletedCount };
+  };
+  Model.updateOne = async (filter = {}, update = {}) => {
+    const s = loadState();
+    const found = getDocs(s).find((d) => _matchesMongoFilter(d, filter));
+    if (!found) return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+    _applyMongoUpdate(found, update);
+    saveState(s);
+    return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
+  };
+  Model.updateMany = async (filter = {}, update = {}) => {
+    const s = loadState();
+    let count = 0;
+    for (const d of getDocs(s)) {
+      if (_matchesMongoFilter(d, filter)) { _applyMongoUpdate(d, update); count++; }
+    }
+    if (count > 0) saveState(s);
+    return { acknowledged: true, matchedCount: count, modifiedCount: count };
+  };
+  Model.countDocuments = (filter = {}) => createQueryChain(() => {
+    const s = loadState();
+    return getDocs(s).filter((d) => _matchesMongoFilter(d, filter)).length;
+  });
+  Model.estimatedDocumentCount = () => Model.countDocuments({});
+  Model.distinct = async (field, filter = {}) => {
+    const s = loadState();
+    const vals = new Set();
+    for (const d of getDocs(s)) {
+      if (_matchesMongoFilter(d, filter)) {
+        const v = _getNestedValue(d, field);
+        if (v !== undefined) vals.add(v);
+      }
+    }
+    return [...vals];
+  };
+  Model.aggregate = async (pipeline = []) => {
+    const s = loadState();
+    let rows = getDocs(s).slice();
+    for (const stage of Array.isArray(pipeline) ? pipeline : []) {
+      if (stage.$match) rows = rows.filter((d) => _matchesMongoFilter(d, stage.$match));
+      if (stage.$group && typeof stage.$group === 'object') {
+        const groupSpec = stage.$group;
+        const groups = new Map();
+        const resolveField = (doc, expr) =>
+          typeof expr === 'string' && expr.startsWith('$') ? _getNestedValue(doc, expr.slice(1)) : expr;
+        for (const doc of rows) {
+          const keyVal = groupSpec._id === null ? null : resolveField(doc, groupSpec._id);
+          const mapKey = JSON.stringify(keyVal ?? null);
+          if (!groups.has(mapKey)) groups.set(mapKey, { _id: keyVal, _items: [] });
+          groups.get(mapKey)._items.push(doc);
+        }
+        rows = [...groups.values()].map(({ _id, _items }) => {
+          const out = { _id };
+          for (const [accKey, accSpec] of Object.entries(groupSpec)) {
+            if (accKey === '_id' || !accSpec || typeof accSpec !== 'object') continue;
+            if (Object.prototype.hasOwnProperty.call(accSpec, '$sum')) {
+              out[accKey] = _items.reduce((acc, doc) => {
+                const v = typeof accSpec.$sum === 'number' ? accSpec.$sum : Number(resolveField(doc, accSpec.$sum) || 0);
+                return acc + (Number.isFinite(v) ? v : 0);
+              }, 0);
+            } else if (Object.prototype.hasOwnProperty.call(accSpec, '$avg')) {
+              const nums = _items.map((doc) => Number(resolveField(doc, accSpec.$avg))).filter((v) => Number.isFinite(v));
+              out[accKey] = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+            } else if (Object.prototype.hasOwnProperty.call(accSpec, '$min')) {
+              const vals = _items.map((doc) => resolveField(doc, accSpec.$min)).filter((v) => v != null);
+              out[accKey] = vals.length ? vals.reduce((a, b) => (a < b ? a : b)) : null;
+            } else if (Object.prototype.hasOwnProperty.call(accSpec, '$max')) {
+              const vals = _items.map((doc) => resolveField(doc, accSpec.$max)).filter((v) => v != null);
+              out[accKey] = vals.length ? vals.reduce((a, b) => (a > b ? a : b)) : null;
+            } else if (Object.prototype.hasOwnProperty.call(accSpec, '$first')) {
+              out[accKey] = _items.length ? resolveField(_items[0], accSpec.$first) : null;
+            } else if (Object.prototype.hasOwnProperty.call(accSpec, '$last')) {
+              out[accKey] = _items.length ? resolveField(_items[_items.length - 1], accSpec.$last) : null;
+            }
+          }
+          return out;
+        });
+      }
+      if (stage.$sort && typeof stage.$sort === 'object') {
+        const entries = Object.entries(stage.$sort);
+        rows.sort((a, b) => {
+          for (const [k, dir] of entries) {
+            const av = _getNestedValue(a, k);
+            const bv = _getNestedValue(b, k);
+            if (av === bv) continue;
+            if (av == null) return 1;
+            if (bv == null) return -1;
+            return (av < bv ? -1 : 1) * (Number(dir) < 0 ? -1 : 1);
+          }
+          return 0;
+        });
+      }
+      if (stage.$limit) rows = rows.slice(0, Number(stage.$limit));
+    }
+    return rows;
+  };
+  for (const [sName, sFn] of Object.entries(schemaStatics)) {
+    if (typeof sFn === 'function') Model[sName] = sFn.bind(Model);
+  }
   mongooseModels.set(name, Model);
+  mongoosePkgMock.models[name] = Model;
   return Model;
 };
-function MockObjectId(id) { this.id = id || '507f191e810c19729de860ea'; this.toString = () => String(this.id); }
-MockObjectId.isValid = () => true;
+function MockObjectId(id) { this.id = id || _nextObjectId(); this.toString = () => String(this.id); }
+MockObjectId.isValid = (v) => Boolean(v && /^[a-f0-9]{24}$/i.test(String(v)));
 function MockSchema(def = {}) {
   this.obj = def; this.methods = {}; this.statics = {};
   this.pre = () => this; this.post = () => this; this.plugin = () => this; this.index = () => this; this.set = () => this;
@@ -2587,9 +3146,39 @@ const mongoosePkgMock = {
   Types: { ObjectId: MockObjectId },
   connection: { readyState: 1, on: () => {}, once: () => {}, close: async () => true },
   models: {},
-  model: (name) => getMongoModel(name),
+  model: (name, schema) => getMongoModel(name, schema),
 };
 mongoosePkgMock.default = mongoosePkgMock;
+
+// Internal Warm-AUT mock DB snapshot/restore control endpoint (/__covai_mock_db/*)
+let _covaiMockDbBaseline = null;
+try {
+  const _http = require('http');
+  const _origEmit = _http.Server.prototype.emit;
+  if (!_origEmit.__covaiMockDbWrapped) {
+    const wrappedEmit = function(event, req, res) {
+      if (event === 'request' && req && typeof req.url === 'string' && req.url.startsWith('/__covai_mock_db/')) {
+        if (req.url === '/__covai_mock_db/snapshot') {
+          _covaiMockDbBaseline = JSON.stringify(loadState());
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, action: 'snapshot' }));
+          return true;
+        }
+        if (req.url === '/__covai_mock_db/reset') {
+          if (_covaiMockDbBaseline) {
+            try { saveState(JSON.parse(_covaiMockDbBaseline)); } catch (_) {}
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, action: 'reset', restored: Boolean(_covaiMockDbBaseline) }));
+          return true;
+        }
+      }
+      return _origEmit.apply(this, arguments);
+    };
+    wrappedEmit.__covaiMockDbWrapped = true;
+    _http.Server.prototype.emit = wrappedEmit;
+  }
+} catch (_) {}
 
 // Redis runtime mock
 const redisMem = new Map();

@@ -7,6 +7,7 @@ import path from "path";
 import net from "net";
 import http from "http";
 import { spawn } from "child_process";
+import { fileURLToPath } from "url";
 import treeKill from "tree-kill";
 import { isPsAvailable } from "./dockerRunner.service.js";
 import { addJobLog } from "./job.service.js";
@@ -53,13 +54,22 @@ const checkSingleHost = (port, host, timeoutMs) => {
 
 /**
  * Checks whether a given TCP port is actively accepting connections.
- * Checks both localhost and 127.0.0.1 to handle dual-stack (IPv4 / IPv6) on modern Node.
+ * Checks 127.0.0.1 directly when requested, or races localhost and 127.0.0.1 in parallel
+ * so IPv6/IPv4 fallback never adds sequential timeout delays.
  */
-export const isPortInUse = async (port, host = "localhost", timeoutMs = 1000) => {
-  if (host === "localhost" || host === "127.0.0.1") {
-    const inUseLocal = await checkSingleHost(port, "localhost", timeoutMs);
-    if (inUseLocal) return true;
-    return await checkSingleHost(port, "127.0.0.1", timeoutMs);
+export const isPortInUse = async (port, host = "localhost", timeoutMs = 250) => {
+  if (host === "127.0.0.1") {
+    return checkSingleHost(port, "127.0.0.1", timeoutMs);
+  }
+  if (host === "localhost") {
+    try {
+      return await Promise.any([
+        checkSingleHost(port, "127.0.0.1", timeoutMs).then((ok) => (ok ? true : Promise.reject())),
+        checkSingleHost(port, "localhost", timeoutMs).then((ok) => (ok ? true : Promise.reject())),
+      ]);
+    } catch {
+      return false;
+    }
   }
   return checkSingleHost(port, host, timeoutMs);
 };
@@ -68,7 +78,7 @@ export const isPortInUse = async (port, host = "localhost", timeoutMs = 1000) =>
  * Tier 1: Socket Check.
  * Polls the port until it opens or times out.
  */
-export const waitForPortOpen = async (port, timeoutMs = 45000, host = "localhost", intervalMs = 500, isExited = () => false) => {
+export const waitForPortOpen = async (port, timeoutMs = 45000, host = "localhost", intervalMs = 150, isExited = () => false) => {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (isExited()) throw new Error('AUT process exited before opening its port');
@@ -349,7 +359,7 @@ export const autRuntimeCompatibilityHint = (output = "") => {
   return "";
 };
 
-export const startAutServer = async ({ snapshotDir, port = 4173, jobId = null, healthTimeoutMs = 45000, env = {}, healthPath = "/", requireHealthy = false, preferStart = false, allowNodeEntry = preferStart, signal, repositoryRoot = snapshotDir, dependencies = {}, allowHttpNotFound = false, allowHttpClientError = false }) => {
+export const startAutServer = async ({ snapshotDir, port = 4173, jobId = null, healthTimeoutMs = 120000, env = {}, healthPath = "/", requireHealthy = false, preferStart = false, allowNodeEntry = preferStart, signal, repositoryRoot = snapshotDir, dependencies = {}, allowHttpNotFound = false, allowHttpClientError = false }) => {
   if (signal?.aborted) throw new ServiceError('AUT startup canceled',409);
   const selected = !preferStart ? selectFrontendPackage({rootDir:snapshotDir}) : null;
   const candidateDirs = selected ? [path.relative(snapshotDir,selected)] : ["", "client", "frontend", "web", "ui", "app"];
@@ -388,8 +398,35 @@ export const startAutServer = async ({ snapshotDir, port = 4173, jobId = null, h
   const dirLabel = chosenDir === snapshotDir ? "root" : path.relative(snapshotDir, chosenDir).replace(/\\/g, "/");
   const runtime=await (dependencies.prepare || prepareProjectDependencies)({directory:chosenDir,repositoryRoot,jobId,signal,env});
   const script=chosenMetadata?.scripts[chosenScript];
-  const command=entry?'node':autStartupCommand(chosenScript,script,port,runtime);
+  const isReactScripts = Boolean(chosenMetadata?.dependencies?.['react-scripts'] || chosenMetadata?.devDependencies?.['react-scripts'] || /\breact-scripts\b/.test(String(script || '')));
+  let command=entry?'node':autStartupCommand(chosenScript,script,port,runtime);
   const startupEnv={...runtime.env,...env};
+  if (isReactScripts) {
+    startupEnv.CI = startupEnv.CI || "true";
+    // Linting does not change what the app serves and slows the first compile.
+    startupEnv.DISABLE_ESLINT_PLUGIN = startupEnv.DISABLE_ESLINT_PLUGIN || "true";
+    // Nor do maps of every library and hot reloading, which take most of that compile.
+    startupEnv.GENERATE_SOURCEMAP = startupEnv.GENERATE_SOURCEMAP || "false";
+    startupEnv.FAST_REFRESH = startupEnv.FAST_REFRESH || "false";
+    startupEnv.SKIP_PREFLIGHT_CHECK = startupEnv.SKIP_PREFLIGHT_CHECK || "true";
+    startupEnv.DANGEROUSLY_DISABLE_HOST_CHECK = startupEnv.DANGEROUSLY_DISABLE_HOST_CHECK || "true";
+    const legacyShim = fileURLToPath(new URL('../utils/legacyNodeCompat.cjs', import.meta.url)).replaceAll('\\', '/');
+    const existingOpts = String(startupEnv.NODE_OPTIONS || '').trim();
+    const needsOpenSslLegacy = /--openssl-legacy-provider/.test(String(script || '')) || Number(process.versions.node.split('.')[0]) >= 17;
+    const parts = [
+      existingOpts,
+      needsOpenSslLegacy && !existingOpts.includes('--openssl-legacy-provider') ? '--openssl-legacy-provider' : '',
+      !existingOpts.includes('legacyNodeCompat.cjs') ? `--require="${legacyShim}"` : '',
+    ].filter(Boolean);
+    startupEnv.NODE_OPTIONS = parts.join(' ');
+    // Bypass cross-env NODE_OPTIONS=... inside react-scripts start script so our merged NODE_OPTIONS stays intact
+    if (!entry && /\breact-scripts\s+start\b/.test(String(script || ''))) {
+      const craStart = path.join(chosenDir, 'node_modules', 'react-scripts', 'scripts', 'start.js');
+      if (fs.existsSync(craStart)) {
+        command = `"${process.execPath}" "${craStart}"`;
+      }
+    }
+  }
   const needsBuild=chosenScript==='preview' || /\bnext\s+start\b|\bnode\s+["']?(?:\.\/)?(?:dist|build)[/\\]/.test(script);
   if(needsBuild) {
     if(typeof chosenMetadata.scripts.build!=='string')throw new ServiceError('The application starts from build output but has no build script. Include a build script or a development server script.',422);
@@ -403,6 +440,7 @@ export const startAutServer = async ({ snapshotDir, port = 4173, jobId = null, h
   const commandLabel=[command,...args].join(' ');
   await safeAddJobLog(jobId, "INFO", `[AUT Lifecycle] Starting AUT server (Command: "${commandLabel}" in ${dirLabel}) on port ${port}...`);
 
+  const ownerWatch = fileURLToPath(new URL('../utils/autOwnerWatch.cjs', import.meta.url)).replaceAll('\\', '/');
   const child = spawn(command, args, {
     shell: !entry,
     windowsHide: true,
@@ -413,6 +451,8 @@ export const startAutServer = async ({ snapshotDir, port = 4173, jobId = null, h
       NODE_ENV: "development",
       BROWSER: "none",
       ...startupEnv,
+      COVAI_OWNER_PID: String(process.pid),
+      NODE_OPTIONS: [startupEnv.NODE_OPTIONS, `--require="${ownerWatch}"`].filter(Boolean).join(" "),
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -447,8 +487,8 @@ export const startAutServer = async ({ snapshotDir, port = 4173, jobId = null, h
   } catch (error) {
     await stopAutServer(child.pid, port, jobId);
     if (serverExited) {
-      const details = formatAutStartupFailure(stderrBuffer || stdoutBuffer, env);
-      const hint = autRuntimeCompatibilityHint(stderrBuffer || stdoutBuffer);
+      const details = formatAutStartupFailure(startupOutput(stderrBuffer, stdoutBuffer), env);
+      const hint = autRuntimeCompatibilityHint(startupOutput(stderrBuffer, stdoutBuffer));
       const msg = `AUT server process exited prematurely with code ${exitCode}.${hint ? ` ${hint}` : ""}${details ? ` Details: ${details}` : ""}`;
       await safeAddJobLog(jobId, "ERROR", `[AUT Lifecycle] ${msg}`);
       throw new Error(msg);
@@ -488,6 +528,12 @@ export const startAutServer = async ({ snapshotDir, port = 4173, jobId = null, h
     httpStatus: httpResult.status,
     recentOutput: (maxChars = 1200) => redactRuntimeOutput(redactSystemTestSecrets(`${stdoutBuffer}\n${stderrBuffer}`.trim()), env).slice(-maxChars),
   };
+};
+
+// npm warnings on stderr must not hide a failure the application printed to stdout.
+export const startupOutput = (stderr, stdout) => {
+  const errors = stderr.split(/\r?\n/).filter(line => !/^npm (?:warn|notice)\b/i.test(line.trim())).join('\n').trim();
+  return errors || stdout || stderr;
 };
 
 export const formatAutStartupFailure = (output, env = {}) => {

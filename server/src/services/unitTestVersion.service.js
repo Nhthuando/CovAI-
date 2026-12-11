@@ -9,6 +9,8 @@ import { snapshotWorkspaceRoot } from "../utils/snapshotWorkspace.js";
 export const VERSIONS_DIR_NAME = ".covai_test_versions";
 export const MANIFEST_FILE_NAME = "manifest.json";
 export const MAX_VERSIONS_PER_FILE = 20;
+// The history is published with the tests. It grows with every batch, so the oldest batches make room in time.
+export const MAX_VERSION_HISTORY_BYTES = 6 * 1024 * 1024;
 
 // In-memory cache for fast lookups across requests: snapshotId -> manifest
 const snapshotVersionsCache = new Map();
@@ -306,6 +308,21 @@ export function saveUnitTestFileVersions({
     return manifest.files[cleanTestFile];
 }
 
+/** Drops the oldest batches, and the versions only they use, until the history fits. Baselines and active versions stay. */
+export function limitVersionHistory(manifest, maxBytes = MAX_VERSION_HISTORY_BYTES) {
+    const size = () => Buffer.byteLength(JSON.stringify(manifest, null, 2));
+    while (size() > maxBytes) {
+        const oldest = (manifest.batches || []).find(batch => batch.batchId !== manifest.activeBatchId);
+        if (!oldest) break;
+        manifest.batches = manifest.batches.filter(batch => batch !== oldest);
+        const used = new Set(manifest.batches.flatMap(batch => Object.values(batch.fileVersions || {})));
+        for (const record of Object.values(manifest.files || {})) {
+            record.versions = (record.versions || []).filter(item => item.isActive || item.type === 'ORIGINAL' || used.has(item.versionId));
+        }
+    }
+    return manifest;
+}
+
 /** Publishes every file's active pointer with one manifest rename. Called only
  * after the server has verified the entire batch, inside the prepared workspace.
  * The outer workspace publisher journals this manifest together with test files. */
@@ -365,6 +382,7 @@ export function saveVerifiedUnitTestBatch({ snapshotId, rootDir, projectId, runI
     manifest.activeBatchId = batchId;
     manifest.batches = [...(manifest.batches || []), batch];
     manifest.updatedAt = now;
+    limitVersionHistory(manifest);
     // Do not update the cache before the durable write succeeds.
     atomicWriteJsonSync(path.join(resolveActualPath(rootDir), VERSIONS_DIR_NAME, MANIFEST_FILE_NAME), manifest);
     snapshotVersionsCache.set(`${snapshotId}:${path.resolve(resolveActualPath(rootDir))}`, manifest);

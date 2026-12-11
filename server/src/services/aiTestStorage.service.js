@@ -229,11 +229,13 @@ export const resolveAppImportPath = (code, rootDir, filePath) => {
         const importRegex = /(['"])((?:\.\.?\/)+[^'"]*?(?:index|app|server|main)(?:\.js)?)(['"])/g;
         modifiedCode = modifiedCode.replace(importRegex, (match, quote1, relImport, quote2) => {
             const resolvedCandidate = path.resolve(testDir, relImport);
-            // If already resolves to the target entry point, keep it
+            // If the import already resolves to an existing module on disk (e.g., ../../src/app
+            // exporting createApp while package.json main points to src/server.js), preserve it.
             if (
                 resolvedCandidate === targetAppPath ||
                 resolvedCandidate + ".js" === targetAppPath ||
-                path.join(resolvedCandidate, "index.js") === targetAppPath
+                path.join(resolvedCandidate, "index.js") === targetAppPath ||
+                findExistingModuleFile(resolvedCandidate)
             ) {
                 return match;
             }

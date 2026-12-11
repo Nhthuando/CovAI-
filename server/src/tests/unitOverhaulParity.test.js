@@ -310,7 +310,8 @@ describe("Unit Test Overhaul: Jest/Vitest runner filtering, Prisma safety, and f
     try {
       fs.mkdirSync(path.join(tmpRoot, "server/src/services"), { recursive: true });
       fs.mkdirSync(path.join(tmpRoot, "server/src/controllers"), { recursive: true });
-      const serviceCode = "export const getConfigStatus = () => ({ ok: true });";
+      // A service that reaches the network: pure local modules run for real and get no mock.
+      const serviceCode = "export const getConfigStatus = () => fetch('/status');";
       const controllerCode = `
         import SandboxService from "../services/sandbox.service.js";
         export const getConfig = (req, res) => res.json(SandboxService.getConfigStatus());

@@ -230,10 +230,18 @@ describe('judgeCaseCriteria evidence references', () => {
         });
     });
 
-    test('rejects a criterion whose references are all invalid', async () => {
+    test('falls back to the supplied evidence when all references are invalid', async () => {
         const provider = providerWithRefs(['source-x']);
 
-        await expect(judgeCaseCriteria(config, input, { provider })).rejects.toMatchObject({
+        await expect(judgeCaseCriteria(config, input, { provider })).resolves.toMatchObject({
+            result: { criteria: { appropriateRefusal: { evidenceRefs: ['valid-1'] } } },
+        });
+    });
+
+    test('rejects a criterion with invalid references when no evidence was supplied', async () => {
+        const provider = providerWithRefs(['source-x']);
+
+        await expect(judgeCaseCriteria(config, { ...input, evidence: [] }, { provider })).rejects.toMatchObject({
             code: 'JUDGE_INVALID_JSON',
             message: expect.stringContaining('Criterion "appropriateRefusal" cited no valid evidence ID'),
         });

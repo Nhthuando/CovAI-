@@ -74,6 +74,9 @@ const isRequiredAuthMiddleware = name => {
     return !OPTIONAL_AUTH_MIDDLEWARE.test(called) && /(?:auth|token|jwt|protect|guard|session|signed)/i.test(called);
 };
 const CHAT_ROUTE_HINT_RE = /(?:^|\/)(?:chat|chatbot|bot|ask|assistant|completions|converse|message|messages|qa|rag|ai)(?:\/|$|-|_)/i;
+const SESSION_PARAM_RE = /^(?:conversation|session|thread|chat)_?id$|^id$/i;
+const SESSION_SEGMENT_RE = /conversation|session|thread|chat/i;
+const SESSION_CREATE_ID_FIELD_RE = /^(?:customer|user|client|visitor|guest|external|session|thread|chat|conversation)_?id$/i;
 const QUESTION_FIELDS = ['message', 'question', 'prompt', 'query', 'input', 'text', 'userMessage', 'user_message', 'userInput', 'msg', 'content', 'q', 'chatInput', 'userQuery', 'user_input', 'userPrompt', 'ask'];
 const LEGACY_QUESTION_FIELDS = QUESTION_FIELDS.slice(0, 13);
 const HISTORY_FIELDS = ['history', 'conversationHistory', 'chatHistory', 'chat_history', 'previousMessages', 'pastMessages', 'conversation'];
@@ -671,7 +674,7 @@ function inferResponseJsonPointerFromAst(ast) {
     return pointers[0] || null;
 }
 
-function detectDirectExpressRoutes(jsFiles, aiCallingFiles, routeContracts) {
+function detectDirectExpressRoutes(jsFiles, aiCallingFiles, routeContracts, sessionCreateRoutes = []) {
     const routes = [];
     const nextRoutes = [];
     const modules = new Map(jsFiles.map(file => {
@@ -745,6 +748,14 @@ function detectDirectExpressRoutes(jsFiles, aiCallingFiles, routeContracts) {
                 const prefixes = prefixesFor(routerKey(p.get('callee.object'), file));
                 const endpointPaths = new Set((prefixes.length ? prefixes : ['']).map(prefix => `${prefix}/${routePath}`.replace(/\/+/g, '/').replace(/\/$/, '') || '/'));
                 const isAiFile = aiCallingFiles.has(file.path);
+                // Possible "create conversation" bootstrap routes (POST /api/conversations): kept even when they are not chat routes themselves.
+                if (method === 'post' && contract) {
+                    for (const endpointPath of endpointPaths) {
+                        if (!endpointPath.includes(':') && SESSION_SEGMENT_RE.test(endpointPath.split('/').filter(Boolean).at(-1) || '')) {
+                            sessionCreateRoutes.push({ endpointPath, sourceFile: file.path, line: p.node.loc?.start?.line || 1, contract });
+                        }
+                    }
+                }
                 if (![...endpointPaths].some(endpoint => CHAT_ROUTE_HINT_RE.test(endpoint)) && !isAiFile && !followsAiCall(contract)) return;
 
                 const argNames = p.node.arguments.slice(1).map(arg => extractExpressionHint(arg)).filter(Boolean);
@@ -1296,7 +1307,15 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
     }
 
     const models = detectChatbotModels([...jsFiles, ...pythonSourceFiles]);
-    const detected = sdks.size > 0 || aiCallingFiles.size > 0;
+    // An LLM address in a configuration file is not a chatbot yet while nothing calls it.
+    const callsLlmOverHttp = jsFiles.some(file =>
+        /\b(?:fetch|axios(?:\.\w+)?|got(?:\.\w+)?|request|undici)\s*\(|\bhttps?\.request\b/.test(file.content) &&
+        (LLM_HTTP_HOST_RE.test(file.content) || /generateContent|chat\/completions|\b(?:llm|gemini|openai|anthropic)\w*/i.test(file.content)));
+    // A server that names the LLM address and answers a chat path itself is a chatbot, however it sends its requests.
+    const answersChat = jsFiles.some(file => LLM_HTTP_HOST_RE.test(file.content) &&
+        /['"`]\/[\w/:.-]*(?:chat|message|conversation|assistant|completion|ask)[\w/:.-]*['"`]/i.test(file.content));
+    const onlyLlmSettings = sdks.size === 1 && sdks.has('http-llm-api') && !callsLlmOverHttp && !answersChat;
+    const detected = !onlyLlmSettings && (sdks.size > 0 || aiCallingFiles.size > 0);
     if (!detected) {
         return {
             detected: false,
@@ -1314,7 +1333,9 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
                 launchability: {
                     mode: 'EXTERNAL_URL',
                     ready: false,
-                    reason: 'No AI SDK or Chatbot endpoint was detected in this repository snapshot.',
+                    reason: onlyLlmSettings
+                        ? 'This project has LLM settings but no code that calls a model yet, so there is no chatbot to start. To evaluate a chatbot hosted elsewhere, use External URL.'
+                        : 'No AI SDK or Chatbot endpoint was detected in this repository snapshot.',
                     llmBaseUrlEnvVars: [],
                 },
             },
@@ -1379,7 +1400,8 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
         }));
 
     const routeContracts = new Map();
-    const directRoutes = detectDirectExpressRoutes(jsFiles, aiCallingFiles, routeContracts);
+    const sessionCreateRoutes = [];
+    const directRoutes = detectDirectExpressRoutes(jsFiles, aiCallingFiles, routeContracts, sessionCreateRoutes);
     const contractKey = ep => `${ep.method}:${ep.endpointPath.replace(/\/$/, '') || '/'}`;
     const directKeys = new Set(directRoutes.map(contractKey));
     const allChatEndpoints = [...mappedEndpoints];
@@ -1564,6 +1586,25 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
     const sameRoute = (a, b) => a.method === b.method && (a.endpointPath.endsWith(b.endpointPath) || b.endpointPath.endsWith(a.endpointPath));
     const contractFor = endpoint => routeContracts.get(contractKey(endpoint))
         || allChatEndpoints.filter(other => other !== endpoint && sameRoute(endpoint, other)).map(other => routeContracts.get(contractKey(other))).find(Boolean);
+    // POST /api/messages/:conversationId + a sibling POST /api/conversations (no params) = chat that needs a conversation created first.
+    const segmentsOf = endpointPath => endpointPath.split('/').filter(Boolean);
+    const sessionBootstrapFor = endpoint => {
+        const params = endpoint.endpointPath.match(/:[A-Za-z_]\w*/g) || [];
+        const lastSegment = segmentsOf(endpoint.endpointPath).at(-1) || '';
+        if (endpoint.method !== 'POST' || params.length !== 1 || lastSegment !== params[0] || !SESSION_PARAM_RE.test(params[0].slice(1))) return null;
+        const shared = other => {
+            const mine = segmentsOf(endpoint.endpointPath);
+            const theirs = segmentsOf(other.endpointPath);
+            let count = 0;
+            while (count < theirs.length && theirs[count] === mine[count]) count++;
+            return count;
+        };
+        const siblings = [...sessionCreateRoutes, ...allChatEndpoints.filter(other => other.method === 'POST')]
+            .filter(other => other.endpointPath !== endpoint.endpointPath && !other.endpointPath.includes(':')
+                && SESSION_SEGMENT_RE.test(segmentsOf(other.endpointPath).at(-1) || ''));
+        siblings.sort((a, b) => shared(b) - shared(a) || a.endpointPath.length - b.endpointPath.length);
+        return siblings[0] ? { createPath: siblings[0].endpointPath, create: siblings[0] } : null;
+    };
     for (const endpoint of allChatEndpoints) {
         if (endpoint.method !== 'POST') continue;
         const candidate = contractFor(endpoint);
@@ -1571,7 +1612,7 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
         const score = (candidate && (candidate.fields.has('messages') || QUESTION_FIELDS.some(field => candidate.fields.has(field))) ? 8 : 0)
             + (candidate?.responsePointer ? 4 : 0)
             + (CHAT_ROUTE_HINT_RE.test(lastSegment) ? 2 : 0)
-            - (/[:*]/.test(endpoint.endpointPath) ? 6 : 0)
+            - (/[:*]/.test(endpoint.endpointPath) && !sessionBootstrapFor(endpoint) ? 6 : 0)
             - (/history|session|delete|clear|feedback|upload|title|rename|webhook|login|register|payment|checkout|intent/i.test(lastSegment) ? 4 : 0);
         const longerSameRoute = score === bestScore && primaryEndpoint && sameRoute(endpoint, primaryEndpoint)
             && endpoint.endpointPath.length > primaryEndpoint.endpointPath.length;
@@ -1619,20 +1660,40 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
             responseConversationIdPointer = '/sessionId';
         }
     }
+    const sessionBootstrap = primaryEndpoint ? sessionBootstrapFor(primaryEndpoint) : null;
+    let sessionConfig;
+    if (sessionBootstrap) {
+        const createContract = sessionBootstrap.create.contract ?? contractFor(sessionBootstrap.create);
+        const idField = [...(createContract?.fields || [])].find(field => SESSION_CREATE_ID_FIELD_RE.test(field));
+        const entityKey = (createContract?.responseKeys || []).find(key => SESSION_SEGMENT_RE.test(key) && key !== 'isNew');
+        const childKeys = entityKey ? createContract.responseChildKeys?.[entityKey] || [] : [];
+        const hasKnownId = childKeys.includes('_id') || childKeys.includes('id');
+        // Mongo-style apps expose "_id"; other stores usually expose "id". The adapter also tries common fallbacks when this is wrong.
+        const idKey = childKeys.includes('id') && !childKeys.includes('_id') ? 'id' : '_id';
+        sessionConfig = {
+            createPath: sessionBootstrap.createPath,
+            requestTemplate: {},
+            bindings: idField ? { [`/${idField}`]: 'generatedConversationId' } : {},
+            ...(entityKey && (hasKnownId || !childKeys.length) ? { conversationIdPointer: `/${entityKey}/${idKey}` } : {}),
+        };
+        conversationMode = 'session';
+        responseConversationIdPointer = undefined;
+    }
     const requiredBodyFields = (contract?.required || []).filter(field => !Object.hasOwn(bindings, `/${field}`));
     const responsePointer = contract?.responsePointer || inferredJsonPointer || '/answer';
 
     const autoFillConfig = {
         executionMode: launchability.ready ? 'MANAGED_PROJECT' : 'EXTERNAL_URL',
-        endpointPath: primaryEndpoint?.endpointPath || '/api/chat',
+        endpointPath: (primaryEndpoint?.endpointPath || '/api/chat').replace(sessionConfig ? /:[A-Za-z_]\w*$/ : /$^/, '{conversationId}'),
         conversationMode,
         responseFormat: detectedSseStream ? 'sse' : detectedTextResponse && !contract?.responsePointer && !inferredJsonPointer ? 'text' : 'json',
-        requestTemplate: conversationMode === 'session' ? { message: '' } : {},
+        requestTemplate: conversationMode === 'session' && !sessionConfig ? { message: '' } : {},
         bindings,
         requiredBodyFields,
         historyFormat: contract?.historyFormat || 'chat',
         responsePointer,
-        ...(conversationMode === 'session' ? { responseConversationIdPointer } : {}),
+        ...(conversationMode === 'session' && !sessionConfig ? { responseConversationIdPointer } : {}),
+        ...(sessionConfig ? { session: sessionConfig } : {}),
         llmEnvVars: [...requiredLlmEnvVars],
         llmBaseUrlEnvVars: [...llmBaseUrlEnvVars],
         requiresRouteAuth: Boolean(primaryEndpoint?.requiresRouteAuth),

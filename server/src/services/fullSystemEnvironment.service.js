@@ -225,24 +225,89 @@ export const managedEnvironmentNames = (files,config) => [
     ...(config?.services?.redis?['REDIS_URL','REDIS_URI','REDIS_HOST','REDIS_PORT','CACHE_URL']:[]),
 ];
 
+const extractFallbackApiSuffix = (node) => {
+    if (!node || node.type !== 'StringLiteral' || typeof node.value !== 'string') return null;
+    const raw = node.value.trim();
+    if (/^\/api(?:\/[\w.-]+)*\/?$/i.test(raw)) {
+        return raw.replace(/\/+$/, '') || '/api';
+    }
+    if (/^https?:\/\//i.test(raw)) {
+        try {
+            const parsed = new URL(raw);
+            if (/^\/api(?:\/[\w.-]+)+/i.test(parsed.pathname)) {
+                return parsed.pathname.replace(/\/+$/, '');
+            }
+        } catch {}
+    }
+    return null;
+};
+
+const findLogicalFallbackSuffix = (p) => {
+    let cur = p;
+    for (let depth = 0; depth < 4 && cur?.parentPath; depth++) {
+        const parent = cur.parentPath;
+        if (parent.node?.type === 'LogicalExpression' && ['||', '??'].includes(parent.node.operator) && cur.key === 'left') {
+            return extractFallbackApiSuffix(parent.node.right);
+        }
+        if (parent.node?.type === 'CallExpression' || parent.node?.type === 'MemberExpression') {
+            cur = parent;
+            continue;
+        }
+        break;
+    }
+    return null;
+};
+
 export const buildAutomaticTestEnvironment = ({files=[],env={},resources={},port,backendUrl,frontendUrl}) => {
     const result={NODE_ENV:'development',...env,...resources};
     const names=new Set();
+    const apiPathSuffixes=new Map();
+    const recordEnv=(name,p)=>{
+        if(!name)return;
+        names.add(name);
+        if(!apiPathSuffixes.has(name) && p) {
+            const suffix=findLogicalFallbackSuffix(p);
+            if(suffix)apiPathSuffixes.set(name,suffix);
+        }
+    };
     for(const file of files) {
         const parsed=parseFile(file);if(!parsed.success)continue;
-        traverse(parsed.ast,{MemberExpression({node}){const name=envName(node);if(name)names.add(name);},VariableDeclarator({node}){if(node.id.type==='ObjectPattern' && isEnvironment(node.init))for(const property of node.id.properties){const name=property.key?.name || property.key?.value;if(name)names.add(name);}}});
+        traverse(parsed.ast,{
+            MemberExpression(p){
+                const name=envName(p.node) ?? aliasEnvName(p);
+                if(name)recordEnv(name,p);
+            },
+            VariableDeclarator(p){
+                const {node}=p;
+                if(node.id.type==='ObjectPattern' && isEnvironment(node.init))for(const property of node.id.properties){
+                    const name=property.key?.name || property.key?.value;
+                    if(name)names.add(name);
+                }
+            },
+        });
     }
+    const backendUrlFor = (key) => {
+        if (!backendUrl) return backendUrl;
+        const suffix = apiPathSuffixes.get(key);
+        return suffix ? backendUrl.replace(/\/+$/, '') + suffix : backendUrl;
+    };
     for(const name of names) {
         if((/^(?:JWT(?:_[A-Z]+)*|TOKEN|SESSION|COOKIE|AUTH|NEXTAUTH|BETTER_AUTH|PASSPORT|CSRF|SIGNING|HMAC|ENCRYPTION|ACCESS_TOKEN|REFRESH_TOKEN)_SECRET(?:_KEY)?$/.test(name) || ['SECRET','SECRET_KEY','APP_SECRET','APP_KEY','JWT_KEY','JWT_PRIVATE_KEY','SESSION_KEY','COOKIE_KEY','ENCRYPTION_KEY','TOKEN_SECRET'].includes(name)) && !result[name])result[name]=crypto.randomBytes(32).toString('hex');
         if((name==='SALT_ROUNDS' || name==='BCRYPT_ROUNDS') && !result[name])result[name]='10';
         if(/^(?:PORT|SERVER_PORT|HTTP_PORT|API_PORT|BACKEND_PORT|APP_PORT|WEB_PORT|VITE_PORT)$/.test(name) && port)result[name]=String(port);
         if(/^(?:HOST|HOSTNAME|SERVER_HOST|BIND_HOST|LISTEN_HOST)$/.test(name) && !result[name])result[name]='127.0.0.1';
-        if(/^(?:VITE_|REACT_APP_|NEXT_PUBLIC_|NUXT_PUBLIC_|PUBLIC_)?(?:API|BACKEND|SERVER)_(?:BASE_)?(?:URL|URI|ORIGIN|HOST|ENDPOINT)$/.test(name) && backendUrl)result[name]=backendUrl;
+        if(/^(?:VITE_|REACT_APP_|NEXT_PUBLIC_|NUXT_PUBLIC_|PUBLIC_)?(?:API|BACKEND|SERVER)_(?:BASE_)?(?:URL|URI|ORIGIN|HOST|ENDPOINT)$/.test(name) && backendUrl && !env[name])result[name]=backendUrlFor(name);
+        if(/^(?:VITE_|REACT_APP_|NEXT_PUBLIC_)?(?:DEV_)?API_PROXY(?:_TARGET|_URL)?$/.test(name) && backendUrl && !env[name])result[name]=backendUrl;
         if(/^(?:CLIENT_URL|FRONTEND_URL|CORS_ORIGIN|APP_ORIGIN|APP_URL|BASE_URL|PUBLIC_URL|NEXTAUTH_URL|AUTH_URL|BETTER_AUTH_URL)$/.test(name) && (frontendUrl || backendUrl))result[name]=frontendUrl || backendUrl;
         if(/^(?:MONGO|MONGODB)_(?:URI|URL|CONNECTION_STRING)$/.test(name) && resources.MONGODB_URI)result[name]=resources.MONGODB_URI;
     }
     if(port)result.PORT=String(port);
-    if(backendUrl)Object.assign(result,{VITE_API_URL:backendUrl,VITE_API_BASE_URL:backendUrl,VITE_BACKEND_URL:backendUrl,NEXT_PUBLIC_API_URL:backendUrl,NEXT_PUBLIC_BACKEND_URL:backendUrl,REACT_APP_API_URL:backendUrl,REACT_APP_BACKEND_URL:backendUrl,NUXT_PUBLIC_API_BASE:backendUrl});
+    if(backendUrl){
+        for(const key of ['VITE_API_URL','VITE_API_BASE_URL','VITE_BACKEND_URL','NEXT_PUBLIC_API_URL','NEXT_PUBLIC_API_BASE_URL','NEXT_PUBLIC_BACKEND_URL','REACT_APP_API_URL','REACT_APP_API_BASE_URL','REACT_APP_BACKEND_URL','NUXT_PUBLIC_API_BASE']) {
+            if(!env[key]) result[key] = backendUrlFor(key);
+        }
+        if(!env.VITE_DEV_API_PROXY) result.VITE_DEV_API_PROXY = backendUrl;
+    }
     return result;
 };
 

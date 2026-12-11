@@ -605,11 +605,11 @@ export const streamPlaywrightEvents = async (managed, onEvent, run) => {
   }
 };
 
-export const runSystemTests = async ({ jobId, rootDir, execution, onReady, onPreparing, onEvent, executionMode = "frontend", measurementPreparation, assertionBindings = [], signal, environmentRoot, stack }) => {
+export const runSystemTests = async ({ jobId, rootDir, execution, onReady, onPreparing, onEvent, executionMode = "frontend", measurementPreparation, assertionBindings = [], signal, environmentRoot, stack, warmPoolKey }) => {
   if (executionMode === "full") {
     if (execution.runner === "playwright") {
       const ownsStack = !stack;
-      const activeStack = stack || await startFullSystem({rootDir,jobId,onProgress:onPreparing,measurementPreparation,signal,environmentRoot});
+      const activeStack = stack || await startFullSystem({rootDir,jobId,onProgress:onPreparing,measurementPreparation,signal,environmentRoot,warmPoolKey});
       try {
         if (!ownsStack && activeStack.egressLogPath) fs.writeFileSync(activeStack.egressLogPath, "");
         const runnerRoot=execution.rootDir || rootDir;

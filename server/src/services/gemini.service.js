@@ -28,6 +28,8 @@ import {
   hasGeminiPoolKeys,
   isRateLimitOrBusyError,
   markPoolSlotOverloaded,
+  markPoolSlotUsed,
+  markPoolModelAnswered,
   markPoolSlotRateLimited,
   notifyAiBusy,
   selectHealthyPoolSlots,
@@ -382,14 +384,90 @@ export const generateText = async (
     }
   }
 
-  return generateMultimodalText(
-    prompt,
-    [],
-    systemInstruction,
-    modelName,
-    generationConfig,
+  return withProviderFallback(generationConfig, (config) =>
+    generateMultimodalText(prompt, [], systemInstruction, modelName, config),
   );
 };
+
+// Answers of the shared Gemini keys normally take five to fifteen seconds. A request without an answer after that is
+// mostly stuck, so it is sent again with another key. OpenAI needs about fifty seconds for a whole test file, so it is
+// asked only when the caller can wait that long; otherwise its answer would be paid for and thrown away.
+const SECOND_REQUEST_AFTER_MS = 16_000;
+const OTHER_PROVIDER_AFTER_MS = 18_000;
+const OTHER_PROVIDER_NEEDS_MS = 40_000;
+
+/**
+ * `preferGeminiPool` sends a burst of requests to the shared Gemini keys. One stuck or refused request must not cost
+ * a file of the batch its tests, so further requests follow when the first one stalls or fails. The first answer
+ * counts and the other requests are cancelled.
+ */
+async function withProviderFallback(generationConfig, send) {
+  if (
+    !generationConfig?.preferGeminiPool ||
+    generationConfig.apiKey ||
+    !hasGeminiPoolKeys()
+  ) {
+    return send(generationConfig);
+  }
+  const callerSignal = generationConfig.signal;
+  const started = Date.now();
+  const plan = [
+    { after: 0, config: generationConfig },
+    { after: SECOND_REQUEST_AFTER_MS, config: generationConfig },
+  ];
+  const canWaitForOtherProvider =
+    (generationConfig.totalTimeoutMs ?? Infinity) >=
+    OTHER_PROVIDER_AFTER_MS + OTHER_PROVIDER_NEEDS_MS;
+  if (canWaitForOtherProvider && isOpenAiPrimaryActive()) {
+    plan.push({
+      after: OTHER_PROVIDER_AFTER_MS,
+      config: {
+        ...generationConfig,
+        preferGeminiPool: false,
+        openAiRequestsPerKey: 5,
+      },
+    });
+  }
+  const controllers = [];
+  let timer = null;
+  try {
+    return await new Promise((resolve, reject) => {
+      let running = 0;
+      let firstError = null;
+      const startNext = () => {
+        clearTimeout(timer);
+        const step = plan.shift();
+        if (!step) return;
+        const controller = new AbortController();
+        controllers.push(controller);
+        running++;
+        send({
+          ...step.config,
+          signal: callerSignal
+            ? AbortSignal.any([controller.signal, callerSignal])
+            : controller.signal,
+        }).then(resolve, (error) => {
+          running--;
+          firstError ||= error;
+          const final =
+            callerSignal?.aborted || error?.code === "AI_JOB_BUDGET_EXCEEDED";
+          if (final || (!plan.length && !running)) reject(final ? error : firstError);
+          else if (plan.length) startNext();
+        });
+        if (plan.length) {
+          timer = setTimeout(
+            startNext,
+            Math.max(0, plan[0].after - (Date.now() - started)),
+          );
+        }
+      };
+      startNext();
+    });
+  } finally {
+    clearTimeout(timer);
+    for (const controller of controllers) controller.abort();
+  }
+}
 
 export const generateTextWithTelemetry = async (
   prompt,
@@ -452,6 +530,11 @@ export const generateTextWithTelemetry = async (
  * @param {object} maybeConfig - Optional generationConfig
  * @returns {Promise<string>} The generated text response
  */
+// Track in-flight requests per OpenAI pool slot so parallel bursts (e.g. chunked
+// system test generation) overflow immediately to the Gemini pool instead of
+// queuing behind 2 OpenAI keys until hitting request timeouts.
+const inFlightOpenAiBySlot = new Map();
+
 export const generateMultimodalText = async (
   prompt,
   images = [],
@@ -532,6 +615,8 @@ export const generateMultimodalText = async (
     model: _model,
     signal: callerSignal,
     timeout: _timeout,
+    preferGeminiPool: _preferGeminiPool,
+    openAiRequestsPerKey: _openAiRequestsPerKey,
     ...providerConfig
   } = generationConfig;
 
@@ -733,7 +818,10 @@ export const generateMultimodalText = async (
     }
   };
 
-  const resolvedOpenAiPrimary = !generationConfig.apiKey && openAiPrimary;
+  const resolvedOpenAiPrimary =
+    !generationConfig.apiKey &&
+    !(generationConfig.preferGeminiPool && usePool) &&
+    openAiPrimary;
   if (resolvedOpenAiPrimary) {
     const oaiKeys = getOpenAiPoolKeys();
     const oaiModels = getOpenAiPoolModels(modelName);
@@ -769,8 +857,21 @@ export const generateMultimodalText = async (
       });
       if (healthy.length === 0) break;
 
-      const slot = healthy[0];
+      const availableSlots = hasGeminiFallback
+        ? healthy.filter(
+            (s) =>
+              (inFlightOpenAiBySlot.get(s.id) || 0) <
+              (generationConfig.openAiRequestsPerKey || 1),
+          )
+        : healthy;
+      if (availableSlots.length === 0 && hasGeminiFallback) {
+        // All healthy OpenAI slots are currently serving an active request;
+        // overflow immediately to the Gemini key pool instead of queuing/timing out.
+        break;
+      }
+      const slot = availableSlots[0] || healthy[0];
       triedOpenAiSlots.add(slot.id);
+      inFlightOpenAiBySlot.set(slot.id, (inFlightOpenAiBySlot.get(slot.id) || 0) + 1);
 
       try {
         return await runGeminiRequest(
@@ -892,6 +993,10 @@ export const generateMultimodalText = async (
           throw oaiErr;
         }
         throw oaiErr;
+      } finally {
+        const remainingInFlight = (inFlightOpenAiBySlot.get(slot.id) || 1) - 1;
+        if (remainingInFlight <= 0) inFlightOpenAiBySlot.delete(slot.id);
+        else inFlightOpenAiBySlot.set(slot.id, remainingInFlight);
       }
     }
 
@@ -916,14 +1021,26 @@ export const generateMultimodalText = async (
         strictModel: strictModel === true || allowModelFallback === false,
       },
     );
+    // A burst may outgrow the two usual models, so it can also use the remaining one when both are overloaded.
+    const isBatchRequest =
+      _preferGeminiPool === true &&
+      strictModel !== true &&
+      allowModelFallback !== false;
+    if (isBatchRequest) {
+      for (const { id } of AI_MODELS) {
+        if (!poolModels.includes(id)) poolModels.push(id);
+      }
+    }
     const deadline = Date.now() + (totalTimeoutMs ?? 300_000);
     const perRequestTimeout = requestTimeoutMs ?? 120_000;
     const maxSlotsPerRound = Math.min(poolKeys.length * poolModels.length, 6);
-    const maxWaitRounds = 2;
+    const maxWaitRounds = isBatchRequest ? 6 : 2;
     let lastPoolError = null;
 
     for (let round = 0; round <= maxWaitRounds; round++) {
       const triedInRound = new Set();
+      // An overloaded model is overloaded for every key, so the next attempt moves to another model first.
+      const overloadedModels = new Set();
       let roundAttempts = 0;
 
       while (roundAttempts < maxSlotsPerRound) {
@@ -946,6 +1063,7 @@ export const generateMultimodalText = async (
             keys: poolKeys,
             models: poolModels,
             excludeSlotKeys: triedInRound,
+            avoidModels: [...overloadedModels],
           });
 
         if (healthy.length === 0) {
@@ -992,10 +1110,11 @@ export const generateMultimodalText = async (
         const slot = healthy[0];
         triedInRound.add(slot.id);
         roundAttempts++;
+        markPoolSlotUsed(slot.apiKey, slot.model);
         const slotClient = getGeminiClient(taskType, slot.apiKey);
 
         try {
-          return await runGeminiRequest(
+          const answer = await runGeminiRequest(
             (opts) =>
               apiCall(opts, slot.model, slotClient, slot.apiKey, slot.keyLabel),
             {
@@ -1006,6 +1125,8 @@ export const generateMultimodalText = async (
               retryBaseDelayMs: 0,
             },
           );
+          markPoolModelAnswered(slot.model);
+          return answer;
         } catch (slotErr) {
           lastPoolError = slotErr;
           if (
@@ -1015,7 +1136,10 @@ export const generateMultimodalText = async (
             throw slotErr;
           }
           const isTimeout = slotErr?.code === "AI_REQUEST_TIMEOUT";
-          if (isTimeout || isRateLimitOrBusyError(slotErr)) {
+          const isDropped = /fetch failed|ECONNRESET|ETIMEDOUT|socket hang up/i.test(
+            String(slotErr?.message || ""),
+          );
+          if (isTimeout || isDropped || isRateLimitOrBusyError(slotErr)) {
             const is429 =
               slotErr?.status === 429 ||
               slotErr?.statusCode === 429 ||
@@ -1026,11 +1150,17 @@ export const generateMultimodalText = async (
               markPoolSlotRateLimited(slot.apiKey, slot.model, slotErr);
             } else {
               markPoolSlotOverloaded(slot.apiKey, slot.model);
+              // Once a second model is overloaded too, asking again at once only uses up the keys.
+              if (overloadedModels.size && Date.now() + 5000 < deadline) {
+                await sleepAbortable(1000 + Math.random() * 2000, callerSignals);
+              }
+              overloadedModels.add(slot.model);
             }
             const nextPreview = selectHealthyPoolSlots({
               keys: poolKeys,
               models: poolModels,
               excludeSlotKeys: triedInRound,
+              avoidModels: [...overloadedModels],
             });
             const nextSlot = nextPreview.healthy[0];
             if (nextSlot) {

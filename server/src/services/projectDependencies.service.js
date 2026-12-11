@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import {
     currentDependencyCache, canCacheProjectDependencies, copyDependencyTree, isDependencyWorkspace,
     persistentDependencyCacheRoot, readPersistentDependencyEntry, discardPersistentDependencyEntry,
-    savePersistentDependencyEntry, readDependencyLocks,
+    savePersistentDependencyEntry, readDependencyLocks, recreateWorkspaceLinks, workspaceLinkNames, hasNestedWorkspaceModules,
 } from './projectDependencyCache.service.js';
 import path from 'node:path';
 import { dockerRunner } from './dockerRunner.service.js';
@@ -73,6 +73,7 @@ export const prepareProjectDependencies = async ({directory,repositoryRoot=direc
         const restoreTemplate = async template => {
             if (fs.existsSync(modules)) removeModules();
             await copyDependencyTree(template.directory, modules);
+            recreateWorkspaceLinks(plan);
             for (const [name, content] of template.locks) fs.writeFileSync(path.join(plan.installRoot, name), content);
             await verify(plan);
             fs.mkdirSync(path.dirname(stamp), {recursive:true});
@@ -129,7 +130,9 @@ export const prepareProjectDependencies = async ({directory,repositoryRoot=direc
         await log(jobId,'INFO',`Preparing ${plan.manager}${plan.version?'@'+plan.version:''} dependencies (${path.relative(repositoryRoot,plan.installRoot).replaceAll('\\','/') || '.'}); dev and optional runtime packages included.`);
         const run=dependencies.run || dockerRunner.run;
         const options={snapshotPath:plan.installRoot,jobId,forceHost:true,isolatedEnv:true,timeoutMs:600000,signal,
-            env:{...env,...plan.env,PATH:process.env.PATH || '',NODE_OPTIONS:'',...(plan.manager==='npm'?{npm_config_yes:'true'}:{})}};
+            // MONGOMS_DISABLE_POSTINSTALL: mongodb-memory-server downloads a MongoDB binary (~1 min) at install time;
+            // CovAI provides the database, and the package still downloads lazily if an app really starts one.
+            env:{MONGOMS_DISABLE_POSTINSTALL:'1',...env,...plan.env,PATH:process.env.PATH || '',NODE_OPTIONS:'',...(plan.manager==='npm'?{npm_config_yes:'true'}:{})}};
         let result=await run({...options,command:plan.install});
         if(!result.success && plan.repairInstall && /EUSAGE|package\.json.*(?:in sync|lock)|Missing:.*from lock file|Invalid:.*lock file/i.test((result.stderr || '')+(result.stdout || ''))) {
             await log(jobId,'WARN','Lockfile does not match the manifest. Resolving it once in the execution copy; original project files remain unchanged.');
@@ -142,17 +145,20 @@ export const prepareProjectDependencies = async ({directory,repositoryRoot=direc
             failure.code='AUT_DEPENDENCY_INSTALL_FAILED';throw failure;
         }
         await verify(plan);
-        if (eligible && (cache || persistentRoot) && fs.existsSync(modules) && runtimeDependencyFingerprint(plan.installRoot,{includeLocks:false}) === manifestFingerprint) {
+        const nestedModules = eligible && hasNestedWorkspaceModules(plan);
+        if (nestedModules) await log(jobId,'INFO','Workspace packages have their own node_modules; dependency templates are not saved.');
+        if (eligible && !nestedModules && (cache || persistentRoot) && fs.existsSync(modules) && runtimeDependencyFingerprint(plan.installRoot,{includeLocks:false}) === manifestFingerprint) {
+            const linkNames = workspaceLinkNames(plan, modules);
             if (cache && !cache.entries.has(cacheKey)) {
                 const target = path.join(cache.root, cacheKey);
                 try {
-                    await copyDependencyTree(modules, target);
+                    await copyDependencyTree(modules, target, linkNames);
                     cache.entries.set(cacheKey, {directory:target,locks:readDependencyLocks(plan.installRoot)});
                 } catch { await log(jobId,'WARN','Dependency template preparation was unavailable; future runs will install normally.'); }
             }
             if (persistentRoot) {
                 try {
-                    await savePersistentDependencyEntry(persistentRoot, persistentKey, modules, readDependencyLocks(plan.installRoot));
+                    await savePersistentDependencyEntry(persistentRoot, persistentKey, modules, readDependencyLocks(plan.installRoot), linkNames);
                 } catch { await log(jobId,'WARN','Persistent dependency template preparation was unavailable.'); }
             }
         }

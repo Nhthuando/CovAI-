@@ -220,7 +220,7 @@ export function classifyUnitTestPath(rootDir, filePath, framework = null, { cont
     };
     if (!relative || relative.startsWith('../') || path.isAbsolute(relative)) return { ...result, role: 'INVALID', reason: 'Path escapes the workspace' };
     if (isCovaiJestArtifact(relative)) return { ...result, role: 'RUNTIME', reason: 'CovAI Jest runner file or a suite generated from it' };
-    if (relative.split('/').some(part => ignoredDirectories.has(part) || part.startsWith('.covai'))) return { ...result, role: 'INVALID', reason: 'Runtime or protected directory' };
+    if (relative.split('/').some(part => ignoredDirectories.has(part) || part.startsWith('.covai') || part.startsWith('node_modules.'))) return { ...result, role: 'INVALID', reason: 'Runtime or protected directory' };
     let current = root;
     for (const part of relative.split('/')) {
         current = path.join(current, part);
@@ -365,7 +365,7 @@ export function unitTestInventory(rootDir) {
     const metadata = [];
     const visit = directory => {
         for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-            if (ignoredDirectories.has(entry.name) || entry.name.startsWith('.covai') || entry.isSymbolicLink() || isCovaiJestArtifact(entry.name)) continue;
+            if (ignoredDirectories.has(entry.name) || entry.name.startsWith('.covai') || entry.name.startsWith('node_modules.') || entry.isSymbolicLink() || isCovaiJestArtifact(entry.name)) continue;
             const absolute = path.join(directory, entry.name);
             if (entry.isDirectory()) visit(absolute);
             else if (entry.isFile() && (/\.[cm]?[jt]sx?$/.test(entry.name) || ['package.json', 'jest.config.json'].includes(entry.name))) {

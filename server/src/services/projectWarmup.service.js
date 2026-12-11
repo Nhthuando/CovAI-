@@ -137,7 +137,9 @@ async function ensureProjectWarmupInternal({ projectId, userId, snapshotId = nul
     structure: phaseFromJob(analysisJob, Boolean(structure)),
     unit: phaseFromJob(unitJob, Boolean(unitFunctions > 0)),
     integration: phaseFromJob(integrationJob, integrationJob?.status === "SUCCESS"),
-    system: phaseFromJob(systemJob, Boolean(systemScenarios > 0)),
+    // A finished scan that found no screens (e.g. API-only projects) is still
+    // ready; otherwise every page load would queue another discovery job.
+    system: phaseFromJob(systemJob, Boolean(systemScenarios > 0) || systemJob?.status === "SUCCESS"),
   };
 
   phases.structure = await enqueueIfNeeded({

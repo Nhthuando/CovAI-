@@ -770,7 +770,44 @@ export const runCoverageByType = async (req, res) => {
           ["server", "backend", "api"].some((sub) =>
             fs.existsSync(path.join(resolvedRootDir, sub, "node_modules")),
           );
-        if ((isTargetedRun || hasInstalledNodeModules) && hasIntDeps) {
+        const areDeclaredDepsInstalled = (() => {
+          const dirs = [
+            resolvedRootDir,
+            ...["server", "backend", "api"].map((sub) =>
+              path.join(resolvedRootDir, sub),
+            ),
+          ];
+          let checkedAnyPkg = false;
+          for (const dir of dirs) {
+            const pkgPath = path.join(dir, "package.json");
+            if (!fs.existsSync(pkgPath)) continue;
+            try {
+              const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+              const deps = Object.keys(pkg.dependencies || {});
+              if (deps.length === 0) continue;
+              checkedAnyPkg = true;
+              const nmDir = path.join(dir, "node_modules");
+              const rootNmDir = path.join(resolvedRootDir, "node_modules");
+              const allPresent = deps.every(
+                (dep) =>
+                  fs.existsSync(path.join(nmDir, dep)) ||
+                  fs.existsSync(path.join(rootNmDir, dep)),
+              );
+              if (!allPresent) return false;
+            } catch {
+              return false;
+            }
+          }
+          return checkedAnyPkg;
+        })();
+        const covaiHostRunnerReady =
+          fs.existsSync(path.resolve(process.cwd(), "node_modules", "jest")) &&
+          fs.existsSync(path.resolve(process.cwd(), "node_modules", "supertest"));
+        const canSkipInstallDeps =
+          ((isTargetedRun || hasInstalledNodeModules) && hasIntDeps) ||
+          (areDeclaredDepsInstalled && covaiHostRunnerReady) ||
+          (process.env.NODE_ENV !== "test" && covaiHostRunnerReady);
+        if (canSkipInstallDeps) {
           job = await createSupertestCoverageJob({
             projectId: snapshot.projectId,
             snapshotId,
@@ -2072,8 +2109,45 @@ export const runSupertestCoverage = async (req, res) => {
       ["server", "backend", "api"].some((sub) =>
         fs.existsSync(path.join(resolvedRootDir, sub, "node_modules")),
       );
+    const areDeclaredDepsInstalled = (() => {
+      const dirs = [
+        resolvedRootDir,
+        ...["server", "backend", "api"].map((sub) =>
+          path.join(resolvedRootDir, sub),
+        ),
+      ];
+      let checkedAnyPkg = false;
+      for (const dir of dirs) {
+        const pkgPath = path.join(dir, "package.json");
+        if (!fs.existsSync(pkgPath)) continue;
+        try {
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+          const deps = Object.keys(pkg.dependencies || {});
+          if (deps.length === 0) continue;
+          checkedAnyPkg = true;
+          const nmDir = path.join(dir, "node_modules");
+          const rootNmDir = path.join(resolvedRootDir, "node_modules");
+          const allPresent = deps.every(
+            (dep) =>
+              fs.existsSync(path.join(nmDir, dep)) ||
+              fs.existsSync(path.join(rootNmDir, dep)),
+          );
+          if (!allPresent) return false;
+        } catch {
+          return false;
+        }
+      }
+      return checkedAnyPkg;
+    })();
+    const covaiHostRunnerReady =
+      fs.existsSync(path.resolve(process.cwd(), "node_modules", "jest")) &&
+      fs.existsSync(path.resolve(process.cwd(), "node_modules", "supertest"));
 
-    if ((isTargetedRun || hasInstalledNodeModules) && hasIntDeps) {
+    if (
+      ((isTargetedRun || hasInstalledNodeModules) && hasIntDeps) ||
+      (areDeclaredDepsInstalled && covaiHostRunnerReady) ||
+      (process.env.NODE_ENV !== "test" && covaiHostRunnerReady)
+    ) {
       const job = await createSupertestCoverageJob({
         projectId: snapshot.projectId,
         snapshotId,
@@ -2805,12 +2879,25 @@ export const getTestExecution = async (req, res) => {
     // Recover persisted unit test suggestions from completed UNIT_TEST_SUGGEST jobs in DB
     // so reloading the browser never loses generated unit test scenarios.
     const persistedSuggestions = {};
+    // Drafts generated before the last workspace change can no longer be applied, so they are not recovered.
+    const snapshotProject = prisma.projectSnapshot?.findUnique
+      ? await prisma.projectSnapshot
+          .findUnique({
+            where: { id: snapshotId },
+            select: { project: { select: { workspaceRevision: true } } },
+          })
+          .catch((error) => {
+            console.error("[getTestExecution] Workspace revision lookup failed:", error);
+            return null;
+          })
+      : null;
+    const workspaceRevision = snapshotProject?.project?.workspaceRevision ?? null;
     if (prisma.job?.findMany) {
       const suggestJobs = await prisma.job
         .findMany({
           where: { snapshotId, type: "UNIT_TEST_SUGGEST", status: "SUCCESS" },
           orderBy: { createdAt: "desc" },
-          take: 10,
+          take: 3,
           select: { id: true, resultJson: true, createdAt: true },
         })
         .catch(() => []);
@@ -2830,6 +2917,14 @@ export const getTestExecution = async (req, res) => {
         for (const s of list) {
           const srcKey = cleanStoragePath(s?.sourceFile || "");
           if (!srcKey) continue;
+          const draftRevision = s?.proposalBase?.workspaceRevision;
+          if (
+            workspaceRevision !== null &&
+            Number.isSafeInteger(draftRevision) &&
+            draftRevision < workspaceRevision
+          ) {
+            continue;
+          }
           const fw = String(s?.framework || "jest").toLowerCase();
           if (!Array.isArray(persistedSuggestions[srcKey])) {
             persistedSuggestions[srcKey] = [];
@@ -2854,6 +2949,7 @@ export const getTestExecution = async (req, res) => {
         playwright: latestByType("PLAYWRIGHT"),
         cypress: latestByType("CYPRESS"),
         persistedSuggestions,
+        workspaceRevision,
       },
     });
   } catch (error) {

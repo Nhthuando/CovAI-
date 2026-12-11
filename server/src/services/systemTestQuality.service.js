@@ -5,6 +5,7 @@ export const SYSTEM_TEST_QUALITY_RULES = `Scenario quality requirements:
 - One test must verify ONE primary behavior and ONE expected outcome. Generate separate tests for CREATE, DELETE, UPDATE, TOGGLE, CANCEL and each distinct validation case supported by source. Do not combine add/reload/delete into one scenario, edit/cancel into one scenario, or toggle-on/toggle-off into one scenario. Reload may verify persistence of the same outcome.
 - Tests must be independent. Create unique prerequisite records inside each delete/update/toggle test; never depend on a previous create test. Label prerequisites as Setup, not as another behavior under test.
 - Use these named awaited test.step phases in order: 'Setup: ...' (optional), EXACTLY ONE 'Action: CREATE|DELETE|UPDATE|TOGGLE|CANCEL|VALIDATION|READ|NAVIGATION|OTHER - description', one or more 'Assert: ...', 'Evidence: verified outcome', then optional 'Cleanup: ...'. Pick one operation token, not a list. Navigation and prerequisite creation belong in Setup. The Action block performs only the primary behavior; Assert checks its specific outcome, including reload persistence when applicable.
+- Sign in through the app's own login UI (open the login form or modal, then fill it or click its demo/quick sign-in button) inside Setup. Never call a login/session/token endpoint with page.request or the request fixture, and never use addCookies: many apps keep the session in localStorage, so the browser would stay signed out.
 - test.step callbacks receive no fixtures; destructure page/request in the test(...) callback and use them inside steps.
 - Inside Evidence, attach await page.screenshot() using await test.info().attach('evidence', {body: await page.screenshot(), contentType:'image/png'}). Capture AFTER outcome assertions and BEFORE cleanup so create evidence shows the created item and delete evidence shows it removed. If cleanup is necessary, put it after Evidence, ideally in finally; never turn cleanup into a second main behavior.
 - Assert actual postconditions, not just body visibility: created/updated row text, deleted row absence, completion state, or the specific invalid-input rejection. Missing controls must fail. Do not use isVisible/isEnabled conditional fallbacks to skip actions or assertions. Do not click page.locator('button').first()/nth() or an unnamed global getByRole('button').first(); scope to the correct form or row from source and assert actionability.
@@ -56,6 +57,15 @@ export const validateSystemTestQuality = ast => {
                 if(properties.some(property=>(property.key?.name||property.key?.value)==='contentType' && property.value?.value==='image/png') && capturesPage) screenshot=true;
             }
             if(['Action','Assert'].includes(phase.kind) && child.type==='CallExpression' && ['isVisible','isEnabled'].includes(member(child.callee))) fail(title,'use web-first assertions instead of conditional visibility/actionability fallbacks');
+            // Apps often keep the session in localStorage or memory, so an API login or an
+            // injected cookie leaves the browser signed out. Sign in through the app UI instead.
+            if(child.type==='CallExpression' && member(child.callee)==='addCookies') fail(title,'sign in through the app login UI instead of injecting cookies');
+            if(child.type==='CallExpression' && ['post','fetch'].includes(member(child.callee))) {
+                const target=child.callee.object;
+                const viaRequest=target?.name==='request' || member(target)==='request';
+                const url=child.arguments[0]?.type==='StringLiteral' ? child.arguments[0].value : child.arguments[0]?.type==='TemplateLiteral' ? child.arguments[0].quasis.map(q=>q.value.cooked).join('') : '';
+                if(viaRequest && /(?:^|\/)(?:quick-?login|login|signin|sign-in|session|token)(?:[/?]|$)/i.test(url)) fail(title,'sign in through the app login UI; an API login does not sign the browser in');
+            }
             if(child.type==='CallExpression' && ['first','nth','last'].includes(member(child.callee))) {
                 const target=child.callee.object;
                 if(target?.type==='CallExpression' && target.callee?.object?.name==='page' && ((member(target.callee)==='locator' && /^button(?:\s|$)/.test(target.arguments[0]?.value || '')) || (member(target.callee)==='getByRole' && target.arguments[0]?.value==='button' && !target.arguments[1]))) fail(title,'do not select a global button by position; scope to its form or row');

@@ -5,10 +5,15 @@ import { containedPath } from './fullSystemConfig.service.js';
 import { digest } from './systemTestStaticAnalysis.service.js';
 import { unknownMeasurement } from './systemAssessmentContract.service.js';
 
+// Both compile every module of the app from its source, so counters added to the source reach the browser.
+const compilesFromSource = pkg => ['vite', 'react-scripts'].some(name => pkg.dependencies?.[name] || pkg.devDependencies?.[name]);
+
 export const prepareSystemCoverage = ({ workspace, coverageScope, measurementId }) => {
     const directory = containedPath(workspace.rootDir, '.covai-system-test/measurement/' + measurementId);
     fs.mkdirSync(directory, { recursive: true });
     const tiers = {};
+    // The counters hide defaults and names that the environment setup reads from the source, so it gets the original text.
+    const originalSources = new Map();
     for (const tier of ['frontend', 'backend']) {
         const scope = coverageScope[tier];
         if (!scope) { tiers[tier] = { ...unknownMeasurement('NOT_MEASURED', 'TIER_NOT_SELECTED'), zeroMaps: {} }; continue; }
@@ -18,14 +23,14 @@ export const prepareSystemCoverage = ({ workspace, coverageScope, measurementId 
             const hasDirectVite = (() => {
                 try {
                     const p = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-                    return Boolean(p.dependencies?.vite || p.devDependencies?.vite);
+                    return compilesFromSource(p);
                 } catch { return false; }
             })();
             if (!hasDirectVite) {
                 const sub = ['client', 'frontend', 'web', 'ui', 'app'].find(n => {
                     try {
                         const p = JSON.parse(fs.readFileSync(path.join(workspace.rootDir, n, 'package.json'), 'utf8'));
-                        return Boolean(p.dependencies?.vite || p.devDependencies?.vite);
+                        return compilesFromSource(p);
                     } catch { return false; }
                 });
                 if (sub) {
@@ -45,8 +50,8 @@ export const prepareSystemCoverage = ({ workspace, coverageScope, measurementId 
         if (tier === 'frontend') {
             try {
                 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-                if (!pkg.dependencies?.vite && !pkg.devDependencies?.vite) throw new Error();
-            } catch { tiers[tier] = { ...unknownMeasurement('UNSUPPORTED', 'FRONTEND_REQUIRES_VITE'), zeroMaps: {} }; continue; }
+                if (!compilesFromSource(pkg)) throw new Error();
+            } catch { tiers[tier] = { ...unknownMeasurement('UNSUPPORTED', 'FRONTEND_REQUIRES_VITE_OR_REACT_SCRIPTS'), zeroMaps: {} }; continue; }
         }
         if (!inventory.length) omittedFiles.push('EMPTY_SOURCE_INVENTORY');
         for (const file of inventory) {
@@ -59,8 +64,10 @@ export const prepareSystemCoverage = ({ workspace, coverageScope, measurementId 
                 const code = instrumenter.instrumentSync(source, file.path);
                 const map = instrumenter.lastFileCoverage();
                 zeroMaps[file.path] = map;
+                originalSources.set(path.resolve(workspace.rootDir, file.path), source);
                 const sourceMap = instrumenter.lastSourceMap();
-                fs.writeFileSync(containedPath(workspace.rootDir, file.path), code + '\n//# sourceMappingURL=data:application/json;base64,' + Buffer.from(JSON.stringify(sourceMap)).toString('base64'), 'utf8');
+                // A development server that lints or type-checks would report the added counters and cover the page with them.
+                fs.writeFileSync(containedPath(workspace.rootDir, file.path), '/* eslint-disable */ /* @ts-nocheck */ ' + code + '\n//# sourceMappingURL=data:application/json;base64,' + Buffer.from(JSON.stringify(sourceMap)).toString('base64'), 'utf8');
             } catch (error) { omittedFiles.push({ file: file.path, reason: error.message.slice(0, 200) }); }
         }
         tiers[tier] = { tier, root, inventory: inventory.map(file => file.path), zeroMaps, omittedFiles };
@@ -74,5 +81,5 @@ const http=require('node:http');const emit=http.Server.prototype.emit;
 http.Server.prototype.emit=function(event,...args){if(event==='request')args[1].setHeader('X-Covai-Measurement-Id',identity.measurementId);return emit.call(this,event,...args);};
 function flush(){if(globalThis.__coverage__){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify({...identity,coverage:globalThis.__coverage__,activeMutations:[...(globalThis.__covaiMutations || [])]}));fs.renameSync(tmp,file);}}
 const timer=setInterval(flush,250);timer.unref();process.on('exit',flush);`, 'utf8');
-    return { directory, manifest, tiers, workspace, backendPreload };
+    return { directory, manifest, tiers, workspace, backendPreload, originalSources };
 };

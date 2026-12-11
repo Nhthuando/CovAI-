@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { resolveProjectAccess } from "./projectAccess.service.js";
 import {
   currentProjectOperation,
@@ -16,6 +17,15 @@ import {
   pruneScenariosFromCode,
 } from "./scenarioManager.service.js";
 import { createSnapshotJob } from "./job.service.js";
+import { removeFailedTests } from "./unitTestPartialBatch.service.js";
+import {
+  coveredStatements,
+  extendIntegrationSuite,
+  readRunCoverage,
+} from "./integrationCoverageRound.service.js";
+import { isWildcardRoute, routePathRegex } from "../utils/routePathMatcher.js";
+import { repairLocalSpecifiers } from "../utils/localSpecifierRepair.js";
+import { safeSingletonSpies } from "../utils/singletonSpies.js";
 const invalidateAfterCommit = (snapshotId) =>
   currentProjectOperation()
     ? deferPreparedCommit(() => invalidateEndpointCache(snapshotId))
@@ -37,14 +47,14 @@ const findMatchingEndpoint = (endpoints = [], req = {}) => {
     String(req.path || "/")
       .split("?")[0]
       .replace(/\/+$/, "") || "/";
-  return endpoints.find((ep) => {
-    const epMethod = String(ep.method || "GET").toUpperCase();
-    if (reqMethod !== epMethod) return false;
-    const epPath = (ep.fullPath || ep.path || "/").replace(/\/+$/, "") || "/";
-    return new RegExp("^" + epPath.replace(/:[^/]+/g, "[^/]+") + "$").test(
-      cleanReq,
-    );
-  });
+  const matches = (ep) =>
+    String(ep.method || "GET").toUpperCase() === reqMethod &&
+    routePathRegex(ep.fullPath || ep.path).test(cleanReq);
+  const isWildcard = (ep) => isWildcardRoute(ep.fullPath || ep.path);
+  return (
+    endpoints.find((ep) => !isWildcard(ep) && matches(ep)) ||
+    endpoints.find((ep) => isWildcard(ep) && matches(ep))
+  );
 };
 
 const pickNonCollidingTargetFilePath = (defaultFilePath, usedFilePaths) => {
@@ -134,6 +144,8 @@ import {
   buildIntegrationTestPrompt,
   buildIntegrationRepairPrompt,
   validateIntegrationTestCode,
+  detectProjectModuleSystem,
+  assertCommonJsCompatibleTest,
   buildFaultyTestFixPrompt,
   harvestApiDeepContext,
 } from "./integrationAiTestGenerator.service.js";
@@ -174,6 +186,12 @@ import { updateJobStatus } from "./jobUpdate.service.js";
  * @param {string} framework
  * @returns {"SUPERTEST" | "PLAYWRIGHT_API"}
  */
+// The coverage round takes one AI request time plus one or two runs; started later it would stretch the job too far.
+const COVERAGE_ROUND_START_BUDGET_MS = 45_000;
+
+const scenarioNames = (code, filePath) =>
+  new Set(extractTestRequests(code, filePath).map((item) => item.testName));
+
 export const normalizeFramework = (framework = "") => {
   const lower = String(framework).toLowerCase();
   if (lower.includes("playwright")) {
@@ -496,8 +514,7 @@ export const runIntegrationGenerationPipeline = async ({
 
   endpointsToGenerate = endpointsToGenerate.map((ep) => {
     const epMethod = String(ep.method || "GET").toUpperCase();
-    const epPath = (ep.fullPath || ep.path || "/").replace(/\/+$/, "") || "/";
-    const epRegex = new RegExp("^" + epPath.replace(/:[^\/]+/g, "[^/]+") + "$");
+    const epRegex = routePathRegex(ep.fullPath || ep.path);
     const matchedExisting = existingReqs.filter((r) => {
       if (String(r.method || "").toUpperCase() !== epMethod) return false;
       const cleanReq =
@@ -664,12 +681,17 @@ export const runIntegrationGenerationPipeline = async ({
     ? pickNonCollidingTargetFilePath(defaultTargetFilePath, keptFilePaths)
     : defaultTargetFilePath;
 
+  const moduleSystem = detectProjectModuleSystem(
+    resolvedSnapshotRoot,
+    (sourceCode || []).map((f) => String(f?.content || "")),
+  );
   const prompt = buildIntegrationTestPrompt({
     endpoints: endpointsToGenerate,
     sourceCode,
     testFiles: hydratedTestFiles,
     framework: normFramework.toLowerCase(),
     targetFilePath,
+    moduleSystem,
   });
 
   // 3. Call LLM
@@ -716,6 +738,9 @@ export const runIntegrationGenerationPipeline = async ({
     console.warn("[Integration AI] Could not write provider deadline log:", logError?.message || logError);
   });
 
+  // One prompt covers every endpoint and returns a very long file. The fast Gemini
+  // pool answers it well within the deadline; the OpenAI slots time out first.
+  const preferGeminiPool = !model;
   const callStart = Date.now();
   const aiResponse = await generateText(prompt, model || null, {
     taskType: "integration",
@@ -725,6 +750,7 @@ export const runIntegrationGenerationPipeline = async ({
     totalTimeoutMs: integrationAiTotalTimeoutMs,
     maxAttempts: integrationAiMaxAttempts,
     retryBaseDelayMs: 500,
+    preferGeminiPool,
     signal: abortSignal,
     returnTelemetry: true,
   });
@@ -812,6 +838,7 @@ export const runIntegrationGenerationPipeline = async ({
     let extracted = extractRawGeneratedCode(rawResponseText);
 
     if (extracted) {
+      extracted = safeSingletonSpies(extracted);
       try {
         const deduped = deduplicateAstDeclarations(extracted, {
           filePath: targetFilePath,
@@ -875,10 +902,17 @@ export const runIntegrationGenerationPipeline = async ({
     }
 
     validateIntegrationTestCode(extracted, normFramework.toLowerCase());
+    // A CommonJS project cannot load an ESM test file under Jest; send it
+    // through the syntax-repair pass instead of saving a suite that never runs.
+    if (moduleSystem === "commonjs" && !normFramework.toLowerCase().includes("playwright")) {
+      assertCommonJsCompatibleTest(extracted);
+    }
     return extracted;
   };
 
   let cleanedCode;
+  const coverageScenarioNames = new Set();
+  let suiteLoadError = null;
   try {
     cleanedCode = parseAndDeduplicateResponse(aiResponseText);
   } catch (initialParseErr) {
@@ -917,6 +951,10 @@ export const runIntegrationGenerationPipeline = async ({
       taskType: "integration",
       temperature: 0.1,
       maxOutputTokens: 16384,
+      requestTimeoutMs: integrationAiRequestTimeoutMs,
+      totalTimeoutMs: integrationAiTotalTimeoutMs,
+      preferGeminiPool,
+      signal: abortSignal,
       returnTelemetry: true,
     });
     const repairedText =
@@ -997,19 +1035,32 @@ export const runIntegrationGenerationPipeline = async ({
 
   // 4.5 Verify generated scenarios against real Jest/Supertest runner & auto-repair failures
   let verificationSummary = null;
+  // Use Node's own lookup: the runner also resolves packages hoisted to a parent
+  // folder, so checking only <root>/node_modules skipped verification needlessly.
+  const canResolveFrom = (dir, packageName) => {
+    try {
+      createRequire(path.join(dir, "package.json")).resolve(
+        `${packageName}/package.json`,
+      );
+      return true;
+    } catch (resolveErr) {
+      if (resolveErr?.code === "ERR_PACKAGE_PATH_NOT_EXPORTED") return true;
+      if (resolveErr?.code === "MODULE_NOT_FOUND") return false;
+      throw resolveErr;
+    }
+  };
   const checkHasRunnableJestAndSupertest = () =>
     Boolean(
       resolvedSnapshotRoot &&
       fs.existsSync(resolvedSnapshotRoot) &&
-      ["", "server", "backend", "api"].some(
-        (sub) =>
-          fs.existsSync(
-            path.join(resolvedSnapshotRoot, sub, "node_modules", "jest"),
-          ) &&
-          fs.existsSync(
-            path.join(resolvedSnapshotRoot, sub, "node_modules", "supertest"),
-          ),
-      ),
+      ["", "server", "backend", "api"]
+        .map((sub) => path.join(resolvedSnapshotRoot, sub))
+        .some(
+          (dir) =>
+            fs.existsSync(dir) &&
+            canResolveFrom(dir, "jest") &&
+            canResolveFrom(dir, "supertest"),
+        ),
     );
   let hasRunnableJestAndSupertest = checkHasRunnableJestAndSupertest();
   if (
@@ -1027,7 +1078,11 @@ export const runIntegrationGenerationPipeline = async ({
       await ensureProjectDependencies(jobId, resolvedSnapshotRoot);
       hasRunnableJestAndSupertest = checkHasRunnableJestAndSupertest();
       if (!hasRunnableJestAndSupertest) {
-        await installIntegrationDependencies(resolvedSnapshotRoot, "supertest");
+        await installIntegrationDependencies({
+          rootDir: resolvedSnapshotRoot,
+          framework: "supertest",
+          jobId,
+        });
         hasRunnableJestAndSupertest = checkHasRunnableJestAndSupertest();
       }
     } catch (depErr) {
@@ -1058,17 +1113,29 @@ export const runIntegrationGenerationPipeline = async ({
     let bestPassed = -1;
     let bestFailed = Number.POSITIVE_INFINITY;
     let bestFailureSummary = null;
+    let bestFailures = [];
+    let bestCoverage = null;
+    const withheldScenarios = [];
 
     try {
       restoreEntries =
         await prepareExpressEntriesForSupertest(resolvedSnapshotRoot);
       const configuredPasses = Number.parseInt(
-        process.env.COVAI_INTEGRATION_GENERATION_VERIFY_PASSES || "1",
+        process.env.COVAI_INTEGRATION_GENERATION_VERIFY_PASSES || "2",
         10,
       );
       const maxVerifyPasses = Number.isFinite(configuredPasses)
         ? Math.max(1, Math.min(3, configuredPasses))
-        : 1;
+        : 2;
+      // A repair costs another AI call plus another run, so only start one while
+      // the whole job can still finish in about a minute.
+      const configuredRepairBudget = Number.parseInt(
+        process.env.COVAI_INTEGRATION_REPAIR_START_BUDGET_MS || "32000",
+        10,
+      );
+      const repairStartBudgetMs = Number.isFinite(configuredRepairBudget)
+        ? Math.max(0, configuredRepairBudget)
+        : 32000;
       const configuredRunnerTimeout = Number.parseInt(
         process.env.COVAI_INTEGRATION_GENERATION_RUNNER_TIMEOUT_MS || "45000",
         10,
@@ -1077,27 +1144,15 @@ export const runIntegrationGenerationPipeline = async ({
         ? Math.max(30000, Math.min(120000, configuredRunnerTimeout))
         : 45000;
 
-      for (let pass = 1; pass <= maxVerifyPasses; pass++) {
-        if (abortSignal?.aborted) break;
-        await updateJobStatus({
-          jobId,
-          progress: Math.min(92, 72 + pass * 5),
-        }).catch(() => {});
-        await addJobLog(
-          jobId,
-          "INFO",
-          `[Integration AI] Chạy kiểm thử xác minh kịch bản sinh ra (lượt ${pass}/${maxVerifyPasses})...`,
-        ).catch(() => {});
-
+      const runCandidate = async (code) => {
         const adaptedForExec =
-          normFramework === "PLAYWRIGHT_API" ||
-          /@playwright\/test/.test(cleanedCode)
+          normFramework === "PLAYWRIGHT_API" || /@playwright\/test/.test(code)
             ? adaptPlaywrightApiCodeForJest(
-                cleanedCode,
+                code,
                 resolvedSnapshotRoot,
                 absCandidatePath,
               )
-            : cleanedCode;
+            : code;
         const execCode = await transformTestCodeForProject(
           adaptedForExec,
           resolvedSnapshotRoot,
@@ -1128,9 +1183,55 @@ export const runIntegrationGenerationPipeline = async ({
               rootDir: resolvedSnapshotRoot,
             })
           : null;
-        const scenarios = Array.isArray(parsedJest?.scenarios)
-          ? parsedJest.scenarios
-          : [];
+        const reportPath =
+          runResult?.coverageDir &&
+          path.join(runResult.coverageDir, "test-results.json");
+        const report =
+          reportPath && fs.existsSync(reportPath)
+            ? JSON.parse(fs.readFileSync(reportPath, "utf8"))
+            : null;
+        const suites = report?.testResults || [];
+        return {
+          runResult,
+          // Set when the file itself could not be loaded, so that none of its tests ran.
+          loadError:
+            suites.length > 0 &&
+            !suites.some((suite) => suite.assertionResults?.length)
+              ? String(suites[0].message || "The test file could not be loaded.")
+              : null,
+          // The next run writes to the same folder, so the numbers are read now.
+          coverage: readRunCoverage(runResult?.coverageDir),
+          scenarios: Array.isArray(parsedJest?.scenarios)
+            ? parsedJest.scenarios
+            : [],
+          // Raw titles keep their describe() ancestors, which is what maps a failure back to its source.
+          failures: (report?.testResults || [])
+            .flatMap((suite) => suite.assertionResults || [])
+            .filter((item) => item.status === "failed"),
+        };
+      };
+
+      const withExistingImports = (code) =>
+        repairLocalSpecifiers(code, {
+          rootDir: resolvedSnapshotRoot,
+          testFile: targetFilePath,
+        });
+
+      for (let pass = 1; pass <= maxVerifyPasses; pass++) {
+        if (abortSignal?.aborted) break;
+        cleanedCode = withExistingImports(cleanedCode);
+        await updateJobStatus({
+          jobId,
+          progress: Math.min(92, 72 + pass * 5),
+        }).catch(() => {});
+        await addJobLog(
+          jobId,
+          "INFO",
+          `[Integration AI] Chạy kiểm thử xác minh kịch bản sinh ra (lượt ${pass}/${maxVerifyPasses})...`,
+        ).catch(() => {});
+
+        const { runResult, scenarios, failures, coverage, loadError } =
+          await runCandidate(cleanedCode);
         const totalTests = scenarios.length;
         const passedTests = scenarios.filter(
           (s) => s.status === "passed",
@@ -1157,6 +1258,9 @@ export const runIntegrationGenerationPipeline = async ({
           bestCoveredCases = coveredCasesCount;
           bestPassed = passedTests;
           bestFailed = failedTests;
+          bestFailures = failures;
+          bestCoverage = coverage;
+          suiteLoadError = loadError;
         }
 
         verificationSummary = {
@@ -1182,8 +1286,35 @@ export const runIntegrationGenerationPipeline = async ({
           break;
         }
 
-        if (pass === maxVerifyPasses) {
+        const hasRepairableFailure =
+          failedTests > 0 || totalTests === 0 || runResult.exitCode !== 0;
+        // Writing the whole file again takes half of the time of the job. When most scenarios pass, the few that fail
+        // are corrected one by one in the coverage round below.
+        const isMostlyPassing =
+          totalTests > 0 &&
+          passedTests >= totalTests * 0.7 &&
+          completeness.missingCases.length === 0;
+        if (
+          pass === maxVerifyPasses ||
+          !hasRepairableFailure ||
+          isMostlyPassing ||
+          Date.now() - callStart > repairStartBudgetMs
+        ) {
           cleanedCode = bestCode;
+          verificationSummary = {
+            ...verificationSummary,
+            totalTests: bestPassed + bestFailed,
+            passedTests: bestPassed,
+            failedTests: bestFailed,
+            coveredCases: bestCoveredCases,
+          };
+          await addJobLog(
+            jobId,
+            bestFailed > 0 || bestPassed === 0 ? "WARN" : "INFO",
+            `[Integration AI] Verified by running the generated suite: ${bestPassed}/${bestPassed + bestFailed} scenarios passed.`,
+          ).catch((logError) => {
+            console.warn("[Integration AI] Could not write verification log:", logError?.message || logError);
+          });
           break;
         }
 
@@ -1321,6 +1452,10 @@ export const runIntegrationGenerationPipeline = async ({
           taskType: "integration",
           temperature: 0.15,
           maxOutputTokens: 16384,
+          requestTimeoutMs: integrationAiRequestTimeoutMs,
+          totalTimeoutMs: integrationAiTotalTimeoutMs,
+          preferGeminiPool,
+          signal: abortSignal,
           returnTelemetry: true,
         });
         const repairText =
@@ -1338,6 +1473,151 @@ export const runIntegrationGenerationPipeline = async ({
             );
           }
         }
+      }
+
+      // A scenario that still fails after the repair would fail again after Apply. Keep the ones proven to
+      // pass, confirm them in a run of their own, and report the rest with the reason they were left out.
+      for (
+        let round = 0;
+        round < 2 &&
+        bestFailed > 0 &&
+        bestPassed > 0 &&
+        bestFailures.length > 0 &&
+        !abortSignal?.aborted;
+        round++
+      ) {
+        const pruned = removeFailedTests(bestCode, bestFailures);
+        if (!pruned) break;
+        const confirmation = await runCandidate(pruned.code);
+        const confirmedPassed = confirmation.scenarios.filter(
+          (item) => item.status === "passed",
+        ).length;
+        if (confirmedPassed === 0) break;
+        withheldScenarios.push(
+          ...bestFailures.map((item) => ({
+            title: [...(item.ancestorTitles || []), item.title].join(" "),
+            reason: String(item.failureMessages?.[0] || "The test failed.")
+              .replace(/\u001b\[[0-9;]*m/g, "")
+              .slice(0, 400),
+          })),
+        );
+        bestCode = pruned.code;
+        bestFailures = confirmation.failures;
+        bestFailed = confirmation.failures.length;
+        bestPassed = confirmedPassed;
+        bestCoverage = confirmation.coverage;
+        cleanedCode = bestCode;
+        const completeness = evaluateGeneratedCompleteness(
+          cleanedCode,
+          targetFilePath,
+          endpointsToGenerate,
+        );
+        verificationSummary = {
+          ...verificationSummary,
+          passed:
+            bestFailed === 0 &&
+            completeness.missingCases.length === 0 &&
+            completeness.unexpectedRequests.length === 0,
+          totalTests: bestPassed + bestFailed,
+          passedTests: bestPassed,
+          failedTests: bestFailed,
+          coveredCases: completeness.coveredCasesCount,
+        };
+      }
+      // Every endpoint has its scenarios now. One more round aims at the server code that none of them reached.
+      for (
+        let extension = 0, gained = true;
+        extension < 2 &&
+        gained &&
+        bestPassed > 0 &&
+        bestFailed === 0 &&
+        !abortSignal?.aborted &&
+        Date.now() - callStart < COVERAGE_ROUND_START_BUDGET_MS;
+        extension++
+      ) {
+        gained = false;
+        const coveredBefore = coveredStatements(bestCoverage);
+        if (!coveredBefore) break;
+        const extended = await extendIntegrationSuite({
+          code: bestCode,
+          failures: extension ? [] : withheldScenarios,
+          coverage: bestCoverage,
+          rootDir: resolvedSnapshotRoot,
+          testFile: targetFilePath,
+          endpoints: endpointsToGenerate.map(
+            (item) => `${item.method} ${item.fullPath || item.path}`,
+          ),
+          ask: (text, config) =>
+            generateText(text, model || null, {
+              ...config,
+              taskType: "integration",
+              preferGeminiPool,
+              signal: abortSignal,
+            }),
+        });
+        let candidate = extended && withExistingImports(extended);
+        for (let round = 0; round < 3 && candidate && !abortSignal?.aborted; round++) {
+          const attempt = await runCandidate(candidate);
+          const passed = attempt.scenarios.filter(
+            (item) => item.status === "passed",
+          ).length;
+          if (attempt.failures.length > 0) {
+            candidate = removeFailedTests(candidate, attempt.failures)?.code;
+            continue;
+          }
+          const coveredNow = coveredStatements(attempt.coverage);
+          if (passed > bestPassed && coveredNow?.covered > coveredBefore.covered) {
+            await addJobLog(
+              jobId,
+              "INFO",
+              `[Integration AI] Added ${passed - bestPassed} scenario(s) for code that was not reached yet: ${coveredBefore.covered} → ${coveredNow.covered} of ${coveredNow.total} statements.`,
+            ).catch((logError) => {
+              console.warn("[Integration AI] Could not write the coverage log:", logError?.message || logError);
+            });
+            const known = scenarioNames(bestCode, targetFilePath);
+            for (const name of scenarioNames(candidate, targetFilePath)) {
+              if (!known.has(name)) coverageScenarioNames.add(name);
+            }
+            // A corrected scenario is no longer left out.
+            const corrected = attempt.scenarios.map((item) => item.title);
+            withheldScenarios.splice(
+              0,
+              withheldScenarios.length,
+              ...withheldScenarios.filter(
+                (item) =>
+                  !corrected.some((title) => title && item.title.endsWith(title)),
+              ),
+            );
+            bestCode = candidate;
+            bestPassed = passed;
+            bestCoverage = attempt.coverage;
+            gained = true;
+            verificationSummary = {
+              ...verificationSummary,
+              totalTests: passed,
+              passedTests: passed,
+              failedTests: 0,
+            };
+          }
+          break;
+        }
+        cleanedCode = bestCode;
+      }
+      if (withheldScenarios.length > 0) {
+        verificationSummary = { ...verificationSummary, withheldScenarios };
+        await addJobLog(
+          jobId,
+          "WARN",
+          `[Integration AI] Kept ${bestPassed} passing scenario(s) and left out ${withheldScenarios.length} that failed. They may point to a real defect in the API:\n` +
+            withheldScenarios
+              .map((item) => `- ${item.title}: ${item.reason.split("\n")[0]}`)
+              .join("\n"),
+        ).catch((logError) => {
+          console.warn(
+            "[Integration AI] Could not write the left-out scenarios log:",
+            logError?.message || logError,
+          );
+        });
       }
     } catch (verifyErr) {
       console.warn(
@@ -1368,6 +1648,19 @@ export const runIntegrationGenerationPipeline = async ({
     }
   }
 
+  // A suite that cannot even be loaded is useless. Saving it would replace a working one and report success.
+  if (suiteLoadError && !abortSignal?.aborted) {
+    const [reason] = suiteLoadError
+      .replace(/\u001b\[[0-9;]*m/g, "")
+      .split("\n")
+      .map((line) => line.replace(/^\s*●\s*/, "").trim())
+      .filter((line) => line && !/^Test suite failed to run$/i.test(line));
+    throw new ServiceError(
+      `The generated integration tests could not be loaded (${reason || "unknown reason"}). Your existing tests were left unchanged. Please generate again.`,
+      422,
+    );
+  }
+
   // 5. Extract scenarios and save to database
   await updateJobStatus({ jobId, progress: 95 }).catch(() => {});
 
@@ -1376,6 +1669,11 @@ export const runIntegrationGenerationPipeline = async ({
   const keptRequests = [];
   const prunedRequests = [];
   for (const r of originalTestRequests) {
+    // These scenarios repeat a status code on purpose: each was kept because it reaches code no other one does.
+    if (coverageScenarioNames.has(r.testName)) {
+      keptRequests.push(r);
+      continue;
+    }
     const matchedEp = findMatchingEndpoint(endpointsToGenerate, r);
     if (!matchedEp) {
       prunedRequests.push(r);

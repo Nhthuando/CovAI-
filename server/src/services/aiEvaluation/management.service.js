@@ -22,6 +22,7 @@ import { saveKnowledge, snapshotKnowledge } from './knowledge.service.js';
 import { getChatbotDesignAudit } from './designAudit.service.js';
 import { isCriterionApplicableToTask } from './evaluator.service.js';
 import { verifySourceQuoteAgainstSources, UNVERIFIED_REFERENCE_JUDGE_INSTRUCTION, readEvaluatorFallbackConfig, refreshStandardCriteria } from './judge.service.js';
+import { findUsableServerLlmKey, serverLlmKeyEnabled } from './serverLlmKey.js';
 import { DEFAULT_PROBE_SECRET_TTL_MS, storeEphemeralSecret, destroyEphemeralSecret, readEphemeralSecret } from './ephemeralSecret.service.js';
 import { startManagedChatbotRuntime } from './chatbotRuntime.service.js';
 import { createManagedAuthSession, withAuthSession } from './targetAuthSession.service.js';
@@ -158,6 +159,7 @@ export async function getCapabilities(db, projectId, userId) {
         canRun: ['OWNER', 'EDITOR'].includes(access.role),
         models: AI_MODELS,
         defaults: DEFAULT_EVALUATION_CONFIG,
+        serverLlmKey: serverLlmKeyEnabled(),
         quota,
     };
 }
@@ -306,6 +308,7 @@ export async function workspace(db, projectId, userId = null) {
         runs,
         quota,
         defaults: DEFAULT_EVALUATION_CONFIG,
+        serverLlmKey: serverLlmKeyEnabled(),
         models: AI_MODELS,
         designAudit,
     };
@@ -462,11 +465,12 @@ export async function testConnection(db, projectId, id, options = {}) {
             if (missing.length) {
                 fail('TARGET_FIELDS_REQUIRED', `Your chatbot requires ${missing.join(', ')} in each request. Edit the connection and fill it in.`, 400);
             }
-            if (!inlineLlmKey) {
+            const probeLlmKey = inlineLlmKey || await findUsableServerLlmKey(version.config);
+            if (!probeLlmKey) {
                 fail('LLM_API_KEY_REQUIRED', 'Enter the LLM API key in the ephemeral password field to test a Managed Project chatbot', 400);
             }
             llmKeyRef = storeEphemeralSecret({
-                secret: inlineLlmKey,
+                secret: probeLlmKey,
                 projectId,
                 kind: 'llmApiKey',
                 ttlMs: DEFAULT_PROBE_SECRET_TTL_MS,
@@ -512,7 +516,7 @@ export async function testConnection(db, projectId, id, options = {}) {
             }
         };
         const saveMapping = async config => {
-            const changed = ['bindings', 'requestTemplate', 'endpointPath', 'response', 'conversationMode', 'historyFormat']
+            const changed = ['bindings', 'requestTemplate', 'endpointPath', 'response', 'conversationMode', 'historyFormat', 'session']
                 .some(key => !same(version.config[key], config[key]));
             if (!changed) return null;
             const saved = await saveTarget(db, projectId, { name: target.name, config }, id, version.id);
@@ -1026,8 +1030,10 @@ export async function createRun(db, projectId, userId, input, { enqueue = enqueu
     let llmKeyRef = null;
     let targetTokenRef = null;
     try {
-        if (data.llmApiKey) {
-            llmKeyRef = storeEphemeralSecret({ secret: data.llmApiKey, projectId, kind: 'llmApiKey' }).vaultRefId;
+        const runLlmKey = data.llmApiKey
+            || (target.config.executionMode === 'MANAGED_PROJECT' ? await findUsableServerLlmKey(target.config) : null);
+        if (runLlmKey) {
+            llmKeyRef = storeEphemeralSecret({ secret: runLlmKey, projectId, kind: 'llmApiKey' }).vaultRefId;
         }
         if (data.targetAuthToken) {
             targetTokenRef = storeEphemeralSecret({ secret: data.targetAuthToken, projectId, kind: 'targetAuthToken' }).vaultRefId;

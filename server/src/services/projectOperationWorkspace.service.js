@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -63,6 +64,9 @@ export const cleanupStaleOperationWorkspaces = async (
     return removedCount;
 };
 export const currentProjectOperation = () => contexts.getStore();
+// Background follow-up work (e.g. report snapshots) must not be staged into, or
+// wait for, the operation that started it.
+export const runDetachedFromOperation = fn => contexts.exit(fn);
 export const runImmediateCheckpoint = async fn => fn(prisma);
 export const beginPreparedPublications = () => { const context = contexts.getStore(); if (context) context.preparedPublications = []; };
 export const stagePreparedPublication = async (run,{failureSafe = false} = {}) => {
@@ -114,7 +118,10 @@ export const operationSnapshot = snapshot => {
 export const assertProjectOperationActive = async (context = contexts.getStore(),db = prisma) => {
     if (!context) return;
     const {project} = await resolveProjectAccess({projectId:context.projectId,userId:context.userId,capability:context.capability,db});
-    const operation = await db.projectOperation.findUnique({where:{id:context.operationId}});
+    const operation = await db.projectOperation.findUnique({
+        where:{id:context.operationId},
+        select:{id:true,status:true,type:true,inputJson:true},
+    });
     const job = context.jobId ? await db.job.findUnique({where:{id:context.jobId}}) : null;
     if (!operation || !ACTIVE_PROJECT_OPERATIONS.includes(operation.status) || job?.status === 'CANCELED') throw projectFileError('OPERATION_CANCELED','Operation was canceled');
     if (project.workspaceRevision !== context.workspaceRevision) {
@@ -143,15 +150,22 @@ export const withOperationPublishGuard = async run => {
 };
 
 export const withOperationWorkspace = async (operationId,run,{includeGitMetadata = false,deferResults = false,resumeWorkspace = false} = {}) => {
-    const operation = await prisma.projectOperation.findUnique({where:{id:operationId}});
+    const operation = await prisma.projectOperation.findUnique({
+        where:{id:operationId},
+        select:{id:true,projectId:true,snapshotId:true,actorId:true,capability:true,type:true,inputJson:true,capturedWorkspaceRevision:true,primaryJobId:true,status:true},
+    });
     if (!operation) throw projectFileError('RESOURCE_NOT_FOUND','Operation not found',404);
     const workspaceParent = path.join(serverRoot,'.covai-temp','collaboration-operations');
     // operation IDs are DB-created, but still validate before forming disk paths.
     if (!/^[A-Za-z0-9_-]+$/.test(operationId)) throw projectFileError('INVALID_OPERATION','Invalid operation identity',400);
     const rootDir = path.join(workspaceParent,operationId);
     let context;
+    let prepInfo = null;
     await withProjectGuard({projectId:operation.projectId,userId:operation.actorId,capability:operation.capability,maxWait:60000,timeout:120000},async (tx,access) => {
-        const current = await tx.projectOperation.findUnique({where:{id:operationId}});
+        const current = await tx.projectOperation.findUnique({
+            where:{id:operationId},
+            select:{id:true,status:true,capturedWorkspaceRevision:true,type:true,inputJson:true},
+        });
         if (!['QUEUED','ADMITTED'].includes(current?.status)) return;
         let effectiveWorkspaceRevision = current.capturedWorkspaceRevision;
         if (access.project.workspaceRevision !== current.capturedWorkspaceRevision) {
@@ -168,42 +182,13 @@ export const withOperationWorkspace = async (operationId,run,{includeGitMetadata
             }
             effectiveWorkspaceRevision = access.project.workspaceRevision;
         }
-        const snapshot = await tx.projectSnapshot.findFirst({where:{id:operation.snapshotId,projectId:operation.projectId}});
+        const snapshot = await tx.projectSnapshot.findFirst({
+            where:{id:operation.snapshotId,projectId:operation.projectId},
+            select:{id:true,rootDir:true,source:true,storagePath:true,projectId:true},
+        });
         if (!snapshot?.rootDir) throw projectFileError('SNAPSHOT_CHANGED','Snapshot is unavailable');
         const originalRootDir = projectEditableWorkspaceRoot(snapshot);
         await recoverProjectMutationMarkers({tx,project:access.project,snapshot,root:originalRootDir});
-        await fs.mkdir(workspaceParent,{recursive:true});
-        if (Date.now() - lastStaleCleanupAt >= STALE_CLEANUP_INTERVAL_MS) {
-            lastStaleCleanupAt = Date.now();
-            void cleanupStaleOperationWorkspaces(workspaceParent).catch(err => {
-                console.warn('[OperationWorkspace] Stale cleanup warning:', err?.message || err);
-            });
-        }
-        if (resumeWorkspace || operation.capability === 'tests.run') {
-            const relative = path.relative(path.resolve(workspaceParent), path.resolve(rootDir));
-            if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw projectFileError('INVALID_OPERATION','Invalid resume workspace',400);
-            await fs.rm(rootDir,{recursive:true,force:true});
-        } else {
-            try { await fs.access(rootDir); throw projectFileError('RECOVERY_REQUIRED','An interrupted operation workspace needs recovery'); }
-            catch(error) { if (error.code !== 'ENOENT') throw error; }
-        }
-        recordUnitTestWork('workspaceCopies');
-        const ignoredDirs = includeGitMetadata ? GIT_WORKSPACE_IGNORED_DIRECTORIES : runtimeIgnoredDirectories;
-        await measureUnitTestPhase('workspacePreparation', () => fs.cp(originalRootDir,rootDir,{recursive:true,dereference:false,errorOnExist:true,
-            filter:async source => {
-                const name = path.basename(source);
-                const relative = path.relative(originalRootDir,source).replaceAll('\\','/');
-                const inGit = includeGitMetadata && (relative === '.git' || relative.startsWith('.git/'));
-                const disallowedSecret = isVcsSecretFileName(name);
-                if (!inGit && source !== originalRootDir && (ignoredDirs.has(name) || disallowedSecret)) return false;
-                try {
-                    const stat = await fs.lstat(source);
-                    if (stat.isFile()) recordUnitTestWork('workspaceCopiedBytes',stat.size);
-                    return !stat.isSymbolicLink();
-                } catch (_) {
-                    return true;
-                }
-            }}));
         const normalizedSnapshotRoot = normalizeDiskPath(snapshot.rootDir) || resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir;
         let analysisRelative = path.relative(originalRootDir, normalizedSnapshotRoot).replaceAll('\\', '/');
         if (analysisRelative.startsWith('../') || analysisRelative === '..' || path.isAbsolute(analysisRelative)) {
@@ -216,10 +201,6 @@ export const withOperationWorkspace = async (operationId,run,{includeGitMetadata
                 analysisRelative = repoMatch ? repoMatch[1] : '';
             }
         }
-        context = {operationId,projectId:operation.projectId,snapshotId:snapshot.id,userId:operation.actorId,
-            capability:operation.capability,type:operation.type,inputJson:operation.inputJson,
-            jobId:operation.primaryJobId,workspaceRevision:effectiveWorkspaceRevision,
-            rootDir,originalRootDir,analysisRelative};
         await tx.projectOperation.update({
             where:{id:operationId},
             data:{
@@ -229,8 +210,55 @@ export const withOperationWorkspace = async (operationId,run,{includeGitMetadata
                     : {}),
             },
         });
+        prepInfo = {
+            snapshotId: snapshot.id,
+            originalRootDir,
+            analysisRelative,
+            effectiveWorkspaceRevision,
+        };
     });
-    if (!context) return {skipped:true,operationId};
+    if (!prepInfo) return {skipped:true,operationId};
+
+    // Perform filesystem workspace copy OUTSIDE the PostgreSQL advisory-lock
+    // transaction so DB locks are held for <1s instead of 6–14s.
+    const { snapshotId: prepSnapshotId, originalRootDir, analysisRelative, effectiveWorkspaceRevision } = prepInfo;
+    await fs.mkdir(workspaceParent,{recursive:true});
+    if (Date.now() - lastStaleCleanupAt >= STALE_CLEANUP_INTERVAL_MS) {
+        lastStaleCleanupAt = Date.now();
+        void cleanupStaleOperationWorkspaces(workspaceParent).catch(err => {
+            console.warn('[OperationWorkspace] Stale cleanup warning:', err?.message || err);
+        });
+    }
+    if (resumeWorkspace || operation.capability === 'tests.run') {
+        const relative = path.relative(path.resolve(workspaceParent), path.resolve(rootDir));
+        if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw projectFileError('INVALID_OPERATION','Invalid resume workspace',400);
+        await fs.rm(rootDir,{recursive:true,force:true});
+    } else {
+        try { await fs.access(rootDir); throw projectFileError('RECOVERY_REQUIRED','An interrupted operation workspace needs recovery'); }
+        catch(error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    recordUnitTestWork('workspaceCopies');
+    const ignoredDirs = includeGitMetadata ? GIT_WORKSPACE_IGNORED_DIRECTORIES : runtimeIgnoredDirectories;
+    await measureUnitTestPhase('workspacePreparation', () => fs.cp(originalRootDir,rootDir,{recursive:true,dereference:false,errorOnExist:true,
+        filter:source => {
+            if (source === originalRootDir) return true;
+            const name = path.basename(source);
+            const relative = path.relative(originalRootDir,source).replaceAll('\\','/');
+            const inGit = includeGitMetadata && (relative === '.git' || relative.startsWith('.git/'));
+            const disallowedSecret = isVcsSecretFileName(name);
+            if (!inGit && (ignoredDirs.has(name) || disallowedSecret)) return false;
+            try {
+                const stat = fsSync.lstatSync(source);
+                if (stat.isFile()) recordUnitTestWork('workspaceCopiedBytes',stat.size);
+                return !stat.isSymbolicLink();
+            } catch (_) {
+                return true;
+            }
+        }}));
+    context = {operationId,projectId:operation.projectId,snapshotId:prepSnapshotId,userId:operation.actorId,
+        capability:operation.capability,type:operation.type,inputJson:operation.inputJson,
+        jobId:operation.primaryJobId,workspaceRevision:effectiveWorkspaceRevision,
+        rootDir,originalRootDir,analysisRelative};
     let failed = false;
     try {
         const result = await contexts.run(context,async()=>{

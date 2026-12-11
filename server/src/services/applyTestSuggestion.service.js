@@ -50,6 +50,7 @@ import { findVitestConfig } from "./vitestProjectGroups.service.js";
 import { normalizeTestFrameworkCode } from "./testFrameworkNormalization.service.js";
 import { hasAssertionFailure, repairGeneratedTestInputs, testBlocks } from "./generatedTestInputRepair.service.js";
 import { attemptControlledMockRepair } from "./controlledMockRepair.service.js";
+import { isUnitLayerPath } from "../utils/unitTestLayer.js";
 import { repairGeneratedTestExpectations } from './generatedTestExpectationRepair.service.js';
 import { upsertCoverageFileRows } from './coverageFilePersistence.service.js';
 import { assembleUnitTestCandidate, applyTestRepairEdits, testContentHash } from './unitTestChangeSet.service.js';
@@ -71,6 +72,8 @@ import {
     cleanupWorkspaceNodeModulesLinks
 } from "./dependencyResolution.service.js";
 import { saveVerifiedUnitTestBatch, clearManifestCache } from "./unitTestVersion.service.js";
+import { removeFailedTests, suiteForFile } from './unitTestPartialBatch.service.js';
+import { describeCoverageGap, isPlaceholderDraft } from './unitTestDraftRefinement.service.js';
 import { verifyUnitTestBatch, coverageGoalStatus, existingTestContractsPreserved } from './unitTestVerification.service.js';
 import { resolveUnitTestDependency, collectUnitTestEnvironmentFiles } from './unitTestPreflight.service.js';
 import { detectProjectEnvironment, loadWorkspaceEnv, serializeEnv, generateHermeticMockEnvironment } from './environmentDetection.service.js';
@@ -139,6 +142,12 @@ export function cleanTestRunnerError(raw) {
 
     return lines.slice(0, 15).join("\n").slice(0, 1000);
 }
+
+const findSuiteResult = (results, testFile) => {
+    const wanted = normalizeCovPath(testFile);
+    return results?.testResults?.find(suite =>
+        normalizeCovPath(suite.name || suite.testFilePath || '').endsWith(wanted));
+};
 
 // JSON reporters write assertion/collection failures to the report instead of stderr.
 export function collectTestResultErrors(results) {
@@ -2284,7 +2293,8 @@ export const autoHealTestFailures = (rootDir, testFilesToRun, testResults, rawOu
             } else {
                 // TDZ initialization error on mock variable (e.g. mockPrisma, mockService)
                 // In ts-jest / ESM, imported modules run before top-level const declarations.
-                const declRegex = new RegExp(`^[ \\t]*(?:const|let|var)\\s+(${varName})\\s*=`, "m");
+                // Top level only: a same-named constant inside a test is that test's own data.
+                const declRegex = new RegExp(`^(?:const|let|var)\\s+(${varName})\\s*=`, "m");
                 if (declRegex.test(content)) {
                     content = content.replace(declRegex, `var ${varName} = globalThis['${varName}'] = globalThis['${varName}'] || `);
                     anyFileModified = true;
@@ -3599,7 +3609,7 @@ const applyUnitTestSuggestionInternal = async input => {
         input: { suggestions: items, requireCoverageGoal: input.requireCoverageGoal === true }},()=>applyPreparedUnitTestSuggestion(input));
 };
 
-const applyPreparedUnitTestSuggestion = async ({ snapshotId, projectId, userId, suggestion, suggestions = [], runCoverageFn = null, envVariables = {}, requireCoverageGoal = false, validationOnly = false, dryRun = false }) => {
+const applyPreparedUnitTestSuggestion = async ({ snapshotId, projectId, userId, suggestion, suggestions = [], runCoverageFn = null, envVariables = {}, requireCoverageGoal = false, validationOnly = false, dryRun = false, refineDrafts = null }) => {
     if (!snapshotId) {
         throw new ServiceError("snapshotId is required", 400);
     }
@@ -3625,6 +3635,7 @@ const applyPreparedUnitTestSuggestion = async ({ snapshotId, projectId, userId, 
             requireCoverageGoal,
             validationOnly: Boolean(validationOnly || dryRun),
             dryRun: Boolean(dryRun),
+            refineDrafts: validationOnly ? refineDrafts : null,
             acquiredLocks
         });
     } finally {
@@ -3637,7 +3648,7 @@ const applyPreparedUnitTestSuggestion = async ({ snapshotId, projectId, userId, 
     }
 };
 
-const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId, suggestion, suggestions = [], runCoverageFn = null, acquiredLocks = null, envVariables = {}, requireCoverageGoal = false, validationOnly = false, dryRun = false }) => {
+const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId, suggestion, suggestions = [], runCoverageFn = null, acquiredLocks = null, envVariables = {}, requireCoverageGoal = false, validationOnly = false, dryRun = false, refineDrafts = null }) => {
 
     let itemsToApply = Array.isArray(suggestions) && suggestions.length > 0
         ? suggestions
@@ -3850,7 +3861,18 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
             appliedIdx++;
             const targetFull = path.resolve(rootDir, sug.testFile);
             const repair = baselineRepairs.repairs.get(targetFull);
-            const result = composeTestCandidate(rootDir, { ...sug, [verifiedTestRepairs]: repair }, sug.testFile);
+            let result;
+            try {
+                result = composeTestCandidate(rootDir, { ...sug, [verifiedTestRepairs]: repair }, sug.testFile);
+            } catch (composeErr) {
+                // One draft that no longer matches its review is left out; it must not block the others.
+                if (itemsToApply.length <= 1 || composeErr.code !== 'TEST_DRAFT_CHANGED') throw composeErr;
+                console.warn(`[applyUnitTestSuggestion] Left out '${sug.testFile}': ${composeErr.message}`);
+                qualityGate.findings.push({ code: 'DRAFT_CHANGED', testFile: sug.testFile, reason: composeErr.message });
+                appliedList.push({ suggestionId: sug.suggestionId || sug.id, sourceFile: sug.sourceFile, testFile: sug.testFile,
+                    framework: sug.framework, targetLines: sug.targetLines || [], targetBranches: sug.targetBranches || [], changed: false, status: 'FAILED' });
+                continue;
+            }
             const resolvedTargetFull = path.resolve(rootDir, result.targetTestFile);
             if (!fileBackups.has(resolvedTargetFull)) {
                 fileBackups.set(resolvedTargetFull, fs.existsSync(resolvedTargetFull) ? result.originalContent : null);
@@ -4052,10 +4074,10 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
 
     // Filter helper to strictly exclude E2E, system, cypress, and integration test suites from unit test runs
     const isE2EOrIntegrationSuite = (filePath) => {
-        if (!filePath || typeof filePath !== 'string') return false;
+        if (!filePath || typeof filePath !== 'string' || isUnitLayerPath(filePath)) return false;
         const norm = filePath.replace(/\\/g, '/').toLowerCase();
         return (
-            /(?:^|\/)(?:e2e|system|cypress|playwright|integration)(?:[-_a-z0-9]*)?(?:\/|$)/i.test(norm) ||
+            /(?:^|\/)(?:e2e|system|cypress|playwright|integration)(?:tests?|[-_][-_a-z0-9]*)?(?:\/|$)/i.test(norm) ||
             /\b(?:e2e|system|cypress|playwright|supertest|integration)\.(?:test|spec)\.[cm]?[jt]s$/i.test(norm) ||
             /(?:^|[._-])(?:e2e|system|cypress|playwright|supertest|integration)(?:[._-]|$)/i.test(path.basename(norm)) ||
             /(?:^|\/)tier\d+[-_].*\.(?:test|spec)\.[cm]?[jt]s$/i.test(norm)
@@ -4248,6 +4270,8 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
     const maxHealIterations = requestedRepairLimit != null && /^\d+$/.test(requestedRepairLimit)
         ? Math.min(5, Number(requestedRepairLimit)) : 2;
     let inputRepairAttempted = false;
+    // True while the last run covered only the repaired files, so its coverage is not the batch's coverage.
+    let needsCompleteRun = false;
     let expectationRepairAttempted = false;
     let typeRepairAttempted = false;
     let baselineReviewAttempted = false;
@@ -4269,6 +4293,7 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
 
         healIterations++;
         let healed = false;
+        const testHashesBeforeRepair = new Map(testFilesToRun.map(file => [file, qualityFileHash(rootDir, file)]));
         try {
             const detectedMissingDeps = collectWorkspaceMissingDependencies(origWorkspaceRoot || rootDir, [combinedOutput]);
             const missingDep = detectedMissingDeps[0] || extractMissingDependency(combinedOutput);
@@ -4315,11 +4340,17 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
                     });
                 }
             }
-            if (!healed && enforceQualityGate) {
+            // The refinement round below rewrites a suite that cannot run, from its real error and with one run less.
+            if (!healed && enforceQualityGate && !refineDrafts) {
                 for (const item of appliedList) {
                     if (item.status === 'FAILED' || !item.testFile) continue;
                     const absTest = path.resolve(rootDir, item.testFile);
                     if (!fs.existsSync(absTest)) continue;
+                    // Only a suite that cannot run at all gets its mocks regenerated. Replacing the mocks of a
+                    // file that already passes tests, because another file in the batch failed, breaks it.
+                    const suite = findSuiteResult(testResults, item.testFile);
+                    if (suite?.assertionResults?.some(test => test.status === 'passed')) continue;
+                    const suiteErrors = suite ? collectTestResultErrors({ testResults: [suite] }) : combinedOutput;
                     const currentCode = fs.readFileSync(absTest, 'utf8');
                     const originalCode = fileBackups.get(absTest) ?? '';
                     const absSource = item.sourceFile ? path.resolve(rootDir, item.sourceFile) : null;
@@ -4334,8 +4365,8 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
                         testFile: item.testFile,
                         rootDir,
                         framework: item.framework || (isVitest ? 'vitest' : 'jest'),
-                        errorMessage: combinedOutput,
-                        stackTrace: combinedOutput,
+                        errorMessage: suiteErrors,
+                        stackTrace: suiteErrors,
                         attempt: healIterations,
                         maxAttempts: maxHealIterations,
                     });
@@ -4496,12 +4527,22 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
         if (!healed) break;
         if (enforceQualityGate) {
             for (const item of appliedList) {
+                if (item.status === 'FAILED' || !item.testFile) continue;
                 const file = path.join(rootDir, item.testFile);
+                if (!fs.existsSync(file)) continue;
                 const report = inspectUnitTestQuality({ rootDir, testFile: item.testFile, sourceFile: item.sourceFile,
                     framework: item.framework, code: fs.readFileSync(file, 'utf8'), original: fileBackups.get(file) || '' });
                 qualityGate.findings.push(...report.findings);
             }
             if (qualityGate.findings.length) break;
+        }
+        // The repairs above are CovAI's own edits and were just inspected; record them as the expected content
+        // so that only changes made by the runner itself are reported as tampering.
+        for (const testFile of modifiedFiles) {
+            const absTest = path.resolve(rootDir, testFile);
+            if (!fs.existsSync(absTest)) continue;
+            if (verifiedTestHashes.has(testFile)) verifiedTestHashes.set(testFile, qualityFileHash(rootDir, testFile));
+            stagedFilesByPath.set(normalizeCovPath(testFile), sha256Text(fs.readFileSync(absTest, 'utf8')));
         }
 
         // Clear stale results files before rerun
@@ -4511,6 +4552,11 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
             }
         }
 
+        // The other files did not change, so their results stand. One complete run follows before anything is accepted.
+        const repairedTestFiles = testFilesToRun.filter(file => qualityFileHash(rootDir, file) !== testHashesBeforeRepair.get(file));
+        const rerunRepairedOnly = typeof runCoverageFn !== 'function' && Array.isArray(testResults?.testResults) &&
+            repairedTestFiles.length > 0 && repairedTestFiles.length < testFilesToRun.length;
+        const previousSuites = testResults?.testResults;
         testResults = null;
         testExecutionError = null;
         rawOutput = "";
@@ -4519,10 +4565,21 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
             if (typeof runCoverageFn === "function") {
                 const result = await runCoverageFn({ rootDir, testFilesToRun, isVitest, coverageDir, sealedRunDir, runId, pass: healIterations, hermeticMocks: hermeticMockEnvironment, useHermeticMock: true });
                 runnerExitCode = result?.exitCode ?? 0;
+            } else if (rerunRepairedOnly) {
+                const repairDir = path.join(sealedRunDir, 'repaired-suites');
+                const result = await runUnitTestBatch({rootDir,snapshot,testFiles:repairedTestFiles,targetSourceFiles,coverageDir:repairDir,frameworkByFile,hermeticMocks:hermeticMockEnvironment,useHermeticMock:true,requireDocker:process.env.COVAI_FORCE_DOCKER_ONLY === 'true'});
+                rawOutput = result.stdout + '\n' + result.stderr;
+                const repaired = JSON.parse(fs.readFileSync(path.join(repairDir, 'test-results.json'), 'utf8')).testResults;
+                const suites = [...previousSuites.filter(suite => !repairedTestFiles.some(file => findSuiteResult({ testResults: [suite] }, file))), ...repaired];
+                const failedSuites = suites.filter(suite => suite.status === 'failed').length;
+                runnerExitCode = failedSuites ? 1 : result.exitCode;
+                fs.writeFileSync(path.join(sealedRunDir, 'test-results.json'), JSON.stringify({ success: runnerExitCode === 0, numFailedTestSuites: failedSuites, testResults: suites }));
+                needsCompleteRun = true;
             } else {
                 const result = await runUnitTestBatch({rootDir,snapshot,testFiles:testFilesToRun,targetSourceFiles,coverageDir:sealedRunDir,frameworkByFile,hermeticMocks:hermeticMockEnvironment,useHermeticMock:true,requireDocker:process.env.COVAI_FORCE_DOCKER_ONLY === 'true'});
                 runnerExitCode = result.exitCode;
                 rawOutput = result.stdout + '\n' + result.stderr;
+                needsCompleteRun = false;
             }
             runnerElapsedMs += Math.max(1, Date.now() - retryStartTime);
             for (const p of candidateResults) {
@@ -4546,7 +4603,239 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
         }
     }
 
-    const initialVerification = verifyUnitTestBatch({ rootDir, testFiles: testFilesToRun, results: testResults, exitCode: runnerExitCode, error: testExecutionError, allowedSkippedByFile });
+    // A draft gets up to two more rounds with what its run showed: which tests failed and which code none of them reached.
+    let earlyBaseline = null;
+    if (refineDrafts && !testExecutionError && Array.isArray(testResults?.testResults) && !changedTestFiles().length) {
+        const readCoverage = file => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+        let coverageSoFar = readCoverage(sealedFinalFile);
+        let drafts = appliedList.flatMap(item => {
+            const absTest = path.resolve(rootDir, item.testFile || '');
+            if (!item.testFile || !item.sourceFile || !['jest', 'vitest'].includes(item.framework)) return [];
+            const draft = { testFile: item.testFile, sourceFile: item.sourceFile, framework: item.framework };
+            if (item.status !== 'FAILED') {
+                // A suite of the project is passed with its original, so that only additions to it are accepted.
+                return fileBackups.has(absTest) && fs.existsSync(absTest)
+                    ? [{ ...draft, code: fs.readFileSync(absTest, 'utf8'), original: fileBackups.get(absTest) || null }] : [];
+            }
+            const proposed = itemsToApply.find(entry => entry.testFile === item.testFile)?.fullUpdatedContent;
+            return item.error && proposed && !fs.existsSync(absTest) ? [{ ...draft, code: proposed, rejected: item.error }] : [];
+        });
+        // Waiting for the model leaves the machine idle, so the unchanged suite is measured meanwhile.
+        const projectSuites = testFilesToRun.filter(file => !modifiedFiles.has(file));
+        if (projectSuites.length && [...fileBackups.values()].every(original => original === null)) {
+            const directory = path.join(sealedRunDir, 'quality-baseline');
+            fs.mkdirSync(directory, { recursive: true });
+            earlyBaseline = runUnitTestBatch({rootDir,snapshot,testFiles:projectSuites,targetSourceFiles,coverageDir:directory,frameworkByFile,hermeticMocks:hermeticMockEnvironment,requireDocker:process.env.COVAI_FORCE_DOCKER_ONLY === 'true'})
+                .then(result => ({ files: projectSuites, exitCode: result.exitCode }), error => {
+                    console.warn('[applyUnitTestSuggestion] The early baseline run failed and will be repeated:', error.message);
+                    return null;
+                });
+        }
+        const passedIn = suite => (suite?.assertionResults || []).filter(entry => entry.status === 'passed').length;
+        const writeDraft = (testFile, code) => {
+            const absTest = path.resolve(rootDir, testFile);
+            fs.mkdirSync(path.dirname(absTest), { recursive: true });
+            fs.writeFileSync(absTest, code, 'utf8');
+            stagedFilesByPath.set(normalizeCovPath(testFile), sha256Text(code));
+            verifiedTestHashes.set(testFile, qualityFileHash(rootDir, testFile));
+        };
+        for (let round = 1; round <= 2 && drafts.length; round++) {
+            const roundStart = Date.now();
+            const [refined, baselineRun] = await Promise.all([
+                refineDrafts({ rootDir, drafts, testResults, coverage: coverageSoFar }), earlyBaseline,
+            ]);
+            earlyBaseline = baselineRun;
+            await assertProjectOperationActive();
+            if (!refined.size) break;
+            const changed = drafts.filter(draft => refined.has(draft.testFile));
+            for (const draft of changed) {
+                const next = refined.get(draft.testFile);
+                writeDraft(draft.testFile, next.code);
+                qualityGate.cases = [...qualityGate.cases.filter(entry => entry.testFile !== draft.testFile), ...next.cases];
+                if (!draft.rejected) continue;
+                fileBackups.set(path.resolve(rootDir, draft.testFile), null);
+                modifiedFiles.add(draft.testFile);
+                testFilesToRun.push(draft.testFile);
+                frameworkByFile[draft.testFile] = draft.framework;
+                allowedSkippedByFile[draft.testFile] = [];
+                qualityGate.findings = qualityGate.findings.filter(entry => entry.testFile !== draft.testFile);
+                for (const item of appliedList.filter(entry => entry.testFile === draft.testFile)) {
+                    item.status = 'APPLIED';
+                    item.error = undefined;
+                }
+            }
+            console.info(`[applyUnitTestSuggestion] Round ${round}: refined ${refined.size} of ${drafts.length} draft file(s) in ${((Date.now() - roundStart) / 1000).toFixed(1)}s. Running them.`);
+            // Only the changed files run here. One complete run follows before anything is accepted.
+            const roundDir = path.join(sealedRunDir, `refined-${round}`);
+            fs.mkdirSync(roundDir, { recursive: true });
+            const rerun = await runUnitTestBatch({rootDir,snapshot,testFiles:changed.map(draft => draft.testFile),targetSourceFiles,coverageDir:roundDir,frameworkByFile,hermeticMocks:hermeticMockEnvironment,useHermeticMock:true,requireDocker:process.env.COVAI_FORCE_DOCKER_ONLY === 'true'});
+            runnerElapsedMs += Math.max(1, Date.now() - roundStart);
+            rawOutput = `${rerun.stdout}\n${rerun.stderr}`;
+            needsCompleteRun = true;
+            const roundResults = JSON.parse(fs.readFileSync(path.join(roundDir, 'test-results.json'), 'utf8'));
+            const roundCoverage = readCoverage(path.join(roundDir, 'coverage-final.json'));
+            const suites = [...testResults.testResults];
+            for (const draft of changed) {
+                const before = suiteForFile(testResults, draft.testFile);
+                const after = suiteForFile(roundResults, draft.testFile);
+                // Real assertions are worth more than a template that calls everything, unless they reach far less code.
+                const reached = report => describeCoverageGap(report, draft.sourceFile)?.statements ?? 0;
+                const worse = isPlaceholderDraft(draft)
+                    ? !passedIn(after) || reached(roundCoverage) < reached(coverageSoFar) * 0.8
+                    : passedIn(after) < passedIn(before);
+                if (before && worse) {
+                    writeDraft(draft.testFile, draft.code);
+                    continue;
+                }
+                if (before) suites.splice(suites.indexOf(before), 1);
+                if (after) suites.push(after);
+                for (const [file, entry] of Object.entries(roundCoverage)) {
+                    if (matchesFilePath(file, draft.sourceFile)) coverageSoFar = { ...coverageSoFar, [file]: entry };
+                }
+            }
+            const failedSuites = suites.filter(suite => suite.status === 'failed').length;
+            runnerExitCode = failedSuites ? 1 : 0;
+            testResults = { ...testResults, success: !failedSuites, numFailedTestSuites: failedSuites, testResults: suites };
+            drafts = changed.map(({ rejected, ...draft }) => ({ ...draft, code: fs.readFileSync(path.resolve(rootDir, draft.testFile), 'utf8') }));
+        }
+    }
+
+    let initialVerification = verifyUnitTestBatch({ rootDir, testFiles: testFilesToRun, results: testResults, exitCode: runnerExitCode, error: testExecutionError, allowedSkippedByFile });
+    // One bad generated test must not discard every good one. Failing generated tests are removed, files that
+    // cannot be saved are restored, and what remains has to pass a fresh run before anything is accepted.
+    const removedTests = [];
+    // They keep running so their coverage still counts, but they cannot veto the new tests.
+    const preExistingFailures = [];
+    const fullTitle = item => [...(item.ancestorTitles || []), item.title].join(' ');
+    // Titles that fail in the untouched version of a suite, measured by running it as it was.
+    const failuresOfOriginal = async (testFile, absTest, original) => {
+        const candidate = fs.readFileSync(absTest, 'utf8');
+        const probeDir = path.join(sealedRunDir, 'original-suite');
+        try {
+            fs.mkdirSync(probeDir, { recursive: true });
+            fs.writeFileSync(absTest, original, 'utf8');
+            await runUnitTestBatch({rootDir,snapshot,testFiles:[testFile],targetSourceFiles,coverageDir:probeDir,frameworkByFile,hermeticMocks:hermeticMockEnvironment,useHermeticMock:true,requireDocker:process.env.COVAI_FORCE_DOCKER_ONLY === 'true'});
+            const report = ['test-results.json', 'jest-results.json', 'vitest-results.json'].map(name => path.join(probeDir, name)).find(file => fs.existsSync(file));
+            const suite = report && suiteForFile(JSON.parse(fs.readFileSync(report, 'utf8')), testFile);
+            return new Set((suite?.assertionResults || []).filter(item => item.status === 'failed').map(fullTitle));
+        } catch (probeError) {
+            console.warn(`[applyUnitTestSuggestion] Could not run the original ${testFile}:`, probeError.message);
+            return new Set();
+        } finally {
+            fs.writeFileSync(absTest, candidate, 'utf8');
+            fs.rmSync(probeDir, { recursive: true, force: true });
+        }
+    };
+    const filesToVerify = () => testFilesToRun.filter(file => !preExistingFailures.some(entry => entry.testFile === file));
+    for (let pass = 0; pass < 4 && (!initialVerification.valid || needsCompleteRun) && !testExecutionError && !changedTestFiles().length; pass++) {
+        const removedBefore = removedTests.length;
+        const invalidFiles = initialVerification.perFile.filter(file => !file.valid).map(file => file.testFile);
+        const brokenGenerated = invalidFiles.filter(file => modifiedFiles.has(file));
+        // No usable result at all means the runner itself failed, not individual tests.
+        if ((!invalidFiles.length && !needsCompleteRun) || !initialVerification.passedTests) break;
+        const restoredFiles = [];
+        for (const testFile of invalidFiles) {
+            const absTest = path.resolve(rootDir, testFile);
+            const suite = suiteForFile(testResults, testFile);
+            const failures = (suite?.assertionResults || []).filter(item => item.status === 'failed');
+            if (!brokenGenerated.includes(testFile)) {
+                // Neither this file nor any source changed, so this failure was there before the suggestion.
+                preExistingFailures.push({ testFile, tests: failures.map(item => item.fullName || item.title) });
+                continue;
+            }
+            const original = fileBackups.get(absTest) ?? null;
+            let pruned = null;
+            // Removing a test can expose another one that relied on it, so a second round is allowed.
+            if (pass < 2 && failures.length) {
+                try {
+                    const existing = new Set(original
+                        ? parseExistingTestAst(original, testFile).tests.map(test => test.runnerTitle || test.fullTitle || test.title) : []);
+                    let generatedFailures = failures;
+                    if (original && typeof runCoverageFn !== 'function' && failures.some(item => existing.has(fullTitle(item)))) {
+                        // A test the project already had broken must not cost the new tests added beside it.
+                        const known = await failuresOfOriginal(testFile, absTest, original);
+                        generatedFailures = failures.filter(item => !known.has(fullTitle(item)));
+                        if (generatedFailures.every(item => !existing.has(fullTitle(item))) && generatedFailures.length < failures.length) {
+                            const entry = { testFile, tests: failures.filter(item => known.has(fullTitle(item))).map(fullTitle) };
+                            if (!generatedFailures.length) {
+                                preExistingFailures.push(entry);
+                                continue;
+                            }
+                            pruned = removeFailedTests(fs.readFileSync(absTest, 'utf8'), generatedFailures, existing);
+                            if (pruned) preExistingFailures.push(entry);
+                        }
+                    }
+                    if (!pruned) pruned = removeFailedTests(fs.readFileSync(absTest, 'utf8'), generatedFailures, existing);
+                } catch (pruneError) {
+                    console.warn(`[applyUnitTestSuggestion] Could not isolate failing tests in ${testFile}:`, pruneError.message);
+                }
+            }
+            if (pruned) {
+                fs.writeFileSync(absTest, pruned.code, 'utf8');
+                stagedFilesByPath.set(normalizeCovPath(testFile), sha256Text(pruned.code));
+                if (verifiedTestHashes.has(testFile)) verifiedTestHashes.set(testFile, qualityFileHash(rootDir, testFile));
+                removedTests.push(...pruned.removed.map(title => ({ testFile, title,
+                    reason: cleanTestRunnerError(failures.find(item => [item.title, item.fullName, fullTitle(item)].includes(title))?.failureMessages?.[0] || '').slice(0, 300) })));
+                for (const item of appliedList.filter(entry => entry.testFile === testFile)) {
+                    item.removedTests = [...(item.removedTests || []), ...pruned.removed];
+                }
+                continue;
+            }
+            if (original === null) {
+                if (fs.existsSync(absTest)) fs.unlinkSync(absTest);
+                testFilesToRun.splice(testFilesToRun.indexOf(testFile), 1);
+                verifiedTestHashes.delete(testFile);
+            } else {
+                fs.writeFileSync(absTest, original, 'utf8');
+                if (verifiedTestHashes.has(testFile)) verifiedTestHashes.set(testFile, qualityFileHash(rootDir, testFile));
+            }
+            fileBackups.delete(absTest);
+            modifiedFiles.delete(testFile);
+            stagedFilesByPath.delete(normalizeCovPath(testFile));
+            restoredFiles.push(testFile);
+            const reason = cleanTestRunnerError(failures[0]?.failureMessages?.[0] || suite?.message || '') || 'The generated tests did not run.';
+            for (const item of appliedList.filter(entry => entry.testFile === testFile)) {
+                item.status = 'FAILED';
+                item.error = reason;
+            }
+        }
+        if (!modifiedFiles.size) break;
+        if (removedTests.length === removedBefore && !restoredFiles.length && !needsCompleteRun) {
+            // Nothing on disk changed, so the results of this run already stand.
+            initialVerification = verifyUnitTestBatch({ rootDir, testFiles: filesToVerify(), results: testResults, exitCode: runnerExitCode, error: testExecutionError, allowedSkippedByFile });
+            break;
+        }
+        console.info(`[applyUnitTestSuggestion] Partial batch pass ${pass + 1}: removed ${removedTests.length} failing generated test(s), restored ${restoredFiles.length} file(s), ignored ${preExistingFailures.length} file(s) that already failed. Re-running.`);
+        for (const p of candidateResults) {
+            if (fs.existsSync(p)) fs.unlinkSync(p);
+        }
+        testResults = null;
+        needsCompleteRun = false;
+        const partialStartTime = Date.now();
+        try {
+            const result = typeof runCoverageFn === 'function'
+                ? await runCoverageFn({ rootDir, testFilesToRun, isVitest, coverageDir, sealedRunDir, runId, pass: healIterations + pass + 1, hermeticMocks: hermeticMockEnvironment, useHermeticMock: true })
+                : await runUnitTestBatch({rootDir,snapshot,testFiles:testFilesToRun,targetSourceFiles,coverageDir:sealedRunDir,frameworkByFile,hermeticMocks:hermeticMockEnvironment,useHermeticMock:true,requireDocker:process.env.COVAI_FORCE_DOCKER_ONLY === 'true'});
+            runnerExitCode = result?.exitCode ?? 0;
+            rawOutput = `${result?.stdout || ''}\n${result?.stderr || ''}`;
+            const resultFile = candidateResults.find(file => fs.existsSync(file));
+            if (resultFile) testResults = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+        } catch (partialError) {
+            testExecutionError = partialError.message;
+            runnerExitCode = 1;
+            rawOutput += `\n${partialError.message}`;
+        }
+        runnerElapsedMs += Math.max(1, Date.now() - partialStartTime);
+        initialVerification = verifyUnitTestBatch({ rootDir, testFiles: filesToVerify(), results: testResults, exitCode: runnerExitCode, error: testExecutionError, allowedSkippedByFile });
+    }
+    // A suite excluded for an old failure still has to show no other failure in the final run.
+    for (const { testFile, tests } of preExistingFailures.filter(entry => modifiedFiles.has(entry.testFile))) {
+        const unknown = (suiteForFile(testResults, testFile)?.assertionResults || [])
+            .filter(item => item.status === 'failed' && !tests.includes(fullTitle(item)));
+        if (!unknown.length) continue;
+        initialVerification.valid = false;
+        initialVerification.reasons.push('TESTS_FAILED');
+    }
     for (const testFile of changedTestFiles()) {
         qualityGate.findings.push({ code: 'E', classification: 'MOCK_OR_ENVIRONMENT', testFile, confidence: 'high',
             reason: 'The runner changed a test file after it was inspected.',
@@ -4554,7 +4843,12 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
         initialVerification.valid = false;
         initialVerification.reasons.push('TEST_CONTENT_CHANGED');
     }
-    const finalRealFailure = !initialVerification.valid;
+    const finalRealFailure = !initialVerification.valid || !modifiedFiles.size;
+    const describePartialBatch = () => [
+        removedTests.length ? `${removedTests.length} generated test(s) failed and were left out` : '',
+        appliedList.some(item => item.status === 'FAILED') ? `${appliedList.filter(item => item.status === 'FAILED').length} file(s) could not be applied` : '',
+        preExistingFailures.length ? `${preExistingFailures.length} project test file(s) already failed before this change` : '',
+    ].filter(Boolean).join('; ');
 
     // If test failed or exited with non-zero
     if (finalRealFailure) {
@@ -4672,7 +4966,7 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
         console.warn("[applyUnitTestSuggestion] autoRefineCoverageGaps warning:", refineErr.message);
     }
 
-    const verification = verifyUnitTestBatch({ rootDir, testFiles: testFilesToRun, results: testResults, exitCode: runnerExitCode, error: testExecutionError, allowedSkippedByFile });
+    const verification = verifyUnitTestBatch({ rootDir, testFiles: filesToVerify(), results: testResults, exitCode: runnerExitCode, error: testExecutionError, allowedSkippedByFile });
     if ([...fileBackups].some(([file, content]) => {
         if (!content) return false;
         const item = appliedList.find(entry => path.resolve(rootDir, entry.testFile) === file);
@@ -4688,6 +4982,7 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
     for (const item of appliedList) {
         for (const repair of item.expectationRepairs || []) repair.status = verification.valid ? 'VERIFIED' : 'FAILED_RERUN';
         for (const repair of item.inputContractRepairs || []) repair.status = verification.valid ? 'VERIFIED' : 'FAILED_RERUN';
+        if (item.status === 'FAILED') continue;
         const file = verification.perFile.find(entry => entry.testFile === item.testFile);
         item.status = file?.valid && verification.valid ? 'PASSED' : 'FAILED';
         if (item.status === 'FAILED') item.error ||= file?.reason || verification.reasons.join(', ');
@@ -4741,7 +5036,7 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
             const resolved = resolveSourceFileOnDisk(rootDir, file) || path.join(rootDir, sanitizePath(rootDir, file));
             return [file, fs.existsSync(resolved) ? crypto.createHash('sha256').update(fs.readFileSync(resolved)).digest('hex') : null];
         }).filter(([, hash]) => Boolean(hash))),
-        testFileHashes: Object.fromEntries(testFilesToRun.map(file => [file,crypto.createHash('sha256').update(fs.readFileSync(path.join(rootDir,file))).digest('hex')])),
+        testFileHashes: Object.fromEntries(testFilesToRun.filter(file => fs.existsSync(path.join(rootDir, file))).map(file => [file,crypto.createHash('sha256').update(fs.readFileSync(path.join(rootDir,file))).digest('hex')])),
         executionStartTime: runExecutionStartTime,
         completedAt: Date.now(),
         runnerExitCode,
@@ -4821,12 +5116,12 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
         const metric = Object.entries(rawSum || {}).find(([key]) => key !== 'total' && matchesFilePath(key,sf))?.[1];
         return coverageGoalStatus(metric) === 'UNAVAILABLE';
     });
-    const regressedSources = [...sourceFilesInspected].filter(sf => {
+    let regressedSources = [...sourceFilesInspected].filter(sf => {
         const metric = Object.entries(rawSum || {}).find(([key]) => key !== 'total' && matchesFilePath(key,sf))?.[1];
         const before = initialFileCoverageMap.get(sf);
         return before && metric && ['statements','branches','functions','lines'].some(key => metric[key]?.total > 0 && metric[key].pct + 0.01 < (before[key] || 0));
     });
-    const coverageIsValid = verification.valid && hasValidCoverageArtifact && isProvenanceValid && goalStatus !== 'UNAVAILABLE' && invalidCoverageSources.length === 0 && missingCoverageSources.length === 0 && regressedSources.length === 0 && (!requireCoverageGoal || goalStatus === 'MET');
+    const coverageIsValid = verification.valid && hasValidCoverageArtifact && isProvenanceValid && goalStatus !== 'UNAVAILABLE' && invalidCoverageSources.length === 0 && missingCoverageSources.length === 0 && (!requireCoverageGoal || goalStatus === 'MET');
     let targetsVerified = true;
     const activeAppliedItems = appliedList.filter(i => i.status !== 'FAILED');
     const postApplyManifest = buildTestSuiteManifest({
@@ -4846,7 +5141,11 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
         orig !== null && fs.existsSync(fp) && fs.readFileSync(fp, "utf8") === orig
     );
 
-    if (enforceQualityGate && coverageIsValid && !allFilesUnchangedOnDisk && appliedList.some(item => item.targetLines.length || item.targetBranches.length)) {
+    const compareWithBaseline = enforceQualityGate && coverageIsValid && !allFilesUnchangedOnDisk && activeAppliedItems.length > 0 &&
+        activeAppliedItems.some(item => item.targetLines.length || item.targetBranches.length);
+    const noGainFiles = [];
+    const hollowedFiles = [];
+    if (compareWithBaseline) {
         const proposalSources = [...sourceFilesInspected];
         const baselines = testFilesToRun.filter(file => {
             const abs = path.resolve(rootDir, file);
@@ -4879,13 +5178,15 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
                     coverageArtifactPath: baselineArtifactPath,
                 });
                 fs.mkdirSync(baselineDirectory, { recursive: true });
-                const baseline = runCoverageFn
+                const measuredEarly = earlyBaseline && fs.existsSync(baselineArtifactPath) &&
+                    [...earlyBaseline.files].sort().join('\n') === [...baselines].sort().join('\n');
+                const baseline = measuredEarly ? earlyBaseline : runCoverageFn
                     ? await runCoverageFn({ rootDir, testFilesToRun: baselines, coverageDir: baselineDirectory,
                         sealedRunDir: baselineDirectory, isVitest, phase: 'quality-baseline', runId: baselineExecutionId,
                         hermeticMocks: hermeticMockEnvironment, useHermeticMock: true })
                     : await runUnitTestBatch({ rootDir, snapshot, testFiles: baselines, targetSourceFiles, coverageDir: baselineDirectory,
                         frameworkByFile, hermeticMocks: hermeticMockEnvironment, requireDocker: process.env.COVAI_FORCE_DOCKER_ONLY === 'true' });
-                if (baseline?.exitCode !== 0) throw new Error("Unchanged tests did not produce a successful coverage baseline.");
+                if (baseline?.exitCode !== 0 && !preExistingFailures.length) throw new Error("Unchanged tests did not produce a successful coverage baseline.");
                 if (!fs.existsSync(baselineArtifactPath)) {
                     throw new Error("Unchanged tests did not produce a fresh coverage-final.json.");
                 }
@@ -4899,8 +5200,12 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
                 postApplyManifest,
                 expectedAppliedTestFiles: activeAppliedItems.map(i => i.testFile).filter(Boolean),
                 reusedExistingTests: activeAppliedItems.every(i => Boolean(i.reusedExistingTest)),
-                stagedFilesByPath,
-                discoveredTestFiles: (detected?.testFiles || []).map(f => f.path),
+                // A file withdrawn from the batch is no longer expected on disk and must not veto the others.
+                stagedFilesByPath: new Map([...stagedFilesByPath].filter(([file]) =>
+                    activeAppliedItems.some(item => normalizeCovPath(item.testFile) === file))),
+                // A draft the refinement brought back did not exist when the files were listed; having run proves more.
+                discoveredTestFiles: [...(detected?.testFiles || []).map(f => f.path),
+                    ...activeAppliedItems.map(item => item.testFile).filter(file => file && suiteForFile(testResults, file)?.assertionResults?.length)],
                 appliedSuggestions: activeAppliedItems,
             });
             const coverageComparison = compareTargetedCoverage({
@@ -4909,7 +5214,37 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
                 targetSourceFiles: proposalSources,
             });
             qualityGate.coverage = verifyQualityCoverage({ items: activeAppliedItems, baseline: baselineCoverage, candidate: rawFinal });
-            targetsVerified = scopeValidation.valid && qualityGate.coverage.every(item => item.verified);
+            // The targets are only the first few gaps of a file. A suite that covers other gaps still raises coverage.
+            const addsCoverage = item => item.verified || item.gainedCount > 0;
+            // The stored numbers may come from a wider run (node:test files, for example), so only a drop against
+            // the unchanged suite measured by this same runner is a real regression. V8 counts a file's branches and
+            // functions differently once it is loaded, so a metric is only comparable while its total is the same.
+            regressedSources = baselines.length ? coverageComparison.perSource.filter(item =>
+                ['statements', 'branches', 'functions', 'lines'].some(key => item.baseline[key].total === item.postApply[key].total &&
+                    item.postApply[key].covered < item.baseline[key].covered)).map(item => item.sourceFile) : [];
+            // New files cannot lower coverage; only an edited existing suite can, typically when an added module mock
+            // replaces code its old tests really exercised. Restore those suites and keep the baseline numbers they give.
+            if (scopeValidation.valid && regressedSources.length) {
+                hollowedFiles.push(...[...new Set(activeAppliedItems.map(item => item.testFile))]
+                    .filter(file => typeof fileBackups.get(path.resolve(rootDir, file)) === 'string'));
+                const survivors = qualityGate.coverage.filter(item => addsCoverage(item) && !hollowedFiles.includes(item.testFile));
+                if (hollowedFiles.length && survivors.length) {
+                    for (const source of regressedSources) {
+                        const measured = Object.entries(baselineCoverage).find(([key]) => matchesFilePath(key, source));
+                        if (!measured) continue;
+                        for (const key of Object.keys(rawFinal).filter(entry => matchesFilePath(entry, source))) delete rawFinal[key];
+                        rawFinal[measured[0]] = measured[1];
+                    }
+                    rawSum = mergeCoverageSummaries({}, {}, { rootDir, mergedFinal: rawFinal });
+                    regressedSources = [];
+                } else hollowedFiles.length = 0;
+            }
+            // In a batch, a file that adds no coverage is left out on its own instead of rejecting its siblings.
+            if (scopeValidation.valid && qualityGate.coverage.some(addsCoverage)) {
+                noGainFiles.push(...new Set(qualityGate.coverage.filter(item => !addsCoverage(item)).map(item => item.testFile)
+                    .filter(file => !qualityGate.coverage.some(other => other.testFile === file && addsCoverage(other)))));
+            }
+            targetsVerified = scopeValidation.valid && qualityGate.coverage.every(item => addsCoverage(item) || noGainFiles.includes(item.testFile) || hollowedFiles.includes(item.testFile));
             baselineAlreadyCovered = !validationOnly && scopeValidation.valid &&
                 coverageComparison.allTargetsAtThreshold &&
                 coverageComparison.perSource.every(item => item.baselineFullyCovered);
@@ -4943,6 +5278,20 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
         } finally {
             for (const [file, content] of candidates) fs.writeFileSync(file, content, "utf8");
         }
+        for (const testFile of baselineAlreadyCovered || !targetsVerified ? [] : new Set([...hollowedFiles, ...noGainFiles])) {
+            const absTest = path.resolve(rootDir, testFile);
+            const original = fileBackups.get(absTest) ?? null;
+            if (original === null) fs.rmSync(absTest, { force: true });
+            else fs.writeFileSync(absTest, original, 'utf8');
+            fileBackups.delete(absTest);
+            modifiedFiles.delete(testFile);
+            for (const item of appliedList.filter(entry => entry.testFile === testFile)) {
+                item.status = 'FAILED';
+                item.error = hollowedFiles.includes(testFile)
+                    ? 'The new mocks in this file would stop your existing tests from exercising real code, so the file was left unchanged.'
+                    : 'These tests pass but add no coverage for the target, so they were not applied.';
+            }
+        }
     }
     if (baselineAlreadyCovered) {
         const integrity = verifySourceFilesUnchanged(rootDir, sourceHashesBefore);
@@ -4958,10 +5307,12 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
             qualityGate: { ...qualityGate, status: 'NO_CHANGES', coverage: [], accepted: 0 },
         };
     }
-    const isCoverageAuthoritative = coverageIsValid && targetsVerified;
+    const isCoverageAuthoritative = coverageIsValid && targetsVerified && regressedSources.length === 0;
     if (!isCoverageAuthoritative) {
         qualityGate.status = 'REVIEW_REQUIRED';
         for (const item of appliedList) {
+            // Keep the specific reason of files that had already been withdrawn.
+            if (item.status === 'FAILED' && item.error) continue;
             item.status = 'FAILED';
             if (!targetsVerified) {
                 item.error = coverageDiagnostics?.failureReason
@@ -4993,13 +5344,18 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
     if (validationOnly) {
         cleanupWorkspaceNodeModulesLinks(createdNodeModulesLinks);
         const metrics = rawSum?.total;
-        return { success: true, status: 'VERIFIED_DRAFT', fileUpdated: false, runId, verification,
+        return { success: true, status: 'VERIFIED_DRAFT', fileUpdated: false, runId, verification, removedTests, preExistingFailures,
+            ...(describePartialBatch() ? { message: `The remaining tests passed verification. ${describePartialBatch()}.` } : {}),
             coverageGoalStatus: goalStatus, refinement, previousCoverage, appliedSuggestions: appliedList, baseline:baselineRepairs.baseline, qualityGate,
             newCoverage: metrics ? Object.fromEntries(Object.entries(metrics).map(([key, value]) => [key, value.pct])) : null,
-            validatedFiles: [...new Set(appliedList.map(item => item.testFile))].map(testFile => {
+            validatedFiles: [...new Set(
+                appliedList
+                    .filter(item => item.status !== 'FAILED' && item.testFile && fs.existsSync(path.join(rootDir, item.testFile)))
+                    .map(item => item.testFile)
+            )].map(testFile => {
                 const content = fs.readFileSync(path.join(rootDir,testFile),'utf8');
                 return {testFile,content,testRepairs:baselineRepairs.repairs.get(path.join(rootDir,testFile)),
-                    changeSet:{...appliedList.find(item => item.testFile === testFile)?.changeSet,candidateHash:testContentHash(content)}};
+                    changeSet:{...appliedList.find(item => item.testFile === testFile && item.status !== 'FAILED')?.changeSet,candidateHash:testContentHash(content)}};
             }) };
     }
     if ([...fileBackups].every(([file,content]) => content !== null && fs.readFileSync(file,'utf8') === content)) {
@@ -5409,6 +5765,8 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
         success: isOverallSuccess,
         qualityGate,
         verification,
+        removedTests,
+        preExistingFailures,
         versionBatch,
         coverageScope: { type: 'UNIT_BUSINESS_LOGIC', sourceFiles: targetSourceFiles, testFiles: testFilesToRun },
         coverageGoalStatus: goalStatus,
@@ -5425,7 +5783,7 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
         message: anyPassed
             ? (dryRun
                 ? "Verified test suggestion in isolated dry-run and measured coverage preview."
-                : "Applied test suggestion successfully and verified new coverage.")
+                : `Applied test suggestion successfully and verified new coverage.${describePartialBatch() ? ` ${describePartialBatch()}.` : ''}`)
             : (dryRun
                 ? "Dry-run test execution failed."
                 : "Test execution failed after applying suggestion."),

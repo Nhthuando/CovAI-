@@ -572,14 +572,19 @@ describe("Empirical Challenger Stress Test Harness", () => {
                 }
             });
 
-            // INVARIANT: When batch test execution fails, all items are marked FAILED
-            // and no new version is recorded!
-            expect(applyResult.success).toBe(false);
-            expect(applyResult.status).toBe("FAILED");
+            // INVARIANT: a failing file is rejected on its own. It never reaches disk or the version
+            // manifest, and the result says so; the file that passed is applied.
+            expect(applyResult.success).toBe(true);
+            expect(applyResult.message).toContain("1 file(s) could not be applied");
+            const statusOf = file => applyResult.appliedSuggestions.find(item => item.testFile === file).status;
+            expect(statusOf("tests/mathPass.test.js")).toBe("PASSED");
+            expect(statusOf("tests/mathFail.test.js")).toBe("FAILED");
+            expect(fs.existsSync(path.join(tempDir, "tests/mathPass.test.js"))).toBe(true);
+            expect(fs.existsSync(path.join(tempDir, "tests/mathFail.test.js"))).toBe(false);
             const manifestPath = path.join(tempDir, VERSIONS_DIR_NAME, MANIFEST_FILE_NAME);
-            expect(fs.existsSync(manifestPath)).toBe(false);
+            expect(Object.keys(JSON.parse(fs.readFileSync(manifestPath, "utf8")).files)).toEqual(["tests/mathPass.test.js"]);
 
-            // Now re-run with both tests passing:
+            // Now re-run with both tests passing (the partial batch above was version 2):
             const passingBatchResult = await applyUnitTestSuggestion({
                 snapshotId,
                 projectId,
@@ -637,10 +642,10 @@ describe("Empirical Challenger Stress Test Harness", () => {
             expect(fs.existsSync(manifestPath)).toBe(true);
             const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
             expect(manifest.files["tests/mathPass.test.js"]).toBeDefined();
-            expect(manifest.files["tests/mathPass.test.js"].currentVersion).toBe(2);
+            expect(manifest.files["tests/mathPass.test.js"].currentVersion).toBe(3);
             expect(manifest.files["tests/mathPass.test.js"].versions[1].status).toBe("APPLIED");
             expect(manifest.files["tests/mathFail.test.js"]).toBeDefined();
-            expect(manifest.files["tests/mathFail.test.js"].currentVersion).toBe(2);
+            expect(manifest.files["tests/mathFail.test.js"].currentVersion).toBe(3);
             expect(manifest.files["tests/mathFail.test.js"].versions[1].status).toBe("APPLIED");
         });
     });

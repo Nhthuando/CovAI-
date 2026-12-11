@@ -1,6 +1,9 @@
 import { useEffect, useImperativeHandle, useRef } from 'react';
 
 function toFrameBlob(frame, mime) {
+  if (frame && typeof frame === 'object' && frame.type === 'Buffer' && Array.isArray(frame.data)) {
+    frame = new Uint8Array(frame.data);
+  }
   if (typeof frame !== 'string') return new Blob([frame], { type: mime || 'image/jpeg' });
 
   const dataUri = frame.startsWith('data:');

@@ -1,3 +1,6 @@
+import { buildAuthContext } from "./integrationAuthContext.service.js";
+import fs from "fs";
+import path from "path";
 import { parse } from "@babel/parser";
 import { withAgentContext } from "../agents/registry.js";
 import _traverse from "@babel/traverse";
@@ -38,6 +41,100 @@ const FORBIDDEN_CALLS = [
 /**
  * Safely parses JavaScript/TypeScript code into Babel AST.
  */
+/**
+ * Detects the Node module system of the backend under test. Jest treats `.js`
+ * test files as CommonJS unless the nearest package.json declares
+ * `"type": "module"`, so a generated ESM test (top-level await,
+ * jest.unstable_mockModule) can never load in a CommonJS project.
+ *
+ * @param {string|null} rootDir
+ * @param {string[]} [sourceContents] - backend source snippets used as a fallback signal
+ * @returns {"esm"|"commonjs"|null}
+ */
+export const detectProjectModuleSystem = (rootDir, sourceContents = []) => {
+  if (rootDir) {
+    for (const dir of [rootDir, ...["server", "backend", "api"].map((d) => path.join(rootDir, d))]) {
+      try {
+        const pkgPath = path.join(dir, "package.json");
+        if (!fs.existsSync(pkgPath)) continue;
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+        if (pkg?.type === "module") return "esm";
+      } catch (error) {
+        console.warn("[IntegrationAI] Could not read package.json for module detection:", error?.message || error);
+      }
+    }
+    if (fs.existsSync(path.join(rootDir, "package.json"))) {
+      const joined = (sourceContents || []).join("\n");
+      const usesRequire = /\brequire\s*\(\s*['"]/.test(joined) || /module\.exports\b/.test(joined);
+      const usesImport = /^\s*import\s+[\w{*]/m.test(joined) || /^\s*export\s+(default|const|function|class|\{)/m.test(joined);
+      if (usesImport && !usesRequire) return "esm";
+      return "commonjs";
+    }
+  }
+  return null;
+};
+
+/**
+ * Throws an AST-style error when ESM-only syntax appears in a test meant for a
+ * CommonJS project, so the existing syntax-repair pass rewrites it.
+ */
+export const assertCommonJsCompatibleTest = (code = "") => {
+  const ast = parseCodeToAst(code);
+  const problems = [];
+  const hasTopLevelAwait = (node) => {
+    if (!node || typeof node !== "object") return false;
+    if (Array.isArray(node)) return node.some(hasTopLevelAwait);
+    if (/Function|ClassMethod|ObjectMethod/.test(node.type || "")) return false;
+    if (node.type === "AwaitExpression") return true;
+    return Object.keys(node).some(
+      (key) => !["loc", "start", "end", "leadingComments", "trailingComments", "innerComments", "extra"].includes(key) &&
+        hasTopLevelAwait(node[key]),
+    );
+  };
+  for (const stmt of ast.program.body) {
+    if (stmt.type === "ImportDeclaration") problems.push("`import ... from` statements");
+    else if (/^Export/.test(stmt.type)) problems.push("`export` statements");
+    else if (hasTopLevelAwait(stmt)) problems.push("top-level `await`");
+  }
+  // babel-jest hoists jest.mock() above every require, so its factory may only
+  // use module-level variables prefixed with `mock` (otherwise Jest throws
+  // "The module factory of `jest.mock()` is not allowed to reference any
+  // out-of-scope variables" and the whole suite fails to load).
+  const outOfScope = new Set();
+  traverse(ast, {
+    CallExpression(callPath) {
+      const callee = callPath.node.callee;
+      const isJestMock =
+        callee?.type === "MemberExpression" &&
+        callee.object?.name === "jest" &&
+        callee.property?.name === "mock";
+      const factory = callPath.get("arguments.1");
+      if (!isJestMock || !factory?.node) return;
+      factory.traverse({
+        ReferencedIdentifier(idPath) {
+          const name = idPath.node.name;
+          const binding = idPath.scope.getBinding(name);
+          if (binding?.scope?.path?.isProgram() && !/^mock/i.test(name)) {
+            outOfScope.add(name);
+          }
+        },
+      });
+    },
+  });
+  if (outOfScope.size > 0) {
+    problems.push(
+      `jest.mock() factories referencing module-level variables (${[...outOfScope].join(", ")}) — inside a factory call require(...) directly (e.g. \`const mongoose = require('mongoose');\` inside the factory) or rename the variable with a \`mock\` prefix`,
+    );
+  }
+  if (problems.length > 0) {
+    const unique = [...new Set(problems)].join(", ");
+    throw new ServiceError(
+      `AST syntax error: this project is CommonJS ("type" is not "module"), so Jest loads the test as CommonJS and cannot run it because of: ${unique}. Rewrite the file in CommonJS: use require(...) for every module, jest.mock(...) (hoisted, not awaited) instead of jest.unstable_mockModule, require the app after the mocks, and no top-level await.`,
+      422,
+    );
+  }
+};
+
 export const parseCodeToAst = (code = "") => {
   if (!code || typeof code !== "string" || !code.trim()) {
     throw new ServiceError("Empty code provided for AST parsing", 422);
@@ -473,6 +570,60 @@ const collectAppEntryAndRouteFiles = (sourceCode = [], endpoints = []) => {
   return { entryFiles, routeFiles };
 };
 
+/** Entry candidates of a project without Express, shaped like the files collectAppEntryAndRouteFiles returns. */
+const collectPlainServerEntries = (sourceCode = []) =>
+  (sourceCode || [])
+    .map((f) => ({ path: normalizeFilePath(f.path || f.filePath || ""), content: String(f.content || "") }))
+    .filter((f) => /\.[cm]?[jt]s$/i.test(f.path) && !/(?:^|\/)(?:node_modules|client|frontend)\//i.test(f.path));
+
+/**
+ * Bootstrap instructions for an entry file that creates a plain http server, starts listening on import and
+ * exports nothing. There is no app to pass to supertest, so a model left alone calls a port nobody opened.
+ *
+ * @param {Array<{path?: string, filePath?: string, content?: string}>} entryFiles
+ * @param {string|null} targetFilePath
+ * @returns {string} prompt section, empty when the entry exports something or uses Express
+ */
+export const buildSelfListeningEntryGuide = (entryFiles = [], targetFilePath = null) => {
+  const entry = entryFiles.find(({ content }) => {
+    const code = String(content || "");
+    return (
+      /\bcreateServer\s*\(/.test(code) &&
+      /\.listen\s*\(/.test(code) &&
+      !/\bexpress\s*\(/.test(code) &&
+      !/^\s*export\s|\bmodule\.exports\b|^\s*exports\./m.test(code)
+    );
+  });
+  if (!entry) return "";
+  const entryPath = String(entry.path || entry.filePath).replace(/\\/g, "/");
+  const testDir = path.posix.dirname(
+    targetFilePath || "tests/integration/api.test.js",
+  );
+  let specifier = path.posix.relative(testDir, entryPath);
+  if (!specifier.startsWith(".")) specifier = `./${specifier}`;
+  const isEsm = /^\s*import\s/m.test(String(entry.content));
+  const httpImport = isEsm
+    ? "import http from 'node:http';"
+    : "const http = require('node:http');";
+  const load = isEsm
+    ? `await import('${specifier}');`
+    : `require('${specifier}');`;
+  return `### SERVER BOOTSTRAP (MANDATORY)
+\`${entryPath}\` starts listening when it is imported and exports NOTHING. NEVER call \`request('http://localhost:...')\`: no port is open during the tests. Capture the real server exactly like this and pass it to supertest:
+\`\`\`javascript
+${httpImport}
+let server;
+beforeAll(async () => {
+  const listen = http.Server.prototype.listen;
+  http.Server.prototype.listen = function () { server = this; return this; };
+  try { ${load} } finally { http.Server.prototype.listen = listen; }
+});
+// in every test: const res = await request(server).get('/path');
+\`\`\`
+
+`;
+};
+
 export const buildIntegrationTestPrompt = ({
   endpoints = [],
   sourceCode = [],
@@ -481,6 +632,7 @@ export const buildIntegrationTestPrompt = ({
   uncoveredBranches = [],
   language = null,
   targetFilePath = null,
+  moduleSystem = null,
 } = {}) => {
   const isPlaywright =
     framework === "playwright" ||
@@ -517,10 +669,17 @@ export const buildIntegrationTestPrompt = ({
     prompt += `- Target file path MUST start with \`tests/api/\` or the backend's \`tests/api/\` directory (target: \`${targetFilePath || "tests/api/orders.api.spec.js"}\`).\n\n`;
   } else {
     prompt += `#### Supertest + Jest Guidelines:\n`;
+    if (moduleSystem === "commonjs") {
+      prompt += `- **MODULE SYSTEM (DETECTED, MANDATORY): this project is CommonJS** (package.json has no \`"type": "module"\`), so Jest loads the test file as CommonJS. Write the WHOLE file in CommonJS: \`const request = require('supertest');\`, \`jest.mock('<path>', () => ({ ... }))\` at the top (hoisted, never awaited), then \`const { app } = require('<entry>')\` (match the entry's real \`module.exports\` shape). NEVER use \`import\`/\`export\`, \`@jest/globals\` imports, \`jest.unstable_mockModule\`, \`await import(...)\`, or ANY top-level \`await\` (they fail with "await is only valid in async functions"). Translate every ESM example below into this CommonJS form. \`jest.mock\` is hoisted above all \`require\` calls, so a mock factory must NOT reference module-level variables (e.g. \`mongoose\` declared at the top) — call \`require('mongoose')\` inside the factory or name the variable with a \`mock\` prefix (\`mockGenerate\`).\n`;
+    } else if (moduleSystem === "esm") {
+      prompt += `- **MODULE SYSTEM (DETECTED): this project is ESM** (\`"type": "module"\`). Use \`import\` and \`await jest.unstable_mockModule(...)\` before \`await import(...)\` of the app.\n`;
+    }
     prompt += `- Follow the repository's module system and existing integration test mocking pattern shown below (if ESM \`"type": "module"\`, use \`import { jest, describe, it, expect, beforeEach } from '@jest/globals';\` and \`await jest.unstable_mockModule(...)\` BEFORE dynamically importing routes/app; if CommonJS, use \`require\` and \`jest.mock(...)\`).\n`;
     prompt += `- Mock external AI/network/email/SMS services (e.g. \`ai.service.js\`, \`@google/generative-ai\`, \`nodemailer\`, \`@sendgrid/mail\`, \`twilio\`, \`axios\`) and Prisma/DB modules via \`await jest.unstable_mockModule(...)\` (ESM) or \`jest.mock(...)\` (CJS) BEFORE importing the app/routes so tests pass deterministically offline without live API keys.\n`;
     prompt += `- **EXTERNAL SDK MOCK RULE (ESM CRITICAL):** In Jest ESM (\`--experimental-vm-modules\`), ALWAYS mock external network/AI/payment SDKs imported by any service (\`@google/generative-ai\`, \`stripe\`, \`openai\`, \`axios\`, \`nodemailer\`) using \`await jest.unstable_mockModule(...)\` BEFORE \`await import(...app)\` so tests NEVER call real external APIs over the network! When mocking \`stripe\`, EVERY returned session/intent object MUST include \`created: Math.floor(Date.now() / 1000)\`, MUST implement \`checkout.sessions.list\` and \`paymentIntents.list\` returning \`{ data: [...] }\`, and \`retrieve(id)\` MUST throw when \`!id || !String(id).trim() || /non_existent|not_found/i.test(id)\`.\n`;
     prompt += `- Use inline chain calls: \`const res = await request(app).post(path).send(payload);\`.\n`;
+    prompt += `- **DB ERROR SIMULATION:** query methods such as Mongoose \`Model.find\` / \`findById\` / \`findOne\` return chainable queries (\`.sort()\`, \`.populate()\`, \`.select()\`, \`.lean()\`). To force a 500, NEVER use \`mockRejectedValueOnce\` on them (the route calls \`.sort()\` on a plain Promise and the rejection leaks as an unhandled error that fails the test). Use \`jest.spyOn(Model, 'find').mockImplementationOnce(() => { throw new Error('Simulated DB error'); })\`, and always \`spy.mockRestore()\` afterwards. \`mockRejectedValueOnce\` is fine only for methods the route awaits directly (\`create\`, \`save\`, \`countDocuments\`, \`aggregate\`).\n`;
+    prompt += `- Pass \`request()\` the Express app itself: when the entry exports an object (e.g. \`module.exports = { app, server }\`), destructure it (\`const { app } = require('<entry>')\`).\n`;
     prompt += `- Status assertions: \`expect(res.status).toBe(200);\`.\n`;
     prompt += `- Body assertions: assert ONLY fields actually returned by the controller/service below.\n`;
     prompt += `- **NEVER re-implement or duplicate inline app routes (e.g. NEVER write \`app.get("/", ...)\`) inside your test file.** Always import the real \`app\` from the project's entry file (e.g. \`index.js\` / \`app.js\`) or mount the real exported routers AFTER \`jest.unstable_mockModule(...)\` / \`jest.mock(...)\`. CovAI automatically guards \`app.listen()\` / \`server.listen()\` when running in Jest, so importing the real entry module is safe and required for true endpoint line coverage (100% of endpoints).\n`;
@@ -534,6 +693,10 @@ export const buildIntegrationTestPrompt = ({
     sourceCode,
     targetList,
   );
+  if (!isPlaywright) {
+    prompt += buildSelfListeningEntryGuide(entryFiles.length ? entryFiles : collectPlainServerEntries(sourceCode), targetFilePath);
+    prompt += buildAuthContext(sourceCode, testFiles);
+  }
 
   if (entryFiles.length > 0 || routeFiles.length > 0 || targetList.length > 0) {
     prompt += `### 1.2 APPLICATION ENTRY & EXACT ROUTE MOUNTING MAP (SOURCE OF TRUTH)\n`;
@@ -714,6 +877,10 @@ export const buildIntegrationRepairPrompt = ({
   prompt += `We executed the generated ${isPlaywright ? "Playwright API" : "Supertest + Jest"} integration test suite${targetFilePath ? ` at \`${targetFilePath}\`` : ""} against the project and one or more test cases FAILED or missed required endpoints.\n`;
   prompt += `Fix ALL failing test cases AND add any missing endpoint scenarios so that EVERY endpoint (${endpoints.length} total) and EVERY required test case passes 100% when executed in Jest (NODE_ENV=test).\n\n`;
 
+  if (!isPlaywright) {
+    prompt += buildSelfListeningEntryGuide(entryFiles.length ? entryFiles : collectPlainServerEntries(sourceCode), targetFilePath);
+    prompt += buildAuthContext(sourceCode);
+  }
   if (targetFilePath) {
     prompt += `### 0. TARGET TEST FILE PATH\n\`${targetFilePath}\` (all relative \`import\`, \`jest.unstable_mockModule\`, \`jest.mock\`, and \`require\` specifiers MUST resolve accurately relative to this file directory).\n\n`;
   }

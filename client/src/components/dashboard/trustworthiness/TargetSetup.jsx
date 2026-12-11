@@ -9,6 +9,7 @@ import { explainError } from './errorExplain';
 
 const keyHint =
   "Your chatbot needs this to answer. It's used only during the test and never saved.";
+const serverKeyHint = "Leave empty to use this server's own test key. A key you enter is never saved.";
 
 function detectedPatch(auto) {
   return {
@@ -16,6 +17,7 @@ function detectedPatch(auto) {
     ...(auto?.llmEnvVars?.length ? { llmEnvVars: auto.llmEnvVars } : {}),
     ...(auto?.bindings && Object.keys(auto.bindings).length ? { bindings: auto.bindings } : {}),
     ...(auto?.conversationMode ? { conversationMode: auto.conversationMode } : {}),
+    ...(auto?.session ? { session: auto.session } : {}),
     ...(auto?.historyFormat !== undefined ? { historyFormat: auto.historyFormat } : {}),
     ...(auto?.responsePointer ? { response: {
       format: auto.responseFormat || 'json',
@@ -31,6 +33,7 @@ function differsFromDetected(config, auto) {
   return (patch.endpointPath !== undefined && config.endpointPath !== patch.endpointPath)
     || (patch.bindings !== undefined && JSON.stringify(config.bindings) !== JSON.stringify(patch.bindings))
     || (patch.llmEnvVars !== undefined && JSON.stringify([...(config.llmEnvVars || [])].sort()) !== JSON.stringify([...patch.llmEnvVars].sort()))
+    || (patch.session !== undefined && JSON.stringify(config.session) !== JSON.stringify(patch.session))
     || (patch.response !== undefined && config.response?.answer !== patch.response.answer);
 }
 
@@ -51,6 +54,7 @@ function initialConfig(audit, external) {
     },
     response: { format: auto.responseFormat || 'json', answer: auto.responsePointer || '/answer', ...(auto.responseConversationIdPointer ? { conversationId: auto.responseConversationIdPointer } : {}) },
     conversationMode: auto.conversationMode || 'messages',
+    ...(auto.session ? { session: auto.session } : {}),
     ...(auto.historyFormat !== undefined ? { historyFormat: auto.historyFormat } : {}),
     mockGateway: false,
     testEnvironmentConfirmed: false,
@@ -256,7 +260,7 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
         )}
         {managed ? (
           <>
-            <SecretInput label={`${config.llmEnvVars?.[0] || 'API key'} value`} value={llmApiKey} onChange={setLlmApiKey} hint={keyHint} />
+            <SecretInput label={`${config.llmEnvVars?.[0] || 'API key'} value`} value={llmApiKey} onChange={setLlmApiKey} hint={data.serverLlmKey ? serverKeyHint : keyHint} />
             {required.map(name => (
               <Field key={name} label={`${name} (required by your chatbot)`}
                 hint={name === 'model' ? 'The model name your chatbot sends to its AI provider, e.g. the model your API key can use.' : undefined}>

@@ -279,10 +279,15 @@ export function inspectUnitTestQuality({ rootDir, testFile, sourceFile, code, or
             || /\.validateSync\s*\(\s*\)\s*(?:\?\.\s*errors|\.\s*errors)/.test(code.slice(block.callback.node.start, block.callback.node.end));
         if (!testsRejection && contract) {
             for (const violation of inputContractViolations(block, absoluteTest, rootDir, source, contract.functions)) {
+                const isHandlerFixture = ['req', 'res', 'next'].includes(violation.parameter);
+                // Plain JavaScript declares no types, so this one is only a guess from how the value is used
+                // (a function may accept a number and return it unchanged). Running the test settles it.
+                // Request fixtures are only checked where the source shows which nested property it reads.
+                if (!(isHandlerFixture && violation.evidence) && !/\.[cm]?tsx?$/i.test(sourceFile)) continue;
                 findings.push(finding('B', testCase, {
                     functionName: violation.functionName, reason: violation.reason,
                     sourceLine: violation.evidence?.line,
-                    classification: violation.parameter === 'req' || violation.parameter === 'res' || violation.parameter === 'next'
+                    classification: isHandlerFixture
                         ? 'SOURCE_CONTRACT_MISMATCH' : 'INVALID_FIXTURE',
                     evidence: [violation.evidence?.access, violation.parameter, bounded(code.slice(violation.callStart, violation.callStart + 160))].filter(Boolean),
                     correction: 'Provide a fixture that satisfies the source contract or explicitly test rejection.',
@@ -501,6 +506,8 @@ export function verifyQualityCoverage({ items, baseline, candidate }) {
         return {
             testFile: item.testFile, sourceFile: item.sourceFile, lines, branches,
             verified: item.targetBranches?.length ? branches.length > 0 : lines.length > 0,
+            // Everything in the source that only runs because of the new tests, targeted or not.
+            gainedCount: gained.length,
         };
     });
 }

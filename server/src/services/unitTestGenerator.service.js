@@ -1,3 +1,4 @@
+import { completeGeneratedTestMocks } from "./generatedTestMockCompletion.service.js";
 import { buildJwtMockCode } from "./authDependencyMockCode.js";
 import { jestMongooseMockCode } from "./jestMongooseMock.js";
 import { proposeEmptyArrayFallbackTest } from "./logicalFallbackTest.service.js";
@@ -19,6 +20,7 @@ const generateText = (...args) =>
   measureUnitTestPhase("ai", () =>
     withGeminiFeature("unit-test", () => generateFeatureText(...args)),
   );
+import { jsonrepair } from "jsonrepair";
 import { parseJavaScriptCode } from "./babelParser.service.js";
 import { extractUnitTestBlocks } from "../utils/testBlockExtractor.js";
 import {
@@ -72,6 +74,10 @@ import {
 } from "./testSanitizer.service.js";
 import { convertJestMocksAndStaticImportsToEsm } from "./esmTestRepair.service.js";
 import { deduplicateAstDeclarations } from "./testHelperRegistry.service.js";
+import {
+  compactMockTemplate,
+  describeLocalDependencies,
+} from "../utils/localDependencyExcerpts.js";
 import {
   validateAndHealVitestTestCollection,
   healVitestCode,
@@ -166,6 +172,7 @@ export const buildStandardUnitTestPrompt = ({
   unitTestContext,
   inputContractSummary = null,
   isEsm = false,
+  rootDir = null,
 }) => {
   const isVitest = framework === "vitest";
   const isTest = Boolean(testFileInfo.found);
@@ -326,6 +333,19 @@ ${nativeHarnessExample}
         .join(", ")} } from '${cleanImportPath}';`;
     }
   }
+  const localDependencies =
+    rootDir && cleanSource && draftPath
+      ? describeLocalDependencies(rootDir, cleanSource, draftPath, sourceCode || "")
+      : [];
+  // Without the real code of the dependencies the full template stays the only description of them.
+  const promptTemplate = (template) =>
+    rootDir ? compactMockTemplate(template) : template.trim();
+  // The full table repeats every condition of section 3 and adds generic rows ("pass an array with two items") that
+  // contradict the real parameters of most functions. It stays only where no decision points were found.
+  const casePlan = (markdown) =>
+    rootDir && unitTestContext?.coverageGaps?.guidanceSummary
+      ? "     (use the decision points of section 3; exercise both outcomes of each)"
+      : markdown;
   const unexportedWarning =
     unitTestContext?.indirectTesting?.indirectGuidancePrompt || "";
   const mockInstructionsStr =
@@ -348,7 +368,7 @@ ${nativeHarnessExample}
     const codeToEmbed = isEsmJest
       ? `// [CovAI Native ESM Prisma Mock] Register BEFORE dynamically importing SUT:\nconst mockSharedPrisma = { $connect: jest.fn(), $disconnect: jest.fn(), $transaction: jest.fn(async (arg) => typeof arg === 'function' ? arg(mockSharedPrisma) : Promise.all(arg || [])) };\nawait jest.unstable_mockModule('@prisma/client', () => ({ __esModule: true, PrismaClient: jest.fn(() => mockSharedPrisma), default: { PrismaClient: jest.fn(() => mockSharedPrisma) } }));`
       : preambleCode && preambleCode.includes("PrismaClient")
-        ? preambleCode.trim()
+        ? promptTemplate(preambleCode)
         : fallbackMock;
 
     prismaMockDirective =
@@ -378,7 +398,7 @@ Schema evidence: ${JSON.stringify(analyzeMongooseSchemas(sourceCode))}`;
 
     const codeToEmbed =
       preambleCode && preambleCode.includes("mongoose")
-        ? preambleCode.trim()
+        ? promptTemplate(preambleCode)
         : fallbackMongooseMock;
     mongooseMockDirective =
       `\n   - CRITICAL DATABASE ISOLATION CONTRACT (MONGOOSE):\n` +
@@ -583,9 +603,14 @@ Schema evidence: ${JSON.stringify(analyzeMongooseSchemas(sourceCode))}`;
               `   ${idx + 1}. "[${c.label}] <concise scenario title>" (caseKey: ${c.key}) — ${c.description}`,
           )
           .join("\n");
+  const guidanceSummary = unitTestContext?.coverageGaps?.guidanceSummary;
   const decisionGuidanceStr =
-    unitTestContext?.coverageGaps?.guidanceSummary ||
-    "No complex branching detected";
+    (rootDir
+      ? guidanceSummary?.replaceAll(
+          " -> Unexecuted condition block. (Craft test inputs to toggle this branch!)",
+          "",
+        )
+      : guidanceSummary) || "No complex branching detected";
   const cyclomaticComplexity =
     unitTestContext?.decisionTable?.summary?.cyclomaticComplexity ||
     unitTestContext?.astMetadata?.cyclomaticComplexity ||
@@ -675,7 +700,7 @@ ${
   sourceCode
     ? `SOURCE CODE UNDER TEST:
 \`\`\`javascript
-${escapePromptCode(sourceCode, 15000)}
+${escapePromptCode(sourceCode, rootDir ? 45000 : 15000)}
 \`\`\`
 `
     : ""
@@ -807,7 +832,7 @@ ${failedLinesStr}
 
 ### 4. SOURCE CODE
 \`\`\`javascript
-${escapePromptCode(sourceCode, 15000)}
+${escapePromptCode(sourceCode, rootDir ? 45000 : 15000)}
 \`\`\`
 
 ### 5. STRICT GENERATION RULES & METHODOLOGY (TARGETING >=90% TO 100% COVERAGE)
@@ -828,7 +853,7 @@ ${businessFunctionTargets.length > 1 ? `   - MINIMUM TEST BLOCK COUNT & FUNCTION
      * MODULE SINGLETON STATE AWARENESS: If a module caches singleton state (such as \`let io = null\` in \`socket.js\` set by \`initSocket()\`), calling \`getSocketInstance()\` AFTER \`initSocket()\` has already run in an earlier test will return the initialized instance and WILL NOT throw! Test uninitialized state before initializing singletons, or reset modules, or assert the actual returned value.
      * DETERMINISTIC ASSERTIONS: Trace exact return expressions and mock return values from the source code before writing \`.toBe(...)\` or \`.toEqual(...)\`. When code uses dynamic timestamps (\`Date.now()\`, \`new Date()\`), assert deterministic fields or use \`expect.any(Number)\` / \`.toMatchObject(...)\` so tests never fail on runtime drift.
    - Branch/Logic Reference Decision Table:
-${fullCasePlanMarkdown || deltaDecisionTableMarkdown || decisionTableMarkdown}
+${casePlan(fullCasePlanMarkdown || deltaDecisionTableMarkdown || decisionTableMarkdown)}
    - You MUST apply all 5 Test Design Techniques across your scenarios to drive Statements, Branches, Functions, and Lines coverage toward 100% (each scenario for a function MUST test a DISTINCT input class, boundary, branch combination, or failure mode — NEVER generate duplicate scenarios with the same intent):
    - Category A / Technique 1 — Happy Path (Core Logic Path Traversal):
      * MANDATORY POPULATED MULTI-ELEMENT FIXTURES: If a function accepts an array, collection, or list parameter (e.g. 'history', 'items', 'messages', 'data', 'turns'), you MUST pass a fully populated, valid multi-element fixture (minimum 2 to 3 distinct items) with all required fields populated.
@@ -892,18 +917,20 @@ ${mockInstructionsStr}${prismaMockDirective}${mongooseMockDirective}${jwtMockDir
 Format your output strictly in JSON:
 {
   "explanation": "Summary of the added test cases and which branches are covered",
-  "suggestedTestCode": "// only executable test code blocks with real assertions",
-"fullUpdatedContent": "// complete test file content to be written"
+  "suggestedTestCode": "// the complete, runnable test file: imports, mocks and every new test with real assertions"
 }
+Return the code once. Do not add a second copy of it in another field.
 `;
   return withAgentContext(
     `${prompt}
 ${sourceLoaderContract}
 EXPECTED-VALUE REVIEW: Trace each concrete input through the COMPLETE function before writing an assertion, including cleanup loops after the behavior named by the test. Derive the final returned value, not an intermediate state. For sequences, check filtering, role conversion, merging, leading/trailing pruning and appending in their actual execution order. Keep the current message's caller role; never invent a model response. Compare all generated cases with one another and with existing tests; identical inputs must not have contradictory expected outputs. Preserve existing test contracts. If source behavior conflicts with a documented requirement, report the conflict instead of silently changing that requirement.
 INPUT CONTRACTS: ${JSON.stringify(inputContractSummary || [...sourceInputContracts(sourceCode || "").functions.values()])}
-Use function-specific boundary fixtures. A string parameter still requires strings for unknown-key or boundary scenarios; do not pass objects, arrays or numbers and assume a graceful default. Respect nested interface field types and optional/nullable unions. Type assertions such as "as any" do not convert runtime values. Never sweep the same list of invalid inputs across unrelated exports. Test out-of-contract input only when the rejection behavior is established, with an explicit error assertion; do not invent validation or catch errors to claim coverage.
+${localDependencies.length ? `LOCAL DEPENDENCIES (excerpts of the modules the source loads; mock each with exactly its pathFromTestFile and the same export shape, also the project's own database client): ${JSON.stringify(localDependencies)}
+` : ""}Use function-specific boundary fixtures. A string parameter still requires strings for unknown-key or boundary scenarios; do not pass objects, arrays or numbers and assume a graceful default. Respect nested interface field types and optional/nullable unions. Type assertions such as "as any" do not convert runtime values. Never sweep the same list of invalid inputs across unrelated exports. Test out-of-contract input only when the rejection behavior is established, with an explicit error assertion; do not invent validation or catch errors to claim coverage.
 Resolve the exact target path before designing a fixture. For Express middleware, model request properties read by the actual handler, provide a chainable response and a next callback, and assert the handler's observable effects. Treat same-named functions in socket and HTTP modules as separate contracts.
 For CommonJS scripts that execute at import time, install dependency doubles and intercept process.exit before loading the script. In Vitest, vi.mock does not intercept CommonJS require calls. Use createRequire and scoped require.cache replacements for those dependencies, and restore the previous cache entries and spies in finally. Assert calls against the same mock functions that the script receives.
+NODE BUILT-INS: Never replace or spy on crypto.createHash, crypto.randomUUID, fs.readFileSync, path or process.cwd. Jest itself runs on the same objects and stops working. Use real crypto with test keys, or pass values in.
 PRESERVATION: Keep correct existing tests, license headers, comments, type imports, helpers, hooks and deliberate skip states. Return additions rather than replacing the suite. Existing test defects require a baseline failure and a documented contract before a scoped repair; never weaken an assertion to match faulty source behavior. Do not introduce @ts-nocheck, @ts-ignore or blanket type-checking suppressions.
 Write new test descriptions, comments, and explanations in English. Preserve existing identifiers and expected application strings exactly.`,
     "unit-test",
@@ -929,6 +956,14 @@ export const autoHealAstSyntax = (
     return { success: false, code: codeString, error: "Empty code" };
   }
   let currentCode = codeString;
+
+  // A stray comma right after an opening bracket ("({,") is a frequent model slip. Fix it before the
+  // broader rewrites below, which would otherwise damage the rest of a correct suite.
+  if (!parseJavaScriptCode(currentCode).success) {
+    const withoutStrayCommas = currentCode.replace(/([({])\s*,(?=\s*\n)/g, "$1");
+    if (parseJavaScriptCode(withoutStrayCommas).success)
+      currentCode = withoutStrayCommas;
+  }
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     if (typeof balanceTestFileBracesAndParens === "function") {
@@ -1173,6 +1208,27 @@ export const parseAndSanitizeAiTestResponse = ({
     };
   }
 
+  // 2.1.1 One bad escape (\' or \$) in a long code string makes JSON.parse reject the whole answer.
+  if (!parsedJson && cleanText.startsWith("{")) {
+    try {
+      parsedJson = JSON.parse(cleanText);
+    } catch (strictErr) {
+      try {
+        const repaired = JSON.parse(jsonrepair(cleanText));
+        if (
+          parseJavaScriptCode(
+            repaired?.suggestedTestCode || repaired?.fullUpdatedContent || "(",
+          ).success
+        )
+          parsedJson = repaired;
+      } catch (repairErr) {
+        console.warn(
+          `[unitTestGenerator] Could not repair the JSON answer (${strictErr.message}): ${repairErr.message}`,
+        );
+      }
+    }
+  }
+
   if (!parsedJson) {
     try {
       const jsonMatch = cleanText.match(/\{[\s\S]*\}/);
@@ -1201,6 +1257,8 @@ export const parseAndSanitizeAiTestResponse = ({
         const candidateCode = codeBlockMatch ? codeBlockMatch[1] : cleanText;
         if (
           candidateCode &&
+          // The JSON envelope itself is not a test file.
+          !/^\s*\{\s*"/.test(candidateCode) &&
           (candidateCode.includes("test(") ||
             candidateCode.includes("it(") ||
             candidateCode.includes("describe("))
@@ -1544,6 +1602,7 @@ export const generateAiUnitTestSuite = async ({
   validateCollection = false,
   // Preview callers (e.g. PR remediation) have no runnable workspace, so skip the run/repair loop.
   skipVerification = false,
+  preferGeminiPool = false,
 }) => {
   const cleanSource = sanitizeSourceFilePath(
     snapshot?.rootDir,
@@ -1633,6 +1692,7 @@ export const generateAiUnitTestSuite = async ({
     sourceCode,
     unitTestContext,
     isEsm: projectUsesEsm,
+    rootDir: snapshot?.rootDir || null,
     inputContractSummary: {
       exports: [...sourceContracts.functions.values()],
       entryPoints: sourceContracts.entryPoints || [],
@@ -1655,25 +1715,42 @@ export const generateAiUnitTestSuite = async ({
   let generationTimer = null;
   let telemetry = null;
 
-  if (!aiParsedResult)
+  // One slip in a long answer (a stray comma, a cut-off string) must not throw the whole suite away,
+  // so an unusable answer gets a single second attempt that names the problem.
+  const generationStart = Date.now();
+  for (let attempt = 1; attempt <= 2 && !aiParsedResult; attempt++) {
+    // In a batch a file without an answer is written again in the refinement round, so it must not hold up the rest.
+    const inBatch = Boolean(preferGeminiPool && !selectedAiModel);
+    if (attempt > 1 && Date.now() - generationStart > (inBatch ? 12000 : 30000)) break;
+    const attemptPrompt =
+      attempt === 1
+        ? prompt
+        : `${prompt}\n\nYOUR PREVIOUS ANSWER WAS REJECTED: ${String(aiGenerationError).slice(0, 600)}\nReturn the JSON again with syntactically valid JavaScript. Keep the suite concise: one focused test per uncovered branch.`;
     try {
       const callStart = Date.now();
-      const needsExtendedTokens =
-        (sourceContracts?.functions?.size || 0) >= 6 ||
-        (coverageDetails?.functions?.length || 0) >= 6 ||
-        (sourceCode || "").length > 6000;
+      const useFastPool = Boolean(preferGeminiPool && !selectedAiModel);
+      // The long answer for a large file takes up to twenty seconds, and the provider often refuses the first request.
+      const raceLimitMs = useFastPool
+        ? Math.max(15000, 38000 - (callStart - generationStart))
+        : 65000;
       const aiResponse = await Promise.race([
-        generateText(prompt, selectedAiModel, {
-          requestTimeoutMs: 35000,
-          totalTimeoutMs: 65000,
+        generateText(attemptPrompt, selectedAiModel, {
+          requestTimeoutMs: useFastPool ? 24000 : 35000,
+          totalTimeoutMs: raceLimitMs - (useFastPool ? 1000 : 0),
           maxAttempts: 2,
-          maxOutputTokens: needsExtendedTokens ? 8192 : 4096,
+          // A ceiling, not a target: a lower one cuts long suites off in the middle.
+          maxOutputTokens: 16384,
+          ...(useFastPool ? { preferGeminiPool: true } : {}),
         }),
         new Promise((_, reject) => {
           generationTimer = setTimeout(
             () =>
-              reject(new Error("AI generation timed out (65s limit reached)")),
-            65000,
+              reject(
+                new Error(
+                  `AI generation timed out (${Math.round(raceLimitMs / 1000)}s limit reached)`,
+                ),
+              ),
+            raceLimitMs,
           );
         }),
       ]).finally(() => {
@@ -1714,6 +1791,17 @@ export const generateAiUnitTestSuite = async ({
 
       if (parseCheck.success && parseCheck.parsed) {
         aiParsedResult = parseCheck.parsed;
+      } else if (
+        parseCheck.parsed &&
+        parseCheck.syntaxValid &&
+        parseCheck.hasAssertions
+      ) {
+        // The remaining findings are heuristics about mock shapes. Apply runs every test and drops the
+        // ones that fail, so they are advice and not a reason to replace the suite with a template.
+        aiParsedResult = parseCheck.parsed;
+        console.warn(
+          `[unitTestGenerator] Kept the suite for ${cleanSource} with mock warnings: ${(parseCheck.errors || []).join("; ").slice(0, 400)}`,
+        );
       } else {
         aiGenerationError = (parseCheck.errors || []).join("; ");
         console.warn(
@@ -1731,6 +1819,7 @@ export const generateAiUnitTestSuite = async ({
         generationTimer = null;
       }
     }
+  }
 
   // 5. Resilient Isolation Mock Fallback if AI output failed validation
   if (!aiParsedResult) {
@@ -1897,12 +1986,29 @@ export const generateAiUnitTestSuite = async ({
         rootDir: snapshot.rootDir,
         targetSourceFile: cleanSource,
       });
+      // The conversion can add module references of its own; fix them now, because Apply refuses to
+      // change a path in a draft the user has already reviewed.
+      rebasedProposed = rebaseGeneratedTestModulePaths(rebasedProposed, {
+        rootDir: snapshot.rootDir,
+        testFile,
+        sourceFile: cleanSource,
+      });
     }
     if (!parseJavaScriptCode(rebasedProposed, { filePath: testFile }).success) {
       rebasedProposed = autoHealAstSyntax(rebasedProposed, {
         framework,
         filePath: testFile,
         sourceCode,
+      });
+    }
+    if (!testFileInfo.content) {
+      rebasedProposed = completeGeneratedTestMocks(rebasedProposed, {
+        rootDir: snapshot.rootDir,
+        testFile,
+        sourceFile: cleanSource,
+        sourceCode,
+        framework,
+        isNativeEsm: projectUsesEsm,
       });
     }
     const changeSet = assembleUnitTestCandidate({
@@ -2242,15 +2348,17 @@ export const generateAiUnitTestSuite = async ({
     finalSuggestion.suggestedTestCode ||
     resolvedTestCode;
 
+  const { suggestions: _omittedNestedSuggestions, ...cleanFinalSuggestion } =
+    finalSuggestion || {};
   return {
-    ...finalSuggestion,
+    ...cleanFinalSuggestion,
     targetPolicy,
     testCode: finalResolvedCode,
     targetSourceFile: cleanSourceFile,
     targetTestFile: cleanTargetTest,
     scenarioMatrix,
-    suggestions: [finalSuggestion],
-    telemetry: finalSuggestion.telemetry || primarySuggestion.telemetry,
+    suggestions: [cleanFinalSuggestion],
+    telemetry: cleanFinalSuggestion.telemetry || primarySuggestion.telemetry,
   };
 };
 
@@ -2613,7 +2721,7 @@ export const verifyAndRefineUnitTestDraft = async ({
       `- Preserve existing passing tests cleanly.`,
       `- Fix every failing assertion or mock mismatch by tracing actual source behavior (NEVER invent speculative .toThrow() where errors are caught).`,
       `- Cover EVERY remaining uncovered function and branch listed above.`,
-      `- Return strictly valid JSON: { "explanation": "...", "suggestedTestCode": "...", "fullUpdatedContent": "..." }`,
+      `- Return strictly valid JSON: { "explanation": "...", "suggestedTestCode": "<the complete test file, once>" }`,
     ]
       .filter(Boolean)
       .join("\n\n");

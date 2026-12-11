@@ -74,6 +74,7 @@ import SystemTestReportView from "./SystemTestReportView.jsx";
 import SystemTestVersionHistory from "./SystemTestVersionHistory.jsx";
 import { systemTestEntryState } from "./systemTestEntryModel.js";
 import { getSystemGroupCaseCoverage } from "./systemCaseCoverage.js";
+import { canApplySystemDraftRun } from "../../../../../shared/systemCaseCoverage.js";
 import ConfirmDialog from "../../common/ConfirmDialog.jsx";
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:5000";
@@ -477,11 +478,13 @@ export default function SystemTestWorkspace({
       projectId,
       snapshotId,
     ]);
-    const frameworkRequest = cachedFrameworks
-      ? Promise.resolve(cachedFrameworks)
-      : getSystemTestFrameworks(projectId, snapshotId);
+    // Show the cached result at once, then ask again: applying a suite changes what is ready to run.
+    const showCached = Promise.resolve().then(() => {
+      if (!ignore && cachedFrameworks) setFrameworksData(cachedFrameworks.data || null);
+    });
 
-    frameworkRequest
+    showCached
+      .then(() => getSystemTestFrameworks(projectId, snapshotId))
       .then((response) => {
         if (ignore) return;
         queryClient.setQueryData(["systemFrameworks", projectId, snapshotId], response);
@@ -534,44 +537,44 @@ export default function SystemTestWorkspace({
       }
       try {
         const filters = { runner: activeFramework };
-        const cachedWorkspace = queryClient.getQueryData([
-          "systemWorkspace",
-          snapshotId,
-          activeFramework,
+        const workspaceKey = ["systemWorkspace", snapshotId, activeFramework];
+        const showWorkspace = (data) => {
+          setSummaryData(data.summaryResponse?.data || null);
+          setCatalogData(data.catalogResponse || null);
+          setLatestDraft(data.draftResponse || null);
+          setTestPlans(data.plansResponse || []);
+          setSetupReport(data.setupResponse || null);
+        };
+        // Cached data only fills the screen while loading: drafts, runs and setup change
+        // after every job, so the server is always asked as well.
+        const cachedWorkspace = queryClient.getQueryData(workspaceKey);
+        if (cachedWorkspace) {
+          showWorkspace(cachedWorkspace);
+          setLoading(false);
+        }
+        const [sumRes, catRes, draftRes, plansRes, setupRes] = await Promise.all([
+          getSystemTestSummary(snapshotId, filters).catch(() => null),
+          systemEvidenceRequest(snapshotId, "catalog").catch(() => null),
+          systemEvidenceRequest(snapshotId, "generation-drafts/latest").catch(
+            () => null,
+          ),
+          getSystemTestPlans(snapshotId).catch(() => []),
+          systemEvidenceRequest(snapshotId, "setup").catch(() => null),
         ]);
-        const [sumRes, catRes, draftRes, plansRes, setupRes] = cachedWorkspace
-          ? [
-              cachedWorkspace.summaryResponse,
-              cachedWorkspace.catalogResponse,
-              cachedWorkspace.draftResponse,
-              cachedWorkspace.plansResponse,
-              cachedWorkspace.setupResponse,
-            ]
-          : await Promise.all([
-              getSystemTestSummary(snapshotId, filters).catch(() => null),
-              systemEvidenceRequest(snapshotId, "catalog").catch(() => null),
-              systemEvidenceRequest(snapshotId, "generation-drafts/latest").catch(
-                () => null,
-              ),
-              getSystemTestPlans(snapshotId).catch(() => []),
-              systemEvidenceRequest(snapshotId, "setup").catch(() => null),
-            ]);
         if (ignore) return;
 
-        if (!cachedWorkspace) {
-          queryClient.setQueryData(["systemWorkspace", snapshotId, activeFramework], {
-            runner: activeFramework,
-            summaryResponse: sumRes,
-            catalogResponse: catRes,
-            draftResponse: draftRes,
-            plansResponse: plansRes,
-            setupResponse: setupRes,
-          });
-        }
+        const freshWorkspace = {
+          runner: activeFramework,
+          summaryResponse: sumRes,
+          catalogResponse: catRes,
+          draftResponse: draftRes,
+          plansResponse: plansRes,
+          setupResponse: setupRes,
+        };
+        queryClient.setQueryData(workspaceKey, freshWorkspace);
+        showWorkspace(freshWorkspace);
 
         const sum = sumRes?.data || null;
-        setSummaryData(sum);
-        setCatalogData(catRes || null);
         // Feature discovery walks the imported source tree. It is useful for
         // setup hints but must not block the screen/spec catalog from showing.
         setFeaturesData(null);
@@ -582,9 +585,6 @@ export default function SystemTestWorkspace({
           .catch((error) => {
             console.warn("[SystemTest] Feature discovery unavailable:", error?.message || error);
           });
-        setLatestDraft(draftRes || null);
-        setTestPlans(plansRes || []);
-        setSetupReport(setupRes || null);
 
         if (sum?.hasRun || sum?.testRunId) {
           const scRes = await getSystemTestScenarios(snapshotId, {
@@ -986,12 +986,18 @@ export default function SystemTestWorkspace({
       if (!g) continue;
       g.hasDraft = true;
       if (!hadExisting) g.hasDraftOnly = true;
+      const codeTitles = extractDraftTitlesFromCode(df.content || "");
+      const metaByTitle = new Map(
+        (Array.isArray(df.scenarios) ? df.scenarios : [])
+          .filter((s) => s?.title || s?.name)
+          .map((s) => [String(s.title || s.name).trim().toLowerCase(), s]),
+      );
       const draftScenarios =
-        Array.isArray(df.scenarios) && df.scenarios.length > 0
-          ? df.scenarios
-          : extractDraftTitlesFromCode(df.content || "").map((title) => ({
-              title,
-            }));
+        codeTitles.length > 0
+          ? codeTitles.map(
+              (title) => metaByTitle.get(title.trim().toLowerCase()) || { title },
+            )
+          : Array.from(metaByTitle.values());
       for (const scenario of draftScenarios) {
         const t = scenario.title || scenario.name;
         if (!t) continue;
@@ -1305,24 +1311,34 @@ export default function SystemTestWorkspace({
   // Unified telemetry counters
   const telemetry = useMemo(() => {
     const allScenarios = specGroups.flatMap((g) => g.scenarios || []);
-    const totalScenarios = summaryData?.totalTests ?? allScenarios.length;
-    const passedScenarios =
-      summaryData?.passedTests ??
-      allScenarios.filter((s) =>
-        ["PASS", "PASSED"].includes(String(s.status || "").toUpperCase()),
-      ).length;
-    const failedScenarios =
-      summaryData?.failedTests ??
-      allScenarios.filter((s) =>
-        ["FAIL", "FAILED", "ERROR", "TIMEDOUT", "INTERRUPTED"].includes(
-          String(s.status || "").toUpperCase(),
-        ),
-      ).length;
-    const flakyScenarios =
-      summaryData?.flakyTests ??
-      allScenarios.filter(
-        (s) => String(s.status || "").toUpperCase() === "FLAKY",
-      ).length;
+    const countedPassed = allScenarios.filter((s) =>
+      ["PASS", "PASSED"].includes(String(s.status || "").toUpperCase()),
+    ).length;
+    const countedFailed = allScenarios.filter((s) =>
+      ["FAIL", "FAILED", "ERROR", "TIMEDOUT", "INTERRUPTED"].includes(
+        String(s.status || "").toUpperCase(),
+      ),
+    ).length;
+    const countedFlaky = allScenarios.filter(
+      (s) => String(s.status || "").toUpperCase() === "FLAKY",
+    ).length;
+    const isPartialRun =
+      allScenarios.length > 0 &&
+      typeof summaryData?.totalTests === "number" &&
+      summaryData.totalTests > 0 &&
+      summaryData.totalTests < allScenarios.length;
+    const totalScenarios = isPartialRun
+      ? allScenarios.length
+      : (summaryData?.totalTests ?? allScenarios.length);
+    const passedScenarios = isPartialRun
+      ? countedPassed
+      : (summaryData?.passedTests ?? countedPassed);
+    const failedScenarios = isPartialRun
+      ? countedFailed
+      : (summaryData?.failedTests ?? countedFailed);
+    const flakyScenarios = isPartialRun
+      ? countedFlaky
+      : (summaryData?.flakyTests ?? countedFlaky);
     const passRate =
       totalScenarios > 0
         ? Math.round((passedScenarios / totalScenarios) * 100)
@@ -1786,6 +1802,8 @@ export default function SystemTestWorkspace({
         },
       );
       setNotice("AI generated system tests applied to workspace.");
+      if (generationTask?.id) setDismissedGenerationId(generationTask.id);
+      setGenerationTask(null);
       if (projectId) invalidateProjectTree(projectId, snapshotId);
       refreshData();
     } catch (err) {
@@ -2018,7 +2036,13 @@ export default function SystemTestWorkspace({
                 !projectAccess.can("tests.run") ||
                 runningTests ||
                 (!frameworksData && workspaceLoading) ||
-                Boolean(systemGenerationSetup && !systemGenerationSetup.readyForExecution)
+                // A fast draft must run once before it can be applied, so an
+                // unapplied draft makes the suite runnable even with zero tests.
+                Boolean(
+                  systemGenerationSetup &&
+                    !systemGenerationSetup.readyForExecution &&
+                    !(latestDraft && !latestDraft.applied && !latestDraft.appliedAt),
+                )
               }
               title={
                 watchMode
@@ -2046,7 +2070,7 @@ export default function SystemTestWorkspace({
             {projectAccess.can("ai.use") && (
               <button
                 type="button"
-                onClick={openGenerator}
+                onClick={() => openGenerator("generate")}
                 disabled={runningTests}
                 title="Generate Full Stack E2E tests with AI"
                 className={TEST_UI.btnSecondary}
@@ -2302,7 +2326,7 @@ export default function SystemTestWorkspace({
               error === NO_RUNNABLE_TESTS && projectAccess.can("ai.use") ? (
                 <button
                   type="button"
-                  onClick={openGenerator}
+                  onClick={() => openGenerator("generate")}
                   className={TEST_UI.btnPrimary}
                 >
                   Generate tests
@@ -2511,9 +2535,7 @@ export default function SystemTestWorkspace({
                 latestDraft &&
                   (String(latestDraft.generationMode || "").toUpperCase() !==
                     "FAST_DRAFT" ||
-                    String(
-                      latestDraft.runtimeVerification?.status || "",
-                    ).toUpperCase() === "PASSED"),
+                    canApplySystemDraftRun(latestDraft.runtimeVerification)),
               )}
               applyingDraft={applyingDraft}
               onApplyDraft={() => handleApplyDraft(latestDraft)}
@@ -2727,7 +2749,7 @@ export default function SystemTestWorkspace({
             pendingRunRef.current = null;
             setFocusServiceId(undefined);
             setSetupOpen(false);
-            openGenerator();
+            openGenerator("generate");
           }}
         />
       )}

@@ -1,3 +1,4 @@
+import { canApplySystemDraftRun } from '../../../shared/systemCaseCoverage.js';
 import { assertSystemSuiteStorage, systemSuiteError } from './systemSuiteAvailability.service.js';
 import { requireFullStackMode } from './systemExecutionPolicy.service.js';
 import fs from 'node:fs/promises';
@@ -166,6 +167,7 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
             generated = await (dependencies.generate || generateColdStartSystemTests)({
                 rootDir,framework,targetRoutes,executionMode,model,signal,deadlineAt,requirements:revision?.contentJson||null,
                 fastGeneration,
+                planChunkSize: fastGeneration && !dependencies.generateText ? 6 : 12,
                 dependencies:{generate:dependencies.generateText,collect:dependencies.collect},
                 ...(fill && {
                     missingPlan:fill.missingPlan,
@@ -231,7 +233,11 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
         if(signal?.aborted)throw new ServiceError('Generation canceled',409);
         const setupChanges = [...previousSetup];
         if(setup?.generated && setup.config?.database?.initSql === '.covai/generated-schema.sql')setupChanges.push({path:path.relative(context.rootDir,path.join(rootDir,setup.config.database.initSql)).replaceAll('\\','/'),content:await fs.readFile(path.join(rootDir,setup.config.database.initSql),'utf8'),beforeHash:null});
-        if(executionMode==='full' && !systemConfigExisted)setupChanges.push({path:path.relative(context.rootDir,path.join(rootDir,'.covai/system-test.json')).replaceAll('\\','/'),content:await fs.readFile(path.join(rootDir,'.covai/system-test.json'),'utf8'),beforeHash:null});
+        // Fast generation skips Full Stack setup, so the config may never have been written.
+        const systemConfigContent = executionMode==='full' && !systemConfigExisted
+            ? await fs.readFile(path.join(rootDir,'.covai/system-test.json'),'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; })
+            : null;
+        if(systemConfigContent !== null)setupChanges.push({path:path.relative(context.rootDir,path.join(rootDir,'.covai/system-test.json')).replaceAll('\\','/'),content:systemConfigContent,beforeHash:null});
         if(generated.configCreated && !existing.has(generated.configPath)) setupChanges.push({path:path.relative(context.rootDir,path.join(rootDir,generated.configPath)).replaceAll('\\','/'),content:await fs.readFile(path.join(rootDir,generated.configPath),'utf8'),beforeHash:null});
         const relative = path.relative(context.rootDir,path.join(rootDir,filePath)).replaceAll('\\','/');
     const retainedFailures = fill?.meta.droppedScenarios || [];
@@ -311,8 +317,10 @@ export const applySystemGenerationDraft = async ({snapshotId,draftId,userId,inpu
     if(meta.applied)return {aiTestId:draft.id,versionId:meta.versionId,reused:true};
     if(draft.status!=='DRAFT')throw new ServiceError('This proposal is no longer a generation draft',409);
     const runtimeVerification = meta.runtimeVerification || null;
-    if(meta.generationMode === 'FAST_DRAFT' && runtimeVerification?.status !== 'PASSED') {
-        throw new ServiceError('Run the generated System Test draft successfully before applying it.',409);
+    // A failing scenario can be the suite doing its job (it found a bug in the app), so the draft
+    // must have run and proved some scenarios, not all of them. The counts stay in runtimeVerification.
+    if(meta.generationMode === 'FAST_DRAFT' && !canApplySystemDraftRun(runtimeVerification)) {
+        throw new ServiceError('Run the generated System Test draft before applying it. At least one scenario must pass.',409);
     }
     const verifiedWorkspaceRevision = runtimeVerification?.workspaceRevision ?? meta.workspaceRevision;
     if(project.workspaceRevision!==verifiedWorkspaceRevision)throw new ServiceError('Workspace changed after the last successful draft run. Run the draft again.',409);

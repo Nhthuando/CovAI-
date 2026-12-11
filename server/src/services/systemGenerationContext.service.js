@@ -262,10 +262,250 @@ const harvestInteractiveComponents = (sourceCode) => {
     }
   }
 
+  const isStaticallyUnreachableControlledModal = (targetPath, content) => {
+    // Detect controlled modals/drawers that bail out when a visibility prop is falsy.
+    const guardMatch = content.match(/\bif\s*\(\s*!\s*(isOpen|open|show|visible)\s*\)\s*return\s+null\b/);
+    if (!guardMatch) return false;
+    const visProp = guardMatch[1];
+    // If the component defaults its visibility prop to true, it is reachable.
+    if (new RegExp(`\\b${visProp}\\s*=\\s*true\\b`).test(content)) return false;
+
+    const componentName = path.posix.basename(targetPath, path.posix.extname(targetPath));
+    const importers = [];
+    for (const [parentPath, deps] of importsByFile.entries()) {
+      if (parentPath !== targetPath && deps.includes(targetPath)) {
+        importers.push(parentPath);
+      }
+    }
+    if (!importers.length) return false;
+
+    let renderedInAnyParent = false;
+      for (const parentPath of importers) {
+      const parentContent = uiFiles.get(parentPath)?.content || '';
+      const jsxTagRe = new RegExp(`<${componentName}\\b((?:[^>"'{]|"[^"]*"|'[^']*'|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*?)(?:\\/>|>)`, 'g');
+      const matches = [...parentContent.matchAll(jsxTagRe)];
+      if (!matches.length) continue;
+      renderedInAnyParent = true;
+
+      for (const [, attrs] of matches) {
+        const propMatch = attrs.match(new RegExp(`\\b${visProp}\\s*=\\s*\\{\\s*([^}]+?)\\s*\\}`));
+        if (!propMatch) return false; // Uncontrolled or truthy shorthand prop
+        const expr = propMatch[1].trim();
+        if (expr === 'false') continue;
+        if (!/^[A-Za-z_$][\w$]*$/.test(expr)) return false; // Complex expression — assume reachable
+
+        const stateRe = new RegExp(`const\\s*\\[\\s*${expr}\\s*,\\s*([A-Za-z_$][\\w$]*)\\s*\\]\\s*=\\s*(?:React\\.)?useState\\s*\\(\\s*false\\s*\\)`);
+        const stateMatch = parentContent.match(stateRe);
+        if (!stateMatch) return false; // Initialized true or from props/context — assume reachable
+
+        const setter = stateMatch[1];
+        // Find all calls that could turn the modal open (not setter(false)).
+        const openCallRe = new RegExp(`\\b${setter}\\s*\\(\\s*(?!false\\s*\\))[^)]+\\)`, 'g');
+        const openCalls = [...parentContent.matchAll(openCallRe)];
+        if (!openCalls.length) continue; // Setter is never called with a truthy value
+
+        // Check if every open call only lives inside a callback prop passed to a child
+        // component that never references that prop name (e.g. <Navbar onOpenLogin={() => setIsLoginOpen(true)} />).
+        let anyReachableOpener = false;
+        const parentDeps = importsByFile.get(parentPath) || [];
+        for (const call of openCalls) {
+          const prefix = parentContent.slice(Math.max(0, call.index - 400), call.index);
+          const childPropMatch = prefix.match(/<([A-Z][\w]*)\b(?:[^>"'{]|"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\})*?\b([A-Za-z_$][\w$]*)\s*=\s*\{\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*(?:\{\s*)?$/);
+          if (!childPropMatch) {
+            anyReachableOpener = true;
+            break;
+          }
+          const [, childTag, childPropName] = childPropMatch;
+          const childPath = parentDeps.find((dep) => path.posix.basename(dep, path.posix.extname(dep)) === childTag);
+          const childContent = childPath ? uiFiles.get(childPath)?.content || '' : '';
+          const propUsedInChild = new RegExp(`(?:\\b${childPropName}\\s*(?:\\?\\.)?\\(|=\\s*\\{\\s*${childPropName}\\s*\\}|:\\s*${childPropName}\\b)`).test(childContent);
+          if (!childContent || propUsedInChild) {
+            anyReachableOpener = true;
+            break;
+          }
+        }
+        if (anyReachableOpener) return false;
+      }
+    }
+    return renderedInAnyParent;
+  };
+
   const components = [];
+  const unreachableComponentPaths = new Set();
   const nameCounts = new Map();
   for (const filePath of [...reachable].sort()) {
     const { content, path: sourcePath } = uiFiles.get(filePath);
+    if (isStaticallyUnreachableControlledModal(filePath, content)) {
+      unreachableComponentPaths.add(filePath);
+      unreachableComponentPaths.add(sourcePath);
+    }
+  }
+
+  // Compute general static JSX navigation hints via BFS from app entries so tests
+  // know which exact UI buttons switch views/tabs or open drawers/floating widgets.
+  const extractFileButtons = (jsxContent) => {
+    const found = [];
+    const buttonRe = /<button\b((?:[^>"'{]|"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\})*?)(?:\/>|>([\s\S]*?)<\/button\s*>)/gi;
+    for (const match of jsxContent.matchAll(buttonRe)) {
+      const attrs = match[1] || '';
+      const body = match[2] || '';
+      const before = jsxContent.slice(Math.max(0, match.index - 220), match.index);
+      const mobileHidden =
+        /\b(?:md|lg|sm):hidden\b/.test(attrs) ||
+        /\b(?:md|lg|sm):hidden\b[^<]*(?:<button\b[\s\S]*?<\/button\s*>\s*)*$/i.test(before);
+      const onClickAttr = attrs.match(/\bonClick\s*=\s*\{((?:[^{}]|\{[^{}]*\})*)\}/)?.[1] || '';
+      const textLabel = cleanControlLabel(body.replace(/<[^>]+>/g, ' '));
+      const ariaLabel = cleanControlLabel(attrs.match(/\baria-label\s*=\s*(["'])(.*?)\1/i)?.[2] || '');
+      const titleLabel = cleanControlLabel(attrs.match(/\btitle\s*=\s*(["'])(.*?)\1/i)?.[2] || '');
+      const label = textLabel || ariaLabel || titleLabel || '';
+      if (!label || !onClickAttr) continue;
+      found.push({ label, hasText: Boolean(textLabel), mobileHidden, onClick: onClickAttr });
+    }
+    // Prefer visible desktop buttons with text over mobile-only icon buttons.
+    found.sort((a, b) => Number(a.mobileHidden) - Number(b.mobileHidden) || Number(b.hasText) - Number(a.hasText));
+    return found;
+  };
+
+  const parseUseStates = (jsxContent) => {
+    const map = new Map();
+    const re = /\bconst\s*\[\s*([A-Za-z_$][\w$]*)\s*,\s*([A-Za-z_$][\w$]*)\s*\]\s*=\s*(?:React\.)?useState\s*\(\s*(?:(['"])([^'"]*)\3|(true|false|null))\s*\)/g;
+    for (const [, stateVar, setter, , strVal, kwVal] of jsxContent.matchAll(re)) {
+      const initial = strVal !== undefined ? strVal : kwVal === 'true' ? true : kwVal === 'false' ? false : null;
+      map.set(stateVar, { setter, initial });
+    }
+    return map;
+  };
+
+  const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const buttonsCache = new Map();
+  const getButtons = (fp) => {
+    if (!buttonsCache.has(fp)) buttonsCache.set(fp, extractFileButtons(uiFiles.get(fp)?.content || ''));
+    return buttonsCache.get(fp);
+  };
+
+  const findTriggerStep = (parentPath, stateVar, setter, targetVal) => {
+    const parentContent = uiFiles.get(parentPath)?.content || '';
+    const parentDeps = importsByFile.get(parentPath) || [];
+    const escSetter = escapeRegex(setter);
+
+    if (typeof targetVal === 'string') {
+      const escVal = escapeRegex(targetVal);
+      const wrappers = [setter];
+      const wrapperRe = new RegExp(`(?:const|function)\\s+([a-z_$][\\w$]*)\\s*(?:=\\s*(?:async\\s*)?\\([^)]*\\)\\s*=>|\\([^)]*\\))\\s*\\{[\\s\\S]{0,400}?\\b${escSetter}\\s*\\(`, 'g');
+      for (const [, fnName] of parentContent.matchAll(wrapperRe)) {
+        if (!wrappers.includes(fnName)) wrappers.push(fnName);
+      }
+      const triggerPattern = wrappers.map(escapeRegex).join('|');
+      const directRe = new RegExp(`\\b(?:${triggerPattern})\\s*\\(\\s*(['"])${escVal}\\1\\s*\\)`);
+      const directBtn = getButtons(parentPath).find((b) => directRe.test(b.onClick));
+      if (directBtn) return `click button "${directBtn.label}"`;
+
+      const childPropRe = new RegExp(`<([A-Z][\\w]*)\\b((?:[^>"'{]|"[^"]*"|'[^']*'|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*?)\\b([A-Za-z_$][\\w$]*)\\s*=\\s*\\{\\s*(?:${triggerPattern})\\s*\\}`, 'g');
+      for (const [, childTag, , propName] of parentContent.matchAll(childPropRe)) {
+        const childPath = parentDeps.find((dep) => path.posix.basename(dep, path.posix.extname(dep)) === childTag);
+        if (!childPath || !uiFiles.has(childPath)) continue;
+        const childContent = uiFiles.get(childPath).content;
+        const escProp = escapeRegex(propName);
+        const childTriggers = [propName];
+        const childHelperRe = new RegExp(`(?:const|function)\\s+([a-z_$][\\w$]*)\\s*(?:=\\s*(?:async\\s*)?\\([^)]*\\)\\s*=>|\\([^)]*\\))\\s*\\{[\\s\\S]{0,400}?\\b${escProp}\\s*\\(\\s*(['"])${escVal}\\2`, 'g');
+        for (const [, fnName] of childContent.matchAll(childHelperRe)) {
+          if (!childTriggers.includes(fnName)) childTriggers.push(fnName);
+        }
+        const childDirectRe = new RegExp(`\\b${escProp}\\s*\\(\\s*(['"])${escVal}\\1\\s*\\)`);
+        const childBtn = getButtons(childPath).find((b) => childDirectRe.test(b.onClick))
+          || (childTriggers.length > 1
+            ? getButtons(childPath).find((b) => new RegExp(`\\b(?:${childTriggers.slice(1).map(escapeRegex).join('|')})\\s*\\(\\s*(['"])${escVal}\\1\\s*\\)`).test(b.onClick))
+            : null);
+        if (childBtn) return `click button "${childBtn.label}"`;
+      }
+      return null;
+    }
+
+    if (targetVal === true) {
+      const escVar = escapeRegex(stateVar);
+      const openers = [setter];
+      const openFnRe = new RegExp(`(?:const|function)\\s+([a-z_$][\\w$]*)\\s*(?:=\\s*(?:async\\s*)?\\([^)]*\\)\\s*=>|\\([^)]*\\))\\s*\\{[\\s\\S]{0,500}?\\b${escSetter}\\s*\\(\\s*(?:true|!\\s*${escVar}|\\(?\\s*[A-Za-z_$][\\w$]*\\s*\\)?\\s*=>\\s*!)`, 'g');
+      for (const [, fnName] of parentContent.matchAll(openFnRe)) {
+        if (!openers.includes(fnName)) openers.push(fnName);
+      }
+      const directOpenRe = new RegExp(`\\b${escSetter}\\s*\\(\\s*(?:true|!\\s*${escVar}|\\(?\\s*[A-Za-z_$][\\w$]*\\s*\\)?\\s*=>\\s*!)`);
+      const openerRefRe = openers.length > 1
+        ? new RegExp(`(?:^\\s*(?:${openers.slice(1).map(escapeRegex).join('|')})\\s*$|\\b(?:${openers.slice(1).map(escapeRegex).join('|')})\\s*\\()`)
+        : null;
+      const directBtn = getButtons(parentPath).find((b) => directOpenRe.test(b.onClick) || (openerRefRe && openerRefRe.test(b.onClick)));
+      if (directBtn) return `click button "${directBtn.label}"`;
+
+      const siblingPropRe = new RegExp(`<([A-Z][\\w]*)\\b((?:[^>"'{]|"[^"]*"|'[^']*'|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*?)\\b([A-Za-z_$][\\w$]*)\\s*=\\s*\\{\\s*(?:(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*=>\\s*\\{?\\s*${escSetter}\\s*\\(\\s*true\\s*\\)|(?:${openers.slice(1).map(escapeRegex).join('|') || '__covai_none__'}))`, 'g');
+      for (const [, siblingTag, , propName] of parentContent.matchAll(siblingPropRe)) {
+        const siblingPath = parentDeps.find((dep) => path.posix.basename(dep, path.posix.extname(dep)) === siblingTag);
+        if (!siblingPath || !uiFiles.has(siblingPath)) continue;
+        const escProp = escapeRegex(propName);
+        const siblingBtnRe = new RegExp(`(?:^\\s*${escProp}\\s*$|\\b${escProp}\\s*\\()`);
+        const siblingBtn = getButtons(siblingPath).find((b) => siblingBtnRe.test(b.onClick));
+        if (siblingBtn) return `click button "${siblingBtn.label}"`;
+      }
+      return null;
+    }
+    return null;
+  };
+
+  const stepsByPath = new Map();
+  if (entries.length) {
+    const navQueue = [];
+    for (const entry of entries) {
+      stepsByPath.set(entry, []);
+      navQueue.push(entry);
+    }
+    for (let qi = 0; qi < navQueue.length && qi < 200; qi++) {
+      const parentPath = navQueue[qi];
+      const parentSteps = stepsByPath.get(parentPath) || [];
+      const parentContent = uiFiles.get(parentPath)?.content || '';
+      const states = parseUseStates(parentContent);
+      for (const childPath of importsByFile.get(parentPath) || []) {
+        if (!uiFiles.has(childPath) || unreachableComponentPaths.has(childPath)) continue;
+        const childTag = path.posix.basename(childPath, path.posix.extname(childPath));
+        const tagRe = new RegExp(`<${escapeRegex(childTag)}\\b((?:[^>"'{]|"[^"]*"|'[^']*'|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*?)(?:\\/>|>)`, 'g');
+        const tagMatch = tagRe.exec(parentContent);
+        let edgeStep = null;
+        if (tagMatch) {
+          const attrs = tagMatch[1] || '';
+          const visMatch = attrs.match(/\b(?:isOpen|open|show|visible)\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*\}/);
+          if (visMatch && states.get(visMatch[1])?.initial === false) {
+            edgeStep = findTriggerStep(parentPath, visMatch[1], states.get(visMatch[1]).setter, true);
+          } else {
+            const beforeTag = parentContent.slice(Math.max(0, tagMatch.index - 350), tagMatch.index);
+            const eqMatches = [...beforeTag.matchAll(/\b([A-Za-z_$][\w$]*)\s*===\s*(['"])([^'"]+)\2\s*(?:&&|\?)/g)];
+            const lastEq = eqMatches.at(-1);
+            if (lastEq && states.has(lastEq[1])) {
+              const st = states.get(lastEq[1]);
+              if (st.initial !== lastEq[3]) {
+                edgeStep = findTriggerStep(parentPath, lastEq[1], st.setter, lastEq[3]);
+              }
+            } else {
+              const boolMatches = [...beforeTag.matchAll(/\{\s*([A-Za-z_$][\w$]*)\s*(?:&&|\?)/g)];
+              const lastBool = boolMatches.at(-1);
+              if (lastBool && states.get(lastBool[1])?.initial === false) {
+                edgeStep = findTriggerStep(parentPath, lastBool[1], states.get(lastBool[1]).setter, true);
+              }
+            }
+          }
+        }
+        const candidateSteps = edgeStep ? [...parentSteps, edgeStep] : [...parentSteps];
+        const existing = stepsByPath.get(childPath);
+        if (!existing || candidateSteps.length < existing.length) {
+          stepsByPath.set(childPath, candidateSteps);
+          navQueue.push(childPath);
+        }
+      }
+    }
+  }
+
+  const rootDefaultViews = [];
+  for (const filePath of [...reachable].sort()) {
+    const { content, path: sourcePath } = uiFiles.get(filePath);
+    if (unreachableComponentPaths.has(filePath)) {
+      continue;
+    }
     const handlers = new Set();
     for (const [, handler] of content.matchAll(/(?:^|\s)(onClick|onSubmit|onChange|onInput|onKeyDown|onBlur)\s*=/g)) {
       handlers.add(handler);
@@ -274,7 +514,25 @@ const harvestInteractiveComponents = (sourceCode) => {
       handlers.add('on' + event[0].toUpperCase() + event.slice(1));
     }
     const actions = harvestComponentActions(content, /\.svelte$/i.test(filePath));
-    if (!handlers.size && !actions.length) continue;
+    if (!handlers.size && !actions.length) {
+      const navSteps = stepsByPath.get(filePath);
+      if (Array.isArray(navSteps) && navSteps.length === 0) {
+        const headings = [];
+        for (const [, rawHeading] of content.matchAll(/<h[12]\b[^>]*>([^<{]+)<\/h[12]>/gi)) {
+          const cleaned = cleanControlLabel(rawHeading);
+          if (cleaned && !headings.includes(cleaned)) headings.push(cleaned);
+          if (headings.length === 2) break;
+        }
+        if (headings.length > 0) {
+          rootDefaultViews.push({
+            name: path.posix.basename(filePath, path.posix.extname(filePath)),
+            filePath: sourcePath,
+            headings,
+          });
+        }
+      }
+      continue;
+    }
 
     const controls = new Set();
     const buttons = /<button\b((?:[^>"'{]|"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\})*?)(?:\/>|>([\s\S]*?)<\/button\s*>|>)/gi;
@@ -290,6 +548,7 @@ const harvestInteractiveComponents = (sourceCode) => {
 
     const name = path.posix.basename(filePath, path.posix.extname(filePath));
     nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
+    const navSteps = stepsByPath.get(filePath);
     components.push({
       name,
       filePath: sourcePath,
@@ -299,6 +558,12 @@ const harvestInteractiveComponents = (sourceCode) => {
       hasForm: /<(?:input|textarea|select|form)\b|\bcontentEditable\b/i.test(content),
       mutationApi: mutationCall.test(content) ||
         importsByFile.get(filePath).some(importedPath => mutationCall.test(files.get(importedPath).content)),
+      ...(navSteps
+        ? {
+            navigationSteps: navSteps,
+            navigationHint: navSteps.length > 0 ? navSteps.join(' -> ') : 'rendered on "/" by default',
+          }
+        : {}),
     });
   }
 
@@ -315,11 +580,20 @@ const harvestInteractiveComponents = (sourceCode) => {
   nameCounts.clear();
   for (const component of components) nameCounts.set(component.name, (nameCounts.get(component.name) || 0) + 1);
 
-  return components.slice(0, 40).map(component => {
+  const finalComponents = components.slice(0, 40).map(component => {
     if (nameCounts.get(component.name) === 1) return component;
     const parent = path.posix.basename(path.posix.dirname(component.filePath.replace(/\\/g, '/')));
     return { ...component, name: parent + '/' + component.name };
   });
+  Object.defineProperty(finalComponents, 'unreachablePaths', {
+    value: unreachableComponentPaths,
+    enumerable: false,
+  });
+  Object.defineProperty(finalComponents, 'rootDefaultViews', {
+    value: rootDefaultViews,
+    enumerable: false,
+  });
+  return finalComponents;
 };
 
 /**
@@ -492,11 +766,17 @@ export const harvestFrontendContext = (sourceCode = []) => {
     }
   }
 
+  const interactiveComponents = harvestInteractiveComponents(sourceCode);
+  const unreachablePaths = interactiveComponents?.unreachablePaths;
+  const reachableUiActions = unreachablePaths?.size
+    ? uiActions.filter((action) => !unreachablePaths.has(action.filePath) && !unreachablePaths.has(String(action.filePath || '').replace(/\\/g, '/')))
+    : uiActions;
+
   return {
     routes: Array.from(routes).sort(),
     clientApiCalls: Array.from(clientApiCalls).sort(),
-    uiActions: uiActions.slice(0, 20),
-    interactiveComponents: harvestInteractiveComponents(sourceCode),
+    uiActions: reachableUiActions.slice(0, 20),
+    interactiveComponents,
   };
 };
 
@@ -610,10 +890,14 @@ export const collectSystemGenerationContext = (
 
   // Harvest frontend UI context & backend endpoints
   const frontendHarvest = harvestFrontendContext(sourceCode);
+  const unreachablePaths = frontendHarvest.interactiveComponents?.unreachablePaths;
+  const reachableSourceForValidation = unreachablePaths?.size
+    ? sourceCode.filter((file) => !unreachablePaths.has(file.path) && !unreachablePaths.has(file.path.replace(/\\/g, '/')))
+    : sourceCode;
   let validationFacts = [];
   let testDesign = [];
   try {
-    validationFacts = extractValidationFacts({ files: sourceCode });
+    validationFacts = extractValidationFacts({ files: reachableSourceForValidation });
     testDesign = buildTestDesignChecklist({ facts: validationFacts });
   } catch (error) {
     console.warn('[systemGenerationContext] Validation fact extraction failed:', error);

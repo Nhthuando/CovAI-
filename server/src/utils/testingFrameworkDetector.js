@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { isUnitLayerPath } from './unitTestLayer.js';
 import { classifyUnitTestPath, unitTestInventory } from '../services/unitTestFilePolicy.service.js';
 
 const FRAMEWORKS = [
@@ -38,7 +39,8 @@ const HELPER_FILE_PATTERN = /^(setup|global-?setup|setup-?tests|teardown|helpers
 
 export const classifyTestFile = (content, filePath = "", detectedUnitFrameworks = []) => {
     const lowerContent = (content || "").toLowerCase();
-    const lowerPath = (filePath || "").toLowerCase();
+    // Folder names only tell the layer outside a unit test folder; the content still decides inside it.
+    const lowerPath = (isUnitLayerPath(filePath) ? path.basename(filePath) : filePath || "").toLowerCase();
 
     // Integration tests (supertest, api routes)
     if (

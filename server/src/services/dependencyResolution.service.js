@@ -594,6 +594,17 @@ export const detachNodeModulesLinksForWrite = (packageDir) => {
 };
 
 /**
+ * Temporary copy target on the same volume as `origNm`. It sits under .covai-temp and is itself named
+ * node_modules, so no source scanner can mistake a half-copied dependency tree for project code.
+ */
+export const createNodeModulesStagingPath = (origNm) => {
+  const tempRoot = path.join(path.dirname(origNm), ".covai-temp");
+  const holder = path.join(tempRoot, `staging-${randomUUID()}`);
+  fs.mkdirSync(holder, { recursive: true });
+  return path.join(holder, "node_modules");
+};
+
+/**
  * Publishes an isolated workspace's freshly installed `node_modules` back to `origNm`
  * atomically via a temporary sibling directory + rename, preventing concurrent test
  * jobs from observing or linking to a partially copied `node_modules` tree.
@@ -612,19 +623,55 @@ export const publishInstalledNodeModulesAtomically = (workNm, origNm) => {
     return false;
   }
 
-  const stagingNm = `${origNm}.covai-staging-${randomUUID()}`;
+  const stagingNm = createNodeModulesStagingPath(origNm);
   try {
     fs.cpSync(workNm, stagingNm, { recursive: true });
     if (fs.existsSync(origNm)) {
-      fs.rmSync(stagingNm, { recursive: true, force: true });
+      fs.rmSync(path.dirname(stagingNm), { recursive: true, force: true });
       return false;
     }
     fs.renameSync(stagingNm, origNm);
+    fs.rmSync(path.dirname(stagingNm), { recursive: true, force: true });
     return true;
   } catch {
     try {
-      fs.rmSync(stagingNm, { recursive: true, force: true });
+      fs.rmSync(path.dirname(stagingNm), { recursive: true, force: true });
     } catch (_) {}
+    return false;
+  }
+};
+
+/**
+ * Non-blocking variant of publishInstalledNodeModulesAtomically. Copying a
+ * full node_modules tree synchronously can stall the event loop for tens of
+ * seconds (BullMQ then loses its job lock), so callers on the request/worker
+ * path should use this and need not await it.
+ */
+export const publishInstalledNodeModulesInBackground = async (workNm, origNm) => {
+  if (!workNm || !origNm) return false;
+  if (path.resolve(workNm) === path.resolve(origNm)) return false;
+  try {
+    if (fs.existsSync(origNm) || !fs.existsSync(workNm)) return false;
+    if (fs.lstatSync(workNm).isSymbolicLink()) return false;
+  } catch {
+    return false;
+  }
+
+  const stagingNm = createNodeModulesStagingPath(origNm);
+  try {
+    await fs.promises.cp(workNm, stagingNm, { recursive: true });
+    if (fs.existsSync(origNm)) {
+      await fs.promises.rm(path.dirname(stagingNm), { recursive: true, force: true });
+      return false;
+    }
+    await fs.promises.rename(stagingNm, origNm);
+    await fs.promises.rm(path.dirname(stagingNm), { recursive: true, force: true });
+    return true;
+  } catch (error) {
+    console.warn("[DependencyResolution] Background node_modules publish skipped:", error?.message || error);
+    await fs.promises.rm(path.dirname(stagingNm), { recursive: true, force: true }).catch((cleanupError) => {
+      console.warn("[DependencyResolution] Failed to remove staging node_modules:", cleanupError?.message || cleanupError);
+    });
     return false;
   }
 };

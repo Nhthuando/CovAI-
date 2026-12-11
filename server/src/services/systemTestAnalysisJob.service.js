@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import prisma from "../config/prisma.js";
-import { currentProjectOperation,operationSnapshot,stagePreparedPublication,stagePreparedValue } from "./projectOperationWorkspace.service.js";
+import { currentProjectOperation,operationSnapshot,stagePreparedPublication,stagePreparedValue,deferPreparedCommit } from "./projectOperationWorkspace.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import {
   addJobLog,
@@ -15,6 +15,7 @@ import { saveJobOutput } from "./jobOutput.service.js";
 import { storeCoverageOutputs } from "./coverageStorage.service.js";
 import { resolveSystemTestExecution } from "./systemTestDetection.service.js";
 import { runSystemTests } from "./systemTestRunner.service.js";
+import { startFullSystem } from "./fullSystemLifecycle.service.js";
 import { parseSystemTestResult } from "./systemTestResultParser.service.js";
 import { mapSystemExecutionCopyPath, storeScenarioScreenshot } from "./systemTestEvidence.service.js";
 import { remapExecutionLocations } from "./systemTestExecutionDetails.service.js";
@@ -22,8 +23,12 @@ import { calculateSystemCoverage } from "./systemCoverageEngine.service.js";
 import { collectSystemGenerationContext } from "./systemGenerationContext.service.js";
 import crypto from "node:crypto";
 import {prepareFullSystemExecution,resolveSystemTestFile} from './fullSystemExecutionPreparation.service.js';
-import { resolveSnapshotRootDir } from "../utils/snapshotWorkspace.js";
+import { resolveSnapshotRootDir, snapshotWorkspaceRoot } from "../utils/snapshotWorkspace.js";
+import { containedPath, resolveSystemRepositoryRoot } from "./fullSystemConfig.service.js";
 import { captureSystemSuiteManifest, suiteDigest } from "./systemSuiteManifest.service.js";
+import { deliverScopedProjectTransport } from "./projectSubscription.service.js";
+import { repairFailedSystemDraft, withholdUnreachedScenarios } from "./systemDraftRepair.service.js";
+import { recordSystemLiveFrame } from "./systemLiveEvent.service.js";
 
 const readPayload = (payloadJson) => {
   if (!payloadJson) return {};
@@ -115,19 +120,22 @@ const broadcastJobProgress = async (
   },
 ) => {
   try {
+    const dbUpdates = [];
     if (progress !== undefined) {
       try {
         const p = updateJobProgress(jobId, progress);
-        if (p && typeof p.catch === "function") await p.catch(() => { });
+        if (p && typeof p.catch === "function") dbUpdates.push(p.catch(() => { }));
       } catch (_) { }
     }
     if (message) {
       try {
         const l = addJobLog(jobId, "INFO", message);
-        if (l && typeof l.catch === "function") await l.catch(() => { });
+        if (l && typeof l.catch === "function") dbUpdates.push(l.catch(() => { }));
       } catch (_) { }
     }
-    if (global.io) {
+    if (dbUpdates.length > 0) await Promise.all(dbUpdates);
+    const emitProgress = () => {
+      if (!global.io) return;
       const payload = {
         jobId,
         snapshotId,
@@ -155,6 +163,13 @@ const broadcastJobProgress = async (
           }
         }).catch(() => {});
       } catch (_) {}
+    };
+    // Results are stored when the operation commits. Announcing SUCCESS earlier makes
+    // the client reload and read the state from before this run.
+    if (status === "SUCCESS" && currentProjectOperation()?.preparedPublications) {
+      deferPreparedCommit(emitProgress);
+    } else {
+      emitProgress();
     }
   } catch (err) {
     console.warn(`[broadcastJobProgress] Error for job ${jobId}:`, err.message);
@@ -170,12 +185,22 @@ export const processSystemTestAnalysisJob = async (jobId) => {
   try {
     await markJobRunning(jobId);
     const job = await getJobById(jobId);
-    if (currentProjectOperation()?.snapshotId === job?.snapshotId) {
+    const activeOp = currentProjectOperation();
+    if (activeOp?.snapshotId === job?.snapshotId) {
       job.snapshot = operationSnapshot(job.snapshot);
-    }
-    if (job?.snapshot?.rootDir) {
+      if (activeOp.workspaceRoot && fs.existsSync(activeOp.workspaceRoot)) {
+        job.snapshot.rootDir = activeOp.workspaceRoot;
+      }
+    } else if (job?.snapshot?.rootDir) {
       job.snapshot.rootDir =
-        resolveSnapshotRootDir(job.snapshot.rootDir) || job.snapshot.rootDir;
+        snapshotWorkspaceRoot(job.snapshot) ||
+        resolveSnapshotRootDir(job.snapshot.rootDir) ||
+        job.snapshot.rootDir;
+    }
+    // The snapshot root can be the backend package alone. A System Test needs the repository that also holds
+    // the frontend, the same root that generation and assessment use.
+    if (job?.snapshot?.rootDir) {
+      job.snapshot.rootDir = resolveSystemRepositoryRoot(job.snapshot.rootDir);
     }
     if (!job.snapshotId || !job.snapshot?.rootDir || !job.userId) {
       throw new ServiceError(
@@ -232,6 +257,26 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       };
       fs.mkdirSync(path.dirname(candidatePath), { recursive: true });
       fs.writeFileSync(candidatePath, draftRecord.content, "utf8");
+      // The client may still reference a spec from an older, replaced draft.
+      // Running a draft always includes the draft file; drop paths that no longer exist.
+      const existsInProject = (file) => {
+        try {
+          return fs.existsSync(path.resolve(candidateRoot, String(file)));
+        } catch (error) {
+          console.warn("[systemTestAnalysisJob] Could not check selected spec path:", error.message);
+          return false;
+        }
+      };
+      if (payload.testFile && !existsInProject(payload.testFile)) {
+        console.warn(`[systemTestAnalysisJob] Selected spec ${payload.testFile} no longer exists; running draft ${draftRecord.filePath} instead.`);
+        payload.testFile = undefined;
+      }
+      if (Array.isArray(payload.selectedFiles)) {
+        payload.selectedFiles = payload.selectedFiles.filter(existsInProject);
+        if (payload.selectedFiles.length > 0 && !payload.selectedFiles.includes(draftRecord.filePath)) {
+          payload.selectedFiles.push(draftRecord.filePath);
+        }
+      }
       if (!payload.testFile && (!Array.isArray(payload.selectedFiles) || payload.selectedFiles.length === 0)) {
         payload.selectedFiles = [draftRecord.filePath];
       }
@@ -255,10 +300,17 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       }
     }
     if (Array.isArray(payload.selectedFiles) && payload.selectedFiles.length > 0) {
-      execution.selectedFiles = payload.selectedFiles.map((f) =>
-        resolveSystemTestFile(job.snapshot.rootDir, execution.rootDir || job.snapshot.rootDir, f),
-      );
-      if (!execution.testFile && execution.selectedFiles.length === 1) {
+      execution.selectedFiles = payload.selectedFiles.map((f) => {
+        try {
+          return resolveSystemTestFile(job.snapshot.rootDir, execution.rootDir || job.snapshot.rootDir, f);
+        } catch (err) {
+          if (executionMode === "full" && execution.runner === "playwright" && err?.statusCode === 422) {
+            return String(f);
+          }
+          throw err;
+        }
+      });
+      if (!execution.testFile && execution.selectedFiles.length === 1 && path.isAbsolute(execution.selectedFiles[0])) {
         execution.testFile = execution.selectedFiles[0];
       }
     }
@@ -268,9 +320,8 @@ export const processSystemTestAnalysisJob = async (jobId) => {
     if (payload.headed) {
       execution.headed = true;
     }
-    if (payload.watch === true) {
-      execution.watch = true;
-    }
+    execution.watch = payload.watch === true;
+    execution.trace = false;
 
     await broadcastJobProgress(jobId, {
       progress: 15,
@@ -297,39 +348,186 @@ export const processSystemTestAnalysisJob = async (jobId) => {
 
     const startedAt = new Date();
     let completedScenarioCount = 0;
-    const totalExpectedScenarios = Math.max(1, (await prisma.systemScenario.count({ where: { snapshotId: jobSnapshotId } }).catch(() => 0)) || 5);
+    const countScenariosFromSpecs = () => {
+      try {
+        const filesToScan = [];
+        if (Array.isArray(execution.selectedFiles) && execution.selectedFiles.length > 0) {
+          filesToScan.push(...execution.selectedFiles);
+        } else if (execution.testFile) {
+          filesToScan.push(execution.testFile);
+        } else {
+          const dir = path.join(execution.rootDir || job.snapshot.rootDir, execution.testDirectory || "tests/system");
+          if (fs.existsSync(dir)) {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (entry.isFile() && /\.(spec|test)\.[cm]?[jt]s$/i.test(entry.name)) {
+                filesToScan.push(path.join(dir, entry.name));
+              }
+            }
+          }
+        }
+        let count = 0;
+        for (const f of filesToScan) {
+          const abs = path.isAbsolute(f) ? f : path.join(job.snapshot.rootDir, f);
+          if (!fs.existsSync(abs)) continue;
+          const matches = fs.readFileSync(abs, "utf8").match(/\b(?:test|it)\s*\(/g);
+          if (matches) count += matches.length;
+        }
+        return count;
+      } catch (err) {
+        console.warn("[SystemTestAnalysis] Could not count spec scenarios:", err?.message || err);
+        return 0;
+      }
+    };
+    const specScenarioCount = countScenariosFromSpecs();
+    const totalExpectedScenarios = Math.max(
+      1,
+      specScenarioCount || (await prisma.systemScenario.count({ where: { snapshotId: jobSnapshotId } }).catch(() => 0)) || 5,
+    );
 
-    const onLiveEvent = async (safeEvent) => {
-      if (!safeEvent) return;
-      if (safeEvent.type === 'SCENARIO_STARTED') {
-        const currentPct = Math.min(85, 35 + Math.round((completedScenarioCount / totalExpectedScenarios) * 45));
-        await broadcastJobProgress(jobId, {
-          progress: currentPct,
-          stage: `Running scenario: ${safeEvent.title || 'In progress'}`,
-          message: `Executing ${safeEvent.title || 'system scenario'}...`,
-          userId: job.userId,
-          snapshotId: jobSnapshotId,
-          runner: execution.runner,
-        });
-      } else if (safeEvent.type === 'SCENARIO_ENDED') {
-        completedScenarioCount++;
-        const currentPct = Math.min(85, 35 + Math.round((completedScenarioCount / totalExpectedScenarios) * 45));
-        await broadcastJobProgress(jobId, {
-          progress: currentPct,
-          stage: `Completed (${completedScenarioCount}/${totalExpectedScenarios}): ${safeEvent.title || 'Scenario'}`,
-          message: `${safeEvent.title || 'Scenario'}: ${safeEvent.status || 'finished'}`,
-          userId: job.userId,
-          snapshotId: jobSnapshotId,
-          runner: execution.runner,
+    const pendingScenarioLogs = [];
+    let lastProgressBroadcastAt = 0;
+    let lastProgressBroadcastPct = 35;
+    let inFlightProgressPromise = Promise.resolve();
+    const PROGRESS_THROTTLE_MS = 5_000;
+    let liveFrameSeq = 0;
+    let lastLiveFrameAt = -Infinity;
+    let liveEventSeq = 0;
+
+    const emitLiveRunEvent = (type, payload = {}) => {
+      const eventMsg = {
+        snapshotId: jobSnapshotId,
+        jobId,
+        assessmentId: null,
+        sequence: ++liveEventSeq,
+        runIndex: 1,
+        scenarioKey: null,
+        type,
+        createdAt: new Date().toISOString(),
+        payloadJson: payload,
+      };
+      global.io?.to?.(`user:${job.userId}`)?.emit?.("system-run:event", eventMsg);
+      if (job.projectId) {
+        void deliverScopedProjectTransport({
+          projectId: job.projectId,
+          event: "system-run:event",
+          payload: eventMsg,
         });
       }
     };
 
-    const executionResult = await runSystemTests({
+    const onLiveEvent = (safeEvent) => {
+      if (!safeEvent) return;
+      if (safeEvent.type === "LIVE_FRAME" && safeEvent.frame) {
+        recordSystemLiveFrame({
+          assessmentId: jobId,
+          snapshotId: jobSnapshotId,
+          runIndex: 1,
+          frame: safeEvent.frame,
+          url: safeEvent.url,
+        });
+        const now = Date.now();
+        if (now - lastLiveFrameAt < 40) return;
+        lastLiveFrameAt = now;
+        const socketPayload = {
+          snapshotId: jobSnapshotId,
+          jobId,
+          assessmentId: null,
+          runIndex: 1,
+          url: safeEvent.url,
+          mime: "image/jpeg",
+          frame: Buffer.from(safeEvent.frame, "base64"),
+          seq: ++liveFrameSeq,
+        };
+        global.io?.to?.(`user:${job.userId}`)?.emit?.("system-run:frame", socketPayload);
+        if (job.projectId) {
+          void deliverScopedProjectTransport({
+            projectId: job.projectId,
+            event: "system-run:frame",
+            payload: socketPayload,
+          });
+        }
+        return;
+      }
+      if (["SCENARIO_STARTED", "STEP_STARTED", "STEP_ENDED", "SCENARIO_ENDED"].includes(safeEvent.type)) {
+        emitLiveRunEvent(safeEvent.type, {
+          testId: safeEvent.testId || null,
+          title: safeEvent.title || null,
+          filePath: safeEvent.filePath || null,
+          testFile: safeEvent.filePath || null,
+          stepTitle: safeEvent.stepTitle || null,
+          stepCategory: safeEvent.stepCategory || null,
+          status: safeEvent.status || null,
+          durationMs: safeEvent.durationMs ?? null,
+        });
+      }
+      if (safeEvent.type === 'SCENARIO_STARTED') {
+        pendingScenarioLogs.push({
+          jobId,
+          level: "INFO",
+          message: `Executing ${safeEvent.title || 'system scenario'}...`,
+        });
+      } else if (safeEvent.type === 'SCENARIO_ENDED') {
+        completedScenarioCount++;
+        pendingScenarioLogs.push({
+          jobId,
+          level: "INFO",
+          message: `${safeEvent.title || 'Scenario'}: ${safeEvent.status || 'finished'}`,
+        });
+        const currentPct = Math.min(85, 35 + Math.round((completedScenarioCount / totalExpectedScenarios) * 45));
+        const nowMs = Date.now();
+        if (
+          nowMs - lastProgressBroadcastAt >= PROGRESS_THROTTLE_MS &&
+          currentPct - lastProgressBroadcastPct >= 5
+        ) {
+          lastProgressBroadcastAt = nowMs;
+          lastProgressBroadcastPct = currentPct;
+          const stageText = `Completed (${completedScenarioCount}/${totalExpectedScenarios}): ${safeEvent.title || 'Scenario'}`;
+          inFlightProgressPromise = inFlightProgressPromise.then(() =>
+            broadcastJobProgress(jobId, {
+              progress: currentPct,
+              stage: stageText,
+              message: stageText,
+              userId: job.userId,
+              snapshotId: jobSnapshotId,
+              runner: execution.runner,
+            }).catch((err) => {
+              console.warn("[SystemTestAnalysis] Throttled progress broadcast failed:", err?.message || err);
+            }),
+          );
+        }
+      }
+    };
+
+    const originalRootDir = currentProjectOperation()?.originalRootDir || job.snapshot.rootDir;
+    const warmPoolKey =
+      executionMode === "full" && jobSnapshotId
+        ? crypto
+            .createHash("sha256")
+            .update(
+              JSON.stringify({
+                snapshotId: jobSnapshotId,
+                originalRootDir,
+                useDockerDb: process.env.COVAI_USE_DOCKER_DB === "true",
+              }),
+            )
+            .digest("hex")
+            .slice(0, 24)
+        : undefined;
+
+    emitLiveRunEvent("RUN_STARTED", { totalScenarios: totalExpectedScenarios });
+    // A draft is run again after its failing scenarios were corrected. Starting the whole application a second time
+    // takes longer than running the tests, so both runs use the same one.
+    const runsTwice = Boolean(draftCandidate) && executionMode === "full" && execution.runner === "playwright" &&
+      !execution.selectedTitles && !execution.headed;
+    let sharedStack = null;
+    const runSuite = () => runSystemTests({
       jobId,
+      ...(sharedStack ? { stack: sharedStack } : {}),
       rootDir: job.snapshot.rootDir,
       execution,
       executionMode,
+      warmPoolKey,
+      environmentRoot: originalRootDir,
       onPreparing,
       onEvent: onLiveEvent,
       onReady: () =>
@@ -342,7 +540,74 @@ export const processSystemTestAnalysisJob = async (jobId) => {
           runner: execution.runner,
         }),
     });
+    const countPassed = (result) =>
+      parseSystemTestResult({
+        runner: execution.runner,
+        resultPath: result.reportPath || execution.reportPath,
+        startedAt,
+        finishedAt: new Date(),
+        rootDir: job.snapshot.rootDir,
+      }).passedTests;
+    let executionResult;
+    try {
+    if (runsTwice) {
+      sharedStack = await startFullSystem({
+        rootDir: job.snapshot.rootDir,
+        jobId,
+        onProgress: onPreparing,
+        environmentRoot: originalRootDir,
+        warmPoolKey,
+      });
+    }
+    executionResult = await runSuite();
+    // A generated draft can open the wrong page or use an ambiguous locator. Its first run shows
+    // what is really on screen, so correct those steps once and keep the version that passes more.
+    if (runsTwice && executionResult.exitCode !== 0) {
+      let repaired = null;
+      try {
+        const passedBefore = countPassed(executionResult);
+        await onPreparing(72, "Correcting scenarios that could not reach their screen");
+        repaired = await repairFailedSystemDraft({
+          code: draftRecord.content,
+          reportPath: executionResult.reportPath,
+          egressLogPath: executionResult.egressLogPath,
+          context: collectSystemGenerationContext(job.snapshot.rootDir),
+          model: draftCandidate.meta.model,
+        });
+        if (repaired) {
+          fs.writeFileSync(draftCandidate.path, repaired.code, "utf8");
+          completedScenarioCount = 0;
+          await sharedStack.resetData?.();
+          const secondResult = await runSuite();
+          const passedAfter = countPassed(secondResult);
+          await addJobLog(jobId, "INFO", `Corrected draft scenarios: ${passedBefore} passed before, ${passedAfter} passed after.`);
+          if (passedAfter > passedBefore) {
+            executionResult = secondResult;
+            draftRecord.content = repaired.code;
+            await stagePreparedPublication((tx) => tx.aiTest.update({
+              where: { id: draftRecord.id },
+              data: { content: repaired.code },
+            }));
+          } else {
+            fs.writeFileSync(draftCandidate.path, draftRecord.content, "utf8");
+          }
+        }
+      } catch (error) {
+        // The first run is a complete result on its own.
+        if (repaired) fs.writeFileSync(draftCandidate.path, draftRecord.content, "utf8");
+        await addJobLog(jobId, "WARN", `Draft scenarios were not corrected: ${error.message}`);
+      }
+    }
+    } finally {
+      await sharedStack?.cleanup();
+    }
     const finishedAt = new Date();
+    await inFlightProgressPromise;
+    if (pendingScenarioLogs.length > 0 && typeof prisma.jobLog?.createMany === "function") {
+      await prisma.jobLog.createMany({ data: pendingScenarioLogs }).catch((err) => {
+        console.warn("[SystemTestAnalysis] Batched scenario log write failed:", err?.message || err);
+      });
+    }
 
     await broadcastJobProgress(jobId, {
       progress: 70,
@@ -366,6 +631,10 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       startedAt,
       finishedAt,
       rootDir: job.snapshot.rootDir,
+    });
+    emitLiveRunEvent("RUN_ENDED", {
+      status: testRun.status,
+      totalScenarios: testRun.totalTests,
     });
     if (sourceMap) {
       for (const scenario of testRun.scenarios || []) {
@@ -393,79 +662,108 @@ export const processSystemTestAnalysisJob = async (jobId) => {
     });
 
     const { scenarios = [] } = testRun;
+    // Prepare scenario rows and store screenshots outside the DB transaction.
+    const preparedScenarioRows = scenarios.map((s) => ({
+      title: s.title,
+      suiteName: s.suiteName || null,
+      status: s.status,
+      durationMs: s.durationMs ?? null,
+      ...(s.executionDetails ? { executionDetails: remapExecutionLocations(s.executionDetails, job.snapshot.rootDir, sourceMap || {}) } : {}),
+      failureMessages: s.failureMessages || [],
+      testFile: s.testFile || null,
+      screenshotPath: storeScenarioScreenshot({
+        rootDir: originalRootDir,
+        source:
+          typeof s.screenshotSource === "string" && fs.existsSync(s.screenshotSource)
+            ? {
+                body: fs
+                  .readFileSync(
+                    containedPath(
+                      job.snapshot.rootDir,
+                      path.relative(job.snapshot.rootDir, s.screenshotSource),
+                    ),
+                  )
+                  .toString("base64"),
+              }
+            : s.screenshotSource,
+        runKey: crypto.randomUUID(),
+      }),
+      failureStep: s.failureStep || null,
+      failureCategory: s.failureCategory || null,
+      failureCodeSnippet: s.failureCodeSnippet || null,
+      domSnapshot: s.domSnapshot || null,
+      coverageLinesPct:
+        systemCoverage.scenarioContributions?.[s.title]?.linesPct ||
+        null,
+      coverageBranchesPct:
+        systemCoverage.scenarioContributions?.[s.title]
+          ?.branchesPct || null,
+    }));
+
     const plannedTestRunId = currentProjectOperation()?.preparedPublications ? crypto.randomUUID() : undefined;
-    const createdTestRun = await stagePreparedValue(tx=>tx.testRun.create({
-      data: {
-        ...(plannedTestRunId ? {id:plannedTestRunId} : {}),
-        snapshotId: job.snapshotId,
-        type: testTypeFor(execution.runner),
-        executionMode,
-        // Persist schema fields explicitly; parser metrics also include derived UI values.
-        totalTests: testRun.totalTests,
-        passedTests: testRun.passedTests,
-        failedTests: testRun.failedTests,
-        flakyTests: testRun.flakyTests,
-        skippedTests: testRun.skippedTests,
-        durationMs: testRun.durationMs,
-        status: testRun.status,
-        startedAt: testRun.startedAt,
-        finishedAt: testRun.finishedAt,
-        coverageLinesPct: systemCoverage.summary.linesPct,
-        coverageBranchesPct: systemCoverage.summary.branchesPct,
-        coverageStatementsPct: systemCoverage.summary.statementsPct,
-        coverageFunctionsPct: systemCoverage.summary.functionsPct,
-        ...(scenarios.length > 0
-          ? {
-            scenarios: {
-              create: scenarios.map((s) => ({
-                title: s.title,
-                suiteName: s.suiteName || null,
-                status: s.status,
-                durationMs: s.durationMs ?? null,
-                ...(s.executionDetails ? { executionDetails: remapExecutionLocations(s.executionDetails, job.snapshot.rootDir, sourceMap || {}) } : {}),
-                failureMessages: s.failureMessages || [],
-                testFile: s.testFile || null,
-                screenshotPath: storeScenarioScreenshot({
-                  rootDir: job.snapshot.rootDir,
-                  source: s.screenshotSource,
-                  runKey: crypto.randomUUID(),
-                }),
-                failureStep: s.failureStep || null,
-                failureCategory: s.failureCategory || null,
-                failureCodeSnippet: s.failureCodeSnippet || null,
-                domSnapshot: s.domSnapshot || null,
-                coverageLinesPct:
-                  systemCoverage.scenarioContributions?.[s.title]?.linesPct ||
-                  null,
-                coverageBranchesPct:
-                  systemCoverage.scenarioContributions?.[s.title]
-                    ?.branchesPct || null,
-              })),
-            },
-          }
-          : {}),
-      },
-    }),{id:plannedTestRunId});
+    const createdTestRun = await stagePreparedValue(async (tx) => {
+      const canBatchScenarios = typeof tx.testScenario?.createMany === "function";
+      const runRecord = await tx.testRun.create({
+        data: {
+          ...(plannedTestRunId ? {id:plannedTestRunId} : {}),
+          snapshotId: job.snapshotId,
+          type: testTypeFor(execution.runner),
+          executionMode,
+          // Persist schema fields explicitly; parser metrics also include derived UI values.
+          totalTests: testRun.totalTests,
+          passedTests: testRun.passedTests,
+          failedTests: testRun.failedTests,
+          flakyTests: testRun.flakyTests,
+          skippedTests: testRun.skippedTests,
+          durationMs: testRun.durationMs,
+          status: testRun.status,
+          startedAt: testRun.startedAt,
+          finishedAt: testRun.finishedAt,
+          coverageLinesPct: systemCoverage.summary.linesPct,
+          coverageBranchesPct: systemCoverage.summary.branchesPct,
+          coverageStatementsPct: systemCoverage.summary.statementsPct,
+          coverageFunctionsPct: systemCoverage.summary.functionsPct,
+          ...(!canBatchScenarios && preparedScenarioRows.length > 0
+            ? { scenarios: { create: preparedScenarioRows } }
+            : {}),
+        },
+        ...(canBatchScenarios ? { select: { id: true } } : {}),
+      });
+      if (canBatchScenarios && preparedScenarioRows.length > 0 && runRecord?.id) {
+        await tx.testScenario.createMany({
+          data: preparedScenarioRows.map((row) => ({ ...row, testRunId: runRecord.id })),
+        });
+      }
+      return runRecord;
+    }, { id: plannedTestRunId });
 
     if (
       prisma.systemTestFile &&
       createdTestRun?.id &&
-      Array.isArray(systemCoverage.fileBreakdown)
+      Array.isArray(systemCoverage.fileBreakdown) &&
+      systemCoverage.fileBreakdown.length > 0
     ) {
-      for (const fileItem of systemCoverage.fileBreakdown) {
-        try {
-          await stagePreparedPublication(tx=>tx.systemTestFile.create({
-            data: {
-              testRunId: createdTestRun.id,
-              filePath: fileItem.filePath,
-              suiteCount: fileItem.suiteCount,
-              scenarioCount: fileItem.scenarioCount,
-              status: fileItem.status,
-              durationMs: fileItem.durationMs,
-              coverageLinesPct: fileItem.coverageLinesPct,
-            },
-          }));
-        } catch (_) { }
+      const fileRows = systemCoverage.fileBreakdown.map((fileItem) => ({
+        testRunId: createdTestRun.id,
+        filePath: fileItem.filePath,
+        suiteCount: fileItem.suiteCount,
+        scenarioCount: fileItem.scenarioCount,
+        status: fileItem.status,
+        durationMs: fileItem.durationMs,
+        coverageLinesPct: fileItem.coverageLinesPct,
+      }));
+      try {
+        await stagePreparedPublication(async (tx) => {
+          if (typeof tx.systemTestFile?.createMany === "function") {
+            await tx.systemTestFile.createMany({ data: fileRows });
+          } else {
+            for (const row of fileRows) {
+              await tx.systemTestFile.create({ data: row });
+            }
+          }
+        });
+      } catch (err) {
+        console.warn("[SystemTestAnalysis] systemTestFile persistence warning:", err?.message || err);
       }
     }
 
@@ -516,6 +814,24 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       } catch (error) {
         console.warn(`[SystemTestAnalysisJob ${jobId}] Could not parse draft metadata after run:`, error?.message || error);
       }
+      let draftContent = draftRecord.content;
+      if (testRun.failedTests > 0 && execution.runner === "playwright" && executionMode === "full" && !execution.selectedTitles) {
+        try {
+          const kept = withholdUnreachedScenarios({
+            code: draftContent,
+            meta: draftMeta,
+            reportPath,
+            egressLogPath: executionResult.egressLogPath,
+          });
+          draftMeta = kept.meta;
+          draftContent = kept.code;
+          for (const { title, error } of kept.withheld) {
+            await addJobLog(jobId, "WARN", `Left out of the draft, it never reached its screen: ${title} (${error})`);
+          }
+        } catch (error) {
+          await addJobLog(jobId, "WARN", `Could not separate the scenarios that never reached their screen: ${error.message}`);
+        }
+      }
       draftMeta.runtimeVerification = {
         status: passed ? "PASSED" : "FAILED",
         jobId,
@@ -530,7 +846,7 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       };
       await stagePreparedPublication((tx) => tx.aiTest.update({
         where: { id: draftRecord.id },
-        data: { metaJson: JSON.stringify(draftMeta) },
+        data: { content: draftContent, metaJson: JSON.stringify(draftMeta) },
       }));
     }
 

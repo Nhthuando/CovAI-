@@ -81,7 +81,47 @@ const redact = content => content
     .replace(/Bearer\s+[\w.-]+/g, 'Bearer [redacted]')
     .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, '[redacted private key]');
 
+const setupSourceCache = new Map();
+const SETUP_SOURCE_CACHE_TTL_MS = 10 * 60 * 1000;
+const SETUP_SOURCE_CACHE_MAX = 32;
+
+const buildSetupCacheKey = (root) => {
+    try {
+        const resolved = path.resolve(root);
+        const candidates = [
+            path.join(resolved, 'package.json'),
+            path.join(resolved, 'server', 'package.json'),
+            path.join(resolved, 'client', 'package.json'),
+            path.join(resolved, 'backend', 'package.json'),
+            path.join(resolved, 'frontend', 'package.json'),
+            path.join(resolved, '.covai', 'system-setup.json'),
+        ];
+        const sig = candidates
+            .map((p) => {
+                try {
+                    const st = fs.statSync(p);
+                    return `${path.basename(path.dirname(p))}/${path.basename(p)}:${st.size}:${Math.trunc(st.mtimeMs)}`;
+                } catch {
+                    return '';
+                }
+            })
+            .filter(Boolean)
+            .join('|');
+        return `${resolved}::${sig}`;
+    } catch {
+        return null;
+    }
+};
+
 export const inspectSystemSetupSource = root => {
+    const cacheKey = process.env.NODE_ENV === 'test' ? null : buildSetupCacheKey(root);
+    if (cacheKey && setupSourceCache.has(cacheKey)) {
+        const cached = setupSourceCache.get(cacheKey);
+        if (Date.now() - cached.createdAt < SETUP_SOURCE_CACHE_TTL_MS) {
+            return cached.value;
+        }
+        setupSourceCache.delete(cacheKey);
+    }
     const files = [];
     // Package topology must not depend on which source files consume the AI
     // context budget first. Discover metadata separately and deterministically.
@@ -124,7 +164,15 @@ export const inspectSystemSetupSource = root => {
             } catch (_) {}
         }
     }
-    return { files, packages, inspection:{truncated,sourceFiles:files.length,visitedEntries:visited} };
+    const result = { files, packages, inspection:{truncated,sourceFiles:files.length,visitedEntries:visited} };
+    if (cacheKey) {
+        if (setupSourceCache.size >= SETUP_SOURCE_CACHE_MAX) {
+            const oldestKey = setupSourceCache.keys().next().value;
+            if (oldestKey !== undefined) setupSourceCache.delete(oldestKey);
+        }
+        setupSourceCache.set(cacheKey, { createdAt: Date.now(), value: result });
+    }
+    return result;
 };
 
 export const inspectSystemPackageSource = root => {

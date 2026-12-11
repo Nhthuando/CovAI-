@@ -6,7 +6,7 @@ import { normalizeExecutionDetails } from "./systemTestExecutionDetails.service.
 import { readPlaywrightStepPlan } from "./systemTestStepPlan.service.js";
 import { containedPath } from './fullSystemConfig.service.js';
 import { cleanStorageText, stripAnsi } from "../utils/pathSanitizer.js";
-import { summarizeSystemFailure } from "../../../shared/systemCaseCoverage.js";
+import { APP_CRASH_PREFIX, summarizeSystemFailure } from "../../../shared/systemCaseCoverage.js";
 
 const readInteractionEvidence = (result, rootDir) => {
   const attachment = result?.attachments?.find(item => item.name === 'covai-interaction-evidence' && item.contentType === 'application/json');
@@ -22,6 +22,13 @@ const readInteractionEvidence = (result, rootDir) => {
     const evidence = JSON.parse(text);
     return Array.isArray(evidence.controls) ? evidence : null;
   } catch { return null; }
+};
+
+/** A page left without any control after an uncaught exception means the tested app itself crashed. */
+const describeAppCrash = (evidence) => {
+  if (!evidence || evidence.controls.length > 0) return null;
+  const message = Array.isArray(evidence.pageErrors) ? evidence.pageErrors.find(item => typeof item === 'string' && item.trim()) : null;
+  return message ? `${APP_CRASH_PREFIX} ${stripAnsi(cleanStorageText(message)).replace(/\s+/g, ' ').slice(0, 300)}` : null;
 };
 
 const readApiEvidence = (result, rootDir) => {
@@ -126,6 +133,8 @@ const normalisePlaywright = (report, startedAt, finishedAt, rootDir = null) => {
 
         const cleanedFailureMessages = failureMessages.map((m) => stripAnsi(cleanStorageText(m)));
         const interactionEvidence = readInteractionEvidence(lastResult, rootDir);
+        const appCrash = statusStr === "failed" ? describeAppCrash(interactionEvidence) : null;
+        if (appCrash) cleanedFailureMessages.unshift(appCrash);
         scenarios.push({
           title: spec.title || "Unnamed Test",
           suiteName: suite.title || null,

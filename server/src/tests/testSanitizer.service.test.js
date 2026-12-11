@@ -1340,7 +1340,7 @@ describe('prisma', () => { it('runs', () => expect(1).toBe(1)); });`;
             const result = cleanAndDeduplicateTestContent(input, "", "tests/prisma.test.ts");
             expect(result).toContain("jest.mock('@prisma/client'");
             expect(result).toContain("{ virtual: true }");
-            expect(result).toContain("jest.mock(_rp");
+            expect(result).toContain("jest.mock(mockPath");
         });
 
         test("healControllerFixturesWithAst heals null req.body overrides across describe and test blocks", () => {

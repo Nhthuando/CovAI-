@@ -280,6 +280,14 @@ export function getSystemGroupCaseCoverage(group = {}, scenarios = []) {
   };
 }
 
+/** A fast draft may be applied once a real run of it proved at least one scenario. */
+export const canApplySystemDraftRun = (verification) => {
+  const status = String(verification?.status || "").toUpperCase();
+  return status === "PASSED" || (status === "FAILED" && Number(verification?.passedTests) > 0);
+};
+
+export const APP_CRASH_PREFIX = "The tested application crashed (blank page):";
+
 /**
  * Strips ANSI codes & Playwright/Cypress call-log boilerplate into a concise failure summary.
  */
@@ -292,6 +300,10 @@ export function summarizeSystemFailure(rawInput, parsedFailure = null) {
     .replace(/\u001b/g, "")
     .replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, "")
     .trim();
+
+  // The tested page crashed: that is the root cause, not the locator that timed out afterwards.
+  const crashLine = clean.split("\n").find((line) => line.startsWith(APP_CRASH_PREFIX));
+  if (crashLine) return crashLine.trim();
 
   if (!clean) {
     return "E2E assertion or browser step failed during System Test execution.";

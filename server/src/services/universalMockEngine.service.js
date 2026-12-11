@@ -8,6 +8,7 @@ import { sequelizeAdapter } from "./mockAdapters/sequelize.adapter.js";
 import { typeormAdapter } from "./mockAdapters/typeorm.adapter.js";
 import { genericRepositoryAdapter } from "./mockAdapters/genericRepository.adapter.js";
 import { inferMockValue } from "./environmentDetection.service.js";
+import { isPureLocalDependency } from "../utils/localDependencyKind.js";
 
 const adapterRegistry = new Map();
 
@@ -138,6 +139,14 @@ export function generateUniversalMocks({
         const depContracts = contractReport.contracts.filter((c) => c.importSource === dependency.source);
         // Rewrite relative specifier from sourceFile-relative to targetTestFile-relative when both are known
         let effectiveSource = dependency.source;
+        if (rootDir && sourceFile && isPureLocalDependency(path.resolve(rootDir, sourceFile), dependency.source)) {
+            diagnostics.push({
+                severity: "info",
+                rule: "PURE_DEPENDENCY_NOT_MOCKED",
+                message: `'${dependency.source}' has no I/O, so the test uses the real module.`,
+            });
+            continue;
+        }
         if (effectiveSource.startsWith(".") && sourceFile && targetTestFile) {
             const absBase = rootDir || process.cwd();
             const absSourceFile = path.isAbsolute(sourceFile) ? sourceFile : path.resolve(absBase, sourceFile);

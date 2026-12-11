@@ -7,7 +7,7 @@ import {
 } from "../services/testScenarioGenerationCore.service.js";
 
 describe("testScenarioGenerationCore", () => {
-  test("recommends Jest but keeps execution blocked for a zero-test unit project", () => {
+  test("uses CovAI's bundled Jest for a unit project without Jest", () => {
     const setup = resolveTestGenerationSetup({
       layer: "UNIT",
       detection: {
@@ -22,13 +22,68 @@ describe("testScenarioGenerationCore", () => {
     });
 
     expect(setup.framework).toBe("jest");
-    expect(setup.status).toBe("RECOMMENDED");
+    expect(setup.status).toBe("READY");
+    expect(setup.provider).toBe("covai");
     expect(setup.readyForGeneration).toBe(true);
-    expect(setup.readyForExecution).toBe(false);
-    expect(setup.requiresUserConfirmation).toBe(true);
+    expect(setup.readyForExecution).toBe(true);
+    expect(setup.requiresUserConfirmation).toBe(false);
   });
 
-  test("detects existing scenarios with missing integration dependencies", () => {
+  test("uses CovAI's bundled Jest when existing tests (node:test) have no Jest installed", () => {
+    const setup = resolveTestGenerationSetup({
+      layer: "UNIT",
+      detection: {
+        unitPermutation: {
+          permutation: "HAS_TESTS_NO_DEPS",
+          installedFrameworks: [],
+          configuredFrameworks: [],
+          resolvedFramework: "jest",
+        },
+      },
+    });
+
+    expect(setup.status).toBe("READY");
+    expect(setup.provider).toBe("covai");
+    expect(setup.readyForExecution).toBe(true);
+  });
+
+  test("keeps a project's own Jest unchanged (no covai provider)", () => {
+    const setup = resolveTestGenerationSetup({
+      layer: "UNIT",
+      detection: {
+        unitPermutation: {
+          permutation: "HAS_TESTS_AND_DEPS",
+          installedFrameworks: ["jest"],
+          configuredFrameworks: ["jest"],
+          resolvedFramework: "jest",
+        },
+      },
+    });
+
+    expect(setup.status).toBe("READY");
+    expect(setup.provider).toBeUndefined();
+    expect(setup.readyForExecution).toBe(true);
+  });
+
+  test("does not offer a CovAI fallback for vitest-only projects", () => {
+    const setup = resolveTestGenerationSetup({
+      layer: "UNIT",
+      detection: {
+        unitPermutation: {
+          permutation: "HAS_TESTS_NO_DEPS",
+          installedFrameworks: [],
+          configuredFrameworks: [],
+          resolvedFramework: "vitest",
+        },
+      },
+    });
+
+    expect(setup.framework).toBe("vitest");
+    expect(setup.status).toBe("MISSING_DEPENDENCY");
+    expect(setup.readyForExecution).toBe(false);
+  });
+
+  test("uses CovAI's bundled Jest and Supertest for existing scenarios without dependencies", () => {
     const setup = resolveTestGenerationSetup({
       layer: "INTEGRATION",
       detection: {
@@ -43,8 +98,9 @@ describe("testScenarioGenerationCore", () => {
 
     expect(setup.framework).toBe("supertest");
     expect(setup.runner).toBe("jest");
-    expect(setup.status).toBe("MISSING_DEPENDENCY");
-    expect(setup.readyForExecution).toBe(false);
+    expect(setup.status).toBe("READY");
+    expect(setup.provider).toBe("covai");
+    expect(setup.readyForExecution).toBe(true);
   });
 
   test("blocks a manually selected unit framework that is not installed", () => {
@@ -66,7 +122,7 @@ describe("testScenarioGenerationCore", () => {
     expect(setup.readyForExecution).toBe(false);
   });
 
-  test("requires both Jest and Supertest for integration execution", () => {
+  test("falls back to the bundled runner unless the project has both Jest and Supertest", () => {
     const setup = resolveTestGenerationSetup({
       layer: "INTEGRATION",
       detection: {
@@ -76,8 +132,9 @@ describe("testScenarioGenerationCore", () => {
       },
     });
 
-    expect(setup.status).toBe("RECOMMENDED");
-    expect(setup.readyForExecution).toBe(false);
+    expect(setup.status).toBe("READY");
+    expect(setup.provider).toBe("covai");
+    expect(setup.readyForExecution).toBe(true);
   });
 
   test("builds a layer-specific coverage plan and stable contract hash", () => {

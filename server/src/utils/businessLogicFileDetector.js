@@ -38,8 +38,64 @@ export const extractProjectCoverageExclusions = (rootDir = "") => {
             } catch { }
         }
     }
-    return Array.from(exclusions);
+    return withSourceFallback(Array.from(exclusions), rootDir);
 };
+
+const FALLBACK_IGNORED_DIRS = /^(?:node_modules.*|coverage|dist|build|out|storage|uploads|\..*)$/i;
+const FALLBACK_CACHE_TTL_MS = 5000;
+const fallbackCache = new Map();
+
+/**
+ * A small project can consist only of entry files (server.js, public/app.js). The strict layer rules
+ * reject all of them, which left such projects at 0% coverage with nothing to generate tests for.
+ * When no file passes the strict rules, plain JS/TS sources are measured and tested instead.
+ */
+const hasOnlyEntrySources = (rootDir, exclusions) => {
+    const root = path.resolve(rootDir);
+    const cached = fallbackCache.get(root);
+    if (cached && Date.now() - cached.at < FALLBACK_CACHE_TTL_MS) return cached.value;
+    let sources = 0;
+    const hasStrictSource = (dir, depth = 0) => {
+        if (depth > 8) return false;
+        let entries;
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch (error) {
+            console.warn(`[businessLogicFileDetector] Could not read ${dir}:`, error.message);
+            return false;
+        }
+        for (const entry of entries) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                if (!FALLBACK_IGNORED_DIRS.test(entry.name) && hasStrictSource(full, depth + 1)) return true;
+            } else if (entry.isFile()) {
+                const relative = path.relative(root, full).replace(/\\/g, "/");
+                if (isBusinessLogicSourceFile(relative, exclusions)) return true;
+                if (isFallbackSourceFile(relative, exclusions)) sources++;
+            }
+        }
+        return false;
+    };
+    const value = !hasStrictSource(root) && sources > 0;
+    if (fallbackCache.size >= 100) fallbackCache.clear();
+    fallbackCache.set(root, { at: Date.now(), value });
+    return value;
+};
+
+const isFallbackSourceFile = (filePath, exclusions) =>
+    /\.[cm]?[jt]s$/i.test(filePath) && matchesCommonUnitExclusions(filePath, exclusions) !== null;
+
+/** Carries the project-level fallback decision with the exclusions every caller already passes around. */
+const withSourceFallback = (exclusions, rootDir) => {
+    if (hasOnlyEntrySources(rootDir, exclusions)) {
+        Object.defineProperty(exclusions, "includeEntrySources", { value: true, enumerable: false });
+    }
+    return exclusions;
+};
+
+/** Rules for one project without its runner exclusions: only the entry-source fallback applies. */
+export const projectSourceRules = (rootDir) =>
+    rootDir && fs.existsSync(rootDir) ? withSourceFallback([], rootDir) : [];
 
 /**
  * Checks whether a given file path represents a unit, integration, e2e test,
@@ -203,6 +259,7 @@ export const isBusinessLogicSourceFile = (filePath = "", configExclusions = []) 
 
     // Backend-only mode excludes JSX/TSX
     if (!/\.[cm]?[jt]s$/i.test(norm)) return false;
+    if (configExclusions?.includeEntrySources) return true;
 
     // 8. Reject frontend UI code, hooks, context, and translations
     if (

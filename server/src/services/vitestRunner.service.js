@@ -343,7 +343,7 @@ export const runVitestCoverage = async (jobId, rootDir, vitestCommand, specificF
         const testNameFlag = options?.testNamePattern && typeof options.testNamePattern === 'string' && options.testNamePattern.trim()
             ? ` -t ${JSON.stringify(options.testNamePattern.trim())}`
             : '';
-        const vitestCmd = `cd backend && ${backendBase} ${targetArg}${testNameFlag} --globals --coverage ${coverageAllFlag} --testTimeout=10000 ${workerArgs} --coverage.reportsDirectory=../${relCovDir} --coverage.reporter=json-summary --coverage.reporter=json --coverage.reporter=lcov --coverage.reportOnFailure=true --reporter=default --reporter=json --outputFile=../${relCovDir}/vitest-results.json --passWithNoTests`;
+        const vitestCmd = `cd backend && ${backendBase} ${targetArg}${testNameFlag} --globals --coverage ${coverageAllFlag} --testTimeout=${Number(options?.testTimeoutMs) || 10000} ${workerArgs} --coverage.reportsDirectory=../${relCovDir} --coverage.reporter=json-summary --coverage.reporter=json --coverage.reporter=lcov --coverage.reportOnFailure=true --reporter=default --reporter=json --outputFile=../${relCovDir}/vitest-results.json --passWithNoTests`;
 
         await addJobLog(jobId, "INFO", `[VITEST] Running Vitest in backend/ with command: ${vitestCmd} (timeout: ${Math.round(effectiveTimeout / 60000)}m)`).catch(() => { });
 
@@ -389,7 +389,7 @@ export const runVitestCoverage = async (jobId, rootDir, vitestCommand, specificF
             await addJobLog(jobId, "WARN", `[VITEST] Vitest backend coverage failed (exit ${result.exitCode}), retrying basic test mode to collect test results...`).catch(() => { });
             // Keep retries in the same isolated run directory and test environment.
             if (fs.existsSync(rootResultsPathCheck)) fs.unlinkSync(rootResultsPathCheck);
-            const fallbackCmd = `cd backend && ${backendBase} ${targetArg} --globals --coverage.enabled=false --testTimeout=10000 ${workerArgs} --passWithNoTests --reporter=default --reporter=json --outputFile=../${relCovDir}/vitest-results.json`;
+            const fallbackCmd = `cd backend && ${backendBase} ${targetArg} --globals --coverage.enabled=false --testTimeout=${Number(options?.testTimeoutMs) || 10000} ${workerArgs} --passWithNoTests --reporter=default --reporter=json --outputFile=../${relCovDir}/vitest-results.json`;
             const fallbackResult = await runVitestWithSelfHealing({
                 snapshotPath: rootDir,
                 command: fallbackCmd,
@@ -429,7 +429,7 @@ export const runVitestCoverage = async (jobId, rootDir, vitestCommand, specificF
             ? ` -t ${JSON.stringify(options.testNamePattern.trim())}`
             : '';
 
-        const coverageCmd = `${prefix}${baseCmd} ${configArg} ${targetArg}${rootTestNameFlag} --passWithNoTests --globals --testTimeout=10000 ${rootWorkerArgs} --coverage.enabled=true --coverage.provider=v8 ${coverageAllFlag} --coverage.reportsDirectory=${projectCoverageDir} --coverage.reporter=json-summary --coverage.reporter=json --coverage.reporter=lcov --coverage.reportOnFailure=true --reporter=default --reporter=json --outputFile=${projectCoverageDir}/vitest-results.json`.replace(/\s+/g, " ").trim();
+        const coverageCmd = `${prefix}${baseCmd} ${configArg} ${targetArg}${rootTestNameFlag} --passWithNoTests --globals --testTimeout=${Number(options?.testTimeoutMs) || 10000} ${rootWorkerArgs} --coverage.enabled=true --coverage.provider=v8 ${coverageAllFlag} --coverage.reportsDirectory=${projectCoverageDir} --coverage.reporter=json-summary --coverage.reporter=json --coverage.reporter=lcov --coverage.reportOnFailure=true --reporter=default --reporter=json --outputFile=${projectCoverageDir}/vitest-results.json`.replace(/\s+/g, " ").trim();
 
         await addJobLog(jobId, "INFO", `[VITEST] Running Vitest at rootDir: ${coverageCmd} (timeout: ${Math.round(effectiveTimeout / 60000)}m)`).catch(() => { });
 
@@ -451,7 +451,7 @@ export const runVitestCoverage = async (jobId, rootDir, vitestCommand, specificF
         if (shouldFallback && options?.allowUninstrumentedFallback !== false) {
             await addJobLog(jobId, "WARN", `[VITEST] Vitest coverage failed (exit ${result.exitCode}), retrying basic test mode to collect test results...`).catch(() => { });
             if (fs.existsSync(vitestResultsPathCheck)) fs.unlinkSync(vitestResultsPathCheck);
-            const fallbackCmd = `${prefix}${baseCmd} ${configArg} ${targetArg} --globals --coverage.enabled=false --testTimeout=10000 ${rootWorkerArgs} --passWithNoTests --reporter=default --reporter=json --outputFile=${projectCoverageDir}/vitest-results.json`.replace(/\s+/g, " ").trim();
+            const fallbackCmd = `${prefix}${baseCmd} ${configArg} ${targetArg} --globals --coverage.enabled=false --testTimeout=${Number(options?.testTimeoutMs) || 10000} ${rootWorkerArgs} --passWithNoTests --reporter=default --reporter=json --outputFile=${projectCoverageDir}/vitest-results.json`.replace(/\s+/g, " ").trim();
             const fallbackResult = await runVitestWithSelfHealing({
                 snapshotPath: rootDir,
                 command: fallbackCmd,

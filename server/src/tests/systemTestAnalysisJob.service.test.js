@@ -20,11 +20,14 @@ await jest.unstable_mockModule("../services/systemTestDetection.service.js", () 
 await jest.unstable_mockModule("../services/systemTestRunner.service.js", () => ({ runSystemTests }));
 await jest.unstable_mockModule("../services/systemTestResultParser.service.js", () => ({ parseSystemTestResult }));
 await jest.unstable_mockModule('../utils/testFileParser.js',()=>({scanSystemTestFiles,parseTestFileDetails:jest.fn(()=>({scenarios:[]}))}));
-await jest.unstable_mockModule('../services/fullSystemExecutionPreparation.service.js',()=>({prepareFullSystemExecution,resolveSystemTestFile: (_root,_runner,file)=>file}));
+const resolveSystemTestFile = jest.fn((_root, _runner, file) => file);
+await jest.unstable_mockModule('../services/fullSystemExecutionPreparation.service.js',()=>({prepareFullSystemExecution,resolveSystemTestFile}));
 await jest.unstable_mockModule("../services/coverageSummaryParser.service.js", () => ({ parseCoverageSummary: jest.fn() }));
 await jest.unstable_mockModule("../services/coverageFileParser.service.js", () => ({ parseCoverageFilesForSnapshot: jest.fn() }));
 await jest.unstable_mockModule("../services/coverageFunctionParser.service.js", () => ({ parseCoverageFunctionsForSnapshot: jest.fn() }));
 await jest.unstable_mockModule("../services/coverageStorage.service.js", () => ({ storeCoverageOutputs: jest.fn() }));
+
+await jest.unstable_mockModule("../services/systemDraftRepair.service.js", () => ({ repairFailedSystemDraft: jest.fn(), withholdUnreachedScenarios: jest.fn() }));
 
 const { processSystemTestAnalysisJob } = await import("../services/systemTestAnalysisJob.service.js");
 
@@ -156,5 +159,24 @@ describe("processSystemTestAnalysisJob", () => {
       }),
     });
     expect(lifecycle.markJobSuccess).toHaveBeenCalledWith("job-1", expect.objectContaining({ coverageAvailable: false }));
+  });
+
+  it("defers missing selectedFiles to prepareFullSystemExecution in full Playwright mode", async () => {
+    const missingErr = Object.assign(new Error("Selected system test file was not found: tests/e2e/stale.spec.mjs"), { statusCode: 422 });
+    resolveSystemTestFile.mockImplementationOnce(() => { throw missingErr; }).mockImplementationOnce((_r, _rr, file) => file);
+    lifecycle.getJobById.mockResolvedValue({
+      ...job,
+      payloadJson: JSON.stringify({
+        runner: "playwright",
+        executionMode: "full",
+        selectedFiles: ["tests/e2e/stale.spec.mjs", "tests/e2e/live.spec.mjs"],
+      }),
+    });
+    await expect(processSystemTestAnalysisJob("job-1")).resolves.toMatchObject({ runner: "playwright" });
+    expect(prepareFullSystemExecution).toHaveBeenCalledWith(expect.objectContaining({
+      execution: expect.objectContaining({
+        selectedFiles: ["tests/e2e/stale.spec.mjs", "tests/e2e/live.spec.mjs"],
+      }),
+    }));
   });
 });

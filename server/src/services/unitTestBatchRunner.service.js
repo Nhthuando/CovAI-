@@ -1,10 +1,12 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { runJestCoverage, mergeCoverageFinal, mergeCoverageSummaries } from './runTestsJob.service.js';
 import { runVitestCoverage } from './vitestRunner.service.js';
 import { classifyTestFile } from '../utils/testingFrameworkDetector.js';
 import { measureUnitTestPhase } from './unitTestWork.service.js';
 import { dockerRunner } from './dockerRunner.service.js';
+import { isUnitLayerPath } from '../utils/unitTestLayer.js';
 
 function readFirst(directory, names) {
     const directories = (Array.isArray(directory) ? directory : [directory]).filter(Boolean);
@@ -18,6 +20,10 @@ function readFirst(directory, names) {
     }
     return null;
 }
+
+// Each worker starts its own Node process and compiles every module again. Beyond four that costs more than it
+// saves, and it starves the machine of memory while the user keeps working on it.
+const BATCH_WORKERS = Math.max(2, Math.min(4, Math.floor(os.availableParallelism() / 4)));
 
 const artifacts = [
     'jest-results.json',
@@ -58,7 +64,12 @@ function clearArtifacts(directory) {
 
 /** Preserve the framework of every file. A mixed batch must never be converted
  * wholesale to whichever runner happened to be selected first. */
-export const runUnitTestBatch = input => measureUnitTestPhase('batchExecution', () => runUnitTestBatchInternal(input));
+export const runUnitTestBatch = input => measureUnitTestPhase('batchExecution', async () => {
+    const startedAt = Date.now();
+    const result = await runUnitTestBatchInternal(input);
+    console.info(`[unitTestBatch] ${input.testFiles?.length || 0} file(s) ran in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`);
+    return result;
+});
 
 async function runUnitTestBatchInternal({ rootDir, snapshot, testFiles, targetSourceFiles, coverageDir, frameworkByFile = {}, hermeticMocks = {}, useHermeticMock = true, virtualDbEnv, requireDocker = false }) {
     if (requireDocker) {
@@ -83,9 +94,10 @@ async function runUnitTestBatchInternal({ rootDir, snapshot, testFiles, targetSo
     clearArtifacts(coverageDir);
     const isE2EOrIntegrationTest = (filePath) => {
         if (!filePath || typeof filePath !== 'string') return false;
+        if (isUnitLayerPath(filePath)) return false;
         const norm = filePath.replace(/\\/g, '/').toLowerCase();
         return (
-            /(?:^|\/)(?:e2e|system|cypress|playwright|integration)(?:[-_a-z0-9]*)?(?:\/|$)/i.test(norm) ||
+            /(?:^|\/)(?:e2e|system|cypress|playwright|integration)(?:tests?|[-_][-_a-z0-9]*)?(?:\/|$)/i.test(norm) ||
             /\b(?:e2e|system|cypress|playwright|supertest|integration)\.(?:test|spec)\.[cm]?[jt]s$/i.test(norm) ||
             /(?:^|[._-])(?:e2e|system|cypress|playwright|supertest|integration)(?:[._-]|$)/i.test(path.basename(norm)) ||
             /(?:^|\/)tier\d+[-_].*\.(?:test|spec)\.[cm]?[jt]s$/i.test(norm)
@@ -122,6 +134,10 @@ async function runUnitTestBatchInternal({ rootDir, snapshot, testFiles, targetSo
                 requireDocker,
                 autoHeal: !requireDocker,
                 allowUninstrumentedFallback: !requireDocker,
+                maxWorkers: requireDocker ? undefined : BATCH_WORKERS,
+                skipLcov: true,
+                // The default of Jest and Vitest. A draft that hangs would otherwise cost 10s per test on every pass.
+                testTimeoutMs: 5000,
             };
             let result;
             try {

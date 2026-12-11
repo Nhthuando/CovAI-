@@ -39,10 +39,26 @@ export function parse(schema, value) {
     return result.data;
 }
 
+export const CONVERSATION_ID_PLACEHOLDER = '{conversationId}';
+
+const sessionSchema = z.object({
+    createPath: z.string().regex(/^\/[\w\-./]*$/).max(300),
+    requestTemplate: object.default({}),
+    bindings: z.record(pointer, z.enum(['generatedConversationId', 'requestId'])).default({}),
+    conversationIdPointer: pointer.optional(),
+}).strict();
+
 export const targetSchema = z.object({
     executionMode: z.enum(['MANAGED_PROJECT', 'EXTERNAL_URL']).default('EXTERNAL_URL'),
-    endpoint: z.string().url().max(2000).optional(),
-    endpointPath: z.string().regex(/^\/[\w\-./]*$/).max(300).default('/api/chat'),
+    endpoint: z.string().max(2000).refine(value => {
+        const stripped = value.split(CONVERSATION_ID_PLACEHOLDER).join('id');
+        if (/[{}]/.test(stripped)) return false;
+        try { new URL(stripped); return true; } catch { return false; }
+    }, 'Invalid endpoint URL').optional(),
+    endpointPath: z.string().max(300).refine(
+        value => /^\/[\w\-./]*$/.test(value.split(CONVERSATION_ID_PLACEHOLDER).join('id')),
+        'Invalid endpoint path',
+    ).default('/api/chat'),
     auth: z.object({
         type: z.enum(['none', 'bearer', 'apiKey']).default('none'),
         header: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/).default('X-API-Key'),
@@ -61,6 +77,7 @@ export const targetSchema = z.object({
         metadata: pointer.optional(),
     }).default({ format: 'json', answer: '/answer' }),
     conversationMode: z.enum(['messages', 'session']).default('messages'),
+    session: sessionSchema.optional(),
     historyFormat: z.enum(['chat', 'model', 'gemini', 'strings']).optional(),
     verifiedMapping: z.boolean().optional(),
     llmEnvVars: z.array(z.string().regex(/^[A-Za-z_]\w{0,127}$/)).max(12).default([]),
@@ -88,8 +105,12 @@ export const targetSchema = z.object({
         }
     };
     checkTemplate(config.requestTemplate);
+    if (config.session) checkTemplate(config.session.requestTemplate);
     if (config.executionMode === 'EXTERNAL_URL' && !config.endpoint) {
         ctx.addIssue({ code: 'custom', path: ['endpoint'], message: 'External URL mode requires a valid HTTPS endpoint' });
+    }
+    if ((config.endpointPath?.includes(CONVERSATION_ID_PLACEHOLDER) || config.endpoint?.includes(CONVERSATION_ID_PLACEHOLDER)) && !config.session) {
+        ctx.addIssue({ code: 'custom', path: ['session'], message: `${CONVERSATION_ID_PLACEHOLDER} requires a session configuration` });
     }
     const bindings = Object.values(config.bindings);
     if (!['messages', 'latestUserMessage', 'uiMessages', 'geminiContents'].some(binding => bindings.includes(binding))) {
@@ -98,13 +119,13 @@ export const targetSchema = z.object({
     if (config.mockGateway && !bindings.includes('evaluationContext')) {
         ctx.addIssue({ code: 'custom', message: 'Gateway targets require an evaluationContext binding' });
     }
-    if (config.conversationMode === 'session' && (!config.response.conversationId || !bindings.includes('conversationId'))) {
+    if (config.conversationMode === 'session' && !config.session && (!config.response.conversationId || !bindings.includes('conversationId'))) {
         ctx.addIssue({ code: 'custom', message: 'Session mode requires conversationId input and output mappings' });
     }
     if (/^(host|cookie|content-length|content-type|connection|transfer-encoding|proxy-authorization)$/i.test(config.auth.header)) {
         ctx.addIssue({ code: 'custom', message: 'Reserved authentication header' });
     }
-});
+}).transform(config => (config.session ? { ...config, conversationMode: 'session' } : config));
 
 const condition = z.object({ source: z.enum(['args', 'state']), path: pointer, op: z.enum(['eq', 'ne', 'in', 'gt', 'gte', 'lt', 'lte', 'exists']), value: z.unknown().optional() }).strict();
 

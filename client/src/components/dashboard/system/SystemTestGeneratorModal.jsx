@@ -19,6 +19,16 @@ import { summarizeSystemTestPlan } from "../../../../../shared/systemTestPlan.js
 
 const DEFAULT_ROUTES = ["/"];
 
+function extractCodeScenarioTitles(code = "") {
+  const titles = [];
+  const regex = /(?:^|\s)(?:test|it)(?:\.(?:only|skip))?\(\s*(['"`])((?:\\.|(?!\1).)+)\1/gm;
+  let match;
+  while ((match = regex.exec(String(code || ""))) !== null) {
+    if (match[2]) titles.push(match[2]);
+  }
+  return titles;
+}
+
 export default function SystemTestGeneratorModal({
   isOpen,
   onClose,
@@ -55,7 +65,7 @@ export default function SystemTestGeneratorModal({
       .then((data) => {
         if (!current) return;
         if (data?.executionMode === "full") setResult(data);
-        else if (initialView === "review") setError("The latest draft is unavailable.");
+        else if (initialView === "review") setError("This draft has already been applied or superseded. You can generate a new test suite below.");
       })
       .catch(error => {
         if (!current) return;
@@ -149,6 +159,19 @@ export default function SystemTestGeneratorModal({
   };
 
   const hasSetupChanges = !!result?.setupChanges?.length;
+  const displayScenarios = (() => {
+    if (!result) return [];
+    const codeTitles = extractCodeScenarioTitles(result.code || "");
+    const byTitle = new Map(
+      (Array.isArray(result.scenarios) ? result.scenarios : [])
+        .filter((s) => s?.title)
+        .map((s) => [String(s.title).trim().toLowerCase(), s]),
+    );
+    if (codeTitles.length > 0) {
+      return codeTitles.map((title) => byTitle.get(title.trim().toLowerCase()) || { title });
+    }
+    return Array.from(byTitle.values());
+  })();
   const testPlan = summarizeSystemTestPlan(result?.testPlan);
   const canFillMissing = access.can("ai.use") && access.can("evidence.approve");
   const verified = ["VERIFIED", "PARTIAL"].includes(result?.verificationStatus);
@@ -308,13 +331,13 @@ export default function SystemTestGeneratorModal({
               )}
 
               {/* Scenarios List */}
-              {result.scenarios?.length > 0 && (
+              {displayScenarios.length > 0 && (
                 <div className="space-y-2.5">
                   <div className="text-xs font-medium text-[var(--color-text-muted)] px-0.5">
                     Scenarios
                   </div>
                   <div className="grid gap-2.5">
-                    {result.scenarios.map((row, idx) => {
+                    {displayScenarios.map((row, idx) => {
                       const input = [...(row.preconditions || []), ...(row.inputs || [])]
                         .map(value => String(value ?? "").trim())
                         .filter(value => value && value.toLowerCase() !== "not specified")

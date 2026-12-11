@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 
-const IGNORED_DIRS = new Set(['node_modules', '.git', 'coverage', 'dist', 'build', '.next', '.turbo', 'storage']);
+const IGNORED_DIRS = new Set(['node_modules', '.git', 'coverage', 'dist', 'build', '.next', '.turbo', 'storage', '.covai-temp']);
 
 const isDirectory = (p) => {
     try {

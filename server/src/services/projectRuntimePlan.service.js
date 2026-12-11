@@ -98,11 +98,21 @@ export const resolvePackageRuntime = ({directory,repositoryRoot=directory}) => {
         repairInstall:manager==='npm'&&lockfile?`${command} install ${flags}`:null,
         env:{NODE_ENV:'development',NODE_PATH:'',npm_config_production:'false',...(yarnModern?{YARN_NODE_LINKER:'node-modules',YARN_ENABLE_IMMUTABLE_INSTALLS:lockfile?'true':'false'}:{})}};
 };
+// Only these fields decide what gets installed. Hashing the whole manifest reinstalled everything when an
+// unrelated field such as the dev server "proxy" changed.
+const installFields=['name','dependencies','devDependencies','optionalDependencies','peerDependencies','peerDependenciesMeta','bundledDependencies','bundleDependencies','overrides','resolutions','workspaces','packageManager','engines','volta','pnpm'];
+const installScripts=/^(?:preinstall|install|postinstall|prepublish|preprepare|prepare|postprepare)$/;
+const dependencyManifest=file=>{
+    const raw=fs.readFileSync(file,'utf8');
+    let pkg;
+    try{pkg=JSON.parse(raw.replace(/^\uFEFF/,''));}catch{return raw;}
+    return JSON.stringify([installFields.map(key=>pkg?.[key] ?? null),Object.entries(pkg?.scripts || {}).filter(([key])=>installScripts.test(key))]);
+};
 export const runtimeDependencyFingerprint = (root, {includeLocks=true} = {}) => {
     const files=[];
     for(const item of scanRuntimePackages(root))for(const name of ['package.json',...(includeLocks?Object.values(locks).flat():[]),'.npmrc','.yarnrc.yml','pnpm-workspace.yaml']) {
         const file=path.join(item.directory,name);
-        if(fs.existsSync(file))files.push([path.relative(root,file).replaceAll('\\','/'),crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')]);
+        if(fs.existsSync(file))files.push([path.relative(root,file).replaceAll('\\','/'),crypto.createHash('sha256').update(name==='package.json'?dependencyManifest(file):fs.readFileSync(file)).digest('hex')]);
     }
     return crypto.createHash('sha256').update(JSON.stringify({files:files.sort((a,b)=>a[0].localeCompare(b[0])),node:process.versions.node,platform:process.platform,arch:process.arch})).digest('hex');
 };

@@ -184,6 +184,33 @@ function stripSensitiveKeysFromTestEnv(rawTestEnv = {}, detectedLlmEnvVars = [])
     return result;
 }
 
+const WARM_CHATBOT_POOL = new Map();
+const WARM_CHATBOT_MAX_ENTRIES = 2;
+const WARM_CHATBOT_IDLE_TTL_MS = Number(process.env.COVAI_WARM_CHATBOT_TTL_MS || 10 * 60 * 1000);
+
+const evictWarmChatbotEntry = async (poolKey) => {
+    const entry = WARM_CHATBOT_POOL.get(poolKey);
+    if (!entry) return;
+    WARM_CHATBOT_POOL.delete(poolKey);
+    if (entry.idleTimer) clearTimeout(entry.idleTimer);
+    try {
+        await entry.realStop();
+    } catch (err) {
+        console.warn(`[ChatbotRuntime] Warm pool eviction cleanup failed:`, err?.message || err);
+    }
+};
+
+const cleanupAllWarmChatbots = () => {
+    for (const [key, entry] of WARM_CHATBOT_POOL.entries()) {
+        if (entry.idleTimer) clearTimeout(entry.idleTimer);
+        WARM_CHATBOT_POOL.delete(key);
+        void entry.realStop().catch(() => {});
+    }
+};
+process.once('exit', cleanupAllWarmChatbots);
+process.once('SIGINT', cleanupAllWarmChatbots);
+process.once('SIGTERM', cleanupAllWarmChatbots);
+
 export async function startManagedChatbotRuntime({
     db = prisma,
     projectId,
@@ -248,6 +275,66 @@ export async function startManagedChatbotRuntime({
             'Design Audit did not detect any LLM API key environment variable in the imported project source code. Read the key from process.env in your chatbot backend or use External URL mode.',
             422,
         );
+    }
+
+    const allowWarmChatbotPool = process.env.NODE_ENV !== 'test' && !onBeforeWorkspaceCleanup && provisionResources === provisionSystemResources;
+    const warmPoolKey = allowWarmChatbotPool
+        ? crypto
+            .createHash('sha256')
+            .update(JSON.stringify({
+                projectId,
+                snapshotId: snapshot.id,
+                originalRoot,
+                detectedLlmEnvVars,
+                extraEnvHash: crypto.createHash('sha256').update(JSON.stringify(extraEnvironment || {})).digest('hex'),
+                llmKeyHash: crypto.createHash('sha256').update(String(llmApiKey || '')).digest('hex'),
+            }))
+            .digest('hex')
+            .slice(0, 32)
+        : null;
+
+    if (allowWarmChatbotPool && warmPoolKey) {
+        // Evict any warm runtime for the same projectId with a different key/snapshot/config.
+        for (const [existingKey, existingEntry] of [...WARM_CHATBOT_POOL.entries()]) {
+            if (existingEntry.projectId === projectId && existingKey !== warmPoolKey && !existingEntry.inUse) {
+                await evictWarmChatbotEntry(existingKey);
+            }
+        }
+        const existing = WARM_CHATBOT_POOL.get(warmPoolKey);
+        if (existing && !existing.inUse) {
+            if (existing.idleTimer) { clearTimeout(existing.idleTimer); existing.idleTimer = null; }
+            const alive = !existing.isExited() && await isPortInUse(existing.port, '127.0.0.1', 300);
+            if (alive) {
+                existing.inUse = true;
+                existing.lastUsedAt = Date.now();
+                console.info(`[ChatbotRuntime] boot timing: warm-pool reuse; total 0.0s`);
+                await logRedacted(db, jobId, 'INFO', `[ChatbotRuntime] Reusing warm isolated chatbot on http://127.0.0.1:${existing.port} (PID ${existing.pid}).`, allSecrets);
+                const releaseToPool = async () => {
+                    existing.inUse = false;
+                    existing.lastUsedAt = Date.now();
+                    existing.idleTimer = setTimeout(() => { void evictWarmChatbotEntry(warmPoolKey); }, WARM_CHATBOT_IDLE_TTL_MS);
+                    existing.idleTimer.unref?.();
+                };
+                return {
+                    port: existing.port,
+                    pid: existing.pid,
+                    workspaceRoot: existing.workspaceRoot,
+                    workspaceDirName: existing.workspaceDirName,
+                    sqlContainer: existing.sqlContainer,
+                    detectedLlmEnvVars: existing.detectedLlmEnvVars,
+                    loopbackLease: existing.loopbackLease,
+                    audit,
+                    recentOutput: existing.recentOutput,
+                    stop: releaseToPool,
+                    reusedWarmRuntime: true,
+                };
+            }
+            await evictWarmChatbotEntry(warmPoolKey);
+        }
+        if (WARM_CHATBOT_POOL.size >= WARM_CHATBOT_MAX_ENTRIES) {
+            const oldestIdle = [...WARM_CHATBOT_POOL.entries()].find(([, e]) => !e.inUse);
+            if (oldestIdle) await evictWarmChatbotEntry(oldestIdle[0]);
+        }
     }
 
     let snapshotLease = null;
@@ -332,9 +419,15 @@ export async function startManagedChatbotRuntime({
         return stopPromise;
     };
 
+    const bootStarted = performance.now();
+    let phaseStarted = bootStarted;
+    const phaseTimes = [];
+    const markPhase = name => { const now = performance.now(); phaseTimes.push(`${name} ${((now - phaseStarted) / 1000).toFixed(1)}s`); phaseStarted = now; };
     try {
         const leaseRedis = await resolveLeaseRedis(redis);
-        snapshotLease = await acquireSnapshotLease({ redis: leaseRedis, snapshotId: snapshot.id });
+        // A run that has just ended still holds the lease while it cleans up, and one that was cut off leaves it behind
+        // for a minute. Waiting that long is better than failing every scenario.
+        snapshotLease = await acquireSnapshotLease({ redis: leaseRedis, snapshotId: snapshot.id, maxRetries: 65, retryDelayMs: 1000 });
         snapshotLease.signal = signal;
 
         workspace = createAssessmentWorkspace({
@@ -342,6 +435,7 @@ export async function startManagedChatbotRuntime({
             operationId: jobId || crypto.randomUUID(),
         });
 
+        markPhase('workspace');
         const [reservedPort] = await reserveSystemPorts(1);
         portLease = reservedPort;
         leasedPort = reservedPort.port;
@@ -390,7 +484,11 @@ export async function startManagedChatbotRuntime({
                 database: systemPlan.database,
                 services: systemPlan.services,
                 signal,
+                // The mongoose runtime mock ignores query filters and returns plain objects (no save()),
+                // so a real chatbot cannot keep per-conversation state on it: use a live Docker MongoDB.
+                preferLiveDatabase: systemPlan.database?.engine === 'mongodb',
             });
+            markPhase(`database(${systemPlan.database?.engine || 'cache'})`);
             baseEnv = buildAutomaticTestEnvironment({
                 files: packageSource.files,
                 env: baseEnv,
@@ -411,6 +509,7 @@ export async function startManagedChatbotRuntime({
                 schemaStrategy: systemPlan.database?.schemaStrategy,
                 prismaSchema: systemPlan.database?.prismaSchema ? containedPath(workspace.rootDir, systemPlan.database.prismaSchema) : undefined,
             });
+            markPhase('dependencies');
             if (systemPlan.database) {
                 await runSeedDataIfPresent({
                     snapshotDir: backendDir,
@@ -460,7 +559,11 @@ export async function startManagedChatbotRuntime({
         }
         for (const name of protectLlmBaseUrls(spawnEnv, llmBaseUrlOptions)) removedLlmBaseUrlNames.add(name);
 
-        const detectedGetHealth = audit.summary?.endpoints?.find(ep => ep.method === 'GET')?.endpointPath || '/';
+        // A GET route with path params (/api/messages/:conversationId) answers 500 for the literal placeholder,
+        // so only parameter-free routes can serve as the boot health check; "/" (404 accepted) is the fallback.
+        const getEndpoints = (audit.summary?.endpoints || []).filter(ep => ep.method === 'GET' && !/[:*{]/.test(ep.endpointPath || ''));
+        const detectedGetHealth = (getEndpoints.find(ep => /health|status|ping/i.test(ep.endpointPath)) || getEndpoints[0])?.endpointPath || '/';
+        markPhase('prepare');
         await portLease.release();
 
         // Scope startup signal to boot phase only so post-boot cancellation runs a single awaited stop() in finally
@@ -495,6 +598,8 @@ export async function startManagedChatbotRuntime({
             fail('CHATBOT_START_FAILED', 'No runnable start/dev script was found in the imported chatbot package', 422);
         }
 
+        markPhase('boot');
+        console.info(`[ChatbotRuntime] boot timing: ${phaseTimes.join(', ')}; total ${((performance.now() - bootStarted) / 1000).toFixed(1)}s`);
         let childExited = false;
         serverHandle.process?.once('exit', () => { childExited = true; });
         serverHandle.process?.once('error', () => { childExited = true; });
@@ -513,7 +618,7 @@ export async function startManagedChatbotRuntime({
             allSecrets,
         );
 
-        return {
+        const runtimeResult = {
             port: leasedPort,
             pid: serverHandle.pid,
             workspaceRoot: workspace.rootDir,
@@ -525,6 +630,39 @@ export async function startManagedChatbotRuntime({
             recentOutput: (maxChars = 1200) => redact(String(serverHandle?.recentOutput?.(maxChars) || ''), allSecrets),
             stop,
         };
+
+        if (allowWarmChatbotPool && warmPoolKey) {
+            const entry = {
+                projectId,
+                port: leasedPort,
+                pid: serverHandle.pid,
+                workspaceRoot: workspace.rootDir,
+                workspaceDirName: path.basename(workspace.rootDir),
+                sqlContainer: resources?.sqlContainer || null,
+                detectedLlmEnvVars,
+                loopbackLease,
+                recentOutput: runtimeResult.recentOutput,
+                isExited: () => stopped || childExited,
+                realStop: stop,
+                inUse: true,
+                lastUsedAt: Date.now(),
+                idleTimer: null,
+            };
+            WARM_CHATBOT_POOL.set(warmPoolKey, entry);
+            const releaseToPool = async () => {
+                if (stopped || childExited) {
+                    await evictWarmChatbotEntry(warmPoolKey);
+                    return;
+                }
+                entry.inUse = false;
+                entry.lastUsedAt = Date.now();
+                entry.idleTimer = setTimeout(() => { void evictWarmChatbotEntry(warmPoolKey); }, WARM_CHATBOT_IDLE_TTL_MS);
+                entry.idleTimer.unref?.();
+            };
+            return { ...runtimeResult, stop: releaseToPool };
+        }
+
+        return runtimeResult;
     } catch (error) {
         await stop();
         const rawMessage = error?.message || 'Failed to start imported chatbot';

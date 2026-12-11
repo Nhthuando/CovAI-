@@ -625,6 +625,23 @@ export function rebaseGeneratedTestModulePaths(
     "importActual",
     "importMock",
   ]);
+  const exists = (base) =>
+    isFile(base) ||
+    isFile(path.join(base, "package.json")) ||
+    candidatesFor(base).some(isFile);
+  const findByTail = (specifier, testBase) => {
+    const tail = specifier.replace(/^(?:\.{1,2}\/)+/, "");
+    if (!tail.includes("/") || exists(testBase)) return null;
+    for (let dir = testDir; inside(root, dir); dir = path.dirname(dir)) {
+      const base = path.join(dir, tail);
+      if (exists(base)) {
+        const relative = path.relative(testDir, base).split(path.sep).join("/");
+        return relative.startsWith("../") ? relative : "./" + relative;
+      }
+      if (dir === root) break;
+    }
+    return null;
+  };
   const rebase = (specifier) => {
     if (resolved.has(specifier)) return resolved.get(specifier);
     const testBase = path.resolve(testDir, specifier);
@@ -661,6 +678,9 @@ export function rebaseGeneratedTestModulePaths(
         /* Leave resolution to the project's runner. */
       }
     }
+    // Models miscount "../". A path that resolves nowhere is retried from each folder above the test, so a mock
+    // reaches the real module instead of silently mocking a file that does not exist.
+    if (!replacement) replacement = findByTail(specifier, testBase);
     resolved.set(specifier, replacement);
     return replacement;
   };
@@ -3220,6 +3240,23 @@ export const healMissingDependencyMocks = (
 };
 
 /**
+ * Text based healing of `expect(x).toBeDefined(););` and of fragments left after such a call.
+ * Code that already parses is returned as is: the same patterns also match valid one-line tests
+ * (`() => expect(x).toBeDefined()); });`) and `for (;;)` loops, and would break them.
+ */
+const healTrailingAssertionFragments = (code) => {
+  if (parsesAsTestCode(code)) return code;
+  return code
+    .replace(/;\s*\)+;?/g, ";")
+    .replace(/\.(toBeDefined|toBeUndefined)\(\)\s*\)+;?/g, ".$1();")
+    .replace(
+      /(\.(?:toBeDefined|toBeUndefined)\(\))\s*(?!\s*\/\/)((?:['"`/][^\r\n]*|[a-zA-Z0-9_$.-]+[^\r\n;]*|\)+);?)/g,
+      "$1;",
+    )
+    .replace(/;{2,}/g, ";");
+};
+
+/**
  * Sanitizes and cleans up test file content to eliminate syntax errors,
  * non-code text (e.g. "N/A - This is a new test file."), invalid TypeScript syntax in JS files,
  * duplicate identifier declarations, and duplicate identical describe blocks.
@@ -3963,19 +4000,11 @@ export const cleanAndDeduplicateTestContent = (
 
   // 1.3. Heal stray closing parens after statement terminators or assertion calls
   // e.g. `expect(res.json).toBeDefined(););` -> `expect(res.json).toBeDefined();`
-  cleaned = cleaned
-    .replace(/;\s*\)+;?/g, ";")
-    .replace(/\.(toBeDefined|toBeUndefined)\(\)\s*\)+;?/g, ".$1();");
+  cleaned = healTrailingAssertionFragments(cleaned);
 
-  // 1.4. Heal orphaned tokens or unclosed string fragments trailing after zero-argument assertions
+  // 1.4. Orphaned tokens or unclosed string fragments trailing after zero-argument assertions are healed there too,
   // e.g. `expect(code).toBeDefined() item$/');` -> `expect(code).toBeDefined();`
   // or `expect(code).toBeDefined() item$/');;` -> `expect(code).toBeDefined();`
-  cleaned = cleaned
-    .replace(
-      /(\.(?:toBeDefined|toBeUndefined)\(\))\s*(?!\s*\/\/)((?:['"`/][^\r\n]*|[a-zA-Z0-9_$.-]+[^\r\n;]*|\)+);?)/g,
-      "$1;",
-    )
-    .replace(/;{2,}/g, ";");
 
   // 2. Strip corrupted or invalid TypeScript annotations in JavaScript files ONLY that break Babel parser
   if (!isTsFile) {
@@ -5793,8 +5822,10 @@ const { models } = { models: _mMod };`;
 
   if (hasExistingPrismaMock && !isEsmProject) {
     // Protect existing custom Prisma mock from TDZ error using zero-parenthesis assignment to prevent syntax errors
+    // Only top-level declarations: a `const mockX = {...}` inside a test is that test's own data, and sharing it
+    // through globalThis would hand the first test's value to all the others.
     cleaned = cleaned.replace(
-      /^[ \t]*(?:const|let)\s+(mock[a-zA-Z0-9_$]*)\s*=\s*\{/gm,
+      /^(?:const|let)\s+(mock[a-zA-Z0-9_$]*)\s*=\s*\{/gm,
       (match, varName) =>
         `var ${varName} = globalThis['${varName}'] = globalThis['${varName}'] || {`,
     );
@@ -5889,13 +5920,15 @@ const _sanitizerRelPrismaPaths = [
   '../src/config/prisma', '../src/config/prisma.js',
   '../../src/config/prisma', '../../src/config/prisma.js'
 ];
-for (const _rp of _sanitizerRelPrismaPaths) {
+for (const mockPath of _sanitizerRelPrismaPaths) {
   try {
-    jest.mock(_rp, () => ({
-      __esModule: true,
-      prisma: typeof mockSharedPrisma !== 'undefined' ? mockSharedPrisma : mockCreatePrismaInstance(),
-      default: typeof mockSharedPrisma !== 'undefined' ? mockSharedPrisma : mockCreatePrismaInstance()
-    }), { virtual: true });
+    jest.mock(mockPath, () => {
+      const client = typeof mockSharedPrisma !== 'undefined' ? mockSharedPrisma : mockCreatePrismaInstance();
+      let actual = {};
+      try { actual = jest.requireActual(mockPath) || {}; } catch (_) {}
+      if (typeof actual.$connect === 'function') return client;
+      return { ...actual, __esModule: true, prisma: client, default: client };
+    }, { virtual: true });
   } catch (_) {}
 }
 `;
@@ -6051,14 +6084,7 @@ vi.mock('mongoose', () => ({ default: _mockMongooseObject, ..._mockMongooseObjec
   }
 
   // 21. Final syntax safety check: heal stray closing parens and orphaned trailing fragments
-  cleaned = cleaned
-    .replace(/;\s*\)+;?/g, ";")
-    .replace(/\.(toBeDefined|toBeUndefined)\(\)\s*\)+;?/g, ".$1();")
-    .replace(
-      /(\.(?:toBeDefined|toBeUndefined)\(\))\s*(?!\s*\/\/)((?:['"`/][^\r\n]*|[a-zA-Z0-9_$.-]+[^\r\n;]*|\)+);?)/g,
-      "$1;",
-    )
-    .replace(/;{2,}/g, ";");
+  cleaned = healTrailingAssertionFragments(cleaned);
 
   // 21.5. Heal unclosed model property braces and Proxy arguments
   cleaned = healUnclosedModelPropertyBraces(cleaned, filePath);
@@ -6169,6 +6195,18 @@ vi.mock('mongoose', () => ({ default: _mockMongooseObject, ..._mockMongooseObjec
 const sanitizedTestFileCache = new Map();
 const MAX_SANITIZED_CACHE_SIZE = 2000;
 
+const parsesAsTestCode = (code) => {
+  const plugins = [["jsx", "typescript"], ["jsx"], ["typescript"]];
+  return plugins.some((list) => {
+    try {
+      parse(code, { sourceType: "unambiguous", plugins: list });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  });
+};
+
 export const sanitizeAllProjectTestFiles = (
   rootDir,
   specificFiles = null,
@@ -6177,6 +6215,7 @@ export const sanitizeAllProjectTestFiles = (
   if (!rootDir || !fs.existsSync(rootDir)) return;
   if (isDirectStorageDirectory(rootDir)) return; // NEVER touch direct storage
   const sourceFileMap = options?.sourceFileMap || null;
+  const onlyBroken = Boolean(options?.onlyBroken);
   const testFiles = [];
   if (Array.isArray(specificFiles) && specificFiles.length > 0) {
     for (const sf of specificFiles) {
@@ -6230,6 +6269,10 @@ export const sanitizeAllProjectTestFiles = (
       }
       const original = fs.readFileSync(tf, "utf8");
       const relFromRoot = normalizePath(path.relative(rootDir, tf));
+      if (onlyBroken && parsesAsTestCode(original)) {
+        sanitizedTestFileCache.set(resolvedTf, cacheSig);
+        continue;
+      }
       const mappedSourceFile =
         sourceFileMap instanceof Map
           ? sourceFileMap.get(relFromRoot.toLowerCase()) || ""
@@ -6244,6 +6287,17 @@ export const sanitizeAllProjectTestFiles = (
         ...(mappedSourceFile ? { sourceFile: mappedSourceFile } : {}),
       });
       cleaned = healImportPathsInTestCode(cleaned, relFromRoot, rootDir);
+      // Cleaning is text based: never replace a file that parses with one that does not.
+      if (
+        cleaned !== original &&
+        !parsesAsTestCode(cleaned) &&
+        parsesAsTestCode(original)
+      ) {
+        console.warn(
+          `[testSanitizer] Cleaning '${relFromRoot}' produced invalid code; the original file was kept.`,
+        );
+        cleaned = original;
+      }
       if (cleaned !== original) {
         fs.writeFileSync(tf, cleaned, "utf8");
         const afterStat = fs.statSync(tf);

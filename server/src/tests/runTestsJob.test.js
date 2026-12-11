@@ -20,7 +20,9 @@ import {
     jestParallelFlags,
     getOptimalWorkerFlags,
     syncCoverageDirectories,
-    clearLogicFilesCache
+    clearLogicFilesCache,
+    usesNodeTestRunner,
+    buildNodeTestShimContent
 } from "../services/runTestsJob.service.js";
 import { isApiFilePath } from "../utils/apiFileDetector.js";
 
@@ -646,3 +648,31 @@ describe("findUnitFiles helper filtering & findLogicSourceFiles caching", () => 
 
 
 
+
+describe("node:test shim for projects without Jest", () => {
+    it("detects node:test imports in test files", () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "covai-nodetest-"));
+        try {
+            fs.writeFileSync(path.join(root, "a.test.js"), "const test = require('node:test');");
+            fs.writeFileSync(path.join(root, "b.test.js"), "import { it } from 'node:test';");
+            fs.writeFileSync(path.join(root, "c.test.js"), "describe('x', () => {});");
+            expect(usesNodeTestRunner(root, ["a.test.js"])).toBe(true);
+            expect(usesNodeTestRunner(root, ["b.test.js"])).toBe(true);
+            expect(usesNodeTestRunner(root, ["c.test.js"])).toBe(false);
+            expect(usesNodeTestRunner(root, ["missing.test.js"])).toBe(false);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
+
+    it("emits a CommonJS shim exposing the node:test API", () => {
+        const shim = buildNodeTestShimContent();
+        const mod = { exports: {} };
+        const fakeJest = { fn: () => {}, spyOn: () => {} };
+        new Function("module", "jest", "it", "describe", "beforeAll", "afterAll", "beforeEach", "afterEach", shim)(
+            mod, fakeJest, Object.assign(() => {}, { skip() {}, only() {}, todo() {} }),
+            Object.assign(() => {}, { skip() {}, only() {} }), () => {}, () => {}, () => {}, () => {},
+        );
+        for (const key of ["test", "it", "describe", "before", "after", "beforeEach", "afterEach", "mock", "skip", "todo", "only"]) {
+            expect(typeof mod.exports[key]).not.toBe("undefined");
+        }
+    });
+});

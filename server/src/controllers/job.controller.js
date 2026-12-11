@@ -204,10 +204,17 @@ export const listProjectJobs = async (req, res) => {
 
     // A Redis reconnect can lose a BullMQ delivery while the PostgreSQL row
     // remains QUEUED. Repair that narrow state before returning the queue so
-    // the UI never shows a job that cannot actually be consumed.
+    // the UI never shows a job that cannot actually be consumed, while giving
+    // freshly created jobs a 15s grace window so UI polling cannot race enqueue.
+    const QUEUED_RECOVERY_GRACE_MS = 15_000;
+    const nowMs = Date.now();
     await Promise.all(
       jobs
-        .filter((job) => job.status === "QUEUED")
+        .filter((job) => {
+          if (job.status !== "QUEUED") return false;
+          const createdMs = job.createdAt ? new Date(job.createdAt).getTime() : 0;
+          return !createdMs || nowMs - createdMs >= QUEUED_RECOVERY_GRACE_MS;
+        })
         .slice(0, 20)
         .map(async (job) => {
           try {

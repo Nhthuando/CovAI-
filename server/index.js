@@ -275,7 +275,9 @@ async function startServer() {
     }
     startInvitationDeliveryWorker();
     const recover = (recoverRunning = false) => recoverQueuedProjectOperations({recoverRunning}).catch(() => console.error('[operations] Queue recovery unavailable; retrying'));
-    const recoveryTimer = setInterval(() => recover(false), 30000);
+    // RUNNING operations are only recovered after RUNNING_RECOVERY_IDLE_MS of silence,
+    // so sweeping them periodically is safe even with several servers on one DB.
+    const recoveryTimer = setInterval(() => recover(true), 30000);
     recoveryTimer.unref();
     void recover(true);
     console.log("Database connected successfully.");

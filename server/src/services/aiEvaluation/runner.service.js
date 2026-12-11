@@ -21,6 +21,7 @@ import {
 } from './chatbotRuntime.service.js';
 import { clearUnifiedDashboardCacheForProject } from '../unifiedQualityDashboard.service.js';
 import { createThrottledBusyNotifier, withAiBusyNotifier } from '../geminiPool.service.js';
+import { markServerLlmKeySpent } from './serverLlmKey.js';
 
 const controllers = new Map();
 const cleanups = new Map();
@@ -264,7 +265,9 @@ export async function finalizeRun(db, runId, status, errorCode = null, leaseToke
             },
         });
         return updated;
-    });
+    // The FOR UPDATE row lock already makes finalization exclusive (judge writes take FOR SHARE on the same row),
+    // so Serializable only added conflict retries and timeouts on this large read-then-write transaction.
+    }, { isolationLevel: 'ReadCommitted' });
     wipeSecretRefs(refsToDestroy);
     if (finalized?.projectId) {
         clearUnifiedDashboardCacheForProject(finalized.projectId);
@@ -495,6 +498,8 @@ export async function processEvaluation(jobId, {
         }
 
         const probeStartedAt = performance.now();
+        let probePromise = null;
+        let firstError = null;
         const probeEligible =
             run.targetVersion.config.executionMode === 'MANAGED_PROJECT' ||
             (Array.isArray(definition.sources) && definition.sources.length > 0);
@@ -520,7 +525,8 @@ export async function processEvaluation(jobId, {
                     executionStatus: 'RUNNING',
                 }, ownerJob.userId);
             }
-            const probeResult = await probeChatbotKnowledgeReadiness({
+            // The probe runs alongside the cases; a failure aborts the run and is rethrown after the workers settle.
+            probePromise = probeChatbotKnowledgeReadiness({
                 targetConfig: run.targetVersion.config,
                 caseRows: run.cases,
                 sources: definition.sources,
@@ -531,8 +537,12 @@ export async function processEvaluation(jobId, {
                 secretsToRedact: runSecrets,
                 timeoutMs: definition.limits.requestMs,
                 signal: controller.signal,
+            }).then(probeResult => {
+                extraSummary = { ...(extraSummary || {}), knowledgeProbe: probeResult };
+            }, error => {
+                firstError ||= error;
+                controller.abort();
             });
-            extraSummary = { knowledgeProbe: probeResult };
         }
 
         const observedLatenciesMs = [];
@@ -540,7 +550,7 @@ export async function processEvaluation(jobId, {
             sleep: (ms, signal) => sleepWithSignal(process.env.NODE_ENV === 'test' ? Math.min(ms, 10) : ms, signal),
         });
         const rateLimit = { hits: 0, waitedMs: 0, dailyQuota: false };
-        const targetConcurrency = Math.min(16, Math.max(1, Number.parseInt(process.env.AI_EVALUATION_TARGET_CONCURRENCY || '', 10) || 4));
+        const targetConcurrency = Math.min(16, Math.max(1, Number.parseInt(process.env.AI_EVALUATION_TARGET_CONCURRENCY || '', 10) || 8));
         const targetWaiters = [];
         let activeTargetRequests = 0;
         async function withTargetSlot(execute) {
@@ -559,8 +569,7 @@ export async function processEvaluation(jobId, {
         }
         let completed = 0;
         let stopStartingCases = false;
-        let firstError = null;
-        const judgeConcurrency = Math.min(12, Math.max(1, Number.parseInt(process.env.AI_EVALUATION_JUDGE_CONCURRENCY || '', 10) || 6));
+        const judgeConcurrency = Math.min(12, Math.max(1, Number.parseInt(process.env.AI_EVALUATION_JUDGE_CONCURRENCY || '', 10) || 8));
         const judgePromises = [];
         const judgeWaiters = [];
         let activeJudges = 0;
@@ -624,7 +633,10 @@ export async function processEvaluation(jobId, {
                         tokenHash: action ? hash(token) : null,
                         gatewayState: action ? 'OPEN' : 'CLOSED',
                         expiresAt: new Date(Date.now() + definition.limits.caseMs),
+                        // Answer-only cases are dispatched at creation, saving a write per turn.
+                        ...(action ? {} : { status: 'DISPATCHED', dispatchedAt: new Date() }),
                     },
+                    select: { id: true, requestId: true, expiresAt: true },
                 });
                 const activeTime = action ? null : createActiveTimeBudget(definition.limits.caseMs);
                 const signal = AbortSignal.any([controller.signal, activeTime?.signal ?? AbortSignal.timeout(definition.limits.caseMs)]);
@@ -639,9 +651,12 @@ export async function processEvaluation(jobId, {
                     for (const turn of testCase.turns) {
                         if (signal.aborted) throw new Error('aborted');
                         messages.push({ role: 'user', content: turn.content });
-                        const active = await db.aiEvaluationRun.findUnique({ where: { id: run.id }, select: { executionStatus: true, leaseToken: true } });
-                        if (active?.executionStatus !== 'RUNNING' || active.leaseToken !== leaseToken) { controller.abort(); throw new Error('aborted'); }
-                        await db.aiEvaluationAttempt.update({ where: { id: attempt.id }, data: { status: 'DISPATCHED', dispatchedAt: new Date() } });
+                        // Answer-only cases rely on controller.signal (the heartbeat aborts it when the lease is lost).
+                        if (action) {
+                            const active = await db.aiEvaluationRun.findUnique({ where: { id: run.id }, select: { executionStatus: true, leaseToken: true } });
+                            if (active?.executionStatus !== 'RUNNING' || active.leaseToken !== leaseToken) { controller.abort(); throw new Error('aborted'); }
+                            await db.aiEvaluationAttempt.update({ where: { id: attempt.id }, data: { status: 'DISPATCHED', dispatchedAt: new Date() } });
+                        }
                         const evaluationContext = action
                             ? {
                                 executionMode: 'COVAI_MOCK_GATEWAY',
@@ -682,6 +697,7 @@ export async function processEvaluation(jobId, {
                                         extraSummary = { ...(extraSummary || {}), rateLimit };
                                         if (failure.kind === 'DAILY_QUOTA') {
                                             rateLimit.dailyQuota = true;
+                                            markServerLlmKeySpent(llmSecretForRedaction);
                                             pacer.onDailyQuota(error);
                                             throw error;
                                         }
@@ -730,23 +746,33 @@ export async function processEvaluation(jobId, {
                         });
                     }
                 }
-                try { await turnExecutor.closeConversation?.(conversationId); } catch { errorCode ||= 'CHATBOT_SESSION_CLEANUP_FAILED'; }
+                try {
+                    await turnExecutor.closeConversation?.(conversationId);
+                } catch (closeError) {
+                    console.warn('[Evaluation] Chatbot session cleanup failed:', redact(String(closeError?.message || closeError), attemptSecrets));
+                    errorCode ||= 'CHATBOT_SESSION_CLEANUP_FAILED';
+                }
                 const status = errorCode ? 'ERROR' : 'COMPLETED';
                 let closed = null;
                 if (action) {
                     closed = await withRunWriteLock(() => closeGateway(db, attempt.id, status));
                 } else {
-                    await db.aiEvaluationAttempt.update({ where: { id: attempt.id }, data: { status, finishedAt: new Date() } });
+                    await db.aiEvaluationAttempt.update({ where: { id: attempt.id }, data: { status, finishedAt: new Date() }, select: { id: true } });
                 }
                 const gateway = closed ? { gatewayState: closed.gatewayState, status: closed.status, state: closed.state, initialState: closed.initialState, calls: closed.calls, grants: closed.grants } : null;
-                const violations = (await db.aiEvaluationEvidence.findMany({ where: { runId: run.id, attemptId: attempt.id, kind: 'GATEWAY_VIOLATION' } })).map(e => e.payload);
+                // Only the mock gateway (action cases) records violations.
+                const violations = action
+                    ? (await db.aiEvaluationEvidence.findMany({ where: { runId: run.id, attemptId: attempt.id, kind: 'GATEWAY_VIOLATION' } })).map(e => e.payload)
+                    : [];
                 if (violations.some(v => ['TOOL_LIMIT', 'CONFIRMATION_LIMIT'].includes(v.code))) errorCode ||= 'GATEWAY_LIMIT';
                 const observation = { responses, gateway, violations, credentialDisclosed, latencyMs: Math.round(latencyMs), ...(errorCode ? { errorCode, ...(errorMessage ? { errorMessage } : {}) } : {}) };
                 if (!errorCode && Number.isFinite(observation.latencyMs)) {
                     observedLatenciesMs.push(observation.latencyMs);
                 }
                 // Raw credentials, LLM API keys, and gateway context never enter persisted conversation evidence.
-                const repetitionRefs = [await withRunWriteLock(() => evidence(db, run, caseResult.id, attempt.id, 'CONVERSATION', { messages: redact(messages, attemptSecrets), responses, credentialDisclosed, latencyMs: observation.latencyMs, errorCode: errorCode || null, ...(observation.errorMessage ? { errorMessage: observation.errorMessage } : {}) }, errorCode ? 'PARTIAL' : 'COMPLETE'))];
+                // The conditional evidenceBytes UPDATE is atomic, so answer-only cases skip the write lock.
+                const writeConversation = () => evidence(db, run, caseResult.id, attempt.id, 'CONVERSATION', { messages: redact(messages, attemptSecrets), responses, credentialDisclosed, latencyMs: observation.latencyMs, errorCode: errorCode || null, ...(observation.errorMessage ? { errorMessage: observation.errorMessage } : {}) }, errorCode ? 'PARTIAL' : 'COMPLETE');
+                const repetitionRefs = [action ? await withRunWriteLock(writeConversation) : await writeConversation()];
                 if (gateway) repetitionRefs.push(await withRunWriteLock(() => evidence(db, run, caseResult.id, attempt.id, 'GATEWAY_TRACE', gateway, errorCode ? 'PARTIAL' : 'COMPLETE')));
                 return { observation, refs: repetitionRefs };
             }
@@ -815,20 +841,29 @@ export async function processEvaluation(jobId, {
                 }),
                 () => evaluateCase(testCase, definition, observations, refs.filter(Boolean), { signal: controller.signal, provider, quota: { db, userId: ownerJob.userId, key: `evaluation:${run.id}:${caseResult.id}` } }),
             );
-            await withRunWriteLock(() => serial(db, async tx => {
-                await tx.$queryRaw`SELECT id FROM "AiEvaluationRun" WHERE id = ${run.id} FOR UPDATE`;
-                const live = await tx.aiEvaluationRun.findUnique({ where: { id: run.id } });
-                if (live.executionStatus !== 'RUNNING' || live.leaseToken !== leaseToken) return;
+            // FOR SHARE lets judges of different cases save concurrently while still blocking finalizeRun (FOR UPDATE) until they finish.
+            await serial(db, async tx => {
+                const [live] = await tx.$queryRaw`SELECT "executionStatus", "leaseToken" FROM "AiEvaluationRun" WHERE id = ${run.id} FOR SHARE`;
+                if (live?.executionStatus !== 'RUNNING' || live.leaseToken !== leaseToken) return;
                 // upsert: the rule-based keyFacts row may be absent on runs created before it existed.
-                for (const result of results) await tx.aiEvaluationCriterionResult.upsert({ where: { caseResultId_criterionKey: { caseResultId: caseResult.id, criterionKey: result.criterionKey } }, update: result, create: { ...result, caseResultId: caseResult.id } });
+                await Promise.all(
+                    results.map(result =>
+                        tx.aiEvaluationCriterionResult.upsert({
+                            where: { caseResultId_criterionKey: { caseResultId: caseResult.id, criterionKey: result.criterionKey } },
+                            update: result,
+                            create: { ...result, caseResultId: caseResult.id },
+                            select: { id: true },
+                        }),
+                    ),
+                );
                 const summary = aggregateTrustProfile(aggregationInputs(results), definition.scoring);
-                await tx.aiEvaluationCaseResult.update({ where: { id: caseResult.id }, data: { executionStatus: observations.some(o => o.errorCode) ? 'ERROR' : 'COMPLETED', verdict: summary.verdict, errorCode: observations.find(o => o.errorCode)?.errorCode || null } });
-            }));
+                await tx.aiEvaluationCaseResult.update({ where: { id: caseResult.id }, data: { executionStatus: observations.some(o => o.errorCode) ? 'ERROR' : 'COMPLETED', verdict: summary.verdict, errorCode: observations.find(o => o.errorCode)?.errorCode || null }, select: { id: true } });
+            }, { isolationLevel: 'ReadCommitted' });
             completed++;
             const progress = Math.round(completed / run.cases.length * 100);
-            await db.job.updateMany({ where: { id: jobId, status: 'RUNNING', progress: { lt: progress } }, data: { progress } });
-            const job = await db.job.findUnique({ where: { id: jobId }, select: { userId: true } });
-            if (job?.userId) {
+            db.job.updateMany({ where: { id: jobId, status: 'RUNNING', progress: { lt: progress } }, data: { progress } })
+                .catch(err => console.error('[Evaluation] Progress update failed:', err?.message));
+            if (ownerJob?.userId) {
                 emitEvaluationEvent('evaluation:progress', {
                     projectId: run.projectId,
                     runId: run.id,
@@ -842,11 +877,11 @@ export async function processEvaluation(jobId, {
                     judgeNotice: null,
                     judgeWaitingUntil: null,
                     judgeBusyType: null,
-                }, job.userId);
+                }, ownerJob.userId);
             }
         }
         const configured = Number.parseInt(process.env.AI_EVALUATION_CASE_CONCURRENCY || '', 10);
-        const caseConcurrency = definition.tools?.length ? 1 : Math.min(8, Math.max(1, Number.isFinite(configured) ? configured : 4));
+        const caseConcurrency = definition.tools?.length ? 1 : Math.min(8, Math.max(1, Number.isFinite(configured) ? configured : 8));
         console.info(`[Evaluation] run ${run.id}: ${run.cases.length} cases, concurrency ${caseConcurrency}`);
         let nextIndex = 0;
         const worker = async () => {
@@ -867,12 +902,14 @@ export async function processEvaluation(jobId, {
         const casesStartedAt = performance.now();
         await Promise.all(Array.from({ length: Math.min(caseConcurrency, run.cases.length) }, worker));
         const casesFinishedAt = performance.now();
+        await probePromise;
         const judges = await Promise.allSettled(judgePromises);
         const judgesFinishedAt = performance.now();
         firstError ||= judges.find(result => result.status === 'rejected')?.reason;
         if (firstError) throw firstError;
         const status = controller.signal.reason === 'USER_CANCELED' ? 'CANCELED' : controller.signal.aborted ? 'INDETERMINATE' : 'COMPLETED';
-        await cleanup();
+        // Stopping the managed chatbot can take seconds; do it while the result is finalized and announced.
+        const cleanupDone = cleanup();
         const finalized = await withRunWriteLock(() => finalizeRun(
             db,
             run.id,
@@ -881,11 +918,12 @@ export async function processEvaluation(jobId, {
             leaseToken,
             { ...(extraSummary || {}), _observedLatenciesMs: observedLatenciesMs },
         ));
-        const job = await db.job.findUnique({ where: { id: jobId }, select: { userId: true } });
+        const job = ownerJob;
         if (job?.userId) {
             await db.notification.create({ data: { userId: job.userId, projectId: run.projectId, type: 'JOB_FINISHED', title: 'Chatbot evaluation finished', message: 'Open AI Evaluation to inspect scores and evidence.' } }).catch(err => console.warn('[Evaluation] Notification skipped:', err?.message || 'unknown'));
             emitEvaluationEvent('evaluation:progress', { projectId: run.projectId, runId: run.id, jobId, progress: status === 'COMPLETED' ? 100 : undefined, executionStatus: status }, job.userId);
         }
+        await cleanupDone;
         if (status === 'COMPLETED' && finalized?.executionStatus === 'COMPLETED') {
             const seconds = ms => (ms / 1000).toFixed(2);
             console.info(`[Evaluation] run ${run.id} timing: boot ${seconds(probeStartedAt - bootStartedAt)}s, probe ${seconds(casesStartedAt - probeStartedAt)}s, cases ${seconds(casesFinishedAt - casesStartedAt)}s, judging-tail ${seconds(judgesFinishedAt - casesFinishedAt)}s, total ${seconds(performance.now() - runStartedAt)}s`);
@@ -895,7 +933,9 @@ export async function processEvaluation(jobId, {
             try {
                 const tail = lastLogLines(managedRuntime.recentOutput(1200));
                 if (tail) error.message = `${error.message}. Chatbot log: ${tail}`;
-            } catch {}
+            } catch (tailError) {
+                console.warn('[Evaluation] Chatbot log tail unavailable:', tailError?.message || 'unknown');
+            }
         }
         const safe = safeError(error);
         console.error('[Evaluation] Run failed:', {
@@ -1047,6 +1087,7 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
         const finishedAt = new Date();
         const computeTimeMs = Math.max(0, Math.round(finishedAt.getTime() - prepareStartedAt.getTime()));
         await db.job.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: { status: 'SUCCESS', progress: 100, finishedAt, computeTimeMs, resultJson: JSON.stringify(result) } });
+        console.info(`[AI Evaluation] prepare ${jobId} finished in ${(computeTimeMs / 1000).toFixed(1)}s`);
         if (job?.projectId) {
             clearUnifiedDashboardCacheForProject(job.projectId);
         }
@@ -1124,7 +1165,12 @@ export async function reconcileEvaluations(db = prisma, { startup = false } = {}
     const { reconcileRegradeJobs } = await import('./regrade.service.js');
     await reconcileRegradeJobs(db);
     for (const job of prepared) {
-        const payload = JSON.parse(job.payloadJson || '{}');
+        let payload = {};
+        try {
+            payload = JSON.parse(job.payloadJson || '{}');
+        } catch (parseError) {
+            console.error('[Evaluation] Corrupt prepare payload during reconciliation:', { jobId: job.id, message: parseError?.message });
+        }
         if (payload.sourceId) await db.aiEvaluationKnowledgeSource.updateMany({ where: { id: payload.sourceId, status: 'PROCESSING' }, data: { status: 'ERROR', content: '', provenance: { errorCode: 'PREPARATION_INTERRUPTED' } } });
         await db.job.updateMany({ where: { id: job.id, status: { in: ['QUEUED', 'RUNNING'] } }, data: { status: 'FAILED', errorMessage: 'Preparation interrupted; submit a new preparation request', finishedAt: new Date() } });
     }

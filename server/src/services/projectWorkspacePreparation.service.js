@@ -63,7 +63,7 @@ export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,
     });
     if (requestId && !resuming && ['SUCCESS','FAILED','WAITING_FOR_ENV'].includes(operation.status)) return { ...operation.resultJson, operationId: operation.id, requestId, reused: true };
     return withOperationWorkspace(operation.id,async context => {
-        const beforeFiles = await captureWorkspaceFiles(context.rootDir,{includeGitMetadata});
+        const beforeFiles = publish === false ? null : await captureWorkspaceFiles(context.rootDir,{includeGitMetadata});
         beginPreparedPublications();
         const result = await run(context);
         const shouldPublish = typeof publish === 'function' ? publish(result) : publish;
@@ -88,13 +88,22 @@ export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,
             await flushPreparedPublications(tx);
             const effectiveRev = context.workspaceRevision ?? expectedWorkspaceRevision;
             const status = result?.status === 'WAITING_FOR_ENV' ? 'WAITING_FOR_ENV' : result?.success === false ? 'FAILED' : 'SUCCESS';
+            const persistedQualityGate = result?.qualityGate
+                ? (requestId
+                    ? result.qualityGate
+                    : {
+                        ...result.qualityGate,
+                        cases: undefined,
+                        caseCount: Array.isArray(result.qualityGate.cases) ? result.qualityGate.cases.length : 0,
+                    })
+                : undefined;
             await tx.projectOperation.update({
                 where: { id: operation.id },
                 data: {
                     status,
                     resultJson: {
                         ...(requestId ? result : {}),
-                        ...(result?.qualityGate ? {qualityGate:result.qualityGate} : {}),
+                        ...(persistedQualityGate ? { qualityGate: persistedQualityGate } : {}),
                         workspaceRevision: effectiveRev,
                         changedPaths: []
                     }

@@ -104,7 +104,16 @@ export async function getPersistedSystemGenerationTask(snapshotId) {
             },
         },
     });
-    return jobs.map(persistedTaskView).find(Boolean) || null;
+    const view = jobs.map(persistedTaskView).find(Boolean) || null;
+    if (!view) return null;
+    if (view.state === 'SUCCEEDED' && view.draftId && typeof prisma.aiTest?.findFirst === 'function') {
+        const activeDraft = await prisma.aiTest.findFirst({
+            where: { id: view.draftId, snapshotId, status: 'DRAFT' },
+            select: { id: true },
+        });
+        if (!activeDraft) return null;
+    }
+    return view;
 }
 
 /** Enqueues a durable System Test draft-generation task. */

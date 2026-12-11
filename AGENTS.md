@@ -144,7 +144,7 @@ Last synced: 2026-11-16 | git: 56795b3
 
 ### Environment quirks
 - Windows 11; PowerShell primary, Git Bash available.
-- Server dev runs `prisma generate` first; needs PostgreSQL + Redis (`docker-compose`). Dev `DATABASE_URL` points to a remote Railway DB (~0.3 s per query).
+- Server dev runs `prisma generate` first; needs PostgreSQL + Redis (`docker-compose`). Dev `DATABASE_URL` points to the local Docker Postgres (`docker compose up -d postgres`, container `covai_postgres_prod`, since 2026-12-11; old Neon/Railway URLs stay commented in `server/.env`). Fresh DB: use `prisma db push`, old migrations do not replay.
 - System Test runs imported apps on the host Node (24.x): legacy tooling (old react-scripts/webpack) can fail to start; `autLifecycle` adds a "Cause:" hint.
 
 ### Integration points

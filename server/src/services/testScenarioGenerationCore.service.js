@@ -68,6 +68,20 @@ const setupFromEvidence = ({ layer, framework, hasDependencies, hasTests, reques
       requiresUserConfirmation: true,
     };
   }
+  // Projects without their own Jest (or Supertest) run on the copies bundled with CovAI; nothing is
+  // written into the user's package.json. Vitest has no bundled fallback.
+  const bundledRunner =
+    (layer === TEST_SCENARIO_LAYERS.UNIT && framework === "jest") ||
+    (layer === TEST_SCENARIO_LAYERS.INTEGRATION && framework === "supertest");
+  if (bundledRunner && !hasDependencies) {
+    return {
+      status: TEST_SETUP_STATUS.READY,
+      provider: "covai",
+      readyForGeneration: true,
+      readyForExecution: true,
+      requiresUserConfirmation: false,
+    };
+  }
   if (hasTests && !hasDependencies) {
     return {
       status: TEST_SETUP_STATUS.MISSING_DEPENDENCY,

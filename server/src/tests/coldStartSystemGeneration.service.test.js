@@ -241,7 +241,7 @@ test('READ home heading',async({page})=>{
     describe('Chunked system test plans', () => {
       const collectRoutes = () => ({
         routes: ['/', ...Array.from({ length: 29 }, (_, index) => `/a${index + 1}`)],
-        sourceCode: [{ path: 'src/App.jsx', content: 'export default () => <h1>Welcome</h1>;' }],
+        sourceCode: [{ path: 'src/App.jsx', content: 'export default () => <><h1>Welcome</h1><h1>About</h1><button>Register</button><p>Account created</p><button>Create checkout</button><h2>Payment details</h2><label>Password</label></>;' }],
       });
       const promptIds = (prompt) => [...prompt.matchAll(/^- id: (\S+)/gm)].map(([, id]) => id);
       const respondToChunk = (prompt) => {
@@ -294,12 +294,15 @@ test('READ home heading',async({page})=>{
 
       it('keeps successful chunks when another chunk fails validation twice', async () => {
         const invalid = JSON.stringify({ content: 'const broken = ;' });
-        const generate = jest.fn()
-          .mockImplementationOnce(respondToChunk)
-          .mockResolvedValueOnce(invalid)
-          .mockResolvedValueOnce(invalid)
-          .mockImplementationOnce(respondToChunk)
-          .mockRejectedValueOnce(new Error('Follow-up unavailable'));
+        // Chunks are requested concurrently, so fail the second chunk by its
+        // plan items rather than by call order.
+        let failingFirstId;
+        const generate = jest.fn(async (prompt) => {
+          if (prompt.includes('do not repeat existing tests')) throw new Error('Follow-up unavailable');
+          const ids = promptIds(prompt);
+          if (generate.mock.calls.length === 2) failingFirstId = ids[0];
+          return ids[0] === failingFirstId ? invalid : respondToChunk(prompt);
+        });
         const result = await generateColdStartSystemTests({
           rootDir: createTempDir(),
           dependencies: { collect: collectRoutes, generate },
@@ -307,9 +310,12 @@ test('READ home heading',async({page})=>{
 
         const failedIds = promptIds(generate.mock.calls[1][0]);
         const missing = result.testPlan.items.filter(({ status }) => status === 'MISSING');
+        const prompts = generate.mock.calls.map(([prompt]) => prompt);
         expect(generate).toHaveBeenCalledTimes(5);
-        expect(generate.mock.calls[2][0]).toContain('The previous candidate failed validation:');
-        expect(promptIds(generate.mock.calls[4][0])).toEqual(failedIds);
+        const retries = prompts.filter((prompt) => prompt.includes('The previous candidate failed validation:'));
+        expect(retries).toHaveLength(1);
+        expect(promptIds(retries[0]).slice(0, failedIds.length)).toEqual(failedIds);
+        expect(promptIds(prompts[4])).toEqual(failedIds);
         expect(missing.map(({ id }) => id)).toEqual(failedIds);
         expect(missing).toHaveLength(12);
         expect(missing.every(({ reason }) => reason.startsWith('Chunk generation failed:'))).toBe(true);
@@ -333,7 +339,7 @@ test('READ home heading',async({page})=>{
         dependencies: {
           collect: () => ({
             routes,
-            sourceCode: [{ path: 'src/App.jsx', content: 'export default () => <h1>Welcome</h1>;' }],
+            sourceCode: [{ path: 'src/App.jsx', content: 'export default () => <><h1>Welcome</h1><h1>About</h1><button>Register</button><p>Account created</p><button>Create checkout</button><h2>Payment details</h2><label>Password</label></>;' }],
           }),
           generate: jest.fn().mockResolvedValue(JSON.stringify({ content })),
         },
@@ -420,7 +426,7 @@ test('READ home heading',async({page})=>{
           generate,
           collect: () => ({
             routes: ['/'],
-            sourceCode: [{ path: 'src/App.jsx', content: 'export default () => <h1>Welcome</h1>;' }],
+            sourceCode: [{ path: 'src/App.jsx', content: 'export default () => <><h1>Welcome</h1><h1>About</h1><button>Register</button><p>Account created</p><button>Create checkout</button><h2>Payment details</h2><label>Password</label></>;' }],
           }),
         },
       });
@@ -481,7 +487,7 @@ test('Register ${item.expect === 'reject' ? 'rejects' : 'accepts'} a ${item.inpu
 });`);
     const additionalTests = checklistTests.join('');
     const collect = () => {
-      const sourceCode = [{ path: 'src/App.jsx', content: 'export default function App() { return <main><h1>Welcome</h1><form><label>Password<input name="password" required minLength={8}/></label><button>Register</button></form></main>; }' }];
+      const sourceCode = [{ path: 'src/App.jsx', content: 'export default function App() { return <main><h1>Welcome</h1><form><label>Password<input name="password" required minLength={8}/></label><button>Register</button></form><h2>Account created</h2></main>; }' }];
       return { routes: ['/'], sourceCode, validationFacts: extractValidationFacts({ files: sourceCode }), testDesign: checklist };
     };
 

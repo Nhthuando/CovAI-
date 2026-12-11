@@ -101,6 +101,8 @@ export default function LiveRunScreen({
   );
 }
 
+const serverKeyHint = "Leave empty to use this server's own test key. A key you enter is cleared after the request.";
+
 function StartRunSheet({ open, onOpenChange, data, api, act, busy, navigateView }) {
   const [selectedTargetVersionId, setTargetVersionId] = useState(null);
   const [selectedProfileVersionId, setProfileVersionId] = useState(null);
@@ -166,7 +168,7 @@ function StartRunSheet({ open, onOpenChange, data, api, act, busy, navigateView 
             {!approvedVersions.length && <p className="text-sm text-[var(--color-warning)]">Approve a set of test questions first (step 3).</p>}
             {managed && (
               <SecretInput label="LLM provider API key" value={llmApiKey} onChange={setLlmApiKey}
-                hint="Held in RAM only and cleared after the request." />
+                hint={data.serverLlmKey ? serverKeyHint : 'Held in RAM only and cleared after the request.'} />
             )}
             <details className="rounded-md border border-[var(--color-border)] px-3 py-2.5">
               <summary className="cursor-pointer text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)]">Chatbot access token (optional)</summary>
@@ -206,7 +208,7 @@ function useRerun({ run, data, api, act, navigateView }) {
   const credentials = (
     <div className="space-y-4">
       {managed && <SecretInput label="LLM provider API key" value={llmApiKey} onChange={setLlmApiKey}
-        hint="Re-enter it for the new run. Cleared after the request." />}
+        hint={data.serverLlmKey ? serverKeyHint : 'Re-enter it for the new run. Cleared after the request.'} />}
       <SecretInput label="Chatbot access token (optional)" value={targetAuthToken} onChange={setTargetAuthToken}
         hint="Cleared after the request." />
     </div>

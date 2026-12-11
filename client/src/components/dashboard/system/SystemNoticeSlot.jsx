@@ -3,6 +3,7 @@ import { Button } from "../../ui/button.jsx";
 import { ExternalServicesBanner } from "./ExternalTestKeyNotices.jsx";
 import GenerationProgressStrip from "./GenerationProgressStrip.jsx";
 import SystemTestErrorNotice from "./SystemTestErrorNotice.jsx";
+import { canApplySystemDraftRun } from "../../../../../shared/systemCaseCoverage.js";
 import { summarizeSystemTestPlan } from "../../../../../shared/systemTestPlan.js";
 
 export default function SystemNoticeSlot({ generation, error, draft, external }) {
@@ -26,7 +27,7 @@ export default function SystemNoticeSlot({ generation, error, draft, external })
   const applyReady =
     hasPendingDraft &&
     (String(latest.generationMode || "").toUpperCase() !== "FAST_DRAFT" ||
-      String(latest.runtimeVerification?.status || "").toUpperCase() === "PASSED");
+      canApplySystemDraftRun(latest.runtimeVerification));
   const applyDraft = applyReady ? () => onApply(latest) : undefined;
   const missing = summarizeSystemTestPlan(latest?.testPlan)?.missing || 0;
   const fillAction = hasPendingDraft && canUseAi && missing > 0 && (
@@ -35,7 +36,12 @@ export default function SystemNoticeSlot({ generation, error, draft, external })
     </Button>
   );
 
-  if (visibleTask) {
+  const showCompletedTask =
+    visibleTask &&
+    (task.state !== "SUCCEEDED" ||
+      (hasPendingDraft && (!task.draftId || task.draftId === latest?.aiTestId)));
+
+  if (showCompletedTask) {
     return (
       <GenerationProgressStrip
         key={task.id}

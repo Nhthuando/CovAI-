@@ -1,0 +1,59 @@
+import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { coveredStatements, extendIntegrationSuite, groupUncoveredFiles, readRunCoverage } from '../services/integrationCoverageRound.service.js';
+
+let root;
+beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'covai-integration-round-'));
+    for (const file of ['src/a.js', 'src/b.js', 'tests/helper.js']) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), `// source of ${file}\nexports.x = 1;\n`);
+    }
+});
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+const entry = hits => ({
+    statementMap: Object.fromEntries(hits.map((_, index) => [index, { start: { line: index + 1 }, end: { line: index + 1 } }])),
+    s: Object.fromEntries(hits.map((count, index) => [index, count])), fnMap: {}, f: {}, branchMap: {}, b: {},
+});
+const coverage = () => ({
+    [path.join(root, 'src/a.js')]: entry([1, 0, 0]),
+    [path.join(root, 'src/b.js')]: entry([1, 1]),
+    [path.join(root, 'tests/helper.js')]: entry([0, 0]),
+    [path.join(root, 'src/deleted.js')]: entry([0]),
+});
+const code = "describe('API', () => {\n  test('old', async () => { expect(1).toBe(1); });\n});\n";
+
+test('only application files with code that was not reached are sent', () => {
+    expect(groupUncoveredFiles(coverage(), root).flat().map(item => item.file)).toEqual(['src/a.js']);
+    expect(coveredStatements(coverage())).toEqual({ covered: 3, total: 8 });
+    expect(coveredStatements({})).toBeNull();
+});
+
+test('new scenarios are added and the verified ones stay', async () => {
+    const ask = jest.fn(async () => JSON.stringify({ tests: [{ code: "test('new', async () => { expect(2).toBe(2); });" }] }));
+    const result = await extendIntegrationSuite({ code, coverage: coverage(), rootDir: root, endpoints: ['GET /api/a'], testFile: 'tests/api.test.js', ask });
+    expect(result).toContain("test('old'");
+    expect(result).toContain("test('new'");
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls[0][0]).toContain('GET /api/a');
+    expect(ask.mock.calls[0][0]).toContain('source of src/a.js');
+    expect(ask.mock.calls[0][0]).not.toContain('source of src/b.js');
+});
+
+test('an unavailable AI or full coverage leaves the suite as it is', async () => {
+    const ask = jest.fn(async () => { throw new Error('quota'); });
+    const args = { code, rootDir: root, endpoints: [], testFile: 'tests/api.test.js', ask };
+    expect(await extendIntegrationSuite({ ...args, coverage: coverage() })).toBeNull();
+    ask.mockClear();
+    expect(await extendIntegrationSuite({ ...args, coverage: { [path.join(root, 'src/b.js')]: entry([1, 1]) } })).toBeNull();
+    expect(ask).not.toHaveBeenCalled();
+});
+
+test('a run without coverage is reported as unknown', () => {
+    expect(readRunCoverage(root)).toBeNull();
+    fs.writeFileSync(path.join(root, 'coverage-final.json'), '{broken');
+    expect(readRunCoverage(root)).toBeNull();
+});

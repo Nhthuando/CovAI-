@@ -1,3 +1,4 @@
+import { routePathRegex } from '../utils/routePathMatcher.js';
 import { describeAssertionOutcome, outcomeBindings, isVagueExpectedOutcome } from './systemExpectedOutcome.service.js';
 import { analyzeFullStackCompatibility, validateFullSystemTestFile } from './systemTestEvidence.service.js';
 import fs from 'node:fs';
@@ -235,7 +236,7 @@ export const discoverSystemE2ETargets = ({ snapshotId, rootDir, specFilesCount =
                     const epMethod = String(ep.method || 'GET').toUpperCase();
                     const epPath = ep.fullPath || ep.path || '/';
                     if (call.method !== epMethod) continue;
-                    const re = new RegExp('^' + epPath.replace(/:[^/]+/g, '[^/]+') + '$');
+                    const re = routePathRegex(epPath);
                     if (re.test(call.path) || call.path === epPath) {
                         const key = `${epMethod} ${epPath}`;
                         if (!seen.has(key)) {

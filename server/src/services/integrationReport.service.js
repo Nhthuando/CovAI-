@@ -1,3 +1,4 @@
+import { routePathRegex } from "../utils/routePathMatcher.js";
 import prisma from '../config/prisma.js';
 import { loadSourceCode } from './aiContextBuilder.service.js';
 import { extractValidEndpoints } from './apiEndpointParser.service.js';
@@ -252,8 +253,7 @@ const isMatch = (parsedReq, discoveredEp) => {
     const cleanPath = parsedReq.path.split("?")[0].replace(/\/+$/, "") || "/";
     const cleanRoute = discoveredEp.fullPath.replace(/\/+$/, "") || "/";
     
-    const regexStr = "^" + cleanRoute.replace(/:[^\/]+/g, "[^/]+") + "$";
-    return new RegExp(regexStr).test(cleanPath);
+    return routePathRegex(cleanRoute).test(cleanPath);
 };
 
 export const getIntegrationAnalytics = async (projectId) => {

@@ -69,6 +69,8 @@ import {
   classifyTestFile,
 } from "../utils/testingFrameworkDetector.js";
 import prisma from "../config/prisma.js";
+import { PRISMA_MODULE_STUB_SOURCE } from "../utils/prismaModuleStub.js";
+import { isUnitLayerPath } from "../utils/unitTestLayer.js";
 import {
   resolveProjectRoot,
   resolveSnapshotRootDir,
@@ -76,6 +78,7 @@ import {
   ensureMinimalPackageJson,
 } from "../utils/projectRootResolver.js";
 import { extractFunctions } from "./cyclomaticFunctionExtractor.service.js";
+import { buildZeroCoverage } from "../utils/zeroCoverage.js";
 import { parseJavaScriptCode } from "./babelParser.service.js";
 import {
   sanitizeAllProjectTestFiles,
@@ -110,14 +113,16 @@ import {
   ensureWorkspaceNodeModulesLinked,
   cleanupWorkspaceNodeModulesLinks,
   detachNodeModulesLinksForWrite,
-  publishInstalledNodeModulesAtomically,
+  publishInstalledNodeModulesInBackground,
 } from "./dependencyResolution.service.js";
 import {
   currentProjectOperation,
   deferPreparedCommit,
+  runDetachedFromOperation,
   stagePreparedPublication,
 } from "./projectOperationWorkspace.service.js";
 import { resolveUnitTestDependency } from "./unitTestPreflight.service.js";
+import { onlyKnownFailures } from "../utils/knownUnitFailures.js";
 
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 const JEST_TIMEOUT_MS = 5 * 60 * 1000;
@@ -613,8 +618,6 @@ export const buildJestModuleNameMapper = (
   const baseMapper = {
     "^(\\.{1,2}/.*)\\.js$": "$1",
     "^(\\.{1,2}/.*)\\.jsx$": "$1",
-    "^(\\.{1,2}/.*)\\.mjs$": "$1",
-    "^(\\.{1,2}/.*)\\.cjs$": "$1",
   };
 
   // Only map dist/src alias if dist/src exists or if project / subproject config has dist/src references
@@ -685,6 +688,117 @@ export const buildJestModuleNameMapper = (
   };
 };
 
+const NODE_TEST_IMPORT_RE =
+  /(?:require\(\s*['"]node:test['"]\s*\)|from\s+['"]node:test['"]|import\(\s*['"]node:test['"]\s*\))/;
+
+/**
+ * True when any of the given test files imports Node's built-in `node:test`
+ * runner. Such files register nothing with Jest unless the import is shimmed.
+ *
+ * @param {string} rootDir
+ * @param {string[]} files - Test file paths relative to rootDir
+ * @returns {boolean}
+ */
+export const usesNodeTestRunner = (rootDir, files = []) => {
+  for (const file of Array.isArray(files) ? files : []) {
+    try {
+      const abs = path.isAbsolute(file) ? file : path.join(rootDir, file);
+      if (NODE_TEST_IMPORT_RE.test(fs.readFileSync(abs, "utf8"))) return true;
+    } catch (readErr) {
+      console.warn(
+        `[runTestsJob] Unable to inspect ${file} for node:test usage: ${readErr.message}`,
+      );
+    }
+  }
+  return false;
+};
+
+/**
+ * CommonJS shim that maps Node's `node:test` API (test/it/describe/before/after/
+ * beforeEach/afterEach/mock) onto Jest globals, so projects whose existing tests
+ * use `node --test` run (and produce coverage) under CovAI's bundled Jest.
+ * Subtests (`t.test`) run inline and sequentially inside their parent test.
+ */
+export const buildNodeTestShimContent = () =>
+  [
+    "'use strict';",
+    "const makeCtx = (name) => {",
+    "  const ctx = {",
+    "    name,",
+    "    signal: new AbortController().signal,",
+    "    diagnostic: () => {},",
+    "    skip: () => {},",
+    "    todo: () => {},",
+    "    plan: () => {},",
+    "    before: (fn) => { ctx._before.push(fn); },",
+    "    after: (fn) => { ctx._after.push(fn); },",
+    "    beforeEach: () => {},",
+    "    afterEach: () => {},",
+    "    _before: [],",
+    "    _after: [],",
+    "    mock: mockApi,",
+    "    test: async (subName, optsOrFn, maybeFn) => {",
+    "      const [n, , fn] = parseArgs(subName, optsOrFn, maybeFn);",
+    "      await runBody(fn, makeCtx(n));",
+    "    },",
+    "  };",
+    "  ctx.it = ctx.test;",
+    "  return ctx;",
+    "};",
+    "const runBody = async (fn, ctx) => {",
+    "  if (typeof fn !== 'function') return;",
+    "  try {",
+    "    for (const h of ctx._before) await h();",
+    "    if (fn.length >= 2) {",
+    "      await new Promise((resolve, reject) => fn(ctx, (err) => (err ? reject(err) : resolve())));",
+    "    } else {",
+    "      await fn(ctx);",
+    "    }",
+    "  } finally {",
+    "    for (const h of ctx._after) await h();",
+    "  }",
+    "};",
+    "const parseArgs = (name, optsOrFn, maybeFn) => {",
+    "  if (typeof name === 'function') return [name.name || '<anonymous>', {}, name];",
+    "  if (typeof optsOrFn === 'function') return [String(name), {}, optsOrFn];",
+    "  return [String(name), optsOrFn || {}, maybeFn];",
+    "};",
+    "const mockApi = {",
+    "  fn: (impl) => jest.fn(impl),",
+    "  method: (obj, key, impl) => { const spy = jest.spyOn(obj, key); if (impl) spy.mockImplementation(impl); return spy; },",
+    "  reset: () => jest.resetAllMocks(),",
+    "  restoreAll: () => jest.restoreAllMocks(),",
+    "  timers: { enable: () => jest.useFakeTimers(), reset: () => jest.useRealTimers() },",
+    "};",
+    "const register = (kind) => (name, optsOrFn, maybeFn) => {",
+    "  const [n, opts, fn] = parseArgs(name, optsOrFn, maybeFn);",
+    "  const target = opts.skip ? it.skip : opts.todo ? it.todo : kind === 'only' || opts.only ? it.only : it;",
+    "  if (opts.todo && target === it.todo) return it.todo(n);",
+    "  return target(n, () => runBody(fn, makeCtx(n)), typeof opts.timeout === 'number' ? opts.timeout : undefined);",
+    "};",
+    "const test = register('test');",
+    "test.test = test;",
+    "test.it = test;",
+    "test.skip = (n, o, f) => { const [nm] = parseArgs(n, o, f); return it.skip(nm, () => {}); };",
+    "test.todo = (n) => it.todo(typeof n === 'string' ? n : 'todo');",
+    "test.only = register('only');",
+    "test.describe = (name, optsOrFn, maybeFn) => {",
+    "  const [n, opts, fn] = parseArgs(name, optsOrFn, maybeFn);",
+    "  const d = opts.skip ? describe.skip : opts.only ? describe.only : describe;",
+    "  return d(n, () => { if (typeof fn === 'function') fn(); });",
+    "};",
+    "test.describe.skip = (n, o, f) => { const [nm, , fn] = parseArgs(n, o, f); return describe.skip(nm, () => { if (typeof fn === 'function') fn(); }); };",
+    "test.describe.only = (n, o, f) => { const [nm, , fn] = parseArgs(n, o, f); return describe.only(nm, () => { if (typeof fn === 'function') fn(); }); };",
+    "test.suite = test.describe;",
+    "test.before = (fn) => beforeAll(fn);",
+    "test.after = (fn) => afterAll(fn);",
+    "test.beforeEach = (fn) => beforeEach(fn);",
+    "test.afterEach = (fn) => afterEach(fn);",
+    "test.mock = mockApi;",
+    "module.exports = test;",
+    "",
+  ].join("\n");
+
 /**
  * Detect if project requires building (e.g. tsc / babel / build script) before running tests,
  * and execute build inside container if necessary.
@@ -728,9 +842,11 @@ export const detectAndRunBuild = async (jobId, rootDir) => {
       typings.startsWith("./build");
     const hasTsConfig = fs.existsSync(path.join(rootDir, "tsconfig.json"));
 
-    const needsBuild =
-      (hasBuildScript && !distExists && !buildDirExists) ||
-      (referencesDist && !distExists && !buildDirExists);
+    // Only build when the package entry points at compiled output that tests
+    // may import. A plain `build` script (e.g. bundling a frontend) is not
+    // needed by Jest/Vitest, which transform sources directly, and running it
+    // cost ~30-70s per run.
+    const needsBuild = referencesDist && !distExists && !buildDirExists;
 
     if (needsBuild) {
       const buildCmd = hasBuildScript
@@ -896,13 +1012,59 @@ export const detectAndRunPrismaGenerate = async (
 
   let anySuccess = false;
   for (const { schemaPath, targetDir } of targets) {
+    const resolvedTarget = path.resolve(targetDir);
+    let realNmKey = null;
+    try {
+      const nm = path.join(targetDir, "node_modules");
+      if (fs.existsSync(nm)) realNmKey = `nm:${fs.realpathSync(nm)}`;
+    } catch (_) {}
+    const targetCheckedAt = preparedPrismaCache.get(resolvedTarget);
+    const nmCheckedAt = realNmKey ? preparedPrismaCache.get(realNmKey) : null;
+    if (
+      (targetCheckedAt && Date.now() - targetCheckedAt < PREPARED_STEP_TTL_MS) ||
+      (nmCheckedAt && Date.now() - nmCheckedAt < PREPARED_STEP_TTL_MS)
+    ) {
+      continue;
+    }
+
     if (!isClientStub(targetDir)) {
+      preparedPrismaCache.set(resolvedTarget, Date.now());
+      if (realNmKey) preparedPrismaCache.set(realNmKey, Date.now());
       continue;
     }
 
     const relSchema = schemaPath
       ? path.relative(rootDir, schemaPath).replace(/\\/g, "/")
       : "schema.prisma";
+
+    // Skip prisma generate when the generated client is already newer than schema.prisma.
+    if (schemaPath && fs.existsSync(schemaPath)) {
+      try {
+        const schemaMtime = fs.statSync(schemaPath).mtimeMs;
+        const generatedClients = [
+          path.join(targetDir, "node_modules", ".prisma", "client", "index.js"),
+          path.join(rootDir, "node_modules", ".prisma", "client", "index.js"),
+        ];
+        const upToDate = generatedClients.some(
+          (clientFile) =>
+            fs.existsSync(clientFile) &&
+            fs.statSync(clientFile).mtimeMs >= schemaMtime,
+        );
+        if (upToDate) {
+          if (jobId) {
+            await addJobLog(
+              jobId,
+              "INFO",
+              `[PRISMA] Prisma Client is already up to date for ${relSchema}; skipping generate.`,
+            ).catch(() => {});
+          }
+          return true;
+        }
+      } catch (mtimeErr) {
+        console.warn("[PRISMA] Up-to-date check skipped:", mtimeErr?.message || mtimeErr);
+      }
+    }
+
     if (jobId) {
       await addJobLog(
         jobId,
@@ -948,6 +1110,11 @@ export const detectAndRunPrismaGenerate = async (
       ) ||
       fs.existsSync(path.join(rootDir, "node_modules", ".bin", "prisma")) ||
       fs.existsSync(path.join(rootDir, "node_modules", ".bin", "prisma.cmd"));
+    if (!hasLocalPrisma && options?.skipRemotePrismaCli) {
+      preparedPrismaCache.set(resolvedTarget, Date.now());
+      if (realNmKey) preparedPrismaCache.set(realNmKey, Date.now());
+      continue;
+    }
     const prismaBin = hasLocalPrisma ? "npx --no-install prisma" : "npx prisma";
 
     const relSchemaFromTarget = schemaPath
@@ -956,7 +1123,9 @@ export const detectAndRunPrismaGenerate = async (
     const schemaFlag = relSchemaFromTarget
       ? ` --schema="${relSchemaFromTarget}"`
       : "";
-    const cmd = `${prismaBin} generate${schemaFlag} || npx prisma generate${schemaFlag}`;
+    const cmd = hasLocalPrisma
+      ? `${prismaBin} generate${schemaFlag} || npx prisma generate${schemaFlag}`
+      : `npx prisma generate${schemaFlag}`;
 
     const relTargetFromRoot = path
       .relative(rootDir, targetDir)
@@ -1006,6 +1175,9 @@ export const detectAndRunPrismaGenerate = async (
           `[PRISMA] Prisma generate error: ${err.message}`,
         ).catch(() => {});
       }
+    } finally {
+      preparedPrismaCache.set(resolvedTarget, Date.now());
+      if (realNmKey) preparedPrismaCache.set(realNmKey, Date.now());
     }
   }
 
@@ -1263,16 +1435,17 @@ export const findUnitFiles = (rootDir) => {
         const isInsideTestDir =
           /(?:^|\/)(?:tests?|__tests__|unit)(?:\/|$)/i.test(lowerRel);
         const isIgnoredDir =
-          (IGNORED_DIRS.has(lowerName) &&
+          !isUnitLayerPath(lowerRel) &&
+          ((IGNORED_DIRS.has(lowerName) &&
             (!isInsideTestDir ||
               !["integration", "system", "e2e"].includes(lowerName))) ||
           /(?:^|\/)(?:client|frontend|ui|web|cypress|playwright)(?:\/|$)/i.test(
             lowerRel,
           ) ||
           (!isInsideTestDir &&
-            /(?:^|\/)(?:e2e|system|integration)(?:[-_a-z0-9]*)?(?:\/|$)/i.test(
+            /(?:^|\/)(?:e2e|system|integration)(?:tests?|[-_][-_a-z0-9]*)?(?:\/|$)/i.test(
               lowerRel,
-            ));
+            )));
         if (isIgnoredDir) {
           continue;
         }
@@ -1333,9 +1506,10 @@ export const findUnitFiles = (rootDir) => {
 
       // Strictly exclude integration, api contract, and E2E system files
       const isIntegrationOrSystem =
-        /(?:^|\/)(?:e2e|system|integration|cypress|playwright|routes)(?:[-_a-z0-9]*)?(?:\/|$)/i.test(
-          lowerRel,
-        ) ||
+        (!isUnitLayerPath(lowerRel) &&
+          /(?:^|\/)(?:e2e|system|integration|cypress|playwright|routes)(?:tests?|[-_][-_a-z0-9]*)?(?:\/|$)/i.test(
+            lowerRel,
+          )) ||
         /(?:^|\.)(?:e2e|system|integration|cypress|playwright|supertest)\.(?:test|spec)\.[cm]?[jt]s$/i.test(
           entry.name,
         ) ||
@@ -1488,6 +1662,8 @@ export const findLogicSourceFiles = (rootDir, options = {}) => {
   ]);
 
   const configExclusions = extractProjectCoverageExclusions(rootDir);
+  const includeFrontendDirs =
+    includeAllAppDirs || Boolean(configExclusions.includeEntrySources);
 
   const walk = (dir) => {
     let entries = [];
@@ -1505,12 +1681,13 @@ export const findLogicSourceFiles = (rootDir, options = {}) => {
       if (entry.isDirectory()) {
         if (
           BASE_IGNORED_DIRS.has(entry.name) ||
+          /^(?:\.covai|node_modules\.)/.test(entry.name) ||
           /(^|\/)(?:tests?|__tests__|specs?|__specs__|e2e|cypress|playwright|fixtures?|mocks?|__mocks__|test[-_]data|test[-_]utils?|testing|test[-_]helpers?|(?:[a-z0-9_-]+[-_])?tests?)(?:\/|$)/i.test(
             lowerRel,
           ) ||
           lowerRel.includes("/examples/") ||
           lowerRel.includes("/demo/") ||
-          (!includeAllAppDirs &&
+          (!includeFrontendDirs &&
             (BACKEND_ONLY_IGNORED_DIRS.has(entry.name) ||
               lowerRel.includes("/client/") ||
               lowerRel.includes("/frontend/") ||
@@ -1594,7 +1771,15 @@ export const getCachedFileAstMetrics = (absolutePath) => {
       branchList = [];
     }
 
+    const zeroCoverage = buildZeroCoverage(content, absolutePath);
     const result = {
+      zeroCoverage,
+      zeroSummary: zeroCoverage
+        ? computeSummaryFromFileCoverage({
+            ...zeroCoverage,
+            _syntheticBaseline: true,
+          })
+        : null,
       content,
       codeLines,
       totalLines,
@@ -1817,18 +2002,21 @@ export const generateBaselineCoverage = (rootDir, logicFiles, coverageDir) => {
       0,
     );
 
-    summaryData.total.lines.total += totalLines;
-    summaryData.total.statements.total += totalStmts;
-    summaryData.total.functions.total += totalFuncs;
-    summaryData.total.branches.total += totalBranches;
-
+    const { zeroCoverage, zeroSummary } = getCachedFileAstMetrics(
+      file.absolutePath,
+    );
     const fileSummary = {
       _syntheticBaseline: true,
-      lines: { total: totalLines, covered: 0, skipped: 0, pct: 0 },
-      statements: { total: totalStmts, covered: 0, skipped: 0, pct: 0 },
-      functions: { total: totalFuncs, covered: 0, skipped: 0, pct: 0 },
-      branches: { total: totalBranches, covered: 0, skipped: 0, pct: 0 },
+      ...(zeroSummary || {
+        lines: { total: totalLines, covered: 0, skipped: 0, pct: 0 },
+        statements: { total: totalStmts, covered: 0, skipped: 0, pct: 0 },
+        functions: { total: totalFuncs, covered: 0, skipped: 0, pct: 0 },
+        branches: { total: totalBranches, covered: 0, skipped: 0, pct: 0 },
+      }),
     };
+    for (const metric of ["lines", "statements", "functions", "branches"]) {
+      summaryData.total[metric].total += fileSummary[metric].total;
+    }
 
     summaryData[file.absolutePath] = fileSummary;
     summaryData[file.relativePath] = fileSummary;
@@ -1885,13 +2073,14 @@ export const generateBaselineCoverage = (rootDir, logicFiles, coverageDir) => {
 
     const fileFinalEntry = {
       _syntheticBaseline: true,
-      path: file.relativePath,
       statementMap,
       fnMap,
       branchMap,
       s,
       f,
       b,
+      ...zeroCoverage,
+      path: file.relativePath,
     };
     coverageFinal[file.relativePath] = fileFinalEntry;
     coverageFinal[file.absolutePath] = fileFinalEntry;
@@ -2141,6 +2330,18 @@ export const getOptimalWorkerFlags = (fileCount = 0, customCommand = "") => {
   }
   return "--maxWorkers=2";
 };
+
+/** Jest rejects a command that carries both its own worker flags and ours. */
+export const withoutWorkerFlags = (command) =>
+  typeof command === "string"
+    ? command
+        .replace(
+          /(^|\s)(?:--runInBand(?:=\S+)?|-i|(?:--maxWorkers|-w)(?:=\S+|\s+\d+%?))(?=\s|$)/g,
+          "$1",
+        )
+        .replace(/\s+/g, " ")
+        .trim()
+    : command;
 
 export const jestParallelFlags = (command) =>
   /(?:^|\s)--(?:runInBand|maxWorkers)(?:[=\s]|$)/.test(command)
@@ -2547,15 +2748,20 @@ export const buildSetupContent = ({
     `} catch (_) {}\n` +
     `try {\n` +
     `  if (typeof jest !== 'undefined' && typeof jest.doMock === 'function') {\n` +
+    // `virtual` on an installed package that was just loaded makes Jest ignore the mock.
+    // Tokens signed with a real secret go through the installed library, so a project's own JWT tests see real results.
+    `    let actualJwt = null;\n` +
+    `    try { actualJwt = jest.requireActual('jsonwebtoken'); } catch (_) {}\n` +
+    `    const isRealToken = (token) => Boolean(actualJwt) && typeof token === 'string' && Boolean(actualJwt.decode(token));\n` +
     `    const mockJwt = {\n` +
-    `      verify: jest.fn((token) => ({\n` +
+    `      verify: jest.fn((token, ...rest) => isRealToken(token) ? actualJwt.verify(token, ...rest) : ({\n` +
     `        id: 'mock_user_1', userId: 'mock_user_1', _id: '507f1f77bcf86cd799439011',\n` +
     `        email: 'user@example.com', role: 'user', username: 'testuser'\n` +
     `      })),\n` +
-    `      sign: jest.fn(() => 'mock_signed_jwt_token_xyz'),\n` +
-    `      decode: jest.fn(() => ({ id: 'mock_user_1', email: 'user@example.com', role: 'user' }))\n` +
+    `      sign: jest.fn((payload, secret, ...rest) => actualJwt && secret ? actualJwt.sign(payload, secret, ...rest) : 'mock_signed_jwt_token_xyz'),\n` +
+    `      decode: jest.fn((token, ...rest) => isRealToken(token) ? actualJwt.decode(token, ...rest) : ({ id: 'mock_user_1', email: 'user@example.com', role: 'user' }))\n` +
     `    };\n` +
-    `    jest.doMock('jsonwebtoken', () => ({ default: mockJwt, ...mockJwt }), { virtual: true });\n` +
+    `    jest.doMock('jsonwebtoken', () => ({ ...(actualJwt || {}), default: mockJwt, ...mockJwt }), { virtual: !actualJwt });\n` +
     `  }\n` +
     `} catch (_) {}\n` +
     `try {\n` +
@@ -2706,6 +2912,7 @@ export const buildSetupContent = ({
     `        }\n` +
     `      };\n` +
     `    }, { virtual: prismaIsVirtual });\n` +
+    PRISMA_MODULE_STUB_SOURCE +
     `    const _relPrismaPaths = [\n` +
     `      '../lib/prisma', '../lib/prisma.js',\n` +
     `      '../../lib/prisma', '../../lib/prisma.js',\n` +
@@ -2720,13 +2927,7 @@ export const buildSetupContent = ({
     `      try {\n` +
     `        jest.doMock(_rp, () => {\n` +
     `          const client = createPrismaProxy();\n` +
-    `          return {\n` +
-    `            __esModule: true,\n` +
-    `            prisma: client,\n` +
-    `            prismaClient: client,\n` +
-    `            default: client,\n` +
-    `            setPrismaClient: () => {}\n` +
-    `          };\n` +
+    `          return covaiPrismaModule(_rp, client, { prismaClient: client, setPrismaClient: () => {} });\n` +
     `        }, { virtual: true });\n` +
     `      } catch (_) {}\n` +
     `    }\n` +
@@ -2745,6 +2946,21 @@ const buildSetupAfterEnvContent = () => {
     `try {\n` +
     `  delete require.cache[__filename];\n` +
     `} catch (_) {}\n` +
+    // Core modules are shared with Jest itself, whose transformer hashes every file with crypto.createHash. A suite
+    // that spies on crypto would break the next module it loads, so such a suite and its source get a copy.
+    `try {\n` +
+    `  const suitePath = expect.getState().testPath;\n` +
+    `  const suiteCode = suitePath ? require('fs').readFileSync(suitePath, 'utf8') : '';\n` +
+    `  const loaded = /(?:const|let|var|import)\\s+(?:\\*\\s+as\\s+)?(\\w+)\\s*(?:=\\s*(?:jest\\.requireActual|require)\\(\\s*|from\\s*)['"](?:node:)?crypto['"]/.exec(suiteCode);\n` +
+    `  const replacesMember = /spyOn\\(\\s*require\\(\\s*['"](?:node:)?crypto/.test(suiteCode) || loaded && new RegExp('spyOn\\\\(\\\\s*' + loaded[1] + '\\\\b|\\\\b' + loaded[1] + '\\\\.\\\\w+\\\\s*=[^=]').test(suiteCode);\n` +
+    `  if (replacesMember && !/jest\\s*\\.\\s*(?:mock|doMock|unmock|setMock)\\(\\s*['"](?:node:)?crypto['"]/.test(suiteCode)) {\n` +
+    `    const copy = Object.defineProperties({}, Object.getOwnPropertyDescriptors(jest.requireActual('crypto')));\n` +
+    `    jest.doMock('crypto', () => copy);\n` +
+    `    jest.doMock('node:crypto', () => copy);\n` +
+    `  }\n` +
+    `} catch (error) {\n` +
+    `  console.warn('[CovAI] crypto could not be isolated for this suite: ' + error.message);\n` +
+    `}\n` +
     `try {\n` +
     `  const matchers = {\n` +
     `    toBeTrue(received) {\n` +
@@ -2787,10 +3003,60 @@ const buildSetupAfterEnvContent = () => {
   );
 };
 
+/**
+ * Jest matches ignore patterns against absolute paths. Without this prefix a project that merely lives in a
+ * folder called "test", "client" or "my-test-app" would have every one of its files ignored.
+ */
+export const insideProject = (pattern) => `<rootDir>.*${pattern}`;
+
+const NON_SOURCE_COVERAGE_PATTERNS = [
+  "/node_modules/",
+  "/coverage/",
+  "/lcov-report/",
+  "/\\.covai-temp/",
+  "/tests?/",
+  "/__tests__/",
+  "/specs?/",
+  "/e2e/",
+  "/cypress/",
+  "/(?:.*[-_.])(test|spec)[-_.]",
+  "/tests?[-_.]",
+  "/.*[-_.]tests?\\.[cm]?[jt]sx?$",
+].map(insideProject);
+
+/**
+ * A snapshot stores one Jest config. When it belongs to a nested package (server/jest.config.js), that
+ * package reads it on its own; applying its collectCoverageFrom or testMatch to the root run silently
+ * dropped the coverage of every file outside the nested package layout.
+ */
+export const resolveRootJestConfigPath = (rootDir, configPath) => {
+  if (!configPath) return null;
+  const root = path.resolve(rootDir);
+  let directory = path.dirname(path.resolve(root, configPath));
+  const relative = path.relative(root, directory);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
+    return configPath;
+  while (directory !== root) {
+    if (fs.existsSync(path.join(directory, "package.json"))) return null;
+    directory = path.dirname(directory);
+  }
+  return configPath;
+};
+
+/**
+ * A project may keep entry files out of its own coverage ("!src/worker.js"). CovAI counts them, so Jest has to measure
+ * them as well; otherwise such a file stays at 0% however well it is tested. In Jest the last matching pattern wins.
+ */
+export const countedCoverageFiles = (rootDir, packageDir = rootDir) =>
+  findLogicSourceFiles(rootDir)
+    .map((file) => path.relative(packageDir, file.absolutePath).replace(/\\/g, "/"))
+    .filter((file) => file && !file.startsWith("../") && !path.isAbsolute(file))
+    .map((file) => file.replace(/[[\](){}!*?+@|]/g, "?"));
+
 export const runJestCoverage = async (
   jobId,
   rootDir,
-  jestConfigPath,
+  snapshotJestConfigPath,
   requestedFiles = [],
   customJestCommand = null,
   options = {},
@@ -2805,6 +3071,10 @@ export const runJestCoverage = async (
       stderr: "The requested files are CovAI Jest runner artifacts.",
     };
   }
+  const jestConfigPath = resolveRootJestConfigPath(
+    rootDir,
+    snapshotJestConfigPath,
+  );
   const hermeticMocks = options?.hermeticMocks || {};
   const useHermeticMock = options?.useHermeticMock !== false;
   const targetCovDir = options?.coverageDir
@@ -2854,7 +3124,9 @@ export const runJestCoverage = async (
   await detectAndRunBuild(jobId, rootDir);
 
   // Ensure Prisma Client is generated if project uses Prisma
-  await detectAndRunPrismaGenerate(jobId, rootDir);
+  await detectAndRunPrismaGenerate(jobId, rootDir, {
+    skipRemotePrismaCli: useHermeticMock,
+  });
 
   const rootFiles = packageGroups.has("")
     ? packageGroups.get("")
@@ -2875,17 +3147,23 @@ export const runJestCoverage = async (
     );
     const isEsmProject = isEsmProjectForRepo(rootDir, projectJestConfig);
 
+    // A caller that asks for workers runs isolated suites with a mocked database. The --runInBand of the
+    // project's own script protects a shared database and would only make such a batch run one file at a time.
+    const runsParallel = Boolean(options?.maxWorkers) && rootFiles.length > 3;
+    const rootJestCommand = runsParallel
+      ? withoutWorkerFlags(customJestCommand)
+      : customJestCommand;
     const rootJestBin = resolveJestBin(
       rootDir,
       isEsmProject,
-      customJestCommand,
+      rootJestCommand,
     );
-    const rootWorkerFlags = getOptimalWorkerFlags(
-      rootFiles.length,
-      customJestCommand,
-    );
+    const rootWorkerFlags = runsParallel
+      ? `--maxWorkers=${options.maxWorkers}`
+      : getOptimalWorkerFlags(rootFiles.length, customJestCommand);
+    const rootLcovFlag = options?.skipLcov ? "" : " --coverageReporters=lcov";
     let jestCmd =
-      `${rootJestBin} --json --coverage --coverageDirectory="${relCovDir}" --passWithNoTests --coverageReporters=json-summary --coverageReporters=json --coverageReporters=lcov --outputFile="${relCovDir}/jest-results.json" --forceExit --testTimeout=10000 ${rootWorkerFlags} --cache`
+      `${rootJestBin} --json --coverage --coverageDirectory="${relCovDir}" --passWithNoTests --coverageReporters=json-summary --coverageReporters=json${rootLcovFlag} --outputFile="${relCovDir}/jest-results.json" --forceExit --testTimeout=${Number(options?.testTimeoutMs) || 10000} ${rootWorkerFlags} --cache`
         .replace(/\s+/g, " ")
         .trim();
 
@@ -2907,6 +3185,25 @@ export const runJestCoverage = async (
       projectJestConfig,
       rootPkgName,
     );
+
+    // Existing `node --test` suites register nothing with Jest; map node:test onto Jest globals.
+    if (
+      shouldRunRoot &&
+      !defaultModuleNameMapper["^node:test$"] &&
+      usesNodeTestRunner(rootDir, packageGroups.size === 0 ? filesToRun : rootFiles)
+    ) {
+      const nodeTestShimName = "covai-jest-node-test-shim.cjs";
+      const nodeTestShimPath = path.join(rootDir, nodeTestShimName);
+      try {
+        fs.writeFileSync(nodeTestShimPath, buildNodeTestShimContent(), "utf8");
+        createdHarnessFiles.add(nodeTestShimPath);
+        defaultModuleNameMapper["^node:test$"] = `<rootDir>/${nodeTestShimName}`;
+      } catch (shimErr) {
+        console.warn(
+          `[runTestsJob] Unable to write node:test shim: ${shimErr.message}`,
+        );
+      }
+    }
 
     const coveragePathIgnorePatterns = [
       "/node_modules/",
@@ -3546,8 +3843,8 @@ export const runJestCoverage = async (
     if (shouldRunRoot) {
       const safeIgnorePatterns = [
         "/node_modules/",
-        "/client/",
-        "/frontend/",
+        insideProject("/client/"),
+        insideProject("/frontend/"),
         covaiJestDerivedSuitePattern,
         ...(Array.isArray(cleanProjectJestConfig?.testPathIgnorePatterns)
           ? cleanProjectJestConfig.testPathIgnorePatterns.filter(
@@ -3593,7 +3890,12 @@ export const runJestCoverage = async (
       ) {
         for (const sf of options.targetSourceFiles) {
           if (!sf || typeof sf !== "string") continue;
-          const canonSf = canonicalizeFilePath(sf, rootDir).replace(/^\/+/, "");
+          // The canonical path starts at the uploaded project. When the analysed root is a folder inside it,
+          // the path has to stay relative to that root, or the project's own coverage scope is used instead.
+          const ownSf = sf.replace(/\\/g, "/").replace(/^(?:\.?\/)+/, "");
+          const canonSf = fs.existsSync(path.join(rootDir, ownSf))
+            ? ownSf
+            : canonicalizeFilePath(sf, rootDir).replace(/^\/+/, "");
           if (!canonSf || isTestFilePath(canonSf)) continue;
           if (subPackagePrefixes.some((pfx) => canonSf.startsWith(pfx)))
             continue;
@@ -3633,7 +3935,14 @@ export const runJestCoverage = async (
           ...cleanProjectJestConfig,
           ...(scopedCollectCoverageFrom.length > 0
             ? { collectCoverageFrom: scopedCollectCoverageFrom }
-            : {}),
+            : Array.isArray(cleanProjectJestConfig?.collectCoverageFrom)
+              ? {
+                  collectCoverageFrom: [
+                    ...cleanProjectJestConfig.collectCoverageFrom,
+                    ...countedCoverageFiles(rootDir),
+                  ],
+                }
+              : {}),
           ...(rootTestNamePattern
             ? { testNamePattern: rootTestNamePattern }
             : {}),
@@ -3644,7 +3953,7 @@ export const runJestCoverage = async (
           ),
           roots: effectiveRoots,
           testMatch: testMatchPatterns,
-          testTimeout: 10000,
+          testTimeout: Number(options?.testTimeoutMs) || 10000,
           testPathIgnorePatterns: safeIgnorePatterns,
           setupFiles: [...filteredSetupFiles, `<rootDir>/${tempSetupName}`],
           setupFilesAfterEnv: [
@@ -3682,18 +3991,7 @@ export const runJestCoverage = async (
             )
               ? cleanProjectJestConfig.coveragePathIgnorePatterns
               : []),
-            "/node_modules/",
-            "/coverage/",
-            "/lcov-report/",
-            "/\\.covai-temp/(?!collaboration-operations/)",
-            "/tests?/",
-            "/__tests__/",
-            "/specs?/",
-            "/e2e/",
-            "/cypress/",
-            "[-_.](test|spec)[-_.]",
-            "(^|/)tests?[-_.]",
-            "[-_.]tests?\\.[cm]?[jt]sx?$",
+            ...NON_SOURCE_COVERAGE_PATTERNS,
           ],
           ...(extensionsToTreatAsEsm ? { extensionsToTreatAsEsm } : {}),
         };
@@ -3938,7 +4236,9 @@ export const runJestCoverage = async (
         "INFO",
         `[SCRUM-140] Running Jest for subpackage ${pkgDir} (${relativeSubFiles.length} files)...`,
       ).catch(() => {});
-      await detectAndRunPrismaGenerate(jobId, targetDir);
+      await detectAndRunPrismaGenerate(jobId, targetDir, {
+        skipRemotePrismaCli: useHermeticMock,
+      });
 
       // Generate isolated setup and jest config for subpackage
       const tempSubSetupName = `covai-setup-${subSlug}.cjs`;
@@ -4146,8 +4446,17 @@ export const runJestCoverage = async (
       try {
         const subConfig = {
           ...cleanPkgJestConfig,
-          ...(subCollectCoverageFrom
-            ? { collectCoverageFrom: subCollectCoverageFrom }
+          ...(subCollectCoverageFrom || cleanPkgJestConfig?.collectCoverageFrom
+            ? {
+                collectCoverageFrom:
+                  subScopedCoverageFiles.length > 0
+                    ? subScopedCoverageFiles
+                    : [
+                        ...(subCollectCoverageFrom ||
+                          [].concat(cleanPkgJestConfig.collectCoverageFrom)),
+                        ...countedCoverageFiles(rootDir, targetDir),
+                      ],
+              }
             : {}),
           ...(subTestNamePattern
             ? { testNamePattern: subTestNamePattern }
@@ -4158,7 +4467,7 @@ export const runJestCoverage = async (
               : ["/node_modules/"]),
             covaiJestDerivedSuitePattern,
           ],
-          testTimeout: 10000,
+          testTimeout: Number(options?.testTimeoutMs) || 10000,
           testEnvironment: resolveTestEnvironment(
             targetDir,
             rootDir,
@@ -4216,18 +4525,7 @@ export const runJestCoverage = async (
             ...(Array.isArray(cleanPkgJestConfig?.coveragePathIgnorePatterns)
               ? cleanPkgJestConfig.coveragePathIgnorePatterns
               : []),
-            "/node_modules/",
-            "/coverage/",
-            "/lcov-report/",
-            "/\\.covai-temp/(?!collaboration-operations/)",
-            "/tests?/",
-            "/__tests__/",
-            "/specs?/",
-            "/e2e/",
-            "/cypress/",
-            "[-_.](test|spec)[-_.]",
-            "(^|/)tests?[-_.]",
-            "[-_.]tests?\\.[cm]?[jt]sx?$",
+            ...NON_SOURCE_COVERAGE_PATTERNS,
           ],
           ...(isSubEsm && cleanPkgJestConfig?.extensionsToTreatAsEsm
             ? {
@@ -4294,9 +4592,13 @@ export const runJestCoverage = async (
         : path.join(targetDir, "coverage");
       const subCovRel =
         path.relative(targetDir, subCovDir).replace(/\\/g, "/") || "coverage";
-      const subWorkerFlags = getOptimalWorkerFlags(subFiles.length);
+      const subWorkerFlags =
+        options?.maxWorkers && subFiles.length > 3
+          ? `--maxWorkers=${options.maxWorkers}`
+          : getOptimalWorkerFlags(subFiles.length);
+      const subLcovFlag = options?.skipLcov ? "" : " --coverageReporters=lcov";
       const subJestCmd =
-        `cd "${pkgDir}" && ${subJestBin} ${fileArgs}${configFlag}${subTestNameFlag} --json --coverage --coverageDirectory="${subCovRel}"${collectSrcFlag} --passWithNoTests --coverageReporters=json-summary --coverageReporters=json --coverageReporters=lcov --outputFile="${subResultsRel}" --forceExit --testTimeout=10000 ${subWorkerFlags} --cache`
+        `cd "${pkgDir}" && ${subJestBin} ${fileArgs}${configFlag}${subTestNameFlag} --json --coverage --coverageDirectory="${subCovRel}"${collectSrcFlag} --passWithNoTests --coverageReporters=json-summary --coverageReporters=json${subLcovFlag} --outputFile="${subResultsRel}" --forceExit --testTimeout=${Number(options?.testTimeoutMs) || 10000} ${subWorkerFlags} --cache`
           .replace(/\s+/g, " ")
           .trim();
 
@@ -5251,10 +5553,10 @@ export const mergeCoverageSummaries = (sum1 = {}, sum2 = {}, options = {}) => {
           continue;
 
         if (!merged[can]) {
-          const { totalLines, totalFuncs, totalBranches } =
+          const { totalLines, totalFuncs, totalBranches, zeroSummary } =
             getCachedFileAstMetrics(lf.absolutePath);
 
-          merged[can] = {
+          merged[can] = zeroSummary || {
             lines: { total: totalLines, covered: 0, skipped: 0, pct: 0 },
             statements: { total: totalLines, covered: 0, skipped: 0, pct: 0 },
             functions: { total: totalFuncs, covered: 0, skipped: 0, pct: 0 },
@@ -6096,7 +6398,8 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       try {
         const origNm = path.join(origRootDir, "node_modules");
         const workNm = path.join(rootDir, "node_modules");
-        publishInstalledNodeModulesAtomically(workNm, origNm);
+        // Async + not awaited: a sync copy of node_modules blocked the event loop ~45s.
+        void publishInstalledNodeModulesInBackground(workNm, origNm);
       } catch (_) {}
     }
 
@@ -6238,7 +6541,10 @@ export const processRunTestsJob = async (jobId, options = {}) => {
     try {
       const unitFilesToSanitize = [...jestFiles, ...vitestFiles];
       if (!verifyPublishedUnitTests && unitFilesToSanitize.length > 0) {
+        // A suite that parses runs exactly as the project (or Apply) saved it. Rewriting it here would
+        // change tests that were already verified.
         sanitizeAllProjectTestFiles(rootDir, unitFilesToSanitize, {
+          onlyBroken: true,
           sourceFileMap: draftRunState?.draftSourceByTestRel,
         });
       }
@@ -6810,7 +7116,15 @@ export const processRunTestsJob = async (jobId, options = {}) => {
         }
       }
 
-      if (verifyPublishedUnitTests && runnerResult?.exitCode !== 0) {
+      const failuresAlreadyKnown = onlyKnownFailures(
+        reportedScenarios,
+        payload?.knownFailures || [],
+      );
+      if (
+        verifyPublishedUnitTests &&
+        runnerResult?.exitCode !== 0 &&
+        !failuresAlreadyKnown
+      ) {
         await markJobFailed(
           jobId,
           new Error(
@@ -7883,6 +8197,8 @@ export const processRunTestsJob = async (jobId, options = {}) => {
           branchList,
           totalFuncs,
           totalBranches,
+          zeroCoverage,
+          zeroSummary,
         } = getCachedFileAstMetrics(file.absolutePath);
 
         if (!currentSum[canonKey]) {
@@ -7892,6 +8208,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
             statements: { total: totalLines, covered: 0, skipped: 0, pct: 0 },
             functions: { total: totalFuncs, covered: 0, skipped: 0, pct: 0 },
             branches: { total: totalBranches, covered: 0, skipped: 0, pct: 0 },
+            ...zeroSummary,
           };
         }
 
@@ -7944,13 +8261,14 @@ export const processRunTestsJob = async (jobId, options = {}) => {
           });
           finalCovData[canonKey] = {
             _syntheticBaseline: true,
-            path: canonKey,
             statementMap,
             fnMap,
             branchMap,
             s,
             f,
             b,
+            ...zeroCoverage,
+            path: canonKey,
           };
         }
       }
@@ -8187,23 +8505,47 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       if (pendingTestRuns.length > 0) {
         try {
           await stagePreparedPublication(async (tx) => {
+            const canBatchScenarios = typeof tx.testScenario?.createMany === "function";
             for (const runPayload of pendingTestRuns) {
-              await tx.testRun.create({
-                data: {
-                  ...runPayload,
-                  ...(summaryResult?.total
-                    ? {
-                        coverageLinesPct: summaryResult.total.lines?.pct ?? 0,
-                        coverageBranchesPct:
-                          summaryResult.total.branches?.pct ?? 0,
-                        coverageFunctionsPct:
-                          summaryResult.total.functions?.pct ?? 0,
-                        coverageStatementsPct:
-                          summaryResult.total.statements?.pct ?? 0,
-                      }
-                    : {}),
-                },
-              });
+              const nestedScenarios = Array.isArray(runPayload?.scenarios?.create)
+                ? runPayload.scenarios.create
+                : null;
+              const { scenarios: _omitScenarios, ...runBase } = runPayload;
+              const coverageFields = summaryResult?.total
+                ? {
+                    coverageLinesPct: summaryResult.total.lines?.pct ?? 0,
+                    coverageBranchesPct:
+                      summaryResult.total.branches?.pct ?? 0,
+                    coverageFunctionsPct:
+                      summaryResult.total.functions?.pct ?? 0,
+                    coverageStatementsPct:
+                      summaryResult.total.statements?.pct ?? 0,
+                  }
+                : {};
+              if (canBatchScenarios && nestedScenarios && nestedScenarios.length > 0) {
+                const createdRun = await tx.testRun.create({
+                  data: {
+                    ...runBase,
+                    ...coverageFields,
+                  },
+                  select: { id: true },
+                });
+                if (createdRun?.id) {
+                  await tx.testScenario.createMany({
+                    data: nestedScenarios.map((row) => ({
+                      ...row,
+                      testRunId: createdRun.id,
+                    })),
+                  });
+                }
+              } else {
+                await tx.testRun.create({
+                  data: {
+                    ...runPayload,
+                    ...coverageFields,
+                  },
+                });
+              }
             }
           });
           hasPersistedTestRun = true;
@@ -8334,7 +8676,10 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       return;
     }
 
-    // Capture highest unit coverage snapshot for Executive Report (mirrors Integration Peak Report)
+    // Capture highest unit coverage snapshot for Executive Report (mirrors Integration Peak Report).
+    // It re-reads prior runs from the database (~30 s remotely) and is not part of the job
+    // result, so it runs after the results are committed instead of holding the job open.
+    const capturePeakUnitReport = async () => {
     try {
       const { capturePeakUnitReportIfHigher } =
         await import("./unitReport.service.js");
@@ -8424,6 +8769,14 @@ export const processRunTestsJob = async (jobId, options = {}) => {
         peakErr?.message,
       );
     }
+    };
+    const schedulePeakUnitReport = () =>
+      runDetachedFromOperation(() => {
+        capturePeakUnitReport().catch((peakErr) =>
+          console.warn(`[RunTestsJob ${jobId}] Non-fatal peak unit report capture warning:`, peakErr?.message));
+      });
+    if (currentProjectOperation()?.preparedPublications) deferPreparedCommit(schedulePeakUnitReport);
+    else schedulePeakUnitReport();
 
     // ── SCRUM-143: Transition to SUCCESS ──────────────────────────────────
     const coverageResult = coverageResultFromSummary(summaryResult);

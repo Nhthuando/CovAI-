@@ -152,6 +152,21 @@ function matchesReviewedLayout(original, insertions, reviewed) {
     return cursor === reviewed.length;
 }
 
+// Later passes of one generation may place an added mock or helper elsewhere. The reviewed file is
+// equivalent when it holds exactly the same statements and comments, with the original ones in order.
+function differsOnlyInAdditionOrder(original, assembled, reviewed, testFile) {
+    const [base, left, right] = [original, assembled, reviewed].map(code => parseJavaScriptCode(code, { filePath: testFile }));
+    if (!base.success || !left.success || !right.success) return false;
+    const statements = parsed => [...(parsed.ast.program.directives || []), ...parsed.ast.program.body].map(signature);
+    const comments = parsed => (parsed.ast.comments || []).map(comment => comment.value.trim()).sort();
+    const sameList = (a, b) => a.length === b.length && a.every((item, index) => item === b[index]);
+    const originals = new Set(statements(base));
+    const [a, b] = [statements(left), statements(right)];
+    return sameList([...a].sort(), [...b].sort())
+        && sameList(a.filter(item => originals.has(item)), b.filter(item => originals.has(item)))
+        && sameList(comments(left), comments(right));
+}
+
 /** Preserve the original bytes and insert only novel declarations. A model's
  * purported full file is evidence for additions, never replacement authority. */
 export function assembleUnitTestCandidate({ original = '', proposed = '', testFile = '', repairs = [], strictRepairs = false, preserveReviewedLayout = false }) {
@@ -419,6 +434,7 @@ export function assembleUnitTestCandidate({ original = '', proposed = '', testFi
                 content = content.slice(0, position) + eol + text.join(eol + eol) + eol + content.slice(position);
             }
         }
+        if (preserveReviewedLayout && content !== proposed && differsOnlyInAdditionOrder(repaired, content, proposed, testFile)) content = proposed;
     }
     if (!parseJavaScriptCode(content,{filePath:testFile}).success || !existingTestContractsPreserved(repaired,content)) throw new Error('The proposal changes existing test contracts outside the reviewed repair.');
     return {schemaVersion:3,testFile,content, baseHash:testContentHash(original), candidateHash:testContentHash(content), additions, repairs, needsReview };

@@ -295,3 +295,83 @@ it('does not borrow tooling installed above the repository root',async()=>{
     const outer=fixture({});tooling(outer);const repo=path.join(outer,'repo');fs.mkdirSync(repo);
     await expect(verifyRuntimeTooling({directory:repo,repositoryRoot:repo,pkg:{devDependencies:{vite:'7'}}})).rejects.toMatchObject({code:'AUT_DEPENDENCY_MISSING'});
 });
+const workspaceFixture=(pkg={})=>{
+    const root=fixture({workspaces:['client','packages/*'],dependencies:{pkg:'1'},...pkg});
+    fs.writeFileSync(path.join(root,'package-lock.json'),'{"lockfileVersion":3}');
+    fs.mkdirSync(path.join(root,'client'),{recursive:true});
+    fs.writeFileSync(path.join(root,'client/package.json'),JSON.stringify({name:'client-app',devDependencies:{vite:'7'}}));
+    fs.mkdirSync(path.join(root,'packages/ui'),{recursive:true});
+    fs.writeFileSync(path.join(root,'packages/ui/package.json'),JSON.stringify({name:'@scope/ui'}));
+    return root;
+};
+const linkWorkspaces=root=>{
+    const type=process.platform==='win32'?'junction':'dir';
+    fs.mkdirSync(path.join(root,'node_modules/@scope'),{recursive:true});
+    fs.symlinkSync(path.join(root,'client'),path.join(root,'node_modules/client-app'),type);
+    fs.symlinkSync(path.join(root,'packages/ui'),path.join(root,'node_modules/@scope/ui'),type);
+};
+const installWorkspaces=jest.fn(async({snapshotPath})=>{
+    fs.mkdirSync(path.join(snapshotPath,'node_modules/pkg'),{recursive:true});
+    fs.writeFileSync(path.join(snapshotPath,'node_modules/pkg/package.json'),'{"name":"pkg"}');
+    linkWorkspaces(snapshotPath);
+    return {success:true};
+});
+const workspaceVerify=async plan=>{
+    expect(fs.existsSync(path.join(plan.installRoot,'node_modules/pkg/package.json'))).toBe(true);
+    expect(fs.existsSync(path.join(plan.installRoot,'node_modules/client-app/package.json'))).toBe(true);
+};
+it('caches npm workspace projects and recreates workspace links in the new root',async()=>{
+    installWorkspaces.mockClear();
+    const first=workspaceFixture(),second=workspaceFixture();
+    await withProjectDependencyCache(async()=>{
+        await prepareProjectDependencies({directory:first,dependencies:{run:installWorkspaces,verify:workspaceVerify}});
+        await prepareProjectDependencies({directory:second,dependencies:{run:installWorkspaces,verify:workspaceVerify}});
+        expect(installWorkspaces).toHaveBeenCalledTimes(1);
+        const root=fs.realpathSync(second);
+        expect(fs.lstatSync(path.join(second,'node_modules/client-app')).isSymbolicLink()).toBe(true);
+        expect(fs.realpathSync(path.join(second,'node_modules/client-app'))).toBe(path.join(root,'client'));
+        expect(fs.realpathSync(path.join(second,'node_modules/@scope/ui'))).toBe(path.join(root,'packages/ui'));
+        // The template itself must not carry links into the first execution copy.
+        const template=path.join(currentDependencyCache().root,[...currentDependencyCache().entries.keys()][0]);
+        expect(fs.existsSync(path.join(template,'client-app'))).toBe(false);
+        expect(fs.existsSync(path.join(template,'@scope/ui'))).toBe(false);
+    });
+});
+it('reuses the persistent cache for workspace projects without installing',async()=>{
+    installWorkspaces.mockClear();
+    const cacheRoot=fs.mkdtempSync(path.join(os.tmpdir(),'covai-persistent-deps-'));roots.push(cacheRoot);
+    delete process.env.COVAI_DEPENDENCY_CACHE;process.env.COVAI_DEPENDENCY_CACHE_DIR=cacheRoot;
+    const first=workspaceFixture(),second=workspaceFixture();
+    await prepareProjectDependencies({directory:first,dependencies:{run:installWorkspaces,verify:workspaceVerify}});
+    await prepareProjectDependencies({directory:second,dependencies:{run:installWorkspaces,verify:workspaceVerify}});
+    expect(installWorkspaces).toHaveBeenCalledTimes(1);
+    expect(fs.realpathSync(path.join(second,'node_modules/client-app'))).toBe(path.join(fs.realpathSync(second),'client'));
+});
+it('keeps workspace projects uncacheable with install scripts, local specs or nested modules',async()=>{
+    for(const mutate of [
+        root=>fs.writeFileSync(path.join(root,'client/package.json'),JSON.stringify({name:'client-app',scripts:{postinstall:'node x.js'}})),
+        root=>fs.writeFileSync(path.join(root,'client/package.json'),JSON.stringify({name:'client-app',dependencies:{shared:'file:../shared'}})),
+        root=>fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({workspaces:['client','packages/**']})),
+    ]){
+        installWorkspaces.mockClear();
+        const first=workspaceFixture(),second=workspaceFixture();
+        mutate(first);mutate(second);
+        await withProjectDependencyCache(async()=>{
+            await prepareProjectDependencies({directory:first,dependencies:{run:installWorkspaces,verify:workspaceVerify}});
+            await prepareProjectDependencies({directory:second,dependencies:{run:installWorkspaces,verify:workspaceVerify}});
+        });
+        expect(installWorkspaces).toHaveBeenCalledTimes(2);
+    }
+    installWorkspaces.mockClear();
+    const nested=async root=>{
+        const run=jest.fn(async options=>{await installWorkspaces(options);fs.mkdirSync(path.join(options.snapshotPath,'client/node_modules/dep'),{recursive:true});return {success:true};});
+        await prepareProjectDependencies({directory:root,dependencies:{run,verify:workspaceVerify}});
+        return run;
+    };
+    await withProjectDependencyCache(async()=>{
+        await nested(workspaceFixture());
+        const run=await nested(workspaceFixture());
+        expect(run).toHaveBeenCalledTimes(1);
+    });
+    expect(installWorkspaces).toHaveBeenCalledTimes(2);
+});

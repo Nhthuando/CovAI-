@@ -35,7 +35,7 @@ export const readAssessmentTestEnvironment = directory => ({
     ...readSystemTestSecrets(directory),
 });
 
-export const prepareFullSystemPackage = async ({directory, repositoryRoot=directory, env={}, jobId, database = false, signal, schemaStrategy, prismaSchema}) => {
+export const prepareFullSystemPackage = async ({directory, repositoryRoot=directory, env={}, jobId, database = false, signal, schemaStrategy, prismaSchema, dependenciesReady}) => {
     const isMockDb = env.COVAI_MOCK_DB === 'true';
     if(database && schemaStrategy==='push' && !isMockDb) {
         let url;try{url=new URL(env.DATABASE_URL);}catch{}
@@ -55,7 +55,7 @@ export const prepareFullSystemPackage = async ({directory, repositoryRoot=direct
             throw new ServiceError(`${label} failed. ${detail.slice(0,2000)}`,422);
         }
     };
-    const runtime=await prepareProjectDependencies({directory,repositoryRoot,env,jobId,signal});
+    const runtime=await (dependenciesReady || prepareProjectDependencies({directory,repositoryRoot,env,jobId,signal}));
     // npm can report success while dropping Rollup's optional Windows binary.
     // Reconcile that exact declared binary in the disposable workspace only.
     const rollupMetadata = path.join(directory, 'node_modules/rollup/package.json');

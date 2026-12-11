@@ -309,6 +309,7 @@ export const createRunTestsJob = ({
   chainBuildCfg = false,
   useHermeticMock = true,
   verifyPublishedUnitTests = false,
+  knownFailures = [],
   targetFiles = [],
   targetTestNames = [],
   selectedScenarioIds = [],
@@ -332,6 +333,7 @@ export const createRunTestsJob = ({
       ...(normalizedFramework ? { framework: normalizedFramework } : {}),
       ...(chainBuildCfg ? { chainBuildCfg: true } : {}),
       ...(verifyPublishedUnitTests ? { verifyPublishedUnitTests: true } : {}),
+      ...(Array.isArray(knownFailures) && knownFailures.length > 0 ? { knownFailures } : {}),
       ...(Array.isArray(targetFiles) && targetFiles.length > 0 ? { targetFiles } : {}),
       ...(Array.isArray(targetTestNames) && targetTestNames.length > 0 ? { targetTestNames } : {}),
       ...(Array.isArray(selectedScenarioIds) ? { selectedScenarioIds } : {}),
@@ -882,7 +884,9 @@ export const markJobRunning = async (jobId) => {
   });
 
   if (TEST_AND_AI_JOB_TYPES.has(job.type)) {
-    await autoTransitionProjectToDoingIfNeeded(job.projectId);
+    void autoTransitionProjectToDoingIfNeeded(job.projectId).catch((err) => {
+      console.warn('[markJobRunning] autoTransitionProjectToDoingIfNeeded failed:', err?.message || err);
+    });
   }
 
   try {

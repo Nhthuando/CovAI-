@@ -459,10 +459,10 @@ export const convertJestMocksAndStaticImportsToEsm = (code, { testFilePath = "te
         testFilePath = path.relative(rootDir, testFilePath).replace(/\\/g, "/");
     }
 
-    // Step 0: Strip any legacy CommonJS Universal Prisma Mock block (which loops `for (const _rp of _sanitizerRelPrismaPaths)`)
+    // Step 0: Strip any legacy CommonJS Universal Prisma Mock block (which loops over `_sanitizerRelPrismaPaths`, up to its closing brace at column 0)
     let out = code
-        .replace(/\/\/\s*Universal Prisma Mock to prevent database connection attempts during tests[\s\S]*?for\s*\(\s*const\s+_rp\s+of\s+_sanitizerRelPrismaPaths\s*\)\s*\{[\s\S]*?\}\s*(?:catch\s*\([^)]*\)\s*\{\s*\}\s*)?\}\s*\r?\n?/g, "")
-        .replace(/const\s+_sanitizerRelPrismaPaths\s*=\s*\[[\s\S]*?\];\s*\r?\n?for\s*\(\s*const\s+_rp\s+of\s+_sanitizerRelPrismaPaths\s*\)\s*\{[\s\S]*?\}\s*\r?\n?/g, "");
+        .replace(/\/\/\s*Universal Prisma Mock to prevent database connection attempts during tests[\s\S]*?for\s*\(\s*const\s+\w+\s+of\s+_sanitizerRelPrismaPaths\s*\)\s*\{[\s\S]*?\n\}[ \t]*\r?\n?/g, "")
+        .replace(/const\s+_sanitizerRelPrismaPaths\s*=\s*\[[\s\S]*?\];\s*\r?\n?for\s*\(\s*const\s+\w+\s+of\s+_sanitizerRelPrismaPaths\s*\)\s*\{[\s\S]*?\n\}[ \t]*\r?\n?/g, "");
 
     // Step 1: Resolve relative import/mock specifiers, strip `{ virtual: true }`, and drop unresolvable
     // path-alias or non-existent relative mocks (e.g. `@/lib/prisma`) because Jest ESM unstable_mockModule

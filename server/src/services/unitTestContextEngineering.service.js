@@ -6,6 +6,7 @@ import { jestMongooseMockCode } from "./jestMongooseMock.js";
 import { definesMongooseModel } from "./mongooseModelDraft.service.js";
 import { isImportTimeProcessExitScript } from "./commonJsTestDraft.service.js";
 import { buildFixtureRecord } from "./mockAdapters/fixtureBuilder.js";
+import { isPureLocalDependency } from "../utils/localDependencyKind.js";
 import fs from "fs";
 import path from "path";
 import { parseJavaScriptCode } from "./babelParser.service.js";
@@ -2874,7 +2875,13 @@ jest.mock('axios', () => ({ create: jest.fn(() => _mockAxios), ..._mockAxios, de
           reqPath,
         ),
     )
-    .filter((reqPath) => !usesPrisma || !/prisma/i.test(reqPath));
+    .filter((reqPath) => !usesPrisma || !/prisma/i.test(reqPath))
+    .filter(
+      (reqPath) =>
+        !rootDir ||
+        !sourceFile ||
+        !isPureLocalDependency(path.resolve(rootDir, sourceFile), reqPath),
+    );
   let localServicesMockCode = "";
   const suppressVitestCjsTopLevelMocks = Boolean(
     isVitest && isImportTimeEntry && isCommonJsSource,

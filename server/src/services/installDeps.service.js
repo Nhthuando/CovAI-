@@ -290,8 +290,17 @@ export const processInstallDepsJob = async (jobId) => {
           fs.existsSync(path.join(resolvedRootDir, sub, "node_modules", "jest")) &&
           fs.existsSync(path.join(resolvedRootDir, sub, "node_modules", "supertest")),
       );
+    const declaredRuntimeDeps = Object.keys(pkg.dependencies || {});
+    const declaredDepsAlreadyInstalled =
+      hasNodeModules &&
+      declaredRuntimeDeps.length > 0 &&
+      declaredRuntimeDeps.every((dep) =>
+        fs.existsSync(path.join(resolvedRootDir, "node_modules", dep)),
+      ) &&
+      (!hasJest || fs.existsSync(path.join(resolvedRootDir, "node_modules", "jest"))) &&
+      (!hasSupertest || fs.existsSync(path.join(resolvedRootDir, "node_modules", "supertest")));
 
-    if ((hasJest && hasSupertest && hasNodeModules) || hasInstalledJestAndSupertest) {
+    if ((hasJest && hasSupertest && hasNodeModules) || hasInstalledJestAndSupertest || declaredDepsAlreadyInstalled) {
       const subCandidates = ["server", "backend", "api"];
       let hasUninstalledSub = false;
       for (const sub of subCandidates) {

@@ -4,6 +4,7 @@ import traverseModule from '@babel/traverse';
 import { parseJavaScriptCode } from './babelParser.service.js';
 
 const traverse = traverseModule.default || traverseModule;
+const OUTSIDE_WORLD_MODULES = new Set(['child_process', 'cluster', 'dgram', 'fs', 'fs/promises', 'http', 'http2', 'https', 'net', 'tls']);
 const NODE_BUILTINS = new Set([
     ...builtinModules,
     ...builtinModules.map(m => (m.startsWith('node:') ? m.slice(5) : `node:${m}`)),
@@ -245,6 +246,9 @@ const require = createRequire(import.meta.url);
         if (info.props.has('hash')) hasHash = true;
 
         if (info.isBuiltin) {
+            // Only modules that reach outside the process are replaced. An empty crypto or path function breaks the
+            // script, and crypto.createHash is also what the test runner hashes every loaded file with.
+            if (!OUTSIDE_WORLD_MODULES.has(info.specifier.replace(/^node:/, ''))) continue;
             for (const prop of info.props) {
                 builtinSpies.push([info.specifier, prop]);
             }

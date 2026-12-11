@@ -67,6 +67,10 @@ import {
   normalizeReviewTestFile,
   summarizeApplyBatchResult,
 } from "../../../services/unitTestReview.js";
+import {
+  pruneOutdatedDrafts,
+  splitDraftsByFreshness,
+} from "../../../services/unitDraftFreshness.js";
 import { needsUnitTestSuggestion } from "../../../services/unitTestSuggestionQueue.js";
 import { getAccessToken } from "../../../lib/authSession.js";
 import { saveMatrixSelection } from "../../../lib/matrixSelectionStorage.js";
@@ -476,6 +480,12 @@ export default function UnitTestWorkspace({
     });
   }, [snapshotId, executions?.persistedSuggestions]);
 
+  // Drafts from before the last workspace change can never be applied again.
+  const workspaceRevision = executions?.workspaceRevision ?? null;
+  useEffect(() => {
+    setInlineSuggestions((prev) => pruneOutdatedDrafts(prev, workspaceRevision));
+  }, [workspaceRevision, inlineSuggestions]);
+
   useEffect(() => {
     if (
       snapshotId &&
@@ -614,8 +624,17 @@ export default function UnitTestWorkspace({
             );
           }
           const summaryRes = summarizeApplyBatchResult(resultData, allIds.size);
-          setNotice(summaryRes.message);
-          if (summaryRes.errorMessage) setError(summaryRes.errorMessage);
+          if (resultData?.success === true) {
+            // Files left out of a verified batch are part of the outcome, not an error.
+            setNotice(
+              [summaryRes.message, summaryRes.errorMessage]
+                .filter(Boolean)
+                .join(" "),
+            );
+          } else {
+            setNotice(summaryRes.message);
+            if (summaryRes.errorMessage) setError(summaryRes.errorMessage);
+          }
           loadUnitTestVersions();
         } else {
           if (completedJobId) {
@@ -1536,9 +1555,24 @@ export default function UnitTestWorkspace({
     if (!snapshotId || !suggestionsToApply?.length || isJobActive) return;
     setError("");
     setNotice("");
+    const { current, outdated } = splitDraftsByFreshness(
+      suggestionsToApply,
+      workspaceRevision,
+    );
+    if (current.length === 0) {
+      setError(
+        "The project changed after these drafts were generated. Generate them again before applying.",
+      );
+      return;
+    }
+    if (outdated.length > 0) {
+      setNotice(
+        `Applying ${current.length} draft(s). ${outdated.length} older draft(s) were skipped because the project changed after they were generated.`,
+      );
+    }
     setPendingAction("APPLY");
     try {
-      const cleaned = suggestionsToApply.map((s) => ({
+      const cleaned = current.map((s) => ({
         ...s,
         generatedCode:
           s.generatedCode ||

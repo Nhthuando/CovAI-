@@ -31,7 +31,7 @@ import { reviewSystemProposal, proposalReviewHash } from '../services/systemProp
 import { clearUnifiedDashboardCache } from '../services/unifiedQualityDashboard.service.js';
 import { projectSystemAssessment } from '../services/systemReportProjection.service.js';
 
-export const assessmentCapabilities = () => ({ enabled: systemAssessmentEnabled(), coverageEnabled: systemMeasuredCoverageEnabled(), improvementEnabled: systemAiImprovementEnabled(), mutationEnabled: systemMutationEnabled(), supported: { runners: ['playwright'], frontend: 'Vite JS/JSX/TS/TSX source instrumentation', backend: 'Node JS ESM/CJS source instrumentation', requirementEvidence: 'Owner-reviewed direct awaited Playwright assertions' } });
+export const assessmentCapabilities = () => ({ enabled: systemAssessmentEnabled(), coverageEnabled: systemMeasuredCoverageEnabled(), improvementEnabled: systemAiImprovementEnabled(), mutationEnabled: systemMutationEnabled(), supported: { runners: ['playwright'], frontend: 'Vite or Create React App JS/JSX/TS/TSX source instrumentation', backend: 'Node JS ESM/CJS source instrumentation', requirementEvidence: 'Owner-reviewed direct awaited Playwright assertions' } });
 export const createAssessmentControllers = ({ client = prisma, queue = async () => import('../services/queue.service.js'), createJob = createSnapshotJob } = {}) => {
     const owned = async req => {
         const snapshot = await client.projectSnapshot.findFirst({ where: { id: req.params.snapshotId, project: membershipWhere(req.user.id) } });

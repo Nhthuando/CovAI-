@@ -32,6 +32,8 @@ import {
   operationSnapshot,
   withOperationPublishGuard,
   stagePreparedPublication,
+  deferPreparedCommit,
+  runDetachedFromOperation,
 } from "./projectOperationWorkspace.service.js";
 import { resolveContainedProjectPath } from "./projectFileVersion.service.js";
 import {
@@ -76,23 +78,46 @@ export const ensureProjectDependencies = async (jobId, rootDir) => {
           "INFO",
           `[SUPERTEST] Installing dependencies for ${label}...`,
         ).catch(() => {});
-        const prefixFlag = rel ? ` --prefix ${rel}` : "";
-        const lockfilePath = path.join(dir, "package-lock.json");
-        const packageManagerCommand = fs.existsSync(lockfilePath) ? "npm ci" : "npm install";
-        const installCmd = `${packageManagerCommand}${prefixFlag} --include=dev --prefer-offline --ignore-scripts --legacy-peer-deps --no-audit --no-fund --progress=false`;
-        const result = await dockerRunner.run({
-          snapshotPath: rootDir,
-          command: installCmd,
-          timeoutMs: 5 * 60 * 1000,
-          jobId,
-          env: { NODE_ENV: "development" },
-        });
-        if (!result?.success) {
-          const detail = String(result?.stderr || result?.stdout || "").trim();
-          throw new ServiceError(
-            `Dependency installation failed for ${label}${detail ? `: ${detail.slice(-600)}` : "."}`,
-            422,
-          );
+        if (process.env.NODE_ENV !== "test") {
+          const { prepareProjectDependencies } =
+            await import("./projectDependencies.service.js");
+          await prepareProjectDependencies({
+            directory: dir,
+            repositoryRoot: rootDir,
+            jobId,
+            env: { NODE_ENV: "development" },
+          });
+          const origRoot = currentProjectOperation()?.originalRootDir;
+          if (origRoot && path.resolve(origRoot) !== path.resolve(rootDir)) {
+            const { publishInstalledNodeModulesAtomically } =
+              await import("./dependencyResolution.service.js");
+            const targetModules = rel
+              ? path.join(origRoot, rel, "node_modules")
+              : path.join(origRoot, "node_modules");
+            publishInstalledNodeModulesAtomically(
+              path.join(dir, "node_modules"),
+              targetModules,
+            );
+          }
+        } else {
+          const prefixFlag = rel ? ` --prefix ${rel}` : "";
+          const lockfilePath = path.join(dir, "package-lock.json");
+          const packageManagerCommand = fs.existsSync(lockfilePath) ? "npm ci" : "npm install";
+          const installCmd = `${packageManagerCommand}${prefixFlag} --include=dev --prefer-offline --ignore-scripts --legacy-peer-deps --no-audit --no-fund --progress=false`;
+          const result = await dockerRunner.run({
+            snapshotPath: rootDir,
+            command: installCmd,
+            timeoutMs: 5 * 60 * 1000,
+            jobId,
+            env: { NODE_ENV: "development" },
+          });
+          if (!result?.success) {
+            const detail = String(result?.stderr || result?.stdout || "").trim();
+            throw new ServiceError(
+              `Dependency installation failed for ${label}${detail ? `: ${detail.slice(-600)}` : "."}`,
+              422,
+            );
+          }
         }
         installedPackages.push(label);
       }
@@ -714,7 +739,35 @@ export const processSupertestCoverageJob = async (jobId) => {
           );
         },
       );
-      if (!hasJestAndSupertest) {
+      const covaiHostRunnerReady =
+        fs.existsSync(path.resolve(process.cwd(), "node_modules", "jest")) &&
+        fs.existsSync(path.resolve(process.cwd(), "node_modules", "supertest"));
+      const areDeclaredDepsSatisfied = (() => {
+        let checkedAny = false;
+        for (const sub of ["", "server", "backend", "api"]) {
+          const base = sub ? path.join(rootDir, sub) : rootDir;
+          const pkgPath = path.join(base, "package.json");
+          if (!fs.existsSync(pkgPath)) continue;
+          try {
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+            const deps = Object.keys(pkg.dependencies || {});
+            if (deps.length === 0) continue;
+            checkedAny = true;
+            const localNm = path.join(base, "node_modules");
+            const rootNm = path.join(rootDir, "node_modules");
+            const allPresent = deps.every(
+              (dep) =>
+                fs.existsSync(path.join(localNm, dep)) ||
+                fs.existsSync(path.join(rootNm, dep)),
+            );
+            if (!allPresent) return false;
+          } catch {
+            return false;
+          }
+        }
+        return checkedAny;
+      })();
+      if (!hasJestAndSupertest && !(covaiHostRunnerReady && areDeclaredDepsSatisfied)) {
         const { runNpmInstall } = await import("./runTestsJob.service.js");
         const { publishInstalledNodeModulesAtomically } =
           await import("./dependencyResolution.service.js");
@@ -1354,11 +1407,19 @@ export const processSupertestCoverageJob = async (jobId) => {
         scenarios: dataPayload.scenarios?.create || [],
       };
       await stagePreparedPublication(async (tx) => {
-        const stored = await tx.testRun.create({
-          data: dataPayload,
-          include: { scenarios: true },
-        });
-        if (stored?.id) createdTestRun = stored;
+        // Nested creates insert scenarios one by one; on a remote database that
+        // is one round trip per test. Insert the run, then all scenarios at once.
+        const { scenarios: _nestedScenarios, ...runData } = dataPayload;
+        await tx.testRun.create({ data: runData, select: { id: true } });
+        if (createdTestRun.scenarios.length > 0) {
+          await tx.testScenario.createMany({
+            data: createdTestRun.scenarios.map((row) => ({
+              ...row,
+              responseData: row.responseData ?? undefined,
+              testRunId: dataPayload.id,
+            })),
+          });
+        }
       });
       await addJobLog(
         jobId,
@@ -1634,20 +1695,27 @@ export const processSupertestCoverageJob = async (jobId) => {
       invalidateEndpointCache(snapshotId, rootDir);
     } catch (_) {}
 
-    try {
-      const { capturePeakIntegrationReportIfHigher } =
-        await import("./integrationReport.service.js");
-      await capturePeakIntegrationReportIfHigher(snapshotId, {
-        projectId,
-        testRunId: createdTestRun?.id || null,
-        coverageTotal: summaryResult?.total || null,
+    // The peak report rebuilds the whole integration workspace from the
+    // database (~20 s on a remote DB). It is not part of the job result, so it
+    // runs after the results are committed instead of holding the job open.
+    const capturePeakReport = () =>
+      runDetachedFromOperation(() => {
+        import("./integrationReport.service.js")
+          .then(({ capturePeakIntegrationReportIfHigher }) =>
+            capturePeakIntegrationReportIfHigher(snapshotId, {
+              projectId,
+              testRunId: createdTestRun?.id || null,
+              coverageTotal: summaryResult?.total || null,
+            }))
+          .catch((peakErr) => {
+            console.warn(
+              "[SupertestCoverageJob] Non-fatal peak report capture warning:",
+              peakErr?.message,
+            );
+          });
       });
-    } catch (peakErr) {
-      console.warn(
-        "[SupertestCoverageJob] Non-fatal peak report capture warning:",
-        peakErr?.message,
-      );
-    }
+    if (currentProjectOperation()?.preparedPublications) deferPreparedCommit(capturePeakReport);
+    else capturePeakReport();
   } catch (error) {
     if (
       isJobCanceled(jobId, abortController.signal) ||

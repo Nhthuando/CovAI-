@@ -2,6 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
+import { stripNullBytes } from "../utils/stripNullBytes.js";
 
 let prismaClient;
 
@@ -10,10 +11,10 @@ if (process.env.DATABASE_URL) {
     const pool = new Pool({ 
         connectionString,
         max: 15,
-        idleTimeoutMillis: 120000,
-        connectionTimeoutMillis: 45000,
+        idleTimeoutMillis: 20000,
+        connectionTimeoutMillis: 10000,
         keepAlive: true,
-        keepAliveInitialDelayMillis: 10000,
+        keepAliveInitialDelayMillis: 5000,
         allowExitOnIdle: true,
     });
     pool.on("error", (err) => {
@@ -32,11 +33,12 @@ if (process.env.DATABASE_URL) {
         query: {
             $allModels: {
                 async $allOperations({ model, operation, args, query }) {
+                    const safeArgs = stripNullBytes(args);
                     let attempts = 0;
                     const maxAttempts = 3;
                     while (attempts < maxAttempts) {
                         try {
-                            return await query(args);
+                            return await query(safeArgs);
                         } catch (error) {
                             attempts++;
                             const msg = String(error?.message || "");

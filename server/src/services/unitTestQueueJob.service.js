@@ -88,16 +88,18 @@ export async function processUnitTestSuggestJob(jobId) {
   const userId = payload.userId || job.userId;
 
   await markJobRunning(jobId);
-  await updateJobProgress(jobId, 10);
-  await addJobLog(
-    jobId,
-    'INFO',
-    `Starting UNIT_TEST_SUGGEST for ${
-      Array.isArray(payload.filePaths) && payload.filePaths.length > 0
-        ? `${payload.filePaths.length} files`
-        : payload.filePath || 'all'
-    }`
-  );
+  await Promise.all([
+    updateJobProgress(jobId, 10),
+    addJobLog(
+      jobId,
+      'INFO',
+      `Starting UNIT_TEST_SUGGEST for ${
+        Array.isArray(payload.filePaths) && payload.filePaths.length > 0
+          ? `${payload.filePaths.length} files`
+          : payload.filePath || 'all'
+      }`
+    ),
+  ]);
 
   try {
     let lastReportedPct = 10;
@@ -114,17 +116,30 @@ export async function processUnitTestSuggestJob(jobId) {
         framework: payload.framework,
         selectedAiModel: payload.selectedAiModel,
         shouldCancel: () => isJobCanceled(jobId),
-        onProgress: async ({ completedCount, totalCount, currentFile, failed }) => {
+        onProgress: async ({ completedCount, totalCount, currentFile, failed, summaryMessage }) => {
           if (isJobCanceled(jobId) || !totalCount) return;
           const pct = Math.min(95, 10 + Math.round((completedCount / totalCount) * 85));
-          await addJobLog(
-            jobId,
-            failed ? 'WARN' : 'INFO',
-            `[${completedCount}/${totalCount}] ${failed ? 'Skipped' : 'Generated'} ${currentFile}`
-          ).catch(() => {});
-          if (pct > lastReportedPct) {
-            lastReportedPct = pct;
-            await updateJobProgress(jobId, pct).catch(() => {});
+          const msg = summaryMessage || `[${completedCount}/${totalCount}] ${failed ? 'Skipped' : 'Generated'} ${currentFile}`;
+          if (global.io && userId) {
+            global.io.to(`user:${userId}`).emit('job:progress', {
+              jobId,
+              progress: pct,
+              stage: msg,
+              message: msg,
+              status: 'RUNNING',
+              updatedAt: new Date().toISOString(),
+            });
+          }
+          const dbOps = [];
+          if (!failed || summaryMessage) {
+            dbOps.push(addJobLog(jobId, failed ? 'WARN' : 'INFO', msg).catch(() => {}));
+          }
+          if (pct >= lastReportedPct + 5 || pct >= 95 || completedCount === totalCount) {
+            lastReportedPct = Math.max(lastReportedPct, pct);
+            dbOps.push(updateJobProgress(jobId, lastReportedPct).catch(() => {}));
+          }
+          if (dbOps.length > 0) {
+            await Promise.all(dbOps);
           }
         },
       })
@@ -135,12 +150,14 @@ export async function processUnitTestSuggestJob(jobId) {
       return null;
     }
 
-    await addJobLog(
-      jobId,
-      'INFO',
-      `Generated ${Array.isArray(result?.suggestions) ? result.suggestions.length : 0} test suggestion(s).`
-    );
-    await markJobSuccess(jobId, result);
+    await Promise.all([
+      addJobLog(
+        jobId,
+        'INFO',
+        `Generated ${Array.isArray(result?.suggestions) ? result.suggestions.length : 0} test suggestion(s).`
+      ),
+      markJobSuccess(jobId, result),
+    ]);
     return result;
   } catch (error) {
     console.error(`[processUnitTestSuggestJob] Job ${jobId} failed:`, error);
@@ -230,7 +247,10 @@ export async function processUnitTestApplyJob(jobId) {
       ...(postApplyAnalysisError ? { postApplyAnalysisError } : {}),
     };
 
-    await addJobLog(jobId, 'INFO', 'Completed unit test apply & verification.');
+    await addJobLog(jobId, result?.success === false ? 'WARN' : 'INFO',
+      result?.success === false
+        ? `No tests were applied: ${result.message || 'verification failed.'}`
+        : result?.message || 'Completed unit test apply & verification.');
     await markJobSuccess(jobId, finalResult);
     return finalResult;
   } catch (error) {

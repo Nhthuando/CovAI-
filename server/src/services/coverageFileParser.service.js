@@ -9,6 +9,7 @@ import {
 import path from "node:path";
 import { resolveProjectAccess } from "./projectAccess.service.js";
 import { operationSnapshot, currentProjectOperation, stagePreparedPublication } from "./projectOperationWorkspace.service.js";
+import { upsertCoverageFileRows } from "./coverageFilePersistence.service.js";
 
 const assertStringField = (value, fieldName) => {
   if (!value || typeof value !== "string" || value.trim().length === 0) {
@@ -334,27 +335,12 @@ export const parseCoverageFilesForSnapshot = async ({
 
   const persist = async tx => {
     if (testType === "INTEGRATION" || preserveOtherFiles) {
-      // Preserve previously parsed CoverageFile rows while upserting updated files
-      for (const row of formattedRows) {
-        await tx.coverageFile.upsert({
-          where: {
-            snapshotId_filePath: {
-              snapshotId: row.snapshotId,
-              filePath: row.filePath,
-            },
-          },
-          create: row,
-          update:
-            testType === "INTEGRATION" && preserveUnitRows && isBusinessLogicSourceFile(row.filePath, configExclusions)
-              ? {}
-              : {
-                  linesPct: row.linesPct,
-                  branchesPct: row.branchesPct,
-                  funcsPct: row.funcsPct,
-                  stmtsPct: row.stmtsPct,
-                },
-        });
-      }
+      // Preserve previously parsed CoverageFile rows while upserting updated files.
+      // Batched: one remote round trip instead of one upsert per file.
+      const keepUnitMetrics = (row) =>
+        testType === "INTEGRATION" && preserveUnitRows && isBusinessLogicSourceFile(row.filePath, configExclusions);
+      await upsertCoverageFileRows(tx, formattedRows.filter((row) => !keepUnitMetrics(row)));
+      await upsertCoverageFileRows(tx, formattedRows.filter(keepUnitMetrics), { insertOnly: true });
     } else {
       await tx.coverageFile.deleteMany({
         where: { snapshotId },
