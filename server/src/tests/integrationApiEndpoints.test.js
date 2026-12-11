@@ -13,7 +13,7 @@ jest.unstable_mockModule("../services/gemini.service.js", () => ({
     generateText: jest.fn().mockResolvedValue(`
 describe("Product API Tests", () => {
     it("should return 200 and products list", async () => {
-        const res = await request(app).get("/api/products");
+        const res = await request(app).get("/api");
         expect(res.status).toBe(200);
         expect(res.body).toHaveProperty("data");
     });
@@ -21,7 +21,7 @@ describe("Product API Tests", () => {
 `),
 }));
 
-jest.unstable_mockModule('../services/job.service.js',()=>({createSnapshotJob:jest.fn(),addJobLog:jest.fn(async()=>{}),getJobById:jest.fn()}));
+jest.unstable_mockModule('../services/job.service.js',()=>({createSnapshotJob:jest.fn(),addJobLog:jest.fn(async()=>{}),getJobById:jest.fn(),markJobRunning:jest.fn(),markJobSuccess:jest.fn(),markJobFailed:jest.fn(),updateJobProgress:jest.fn()}));
 const {
     normalizeFramework,
     detectIntegrationFrameworksService,

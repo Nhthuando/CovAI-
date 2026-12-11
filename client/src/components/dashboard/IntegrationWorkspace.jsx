@@ -36,6 +36,7 @@ import {
 import { fetchIntegrationReport } from "../../services/report.service.js";
 import { runProjectStructureAnalysisApi } from "../../services/project.service.js";
 import { cancelJobApi } from "../../services/job.service.js";
+import { getTestGenerationMode } from "../../lib/testGenerationPreferences.js";
 import { invalidateCoverageQueries } from "../../hooks/useCoverageQuery.js";
 import {
   Search,
@@ -77,13 +78,14 @@ import IntegrationHistoryPane from "./integration/IntegrationHistoryPane.jsx";
 import BeforeAfterComparisonView from "./integration/BeforeAfterComparisonView.jsx";
 import MetricProvenancePopover from "./integration/MetricProvenancePopover.jsx";
 import IntegrationErrorBoundary from "./integration/IntegrationErrorBoundary.jsx";
-import TestSetupStatus from "./TestSetupStatus.jsx";
+import ProjectFrameworkBadge from "./shared/ProjectFrameworkBadge.jsx";
 import IntegrationApplyTestsModal from "./integration/IntegrationApplyTestsModal.jsx";
 import IntegrationScenarioEditorModal from "./integration/IntegrationScenarioEditorModal.jsx";
 import SourceCodeViewerModal from "./integration/SourceCodeViewerModal.jsx";
 import IntegrationSimulationStudioModal from "./integration/IntegrationSimulationStudioModal.jsx";
 import ConfirmDialog from "../common/ConfirmDialog.jsx";
 import { TEST_UI, calmProgressFillClass } from "./shared/testingUiTokens.js";
+import TestWorkspaceKpiSkeleton from "./shared/TestWorkspaceKpiSkeleton.jsx";
 import { useGlobalJobIndicator } from "../../hooks/useGlobalJobIndicator.js";
 import { queryClient } from "../../lib/queryClient.js";
 import {
@@ -115,6 +117,29 @@ async function handleResponse(res) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || "Failed API call");
   return data;
+}
+
+function isAiGeneratedIntegrationScenario(sc) {
+  if (!sc || sc.stagedTemp) return false;
+  const origin = String(sc.origin || "").toUpperCase();
+  if (
+    sc.userEdited ||
+    sc.isManuallyAdded ||
+    [
+      "PROJECT_EXISTING",
+      "USER_ADDED",
+      "USER_MODIFIED",
+      "STAGED_ADD",
+      "MANUAL",
+      "EXISTING",
+    ].includes(origin)
+  ) {
+    return false;
+  }
+  if (origin.startsWith("AI")) return true;
+  return Boolean(
+    sc.aiTestId && !String(sc.aiTestId).startsWith("existing_test_"),
+  );
 }
 
 function getFreshIntegrationWorkspace(snapshotId) {
@@ -315,12 +340,15 @@ export default function IntegrationWorkspace({
   const [activeJobStatus, setActiveJobStatus] = useState("RUNNING");
   const activeJobIdRef = useRef(null);
   const pendingExecuteJobIdRef = useRef(null);
+  const inFlightLoadRef = useRef(false);
   const hasScannedRef = useRef(hasScanned);
   hasScannedRef.current = hasScanned;
   activeJobIdRef.current = activeJobId;
   const matrixRef = useRef(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancellationNotice, setCancellationNotice] = useState("");
+  const [dismissedSuiteLoadErrorKey, setDismissedSuiteLoadErrorKey] =
+    useState("");
   const [selectedTestIds, setSelectedTestIds] = useState([]);
   const [pendingAction, setPendingAction] = useState(null);
 
@@ -433,6 +461,10 @@ export default function IntegrationWorkspace({
         setRefreshing(false);
         return;
       }
+      if (inFlightLoadRef.current && !loadOptions.forceRefresh && !loadOptions.scan) {
+        return;
+      }
+      inFlightLoadRef.current = true;
       setRefreshing(true);
       setError("");
 
@@ -563,6 +595,7 @@ export default function IntegrationWorkspace({
       } catch (err) {
         setError(err.message || "Failed to load integration test workspace.");
       } finally {
+        inFlightLoadRef.current = false;
         setLoading(false);
         setRefreshing(false);
       }
@@ -635,6 +668,12 @@ export default function IntegrationWorkspace({
     setIsScanningEndpoints(true);
     setError("");
     setCancellationNotice("");
+    setPendingOps((prev) => {
+      if (!prev?.deletes?.length) return prev;
+      const next = { ...prev, deletes: [] };
+      saveStagedOps("integration", snapshotId, next);
+      return next;
+    });
     try {
       const res = await scanIntegrationApisApi(snapshotId);
       const jobId = res?.data?.jobId || res?.data?.job?.id || res?.jobId || null;
@@ -662,7 +701,7 @@ export default function IntegrationWorkspace({
   useEffect(() => {
     if (!snapshotId || hasScannedRef.current) return undefined;
     const timer = window.setInterval(() => {
-      if (!activeJobIdRef.current && !hasScannedRef.current) {
+      if (!activeJobIdRef.current && !hasScannedRef.current && !inFlightLoadRef.current) {
         void load({ scan: false });
       }
     }, 4000);
@@ -792,7 +831,7 @@ export default function IntegrationWorkspace({
     const onIntegrationUpdated = (e) => {
       const targetSnap = e?.detail?.snapshotId;
       if (!targetSnap || targetSnap === snapshotId) {
-        load({ scan: false });
+        void load({ scan: false, forceRefresh: e?.detail?.forceRefresh !== false });
       }
     };
     window.addEventListener("covai:integration-updated", onIntegrationUpdated);
@@ -918,6 +957,7 @@ export default function IntegrationWorkspace({
       const res = await generateIntegrationTests(snapshotId, {
         framework: targetFramework,
         force: true,
+        validationMode: getTestGenerationMode(),
       });
       const jId =
         res?.data?.job?.id || res?.data?.jobId || res?.job?.id || res?.jobId;
@@ -1000,6 +1040,7 @@ export default function IntegrationWorkspace({
         framework: resolvedFramework,
         targetEndpoints: Array.isArray(explicitTargets) ? explicitTargets : [],
         force: true,
+        validationMode: getTestGenerationMode(),
       });
       if (res === undefined || res === null) return;
       const jobId =
@@ -1602,9 +1643,12 @@ export default function IntegrationWorkspace({
     );
   };
 
+  const canWriteFiles = !projectAccess.access || projectAccess.can("files.write");
+
   const handleDeleteScenario = async (sc) => {
-    if (!projectAccess.can("files.write") || !snapshotId || !sc) return;
+    if (!canWriteFiles || !snapshotId || !sc) return;
     setError("");
+    const isAi = isAiGeneratedIntegrationScenario(sc);
     const identity = editableScenario(sc);
     const title = sc.title || sc.testName || sc.scenarioId || "Scenario";
     setPendingOps((prev) =>
@@ -1623,13 +1667,18 @@ export default function IntegrationWorkspace({
     );
     showToast({
       type: "info",
-      title: "Removed (Temp)",
-      message: `Removed "${title}" from view. Click Apply Changes to save.`,
+      title: isAi ? "Removed (Temp)" : "Hidden in Draft (Temp)",
+      message: isAi
+        ? `Removed "${title}" from view. Click Apply Changes to save.`
+        : `Hid "${title}" from draft view (main code untouched; Rescan APIs to restore).`,
     });
   };
 
-  const handleDeleteSelectedScenarios = async (selectedScenarios = []) => {
-    if (!projectAccess.can("files.write") || !snapshotId) return false;
+  const handleDeleteSelectedScenarios = async (
+    selectedScenarios = [],
+    options = {},
+  ) => {
+    if (!canWriteFiles || !snapshotId) return false;
     const validList = Array.isArray(selectedScenarios)
       ? selectedScenarios.filter(Boolean)
       : [];
@@ -1638,9 +1687,25 @@ export default function IntegrationWorkspace({
     setError("");
     setPendingAction("BULK_DELETE");
     try {
-      const stagedOnly = validList.filter((sc) => sc.stagedTemp);
-      const persistedList = validList.filter((sc) => !sc.stagedTemp);
+      const aiList = validList.filter(isAiGeneratedIntegrationScenario);
+      const projectList = validList.filter(
+        (sc) => !isAiGeneratedIntegrationScenario(sc),
+      );
+      const isProjectPass = aiList.length === 0 && projectList.length > 0;
+      if (isProjectPass && options.includeProjectScenarios === false) {
+        showToast({
+          type: "info",
+          title: "Project tests protected",
+          message: "No AI-generated drafts were selected for deletion.",
+        });
+        return false;
+      }
+
+      const targetList = aiList.length > 0 ? aiList : projectList;
+      const stagedOnly = targetList.filter((sc) => sc.stagedTemp);
+      const persistedList = targetList.filter((sc) => !sc.stagedTemp);
       let deletedCount = stagedOnly.length;
+      let skippedExistingCount = aiList.length > 0 ? projectList.length : 0;
 
       if (persistedList.length > 0) {
         const payload = persistedList.map((sc) => ({
@@ -1650,11 +1715,13 @@ export default function IntegrationWorkspace({
         const res = await bulkDeleteIntegrationScenariosApi(
           snapshotId,
           payload,
+          { includeProjectScenarios: isProjectPass },
         );
         deletedCount += res?.data?.deletedCount ?? payload.length;
+        skippedExistingCount += res?.data?.skippedExistingCount ?? 0;
       }
       const removedKeySet = new Set(
-        validList.map(
+        targetList.map(
           (sc) =>
             sc.id ||
             `${sc.aiTestId || "ep"}::${sc.scenarioId || sc.title || sc.testName}`,
@@ -1676,8 +1743,12 @@ export default function IntegrationWorkspace({
       await load({ scan: false });
       showToast({
         type: "success",
-        title: "Scenarios Deleted",
-        message: `Removed ${deletedCount} selected scenario${deletedCount === 1 ? "" : "s"}.`,
+        title: isProjectPass
+          ? "Project Tests Hidden in Draft"
+          : "Scenarios Deleted",
+        message: isProjectPass
+          ? `Removed ${deletedCount} project test${deletedCount === 1 ? "" : "s"} from draft view (source files untouched; Rescan APIs to restore).`
+          : `Removed ${deletedCount} AI-generated scenario${deletedCount === 1 ? "" : "s"}${skippedExistingCount ? `; kept ${skippedExistingCount} existing project test${skippedExistingCount === 1 ? "" : "s"}.` : "."}`,
       });
       return true;
     } catch (err) {
@@ -1695,7 +1766,7 @@ export default function IntegrationWorkspace({
   };
 
   const handleToggleScenario = async (sc, enableState) => {
-    if (!projectAccess.can("files.write") || !snapshotId || !sc) return;
+    if (!canWriteFiles || !snapshotId || !sc) return;
     setError("");
     try {
       const identity = editableScenario(sc);
@@ -1715,7 +1786,7 @@ export default function IntegrationWorkspace({
     targetIds = null,
     initialScenarioKeys = null,
   ) => {
-    if (!projectAccess.can("files.write")) return;
+    if (!canWriteFiles) return;
     const resolvedAiTestIds =
       Array.isArray(targetIds) && targetIds.length > 0
         ? targetIds
@@ -1728,7 +1799,7 @@ export default function IntegrationWorkspace({
   };
 
   const handleOpenEditScenario = async (sc, ep = null) => {
-    if (!projectAccess.can("files.write")) return;
+    if (!canWriteFiles) return;
     setEditorSaveError("");
     const identity = editableScenario(sc);
     const inMemoryCode = sc?.code || "";
@@ -1819,7 +1890,7 @@ export default function IntegrationWorkspace({
   };
 
   const handleOpenAddScenario = (ep) => {
-    if (!projectAccess.can("files.write")) return;
+    if (!canWriteFiles) return;
     setEditorSaveError("");
     const tests = workspace?.aiTests || [];
     const test =
@@ -1836,7 +1907,7 @@ export default function IntegrationWorkspace({
   };
 
   const handleSaveScenario = async (savedData) => {
-    if (!projectAccess.can("files.write") || !snapshotId) return false;
+    if (!canWriteFiles || !snapshotId) return false;
     setError("");
     setEditorSaveError("");
     const codeStr = typeof savedData === "string" ? savedData : savedData.code;
@@ -1937,24 +2008,38 @@ export default function IntegrationWorkspace({
         },
       ];
     } else if (jobType === "GENERATE") {
+      const hasBuildContext =
+        hasStage("BUILD_CONTEXT") ||
+        hasStage("GENERATE_AI_TESTS") ||
+        hasStage("VALIDATE_SCENARIOS") ||
+        hasStage("COMPLETE") ||
+        textLogs.includes("Generation Cycle") ||
+        textLogs.includes("Calling Gemini") ||
+        textLogs.includes("Built context");
+      const hasGenerateFinished =
+        hasStage("VALIDATE_SCENARIOS") ||
+        hasStage("GENERATE_AI_TESTS") ||
+        hasStage("COMPLETE") ||
+        textLogs.includes("Coverage Results:") ||
+        textLogs.includes("Consolidating test scenarios") ||
+        textLogs.includes("Replacing old Supertest");
+      const hasValidateFinished =
+        hasStage("COMPLETE") ||
+        textLogs.includes("Replacing old Supertest") ||
+        textLogs.includes("Successfully generated") ||
+        activeJobStatus === "SUCCESS";
       return [
         {
           label: "Build AI context for APIs",
-          done:
-            hasStage("BUILD_CONTEXT") || textLogs.includes("Calling Gemini"),
+          done: hasBuildContext,
         },
         {
           label: "Generate multi-scenario test suite with LLM",
-          done:
-            hasStage("GENERATE_AI_TESTS") ||
-            textLogs.includes("Calling Gemini"),
+          done: hasGenerateFinished,
         },
         {
           label: "Validate syntax & Jest assertions",
-          done:
-            hasStage("VALIDATE_SCENARIOS") ||
-            textLogs.includes("Saved") ||
-            textLogs.includes("Generated"),
+          done: hasValidateFinished,
         },
         {
           label: "Complete test generation",
@@ -2453,6 +2538,43 @@ export default function IntegrationWorkspace({
     (file) => file.line > 0,
   ).length;
 
+  const suiteLoadErrors = Array.isArray(workspace?.suiteLoadErrors)
+    ? workspace.suiteLoadErrors
+    : [];
+  const suiteLoadErrorKey = useMemo(
+    () =>
+      suiteLoadErrors
+        .map((item) => `${item.testFile || "file"}:${item.summary || ""}`)
+        .join("\n"),
+    [suiteLoadErrors],
+  );
+  useEffect(() => {
+    if (suiteLoadErrors.length === 0 && dismissedSuiteLoadErrorKey) {
+      setDismissedSuiteLoadErrorKey("");
+    }
+  }, [suiteLoadErrors.length, dismissedSuiteLoadErrorKey]);
+  const effectiveFailedCount = Math.max(
+    failedScenariosList.length,
+    overallStats.failedScenariosCount || 0,
+    workspace?.qualityClassification?.testScriptErrors || 0,
+    suiteLoadErrors.length,
+  );
+
+  const hasDetectedTests = hasDetectedRunnableIntegrationTests(detectionInfo);
+  const detectedIntegrationFrameworks = useMemo(() => {
+    if (!detectionInfo?.detected) return [];
+    const detected = [];
+    const runner = String(detectionInfo.runner || "").toLowerCase();
+    if (detectionInfo.supertest?.detected || detectionInfo.primaryFramework === "supertest") {
+      detected.push(runner === "vitest" ? "vitest" : runner === "mocha" ? "mocha" : "jest");
+      detected.push("supertest");
+    }
+    if (detectionInfo.playwrightApi?.detected || detectionInfo.primaryFramework === "playwright") {
+      detected.push("playwright_api");
+    }
+    return detected;
+  }, [detectionInfo]);
+
   // Empty Snapshot State
   if (!snapshotId && !workspace) {
     return (
@@ -2469,17 +2591,6 @@ export default function IntegrationWorkspace({
     );
   }
 
-  const suiteLoadErrors = Array.isArray(workspace?.suiteLoadErrors)
-    ? workspace.suiteLoadErrors
-    : [];
-  const effectiveFailedCount = Math.max(
-    failedScenariosList.length,
-    overallStats.failedScenariosCount || 0,
-    workspace?.qualityClassification?.testScriptErrors || 0,
-    suiteLoadErrors.length,
-  );
-
-  const hasDetectedTests = hasDetectedRunnableIntegrationTests(detectionInfo);
   const showRunCoverageButton = shouldShowIntegrationRunCoverageButton({
     hasScanned,
     detectionInfo,
@@ -2508,12 +2619,14 @@ export default function IntegrationWorkspace({
           : "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] font-medium",
     },
   ];
+  const workspaceLoading =
+    loading || refreshing || isScanningEndpoints || !hasScanned;
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-[var(--color-bg)] text-[var(--color-text)] font-sans select-text overflow-hidden">
       {/* ── 1. SLEEK INDUSTRIAL COCKPIT HEADER ── */}
       <header className="shrink-0 bg-[var(--color-surface)] border-b border-[var(--color-border)] z-20 no-print relative">
-        {(refreshing || isScanningEndpoints) && (
+        {workspaceLoading && (
           <div className="absolute top-0 left-0 right-0 h-0.5 bg-[var(--color-surface-secondary)] overflow-hidden z-30">
             <div className="h-full bg-[var(--color-text-muted)]/60 animate-pulse w-full" />
           </div>
@@ -2528,7 +2641,10 @@ export default function IntegrationWorkspace({
             <h1 className="text-sm font-semibold text-[var(--color-text)] tracking-tight m-0">
               Integration Test Coverage
             </h1>
-            <TestSetupStatus setup={detectionInfo?.generationSetup} compact />
+            <ProjectFrameworkBadge
+              frameworks={detectedIntegrationFrameworks}
+              loading={loading && !detectionInfo}
+            />
           </div>
 
           {/* Right: Header Utilities (Initial Scan, Run Coverage, History) */}
@@ -2602,7 +2718,7 @@ export default function IntegrationWorkspace({
         </div>
 
         {/* ── 2. UNIFIED TELEMETRY STRIP (Asymmetric Hierarchy) ── */}
-        {hasScanned && (
+        {hasScanned ? (
           <div
             data-guide="int-telemetry"
             className="px-5 py-3 border-t border-[var(--color-border)] bg-[var(--color-bg)]/60"
@@ -2751,6 +2867,13 @@ export default function IntegrationWorkspace({
               </div>
             </div>
           </div>
+        ) : (
+          <div
+            data-guide="int-telemetry-loading"
+            className="px-5 py-3 border-t border-[var(--color-border)] bg-[var(--color-bg)]/60"
+          >
+            <TestWorkspaceKpiSkeleton />
+          </div>
         )}
 
         {/* ── 3. TWO-TAB NAVIGATION BAR (Underline Style) ── */}
@@ -2791,9 +2914,16 @@ export default function IntegrationWorkspace({
           </div>
 
           <div className="flex items-center gap-2 text-xs text-[var(--color-text-muted)] shrink-0 font-mono">
-            {(refreshing || isScanningEndpoints) && (
+            {workspaceLoading && (
               <span className="flex items-center gap-1 text-[var(--color-text-muted)]">
-                <RefreshCw size={11} className="animate-spin" /> Syncing...
+                <RefreshCw size={11} className="animate-spin" />
+                <span>
+                  {loading
+                    ? "Loading integration data..."
+                    : isScanningEndpoints || !hasScanned
+                      ? "Discovering API routes..."
+                      : "Syncing..."}
+                </span>
               </span>
             )}
           </div>
@@ -2832,15 +2962,27 @@ export default function IntegrationWorkspace({
       )}
 
       {/* Suite-Level Load Failure Banner (Jest failed before scenarios ran) */}
-      {suiteLoadErrors.length > 0 && (
+      {suiteLoadErrors.length > 0 &&
+        dismissedSuiteLoadErrorKey !== suiteLoadErrorKey && (
         <div className="px-5 py-2.5 bg-rose-500/10 border-b border-rose-500/20 text-xs text-rose-200 space-y-1 no-print">
-          <div className="flex items-center gap-2 font-semibold text-rose-300">
-            <AlertTriangle size={14} className="shrink-0" />
-            <span>
-              {suiteLoadErrors.length} test{" "}
-              {suiteLoadErrors.length === 1 ? "file" : "files"} failed to load
-              before executing scenarios:
-            </span>
+          <div className="flex items-center justify-between gap-2 font-semibold text-rose-300">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={14} className="shrink-0" />
+              <span>
+                {suiteLoadErrors.length} test{" "}
+                {suiteLoadErrors.length === 1 ? "file" : "files"} failed to load
+                before executing scenarios:
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedSuiteLoadErrorKey(suiteLoadErrorKey)}
+              aria-label="Dismiss suite load errors"
+              title="Dismiss"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 active:scale-[0.98]"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
           </div>
           <div className="space-y-1 pl-5">
             {suiteLoadErrors.slice(0, 4).map((errItem, idx) => (
@@ -2910,36 +3052,51 @@ export default function IntegrationWorkspace({
               <div className="p-3.5 bg-[var(--color-bg)]/50 space-y-3">
                 <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                   {parseProgressSteps(activeJobType, activeLogs).map(
-                    (st, i, arr) => (
-                      <React.Fragment key={i}>
-                        <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                          <span
-                            className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-semibold ${
-                              st.done
-                                ? "bg-[var(--color-text)] text-[var(--color-bg)] border border-transparent"
-                                : "bg-[var(--color-surface)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
-                            }`}
-                          >
-                            {st.done ? <CheckCircle2 size={12} /> : i + 1}
-                          </span>
-                          <span
-                            className={
-                              st.done
-                                ? "font-semibold text-[var(--color-text)]"
-                                : "text-[var(--color-text-muted)]"
-                            }
-                          >
-                            {st.label}
-                          </span>
-                        </div>
-                        {i < arr.length - 1 && (
-                          <ChevronRight
-                            size={12}
-                            className="text-[var(--color-border)] shrink-0 hidden sm:inline"
-                          />
-                        )}
-                      </React.Fragment>
-                    ),
+                    (st, i, arr) => {
+                      const isCurrent =
+                        !st.done &&
+                        activeJobStatus !== "FAILED" &&
+                        activeJobStatus !== "CANCELED" &&
+                        (i === 0 || arr[i - 1].done);
+                      return (
+                        <React.Fragment key={i}>
+                          <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                            <span
+                              className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-semibold transition-colors ${
+                                st.done
+                                  ? "bg-[var(--color-text)] text-[var(--color-bg)] border border-transparent"
+                                  : isCurrent
+                                    ? "bg-[var(--color-surface-secondary)] text-[var(--color-text)] border border-[var(--color-border-strong)]"
+                                    : "bg-[var(--color-surface)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
+                              }`}
+                            >
+                              {st.done ? (
+                                <CheckCircle2 size={12} />
+                              ) : isCurrent ? (
+                                <Loader2 size={11} className="animate-spin" />
+                              ) : (
+                                i + 1
+                              )}
+                            </span>
+                            <span
+                              className={
+                                st.done || isCurrent
+                                  ? "font-semibold text-[var(--color-text)]"
+                                  : "text-[var(--color-text-muted)]"
+                              }
+                            >
+                              {st.label}
+                            </span>
+                          </div>
+                          {i < arr.length - 1 && (
+                            <ChevronRight
+                              size={12}
+                              className="text-[var(--color-border)] shrink-0 hidden sm:inline"
+                            />
+                          )}
+                        </React.Fragment>
+                      );
+                    },
                   )}
                 </div>
 
@@ -3008,7 +3165,7 @@ export default function IntegrationWorkspace({
                   (workspace?.execution?.totalTests || 0) > 0,
                 )}
                 isScanning={isScanningEndpoints}
-                onScanEndpoints={null}
+                onScanEndpoints={handleScanEndpoints}
                 onGenerateTest={(ep) =>
                   handleGenerateClick([
                     `${(ep.method || "GET").toUpperCase()} ${ep.fullPath || ep.path || ep.route || "/"}`,
@@ -3028,7 +3185,7 @@ export default function IntegrationWorkspace({
                 onRunSelectedScenarios={handleRunSelectedScenarios}
                 onRunScenario={handleRetryScenario}
                 onApplyScenario={
-                  projectAccess.can("files.write")
+                  (!projectAccess.access || projectAccess.can("files.write"))
                     ? (sc) =>
                         handleOpenApplyModal(
                           sc.aiTestId ? [sc.aiTestId] : null,
@@ -3039,7 +3196,7 @@ export default function IntegrationWorkspace({
                     : null
                 }
                 onApplySelectedScenarios={
-                  projectAccess.can("files.write")
+                  (!projectAccess.access || projectAccess.can("files.write"))
                     ? (selectedList = []) => {
                         const aiList = selectedList.filter(
                           (sc) => sc.aiTestId && sc.scenarioId,
@@ -3059,25 +3216,31 @@ export default function IntegrationWorkspace({
                     : null
                 }
                 onOpenAddScenario={
-                  projectAccess.can("files.write")
+                  (!projectAccess.access || projectAccess.can("files.write"))
                     ? handleOpenAddScenario
                     : null
                 }
                 onOpenEditScenario={handleOpenEditScenario}
                 onDeleteScenario={
-                  projectAccess.can("files.write") ? handleDeleteScenario : null
+                  (!projectAccess.access || projectAccess.can("files.write"))
+                    ? handleDeleteScenario
+                    : null
                 }
                 onDeleteSelectedScenarios={
-                  projectAccess.can("files.write")
+                  (!projectAccess.access || projectAccess.can("files.write"))
                     ? handleDeleteSelectedScenarios
                     : null
                 }
                 isDeletingSelected={pendingAction === "BULK_DELETE"}
                 onToggleScenario={
-                  projectAccess.can("files.write") ? handleToggleScenario : null
+                  (!projectAccess.access || projectAccess.can("files.write"))
+                    ? handleToggleScenario
+                    : null
                 }
                 onAIFixScenario={
-                  projectAccess.can("ai.use") ? handleAIFixScenario : null
+                  (!projectAccess.access || projectAccess.can("ai.use"))
+                    ? handleAIFixScenario
+                    : null
                 }
                 onOpenSourceFile={onOpenFile}
                 onOpenArchitecture={onOpenArchitecture}

@@ -1158,8 +1158,8 @@ describe('${scenario.suiteName || scenario.targetEndpoint || ""}', () => {
           <div
             className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border transition-colors ${
               isApproved
-                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
-                : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
+                ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
+                : "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
             }`}
             title={
               isApproved
@@ -1168,7 +1168,7 @@ describe('${scenario.suiteName || scenario.targetEndpoint || ""}', () => {
             }
           >
             <span
-              className={`w-1.5 h-1.5 rounded-full ${isApproved ? "bg-emerald-500" : "bg-amber-500"}`}
+              className={`w-1.5 h-1.5 rounded-full ${isApproved ? "bg-emerald-500" : "bg-[var(--color-text-muted)]"}`}
             />
             <span>Suite: {isApproved ? "Approved" : "Pending Review"}</span>
           </div>
@@ -1208,7 +1208,7 @@ describe('${scenario.suiteName || scenario.targetEndpoint || ""}', () => {
               type="button"
               onClick={() => onOpenApplyModal(visibleSelectedIds)}
               disabled={selectedCount === 0 || isGenerating}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-sm)] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-opacity shadow-xs disabled:opacity-40 cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--color-text)] hover:opacity-90 text-[var(--color-bg)] text-xs font-semibold transition-opacity shadow-xs disabled:opacity-40 cursor-pointer"
               title={
                 selectedCount > 0
                   ? `Apply ${selectedCount} selected scenario${selectedCount > 1 ? "s" : ""} to repository`
@@ -1637,7 +1637,7 @@ describe('${scenario.suiteName || scenario.targetEndpoint || ""}', () => {
                     <div className="flex items-center gap-2.5 shrink-0 text-xs">
                       {isModCollapsed && hasModEmphasized && (
                         <span
-                          className="w-2 h-2 rounded-full bg-amber-400 dark:bg-amber-400/90 shrink-0 shadow-xs ring-2 ring-amber-400/20"
+                          className="w-2 h-2 rounded-full bg-[var(--color-text-muted)] shrink-0"
                           title="Contains emphasized items"
                         />
                       )}
@@ -1676,7 +1676,7 @@ describe('${scenario.suiteName || scenario.targetEndpoint || ""}', () => {
                             key={epKey}
                             className={`border rounded-[var(--radius-md)] bg-[var(--color-surface)] shadow-xs transition-colors overflow-hidden ${
                               isUncoveredEndpoint
-                                ? "border-amber-500/30"
+                                ? "border-[var(--color-border)]"
                                 : epFailedCount > 0
                                   ? "border-rose-500/35"
                                   : "border-[var(--color-border)]"
@@ -1811,9 +1811,9 @@ describe('${scenario.suiteName || scenario.targetEndpoint || ""}', () => {
                             {!isEpCollapsed && (
                               <div className="divide-y divide-[var(--color-border)]/60">
                                 {ep.filteredScenarios.length === 0 ? (
-                                  <div className="px-3.5 py-2.5 bg-amber-500/[0.03] flex items-center justify-between gap-3 text-xs">
+                                  <div className="px-3.5 py-2.5 bg-[var(--color-surface-secondary)] flex items-center justify-between gap-3 text-xs">
                                     <div className="flex items-center gap-2 text-[var(--color-text-secondary)]">
-                                      <AlertCircle size={13} className="text-amber-500 shrink-0" />
+                                      <AlertCircle size={13} className="text-[var(--color-text-secondary)] shrink-0" />
                                       <span>
                                         Chưa có kịch bản kiểm thử nào cho endpoint{" "}
                                         <code className="font-mono font-semibold text-[var(--color-text)]">{epKey}</code>.
@@ -1928,7 +1928,7 @@ describe('${scenario.suiteName || scenario.targetEndpoint || ""}', () => {
                                           {/* Execution status badge */}
                                           {scenario.status === "passed" && (
                                             <span
-                                              className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0 font-semibold flex items-center gap-1"
+                                              className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)] shrink-0 font-semibold flex items-center gap-1"
                                               title="Test passed successfully"
                                             >
                                               <CheckCircle2 size={10} />

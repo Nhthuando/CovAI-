@@ -8,6 +8,7 @@ import {
   Layers,
   Network,
   ShieldCheck,
+  ShieldAlert,
   History,
 } from "lucide-react";
 import CovaiLogo from "../common/CovaiLogo";
@@ -19,6 +20,7 @@ const BASE_TOP_ITEMS = [
   { id: "overview", icon: LayoutDashboard, label: "Overview" },
   { id: "version-control", icon: GitBranch, label: "Version Control" },
   { id: "trustworthiness", icon: ShieldCheck, label: "Chatbot Evaluation" },
+  { id: "security", icon: ShieldAlert, label: "Security Scan" },
   { id: "jobs", icon: History, label: "Activity Log" },
   { id: "architecture", icon: Network, label: "Architecture" },
   { id: "logic-analysis", icon: GitGraph, label: "Logic Analysis" },

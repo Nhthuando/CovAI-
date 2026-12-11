@@ -632,7 +632,12 @@ export async function installIntegrationDependencies(snapshotId) {
 
 export async function generateIntegrationTests(
   snapshotId,
-  { framework = "supertest", targetEndpoints = [], force = false } = {},
+  {
+    framework = "supertest",
+    targetEndpoints = [],
+    force = false,
+    validationMode = "fast",
+  } = {},
 ) {
   const admissionId = beginJobAdmission({
     type: "INTEGRATION_GENERATION",
@@ -644,7 +649,12 @@ export async function generateIntegrationTests(
       {
         method: "POST",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ framework, targetEndpoints, force }),
+        body: JSON.stringify({
+          framework,
+          targetEndpoints,
+          force,
+          validationMode,
+        }),
       },
     );
     const result = await handleResponse(res);

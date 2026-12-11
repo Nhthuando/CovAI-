@@ -750,7 +750,7 @@ export const buildIntegrationTestPrompt = ({
 
   prompt += `### 2. REQUIRED CASE CONTRACT & STRICT TOKEN-SAVING CAP\n`;
   prompt += `- Generate **EXACTLY ONE** dedicated \`${isPlaywright ? "test" : "it"}(...)\` block for each item under **Required Cases to Generate** across ALL **${targetList.length}** endpoints (1 test per required case, **NO MORE, NO LESS** — never skip any endpoint!).\n`;
-  prompt += `- Existing user scenarios are always preserved separately; still generate the exact N required cases per endpoint so overlaps can be inspected and triaged by the user.\n`;
+  prompt += `- Existing user/project scenarios are authoritative for the required case they already cover. Generate ONLY the missing required cases listed for each endpoint. NEVER generate a duplicate HAPPY, VALIDATION, AUTH, NOT_FOUND, or EDGE case just because an existing test has a different title. Existing tests must remain untouched.\n`;
   prompt += `- **STRICT STATUS ASSERTION:** Assert ONE exact HTTP status code per test (e.g. \`expect(res.status).toBe(200)\`, \`400\`, \`404\`, \`500\`). NEVER hedge with \`expect([200, 201, 404]).toContain(res.status)\`. Always inspect the controller's \`catch\` block in Section 3 to know the exact status code returned (e.g. 400 vs 404) and exact JSON keys returned (e.g. \`res.body.data.sessionId\` vs \`res.body.data.id\`).\n`;
   prompt += `- **UNIQUE TEST TITLES RULE:** Every \`${isPlaywright ? "test" : "it"}(...)\` title MUST be globally unique across the entire file by including the endpoint/resource context (e.g. \`"Validation Error [POST /summarize]: returns 400 when content is missing"\` instead of generic \`"Validation Error: returns 400 when content is missing"\`).\n`;
   prompt += `- **EXCEPTION / EDGE CASE (500) RULE:** For every \`Edge / Server Error (500)\` required case, trigger the controller's \`catch\` / error handler by calling \`.mockRejectedValueOnce(new Error("Simulated internal error"))\` on the mocked DB/service call ONLY for that test (never mutate shared mock behavior across tests), **AND ALWAYS SEND A VALID NON-EMPTY REQUEST BODY/PARAMS** (never send \`content: ''\` or missing required fields when testing a 500 error, or input validation will return 400 before the mocked service/DB call runs!). When spying on a service exported as a singleton instance (\`export default new XxxService()\`), call \`jest.spyOn(serviceModule.default, 'methodName')\` — NEVER call \`new serviceModule.default()\`. Assert \`expect(res.status).toBe(500)\` plus the actual JSON error key from the controller.\n`;
@@ -762,15 +762,17 @@ export const buildIntegrationTestPrompt = ({
 
   for (const ep of targetList) {
     const deepCtx = harvestApiDeepContext({ endpoint: ep, sourceCode });
-    const requiredHints =
-      Array.isArray(ep.missingCoverageRequested) &&
-      ep.missingCoverageRequested.length > 0
-        ? ep.missingCoverageRequested
-        : getEndpointRequiredCases(ep).map((c) => c.promptHint);
+    // An empty array is meaningful: every required case is already owned by
+    // an existing project test. Do not fall back to the full required-case
+    // list, otherwise the prompt silently asks the model to recreate
+    // duplicates.
+    const requiredHints = Array.isArray(ep.missingCoverageRequested)
+      ? ep.missingCoverageRequested
+      : getEndpointRequiredCases(ep).map((c) => c.promptHint);
 
     prompt += `#### Endpoint: \`${deepCtx.method} ${deepCtx.path}\`\n`;
     prompt += `- Controller File: \`${deepCtx.controllerFile}\`\n`;
-    prompt += `- Required Cases to Generate (EXACT COUNT = ${requiredHints.length}): ${requiredHints.join(" | ")}\n`;
+    prompt += `- Required Cases to Generate (EXACT COUNT = ${requiredHints.length}): ${requiredHints.length > 0 ? requiredHints.join(" | ") : "NONE — preserve existing scenarios and do not emit tests for this endpoint"}\n`;
 
     if (
       Array.isArray(ep.existingScenarios) &&

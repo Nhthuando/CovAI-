@@ -305,6 +305,30 @@ describe("Unit Test Overhaul: Jest/Vitest runner filtering, Prisma safety, and f
     expect(Object.keys(merged)).toEqual(["server/src/controllers/ai.controller.js", "total"]);
   });
 
+  test("deduplicates duplicate function telemetry and does not leak a failing targeted test to helpers", () => {
+    const file = { funcsTotal: 2, linesPct: 0, funcsPct: 0 };
+    const functions = [
+      { functionName: "calculateActiveTimeForSession", startLine: 22, hit: 0 },
+      { functionName: "calculateActiveTimeForSession", startLine: 18, hit: 0 },
+      { functionName: "getArticles", startLine: 4, hit: 0 },
+    ];
+    const tests = [
+      { id: "t1", title: "[calculateActiveTimeForSession] handles active events", code: "getArticles();", status: "passed" },
+      { id: "t2", title: "[calculateActiveTimeForSession] handles inactive events", code: "getArticles();", status: "passed" },
+      { id: "t3", title: "[calculateActiveTimeForSession] handles an open session", code: "getArticles();", status: "passed" },
+      { id: "t4", title: "[getArticles] handles an empty response", code: "calculateActiveTimeForSession();", status: "passed" },
+      { id: "t5", title: "[calculateActiveTimeForSession] handles malformed events", code: "getArticles();", status: "failed" },
+    ];
+
+    const coverage = getFileUnitCaseCoverage(file, functions, tests);
+    expect(coverage.functionCoverage.functions.map((fn) => fn.name)).toEqual([
+      "calculateActiveTimeForSession",
+      "getArticles",
+    ]);
+    expect(coverage.functionCoverage.functions.find((fn) => fn.name === "calculateActiveTimeForSession").failed).toBe(true);
+    expect(coverage.functionCoverage.functions.find((fn) => fn.name === "getArticles").failed).toBe(false);
+  });
+
   test("ESM mock repair hoists _createStubMaker transitively, wraps object-literal arrow contracts, injects let req/res/next, and drops uninstalled virtual mocks", () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "covai-esm-repair-"));
     try {

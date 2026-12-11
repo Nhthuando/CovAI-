@@ -4,7 +4,9 @@ import { Check, ChevronLeft, ChevronRight, Link2, Sparkles, X } from "lucide-rea
 import { GUIDANCE_TOURS } from "./platformGuidanceData.js";
 import {
   GUIDANCE_RESET_EVENT,
+  hasCompletedOnboardingGuidance,
   hasSeenTour,
+  markOnboardingGuidanceCompleted,
   markTourSeen,
 } from "./guidanceStorage.js";
 
@@ -133,7 +135,10 @@ export default function SpotlightTourOverlay({
     if (!tourKey || !userId || suppressed) return undefined;
     const tour = GUIDANCE_TOURS[tourKey];
     if (!tour || !tour.steps?.length) return undefined;
-    if (hasSeenTour(userId, tourKey)) return undefined;
+    if (hasSeenTour(userId, tourKey) || hasCompletedOnboardingGuidance(userId)) {
+      setActiveTourKey((prev) => (prev ? null : prev));
+      return undefined;
+    }
 
     let cancelled = false;
     let attempts = 0;
@@ -145,6 +150,8 @@ export default function SpotlightTourOverlay({
         Boolean(findVisibleElement(step.selector)),
       );
       if (firstMatch) {
+        // Mark onboarding completed on activation so switching tabs or reloading won't re-open tours.
+        markOnboardingGuidanceCompleted(userId);
         setActiveTourKey(tourKey);
         setStepIndex(0);
         return true;
@@ -173,6 +180,7 @@ export default function SpotlightTourOverlay({
     if (keyToMark) {
       markTourSeen(userId, keyToMark);
     }
+    markOnboardingGuidanceCompleted(userId);
     setActiveTourKey(null);
     setStepIndex(0);
   }, [activeTourKey, tourKey, userId]);

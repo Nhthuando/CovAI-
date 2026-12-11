@@ -11,6 +11,7 @@ import { buildAuthContext } from '../services/integrationAuthContext.service.js'
 import { completeGeneratedTestMocks } from '../services/generatedTestMockCompletion.service.js';
 import { convertJestMocksAndStaticImportsToEsm } from '../services/esmTestRepair.service.js';
 import { cleanAndDeduplicateTestContent, sanitizeAllProjectTestFiles } from '../services/testSanitizer.service.js';
+import { applyCodeToTestFile } from '../services/applyTestSuggestion.service.js';
 
 const roots = [];
 const project = (files) => {
@@ -155,4 +156,18 @@ it("does not rewrite the user's working tests when only broken files are repaire
     const repaired = fs.readFileSync(path.join(root, 'tests/broken.test.js'), 'utf8');
     expect(repaired).not.toContain('This is a new test file');
     expect(repaired).toContain('toBe(3)');
+});
+
+describe('drafts that must not be written', () => {
+    // Apply leaves out a draft by these codes so that it does not block the rest of the batch.
+    it.each([
+        ['a placeholder assertion', "test('works', () => { expect(true).toBe(true); });\n", 'INVALID_PLACEHOLDER_ASSERTION'],
+    ])('rejects %s with a code that Apply can recognise', (_name, content, code) => {
+        const root = project({ 'src/sum.js': 'export const sum = (a, b) => a + b;\n' });
+        const suggestion = { sourceFile: 'src/sum.js', testFile: 'tests/sum.test.js', framework: 'jest', generatedCode: content, fullUpdatedContent: content };
+        let caught;
+        try { applyCodeToTestFile(root, suggestion); } catch (error) { caught = error; }
+        expect(caught?.code).toBe(code);
+        expect(fs.existsSync(path.join(root, 'tests/sum.test.js'))).toBe(false);
+    });
 });

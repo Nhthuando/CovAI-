@@ -16,8 +16,8 @@ import {
   findAssociatedTestFile,
 } from "./fileCoverage.service.js";
 import {
-  isBusinessLogicFile,
   analyzeSourceAst,
+  isBusinessLogicFile,
   mapCoverageGaps,
 } from "./businessLogicAstAnalyzer.service.js";
 import {
@@ -2311,6 +2311,7 @@ const generateSuggestionForFramework = async ({
   targetTestFile = null,
   skipVerification = true,
   preferGeminiPool = false,
+  validationMode = "fast",
 }) => {
   return generateAiUnitTestSuite({
     userId,
@@ -2326,6 +2327,7 @@ const generateSuggestionForFramework = async ({
     validateCollection: false,
     skipVerification,
     preferGeminiPool,
+    validationMode,
   });
 };
 
@@ -2598,16 +2600,6 @@ const suggestUnitTestcasesInternal = async ({
             { NOT: { filePath: { contains: "coverage/" } } },
             { NOT: { filePath: { contains: "node_modules/" } } },
             { NOT: { filePath: { contains: ".git/" } } },
-            { NOT: { filePath: { contains: "client/" } } },
-            { NOT: { filePath: { contains: "frontend/" } } },
-            { NOT: { filePath: { endsWith: ".jsx" } } },
-            { NOT: { filePath: { endsWith: ".tsx" } } },
-            { NOT: { filePath: { contains: "routes/" } } },
-            { NOT: { filePath: { contains: "endpoints/" } } },
-            { NOT: { filePath: { endsWith: "app.js" } } },
-            { NOT: { filePath: { endsWith: "app.ts" } } },
-            { NOT: { filePath: { endsWith: "server.js" } } },
-            { NOT: { filePath: { endsWith: "server.ts" } } },
           ],
         },
       });
@@ -2669,19 +2661,55 @@ const suggestUnitTestcasesInternal = async ({
         scenarioMatrix: [],
         targetFiles: [],
         isFullyCovered: false,
-        message: "No business logic files found for unit test suggestion.",
+        message: "No unit-testable source files found for unit test suggestion.",
       };
     }
 
     // Prioritize files that have coverage gaps
     const uncovered = candidateFiles.filter(needsUnitTestSuggestion);
-    const requested = new Set(filePaths);
-    const targetFiles = requested.size
-      ? [...requested].map(
-          (filePath) =>
-            candidateFiles.find((file) => file.filePath === filePath) || {
-              filePath,
-            },
+    const normalizeBatchPath = (filePath) => {
+      const raw = String(filePath || "")
+        .replace(/\\/g, "/")
+        .replace(/^\/+/, "")
+        .trim();
+      if (!raw) return "";
+      return (
+        canonicalizeFilePath(raw, snapshot.rootDir) ||
+        sanitizeSourceFilePath(snapshot.rootDir, raw) ||
+        raw
+      )
+        .replace(/\\/g, "/")
+        .replace(/^\/+/, "")
+        .toLowerCase();
+    };
+    const candidatePathKeys = candidateFiles.map((file) => ({
+      file,
+      key: normalizeBatchPath(file.filePath),
+    }));
+    const resolveRequestedCandidate = (requestedPath) => {
+      const requestedKey = normalizeBatchPath(requestedPath);
+      if (!requestedKey) return null;
+      const exact = candidatePathKeys.find(({ key }) => key === requestedKey);
+      if (exact) return exact.file;
+      const suffix = candidatePathKeys.find(
+        ({ key }) =>
+          key.endsWith(`/${requestedKey}`) || requestedKey.endsWith(`/${key}`),
+      );
+      return suffix?.file || null;
+    };
+    const requested = [
+      ...new Set(
+        (Array.isArray(filePaths) ? filePaths : [])
+          .map((filePath) => String(filePath || "").trim())
+          .filter(Boolean),
+      ),
+    ];
+    const targetFiles = requested.length
+      ? requested.map((filePath) =>
+          resolveRequestedCandidate(filePath) || {
+            filePath:
+              canonicalizeFilePath(filePath, snapshot.rootDir) || filePath,
+          },
         )
       : uncovered.length > 0
         ? uncovered
@@ -2764,21 +2792,47 @@ const suggestUnitTestcasesInternal = async ({
       preferGeminiPool: true,
     };
 
+    const isRetryableGenerationError = (error) => {
+      const message = String(error?.message || error || "");
+      return (
+        error?.statusCode === 429 ||
+        error?.status === 429 ||
+        /\b(?:429|408|502|503|504)\b|timeout|timed out|rate limit|overloaded|high demand|invalid json|unexpected end of json|empty ai response/i.test(
+          message,
+        )
+      );
+    };
     const generateFile = async (fileItem) => {
       let fileFailed = false;
       try {
         if (shouldCancel?.()) return;
-        const singleRes = await suggestUnitTestcasesInternal({
-          projectId,
-          snapshotId: snapshot.id,
-          filePath: fileItem.filePath,
-          userId,
-          framework: requestedFramework,
-          selectedAiModel,
-          validationMode: "fast",
-          expectedRevision: capturedWorkspaceRevision,
-          _batchContext: sharedBatchContext,
-        });
+        let singleRes;
+        // Fast is a single-pass draft producer. Provider fallback is bounded
+        // inside the AI request; retrying the complete file would repeat the
+        // scan, prompt assembly and static validation for no user benefit.
+        // Full mode runs and repairs the whole batch afterwards, so each file is drafted in fast mode here.
+        const maxAttempts = validationMode === "full" ? 2 : 1;
+        for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+          try {
+            singleRes = await suggestUnitTestcasesInternal({
+              projectId,
+              snapshotId: snapshot.id,
+              filePath: fileItem.filePath,
+              userId,
+              framework: requestedFramework,
+              selectedAiModel,
+              validationMode: "fast",
+              expectedRevision: capturedWorkspaceRevision,
+              _batchContext: sharedBatchContext,
+            });
+            break;
+          } catch (error) {
+            if (attempt >= maxAttempts || !isRetryableGenerationError(error)) {
+              throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+          }
+        }
         if (
           singleRes &&
           (singleRes.isFullyCovered ||
@@ -2911,8 +2965,16 @@ const suggestUnitTestcasesInternal = async ({
       failedFiles,
     );
     let batchValidation = {
-      status: "DRAFT",
+      status: validationMode === "fast" ? "UNVERIFIED_DRAFT" : "DRAFT",
+      validationState: validationMode === "fast" ? "NEEDS_PREVIEW" : undefined,
       coverageGoalStatus: "UNAVAILABLE",
+      ...(validationMode === "fast"
+        ? {
+            previewRequired: true,
+            message:
+              "Drafts passed static validation and require manual preview before Apply.",
+          }
+        : {}),
     };
     if (validationMode === "full" && combined.length > 0) {
       batchValidation = await validateUnitTestDraft({
@@ -2937,12 +2999,18 @@ const suggestUnitTestcasesInternal = async ({
       message: batchValidation.message,
     };
     for (const candidate of combined) {
+      // Fast generation still carries the per-file status from generateAiUnitTestSuite.
+      // Only Full mode replaces it with batch validation.
+      const resolvedValidation =
+        validationMode === "full"
+          ? compactItemValidation
+          : candidate.validation || compactItemValidation;
       const rejected = batchValidation.failedFiles?.find(
         (file) => file.testFile === candidate.testFile,
       );
       candidate.validation = rejected
         ? { ...compactItemValidation, status: "FAILED", message: rejected.error }
-        : { ...compactItemValidation };
+        : { ...resolvedValidation, files: undefined };
       const validated = batchValidation.files?.find(
         (file) => file.testFile === candidate.testFile,
       );
@@ -2992,7 +3060,12 @@ const suggestUnitTestcasesInternal = async ({
       status: failedFiles.length ? "PARTIAL" : "COMPLETED",
       results: compactResultsSummary,
       suggestions: compactCombined,
-      validation: { ...batchValidation, files: undefined },
+      validation: {
+        ...(validationMode === "full"
+          ? batchValidation
+          : primary.validation || batchValidation),
+        files: undefined,
+      },
       targetFiles: compactCombined.map(
         (r) =>
           r.targetSourceFile ||
@@ -3018,6 +3091,9 @@ const suggestUnitTestcasesInternal = async ({
   }
   const isTest = selectedRole.writable;
 
+  // Keep generation aligned with the Unit coverage boundary. Routes and
+  // bootstrap entrypoints are runtime targets for Integration/System tests,
+  // even when they contain functions that can be parsed by the AST scanner.
   const isFallbackSingleFileSource = (() => {
     if (isTest || isBusinessLogicFile(targetFilePath, sourceRules) || !isUnitScanSourceFile(targetFilePath)) {
       return false;
@@ -3044,7 +3120,7 @@ const suggestUnitTestcasesInternal = async ({
 
   if (!isTest && !isBusinessLogicFile(targetFilePath, sourceRules) && !isFallbackSingleFileSource) {
     throw new ServiceError(
-      `Unit test generation is only available for business logic files (services, handlers, controllers, utils, helpers, models, middlewares). Non-business files (${targetFilePath}) are excluded or should be tested via Integration/System tests.`,
+      `Unit test generation is unavailable for '${targetFilePath}' because it is not a supported source file. Select a file from the Unit Test scan matrix or use Integration/System tests for runtime-only targets.`,
       400,
     );
   }
@@ -3204,7 +3280,7 @@ const suggestUnitTestcasesInternal = async ({
     !hasUncovered &&
     !hasFailed;
 
-  // Always generate the required unit test cases for the selected business logic file
+  // Always generate the required unit test cases for the selected scanned source file
   // regardless of existing tests or current coverage percentage, so the user can review
   // duplicates vs existing tests and curate the final suite before clicking Apply.
   let existingCoverageVerification = null;
@@ -3397,8 +3473,9 @@ const suggestUnitTestcasesInternal = async ({
     }),
   );
 
-  // One admitted source request generates one framework at a time;
-  // generation only synthesizes & statically validates drafts without executing Jest/Vitest.
+  // One admitted source request generates one framework at a time. The generator
+  // performs a bounded execution smoke check; Full mode adds iterative coverage
+  // validation and repair after that first run.
   const suggestions = [];
   for (const fw of frameworksToGenerate) {
     const generatedSug = await measureUnitTestPhase("generation", () =>
@@ -3414,6 +3491,7 @@ const suggestUnitTestcasesInternal = async ({
         selectedAiModel,
         skipVerification: true,
         preferGeminiPool: Boolean(_batchContext?.preferGeminiPool),
+        validationMode,
       }),
     );
     const { suggestions: _nestedSugs, ...flatGeneratedSug } = generatedSug || {};
@@ -3467,8 +3545,15 @@ const suggestUnitTestcasesInternal = async ({
     message: "Draft passed target and syntax checks.",
   };
   for (const suggestion of suggestions) {
-    suggestion.validation = { ...draftValidation, files: undefined };
-    const validated = draftValidation.files?.find(
+    // Preserve the generator's isolated-run result in Fast mode. Replacing a
+    // failed/verified status with a generic DRAFT status made stale or broken
+    // drafts look applicable in the UI.
+    const resolvedValidation =
+      validationMode === "full"
+        ? draftValidation
+        : suggestion.validation || draftValidation;
+    suggestion.validation = { ...resolvedValidation, files: undefined };
+    const validated = resolvedValidation.files?.find(
       (file) => file.testFile === suggestion.testFile,
     );
     if (validated) {
@@ -3495,9 +3580,10 @@ const suggestUnitTestcasesInternal = async ({
     coverageDetails.decisionTable?.matrixEntries ||
     [];
 
+  const primaryValidation = primary.validation || draftValidation;
   return {
     ...primary,
-    validation: { ...draftValidation, files: undefined },
+    validation: { ...primaryValidation, files: undefined },
     testCode: primaryTestCode,
     suggestedTestCode: primaryTestCode,
     targetSourceFile: primaryTargetSource,

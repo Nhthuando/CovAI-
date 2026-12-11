@@ -123,6 +123,7 @@ export async function getJobDetailApi(jobId, options = {}) {
     const params = new URLSearchParams();
     if (options?.summary) params.set("summary", "1");
     if (options?.includeLogs) params.set("includeLogs", "1");
+    if (options?.includeOutput) params.set("includeOutput", "1");
     const qs = params.toString();
     const url = qs
       ? `${BASE_URL}/job/${jobId}?${qs}`

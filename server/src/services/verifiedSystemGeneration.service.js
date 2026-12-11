@@ -60,6 +60,7 @@ import {
 const PLAN_CHUNK_SIZE = 12;
 const QUOTA_WAIT_LIMIT_MS = 120_000;
 const QUOTA_WAIT_BUDGET_MS = 240_000;
+const FAST_SYSTEM_PROVIDER_SLOTS = 2;
 const QUOTA_MISSING_REASON = 'AI quota reached — use "Generate missing" later';
 const isProviderQuotaError = (error) =>
   error?.code === "AI_QUOTA_EXCEEDED" || error?.statusCode === 429 || error?.status === 429 ||
@@ -953,7 +954,7 @@ ${PLAYWRIGHT_ANIMATED_CONTROLS_RULE}
 }
 ${
   executionMode === "full"
-    ? "10. Real Backend Integration: This test runs in Full Stack mode against the live backend and database. Do NOT use page.route, route.fulfill, abort, or request interception. Tests MUST make real network requests to the backend."
+    ? "10. Real Backend Integration: This test runs against the live backend and database. Do NOT use page.route, route.fulfill, abort, or request interception. Tests MUST make real network requests to the backend."
     : "10. API Resilience: When client components communicate with APIs (like /api/...), use page.route('**' + '/api/**', async route => { await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) }); }) where appropriate so tests remain resilient in Frontend-only mode."
 }
 11. ${SYSTEM_TEST_QUALITY_RULES}`,
@@ -1243,6 +1244,13 @@ Declare EVERY variable, constant, setup, and helper function INSIDE each individ
     return generate(redactSystemTestSecrets(instruction), null, {
       requestTimeoutMs: fastGeneration ? 45000 : 120000,
       totalTimeoutMs: fastGeneration ? 90000 : 240000,
+      requestProfile: fastGeneration ? "system-fast" : "system-full",
+      // One primary slot plus at most one fallback slot per AI request. This
+      // prevents a single draft from walking the complete provider pool.
+      ...(fastGeneration && {
+        providerSlotBudget: FAST_SYSTEM_PROVIDER_SLOTS,
+        maxOpenAiSlots: 1,
+      }),
       responseMimeType: "application/json",
       responseSchema,
       temperature: 0.2,

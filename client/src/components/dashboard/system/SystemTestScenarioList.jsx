@@ -42,7 +42,7 @@ function StatusBadge({ status }) {
   }
   if (norm === "FLAKY") {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-amber-500/[0.08] text-amber-400 border border-amber-500/25">
+      <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
         <AlertTriangle size={11} />
         <span>FLAKY</span>
       </span>
@@ -234,7 +234,7 @@ export default function SystemTestScenarioList({
                             <Fragment key={sc.id || sc.title}>
                             <tr
                               className={`hover:bg-[var(--color-surface-secondary)]/40 transition-colors ${
-                                sc.externalDependency ? "bg-amber-500/5" : isFailed ? "bg-[var(--color-danger)]/5" : ""
+                                sc.externalDependency ? "bg-[var(--color-surface-secondary)]/60" : isFailed ? "bg-[var(--color-danger)]/5" : ""
                               }`}
                             >
                               <td className="py-2.5 px-4 font-medium text-[var(--color-text)] max-w-md truncate">

@@ -224,7 +224,7 @@ export function classifyUnitTestTechnique(tc = {}) {
 export function getTestableUnitFunctions(file = {}, fileFunctions = [], testCases = []) {
   const rawList = Array.isArray(fileFunctions) ? fileFunctions : [];
   const normalized = [];
-  const seenKeys = new Set();
+  const byLogicalName = new Map();
 
   for (let i = 0; i < rawList.length; i++) {
     const fn = rawList[i];
@@ -238,10 +238,19 @@ export function getTestableUnitFunctions(file = {}, fileFunctions = [], testCase
     const hit = Number(fn.hit ?? fn.hits ?? (fn.covered ? 1 : 0)) || 0;
     const cyclomatic = Number(fn.cyclomatic ?? fn.complexity ?? 1) || 1;
     const isCallback = isTrivialCallbackFunctionName(rawName);
-    const dedupKey = `${rawName.toLowerCase()}::${startLine}`;
-    if (seenKeys.has(dedupKey)) continue;
-    seenKeys.add(dedupKey);
-    normalized.push({
+    const logicalName = rawName.toLowerCase();
+    const existing = byLogicalName.get(logicalName);
+    if (existing) {
+      // Istanbul/Babel can emit more than one telemetry record for the same
+      // named function at different locations. Keep one logical function in
+      // the matrix instead of rendering duplicate chips and duplicate matches.
+      existing.startLine = Math.min(existing.startLine || startLine, startLine);
+      existing.hit = Math.max(existing.hit, hit);
+      existing.cyclomatic = Math.max(existing.cyclomatic, cyclomatic);
+      existing.coveredByExecution = existing.coveredByExecution || hit > 0;
+      continue;
+    }
+    const normalizedFunction = {
       key: `FN:${rawName}:${startLine}`,
       name: rawName,
       startLine,
@@ -249,7 +258,9 @@ export function getTestableUnitFunctions(file = {}, fileFunctions = [], testCase
       cyclomatic,
       isCallback,
       coveredByExecution: hit > 0 || Number(file?.funcsPct ?? 0) >= 100,
-    });
+    };
+    byLogicalName.set(logicalName, normalizedFunction);
+    normalized.push(normalizedFunction);
   }
 
   const namedBusinessFns = normalized.filter((f) => !f.isCallback);
@@ -328,13 +339,20 @@ export function matchUnitTestToFunctions(
       .toLowerCase();
     if (!token) return;
     const hit = byLowerName.get(token);
-    if (hit) addMatch(hit);
+    if (hit) {
+      addMatch(hit);
+      return true;
+    }
+    return false;
   };
 
+  let hasExplicitTarget = false;
   if (Array.isArray(tc.targetFunctions)) {
+    hasExplicitTarget = tc.targetFunctions.length > 0;
     for (const tf of tc.targetFunctions) addToken(tf);
   }
   if (tc.targetFunction) {
+    hasExplicitTarget = true;
     for (const part of String(tc.targetFunction).split(",")) addToken(part);
   }
 
@@ -345,13 +363,14 @@ export function matchUnitTestToFunctions(
   const bracketMatches = [...rawTitle.matchAll(/\[\s*([^\]]+)\s*\]/g)];
   for (const m of bracketMatches) {
     for (const part of String(m[1] || "").split(/[,+/|&]/)) {
-      addToken(part);
+      hasExplicitTarget = addToken(part) || hasExplicitTarget;
     }
   }
 
   // 2. Check `@covers fn1, fn2` annotations in title or test body comments
   const coversSource = `${rawTitle}\n${rawCode}`;
   for (const m of coversSource.matchAll(/@covers\s*[:\-]?\s*([^\n\r*]+)/gi)) {
+    hasExplicitTarget = true;
     for (const part of String(m[1] || "").split(/[,+/|&\s]+/)) {
       addToken(part);
     }
@@ -369,8 +388,10 @@ export function matchUnitTestToFunctions(
     }
   }
 
-  // 4. Check function invocations in test code body
-  if (rawCode) {
+  // 4. Check function invocations in test code body only when no explicit
+  // target was supplied. This prevents a failing assertion/setup call from
+  // incorrectly marking every helper referenced by the test as failed.
+  if (rawCode && matched.length === 0 && !hasExplicitTarget) {
     for (const fn of sortedFns) {
       if (fn.name.length < 2) continue;
       const escaped = fn.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

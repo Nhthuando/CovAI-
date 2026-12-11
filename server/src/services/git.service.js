@@ -47,7 +47,10 @@ import {
 import { applyHunkAction } from "./gitHunkPatch.service.js";
 import { GitHubPlatformService } from "./githubPlatform.service.js";
 import { generateGitCommitMessage } from "./gitAiCommit.service.js";
-import { resolveConflictMarkersKeepBoth } from "./snapshotDiff3.service.js";
+import {
+  hasConflictMarkers,
+  resolveConflictMarkersKeepBoth,
+} from "./snapshotDiff3.service.js";
 import {
   computeBranchDivergence,
   formatGitTrackingMessage,
@@ -2475,17 +2478,20 @@ export class GitService {
     const detailed = [];
     for (const conflict of status.conflicts) {
       const { target } = resolveContainedDiskFile(rootDir, conflict.path);
-      const working = fs.existsSync(target)
-        ? fs.readFileSync(target, "utf8")
-        : "";
-      const [base, ours, theirs] = await Promise.all([
-        readStage(1, conflict.path),
-        readStage(2, conflict.path),
-        readStage(3, conflict.path),
-      ]);
+      const rawBuf = fs.existsSync(target) ? fs.readFileSync(target) : null;
+      const isBinary = Boolean(conflict.isBinary) || (rawBuf ? detectBinaryBuffer(rawBuf) : false);
+      const working = rawBuf ? (isBinary ? "[Binary file]" : rawBuf.toString("utf8")) : "";
+      const [base, ours, theirs] = isBinary
+        ? [null, null, null]
+        : await Promise.all([
+            readStage(1, conflict.path),
+            readStage(2, conflict.path),
+            readStage(3, conflict.path),
+          ]);
 
       detailed.push({
         ...conflict,
+        isBinary,
         language: inferLanguageFromPath(conflict.path),
         base,
         ours,
@@ -2525,6 +2531,15 @@ export class GitService {
       }
     };
 
+    const stageExists = async (stageNum) => {
+      try {
+        await this.runCommand(rootDir, ["cat-file", "-e", `:${stageNum}:${safePath}`]);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
     if (resolution === "manual") {
       if (typeof manualContent !== "string") {
         throw new ServiceError(
@@ -2533,17 +2548,32 @@ export class GitService {
           "INVALID_CONFLICT_CONTENT",
         );
       }
+      if (hasConflictMarkers(manualContent)) {
+        throw new ServiceError(
+          "Unresolved conflict markers (<<<<<<<, =======, >>>>>>>) are still present. Remove all markers before saving.",
+          400,
+          "UNRESOLVED_CONFLICT_MARKERS",
+        );
+      }
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, manualContent, "utf8");
       await this.runCommand(rootDir, ["add", "--", safePath]);
     } else if (resolution === "ours" || resolution === "theirs") {
-      const content = await readStage(resolution === "ours" ? 2 : 3);
-      if (content === null) {
+      const stageNum = resolution === "ours" ? 2 : 3;
+      const existsInStage = await stageExists(stageNum);
+      if (!existsInStage) {
         if (fs.existsSync(target)) fs.rmSync(target, { force: true });
-        await this.runCommand(rootDir, ["rm", "-f", "--", safePath]).catch(() => {});
+        await this.runCommand(rootDir, ["rm", "-f", "--", safePath]).catch((err) => {
+          console.warn(`[GitService.resolveConflict] git rm fallback warning for ${safePath}:`, err?.message || err);
+        });
       } else {
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, content, "utf8");
+        await this.runCommand(rootDir, [
+          "checkout",
+          resolution === "ours" ? "--ours" : "--theirs",
+          "--",
+          safePath,
+        ]);
         await this.runCommand(rootDir, ["add", "--", safePath]);
       }
     } else if (resolution === "both") {

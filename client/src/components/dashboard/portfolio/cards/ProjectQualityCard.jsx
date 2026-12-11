@@ -94,7 +94,7 @@ function ProjectQualityCardComponent({
     );
     const jobLabel = activeJob?.type
       ? getPortfolioActiveJobLabel(activeJob.type)
-      : (activeJob?.pillar || "Running");
+      : activeJob?.pillar || "Running";
     statusText = `${jobLabel} ${activeJob.progress || 0}%`;
   } else if (totalFailed > 0) {
     statusIcon = (
@@ -155,7 +155,10 @@ function ProjectQualityCardComponent({
                 className="flex items-center gap-1.5 mt-0.5 ps-mono text-[11px] text-[var(--ps-ink-muted)]"
                 title={`Active branch: ${displayBranch}`}
               >
-                <GitBranch size={10} className="text-[var(--ps-cobalt)] shrink-0" />
+                <GitBranch
+                  size={10}
+                  className="text-[var(--ps-cobalt)] shrink-0"
+                />
                 <span className="truncate">{displayBranch}</span>
               </div>
             </div>
@@ -187,7 +190,10 @@ function ProjectQualityCardComponent({
                     }}
                     className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-[var(--ps-surface-2)] cursor-pointer text-[var(--ps-ink)]"
                   >
-                    <SlidersHorizontal size={13} className="text-[var(--ps-cobalt)]" />
+                    <SlidersHorizontal
+                      size={13}
+                      className="text-[var(--ps-cobalt)]"
+                    />
                     <span>Project settings</span>
                   </button>
 
@@ -233,18 +239,26 @@ function ProjectQualityCardComponent({
               strokeWidth={4}
             />
             <div className="ps-mono tabular-nums">
-              <div className="text-[10px] text-[var(--ps-ink-muted)]">Health</div>
+              <div className="text-[10px] text-[var(--ps-ink-muted)]">
+                Health
+              </div>
               <div className="flex items-baseline gap-1">
                 <span className="text-sm font-bold text-[var(--ps-ink)]">
-                  {healthScore !== null && healthScore !== undefined ? healthScore : "—"}
+                  {healthScore !== null && healthScore !== undefined
+                    ? healthScore
+                    : "—"}
                 </span>
                 {healthScore !== null && healthScore !== undefined && (
-                  <span className="text-[11px] text-[var(--ps-ink-muted)]">/100</span>
+                  <span className="text-[11px] text-[var(--ps-ink-muted)]">
+                    /100
+                  </span>
                 )}
                 {showDelta && (
                   <span
                     className={`text-[10px] font-semibold ${
-                      delta > 0 ? "text-[var(--ps-emerald)]" : "text-[var(--ps-rose)]"
+                      delta > 0
+                        ? "text-[var(--ps-emerald)]"
+                        : "text-[var(--ps-rose)]"
                     }`}
                   >
                     {delta > 0 ? `+${delta}%` : `${delta}%`}
@@ -256,7 +270,9 @@ function ProjectQualityCardComponent({
 
           <div className="flex items-center gap-3">
             <div className="text-right ps-mono tabular-nums">
-              <div className="text-[10px] text-[var(--ps-ink-muted)]">Coverage</div>
+              <div className="text-[10px] text-[var(--ps-ink-muted)]">
+                Coverage
+              </div>
               <div className="text-xs font-bold text-[var(--ps-ink)]">
                 {unifiedCoveragePct !== null && unifiedCoveragePct !== undefined
                   ? `${unifiedCoveragePct}%`
@@ -301,7 +317,9 @@ function ProjectQualityCardComponent({
       <div className="pt-2.5 border-t border-[var(--ps-line)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 ps-mono text-[11px] text-[var(--ps-ink-muted)] min-w-0">
           {statusIcon}
-          <span className="truncate text-[var(--ps-ink-secondary)]">{statusText}</span>
+          <span className="truncate text-[var(--ps-ink-secondary)]">
+            {statusText}
+          </span>
           {speedup > 1 && (
             <span className="text-[var(--ps-emerald)] font-semibold shrink-0 tabular-nums">
               · +{hoursSaved}h
@@ -387,14 +405,20 @@ export const ProjectQualityCard = memo(
       a.pillars?.unit?.passedTests === b.pillars?.unit?.passedTests &&
       a.pillars?.unit?.failedTests === b.pillars?.unit?.failedTests &&
       a.pillars?.unit?.totalTests === b.pillars?.unit?.totalTests &&
-      a.pillars?.integration?.coveragePct === b.pillars?.integration?.coveragePct &&
-      a.pillars?.integration?.coveredApis === b.pillars?.integration?.coveredApis &&
+      a.pillars?.integration?.coveragePct ===
+        b.pillars?.integration?.coveragePct &&
+      a.pillars?.integration?.coveredApis ===
+        b.pillars?.integration?.coveredApis &&
       a.pillars?.integration?.totalApis === b.pillars?.integration?.totalApis &&
-      a.pillars?.integration?.passedTests === b.pillars?.integration?.passedTests &&
-      a.pillars?.integration?.failedTests === b.pillars?.integration?.failedTests &&
-      a.pillars?.integration?.totalTests === b.pillars?.integration?.totalTests &&
+      a.pillars?.integration?.passedTests ===
+        b.pillars?.integration?.passedTests &&
+      a.pillars?.integration?.failedTests ===
+        b.pillars?.integration?.failedTests &&
+      a.pillars?.integration?.totalTests ===
+        b.pillars?.integration?.totalTests &&
       a.pillars?.system?.coveragePct === b.pillars?.system?.coveragePct &&
-      a.pillars?.system?.coveredJourneys === b.pillars?.system?.coveredJourneys &&
+      a.pillars?.system?.coveredJourneys ===
+        b.pillars?.system?.coveredJourneys &&
       a.pillars?.system?.totalJourneys === b.pillars?.system?.totalJourneys &&
       a.pillars?.system?.passedTests === b.pillars?.system?.passedTests &&
       a.pillars?.system?.failedTests === b.pillars?.system?.failedTests &&

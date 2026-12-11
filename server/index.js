@@ -264,7 +264,27 @@ if (typeof attachProjectEditorGateway === 'function') {
   attachProjectEditorGateway(io);
 }
 
+let unhandledHandlersRegistered = false;
+function registerProcessErrorHandlers() {
+  if (unhandledHandlersRegistered) return;
+  unhandledHandlersRegistered = true;
+
+  process.on("unhandledRejection", (reason) => {
+    console.error("[Server] Unhandled promise rejection:", reason);
+  });
+
+  process.on("uncaughtException", (err) => {
+    console.error("[Server] Uncaught exception:", err);
+    const transientCodes = new Set(["ECONNRESET", "EPIPE", "ETIMEDOUT", "ECONNABORTED", "ENOTFOUND"]);
+    if (err && transientCodes.has(err.code)) {
+      return;
+    }
+    process.exit(1);
+  });
+}
+
 async function startServer() {
+  registerProcessErrorHandlers();
   try {
     if (process.env.COLLABORATION_E2E_ENABLED === 'true' && !isCollaborationLocalTest()) throw new Error('Collaboration E2E profile requires isolated localhost database and non-production mode');
     await prisma.$connect();
@@ -282,7 +302,22 @@ async function startServer() {
     void recover(true);
     console.log("Database connected successfully.");
 
-    httpServer.listen(PORT, isCollaborationLocalTest() ? '127.0.0.1' : undefined, () => {
+    const host = isCollaborationLocalTest() ? '127.0.0.1' : undefined;
+    let listenRetries = 0;
+    httpServer.on("error", (err) => {
+      if (err?.code === "EADDRINUSE" && listenRetries < 3) {
+        listenRetries += 1;
+        console.warn(`[Server] Port ${PORT} busy during restart, retrying in 1s (${listenRetries}/3)...`);
+        setTimeout(() => {
+          httpServer.listen(PORT, host);
+        }, 1000);
+        return;
+      }
+      console.error("[Server] HTTP server error:", err);
+      process.exit(1);
+    });
+
+    httpServer.listen(PORT, host, () => {
       console.log("-----------------------------------------------");
       console.log("CovAI server is running on port: " + PORT);
       console.log("-----------------------------------------------");

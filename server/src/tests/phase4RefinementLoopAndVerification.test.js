@@ -814,7 +814,7 @@ describe('User Existing Suite', () => {
         testFile: "tests/calc.test.js",
         framework: "jest",
         generatedCode: `describe('Additional Pass 1', () => {
-    test('pass 1 test', () => expect(1).toBe(1));
+    test('pass 1 test', () => expect(3).toBe(3));
 });`,
       };
 

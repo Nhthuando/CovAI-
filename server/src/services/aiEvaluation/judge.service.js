@@ -295,11 +295,12 @@ export function createOpenAiCaller({ model, baseUrl, apiKey, reasoningEffort }, 
     return async (promptPayload, { signal }) => {
         const timeoutSignal = AbortSignal.timeout(60000);
         const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+        const userMessage = JSON.stringify(promptPayload);
         const requestBody = {
             model,
             messages: [
                 { role: 'system', content: systemInstruction + '\nReturn only one JSON object.' },
-                { role: 'user', content: JSON.stringify(promptPayload) },
+                { role: 'user', content: userMessage },
             ],
             response_format: { type: 'json_object' },
             max_completion_tokens: maxOutputTokens,
@@ -335,9 +336,29 @@ export function createOpenAiCaller({ model, baseUrl, apiKey, reasoningEffort }, 
 
         const json = await response.json();
         const choice = json.choices[0];
+        const actualModel = `openai/${json.model || model}`;
+        const usage = json.usage
+          ? {
+              promptTokenCount: json.usage.prompt_tokens,
+              candidatesTokenCount: json.usage.completion_tokens,
+              totalTokenCount: json.usage.total_tokens,
+            }
+          : null;
+        try {
+          recordGeminiTokenUsage({
+            taskType: 'CHATBOX',
+            apiKey,
+            modelName: actualModel,
+            usageMetadata: usage,
+            promptText: userMessage,
+            responseText: choice.message.content,
+          });
+        } catch (err) {
+          console.warn(`[AI Evaluation] OpenAI token tracking skipped: ${err?.message || 'unknown'}`);
+        }
         return {
             text: choice.message.content,
-            actualModel: `openai/${json.model || model}`,
+            actualModel,
             usage: json.usage ? { totalTokenCount: json.usage.total_tokens } : null,
             finishReason: choice.finish_reason === 'length' ? 'MAX_TOKENS' : choice.finish_reason,
         };
@@ -533,6 +554,18 @@ export async function dispatchValidatedGeminiJson({
                                             console.warn('[AI Judge] Non-blocking token usage update failed:', err?.message || err);
                                         });
                                     }
+                                }
+                                try {
+                                    recordGeminiTokenUsage({
+                                        taskType: 'CHATBOX',
+                                        apiKey: slot.apiKey,
+                                        modelName: rawResponse?.actualModel || `openai/${slot.model}`,
+                                        usageMetadata: rawResponse?.usage || null,
+                                        promptText: JSON.stringify(promptPayload),
+                                        responseText: rawResponse?.text || '',
+                                    });
+                                } catch (trackErr) {
+                                    console.warn(`[AI Evaluation] OpenAI primary token tracking skipped: ${trackErr?.message || 'unknown'}`);
                                 }
                                 return rawResponse;
                             },

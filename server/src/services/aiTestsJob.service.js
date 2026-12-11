@@ -163,6 +163,7 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                 projectId,
                 framework: payloadJsonObj.framework || "SUPERTEST",
                 targetEndpoints: payloadJsonObj.targetEndpoints || [],
+                validationMode: payloadJsonObj.validationMode || "fast",
                 model:selectedAiModel,
                 abortSignal: abortController.signal
             });
@@ -739,7 +740,7 @@ const processAiTestsJobInWorkspace = async (jobId) => {
             for (const key of allTrackerKeys) {
                 const tr = endpointTracker.get(key);
                 const fullRequiredCases = tr.requiredCases.filter(
-                    (rc) => !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
+                    (rc) => !tr.preExistingCaseKeys.has(rc.key) && !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
                 );
                 if (tr.existingScenarios.length > 0) {
                     const existingLabels = tr.requiredCases
@@ -779,19 +780,21 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                     const batchId = `cycle-${generationCycles}-batch-${Math.floor(i / CHUNK_SIZE) + 1}`;
                     await addJobLog(jobId, "INFO", JSON.stringify({ 
                         stage: 'BUILD_CONTEXT', 
-                        label: `Calling Gemini for batch ${batchId} (${chunkEndpoints.length} endpoints)...`, 
+                        label: `Built context & calling Gemini for batch ${batchId} (${chunkEndpoints.length} endpoints)...`, 
                         progress: chunkProgress 
                     }));
 
-                    // Request the FULL proposed required cases for each endpoint (preserving any existing user scenarios separately;
-                    // duplicate/coverage annotations will label redundant overlap without discarding user tests).
+                    // Request only the required cases not already covered by a
+                    // project/user scenario. Existing tests remain preserved;
+                    // generating their case again only creates duplicate noise
+                    // and lowers the scenario pass rate.
                     const batchNeededCases = new Map();
                     const promptChunk = chunkEndpoints.map(ep => {
                         const key = `${ep.method} ${ep.fullPath}`;
                         const tr = endpointTracker.get(key);
                         const generatedSoFar = tr.generatedCaseKeys || (tr.generatedCaseKeys = new Set());
                         const neededCases = tr.requiredCases.filter(
-                            (rc) => !generatedSoFar.has(rc.key) && !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
+                            (rc) => !tr.preExistingCaseKeys.has(rc.key) && !generatedSoFar.has(rc.key) && !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
                         );
                         batchNeededCases.set(key, new Set(neededCases.map((rc) => rc.key)));
                         return {
@@ -877,6 +880,11 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                         ));
                         
                         if (supertestResponseText) {
+                            await addJobLog(jobId, "INFO", JSON.stringify({
+                                stage: 'VALIDATE_SCENARIOS',
+                                label: `Validating syntax & assertions for batch ${batchId}...`,
+                                progress: Math.min(84, chunkProgress + 5),
+                            }));
                             try {
                                 const backendSubdir = detectBackendSubdir(payload?.sourceCode || [], payload?.testFiles || []);
                                 const { allTests, suggestions, summary } = processSupertestTests(supertestResponseText, {
@@ -988,7 +996,7 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                         const tr = endpointTracker.get(key);
                         const generatedSoFar = tr.generatedCaseKeys || new Set();
                         const missingCases = tr.requiredCases.filter(
-                            (rc) => !generatedSoFar.has(rc.key) && !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
+                            (rc) => !tr.preExistingCaseKeys.has(rc.key) && !generatedSoFar.has(rc.key) && !(tr.negativeNotApplicable && rc.key !== "HAPPY"),
                         );
                         const isComplete = missingCases.length === 0 || Boolean(tr.generationCompleted);
                         if (!isComplete) {
@@ -1163,9 +1171,17 @@ const processAiTestsJobInWorkspace = async (jobId) => {
             }
 
             if (allTestsCombined.length > 0) {
-                await addJobLog(jobId, "INFO", `Successfully generated ${allTestsCombined.length} Supertest test files.`);
+                await addJobLog(jobId, "INFO", JSON.stringify({
+                    stage: 'COMPLETE',
+                    label: `Successfully generated ${allTestsCombined.length} Supertest test files.`,
+                    progress: 100,
+                }));
             } else {
-                await addJobLog(jobId, "INFO", "No Supertest integration test files were generated.");
+                await addJobLog(jobId, "INFO", JSON.stringify({
+                    stage: 'COMPLETE',
+                    label: "No Supertest integration test files were generated.",
+                    progress: 100,
+                }));
             }
 
             invalidateEndpointCache(snapshotId, job.snapshot?.rootDir);

@@ -1743,6 +1743,36 @@ function composeTestCandidate(rootDir, suggestion, relTestPath, write = false) {
         }
         newContent = additive.content;
     }
+
+    // Fail closed after every sanitizer/composition step. A malformed draft
+    // must never reach durable storage, even when it came from an older job or
+    // was restored from the browser draft cache.
+    const finalSyntax = parseJavaScriptCode(newContent, { filePath: relTestPath });
+    if (!finalSyntax.success) {
+        throw new ServiceError(
+            `Cannot apply '${relTestPath}': generated test syntax is invalid. ${finalSyntax.error || 'Review or regenerate the draft.'}`,
+            422,
+            'INVALID_GENERATED_TEST_SYNTAX',
+        );
+    }
+
+    // Placeholder assertions are not a runnable quality signal. Existing
+    // project tests may contain them, but a newly supplied AI/user proposal
+    // must not introduce one as a way to manufacture a passing result.
+    const proposedCode = String(rawCodeToAdd || fullContentProvided || '');
+    // A full-file proposal repeats what the project already had, so only added placeholders count.
+    const countPlaceholders = (code) =>
+        (String(code || '').match(/expect\s*\(\s*(?:true|1)\s*\)\s*\.toBe\s*\(\s*(?:true|1)\s*\)/g) || []).length;
+    if (
+        newContent !== originalContent &&
+        countPlaceholders(proposedCode) > countPlaceholders(originalContent)
+    ) {
+        throw new ServiceError(
+            `Cannot apply '${relTestPath}': placeholder assertions are not allowed. Add an assertion against the real unit behavior.`,
+            422,
+            'INVALID_PLACEHOLDER_ASSERTION',
+        );
+    }
     const verifiedContent = writeContent(newContent);
     const changed = verifiedContent !== originalContent;
 
@@ -3865,10 +3895,11 @@ const _applyUnitTestSuggestionInternal = async ({ snapshotId, projectId, userId,
             try {
                 result = composeTestCandidate(rootDir, { ...sug, [verifiedTestRepairs]: repair }, sug.testFile);
             } catch (composeErr) {
-                // One draft that no longer matches its review is left out; it must not block the others.
-                if (itemsToApply.length <= 1 || composeErr.code !== 'TEST_DRAFT_CHANGED') throw composeErr;
+                // One draft that no longer matches its review, or that cannot be used, is left out; it must not block the others.
+                const leftOutCodes = ['TEST_DRAFT_CHANGED', 'INVALID_GENERATED_TEST_SYNTAX', 'INVALID_PLACEHOLDER_ASSERTION'];
+                if (itemsToApply.length <= 1 || !leftOutCodes.includes(composeErr.code)) throw composeErr;
                 console.warn(`[applyUnitTestSuggestion] Left out '${sug.testFile}': ${composeErr.message}`);
-                qualityGate.findings.push({ code: 'DRAFT_CHANGED', testFile: sug.testFile, reason: composeErr.message });
+                qualityGate.findings.push({ code: composeErr.code === 'TEST_DRAFT_CHANGED' ? 'DRAFT_CHANGED' : composeErr.code, testFile: sug.testFile, reason: composeErr.message });
                 appliedList.push({ suggestionId: sug.suggestionId || sug.id, sourceFile: sug.sourceFile, testFile: sug.testFile,
                     framework: sug.framework, targetLines: sug.targetLines || [], targetBranches: sug.targetBranches || [], changed: false, status: 'FAILED' });
                 continue;

@@ -33,7 +33,7 @@ const { processSystemTestAnalysisJob } = await import("../services/systemTestAna
 
 const job = {
   id: "job-1", status: "RUNNING", projectId: "project-1", snapshotId: "snapshot-1", userId: "user-1",
-  payloadJson: JSON.stringify({ runner: "playwright",allowAutoGenerate:true }), snapshot: { rootDir: "C:/snapshot" },
+  payloadJson: JSON.stringify({ runner: "playwright",executionMode:"full",allowAutoGenerate:true }), snapshot: { rootDir: "C:/snapshot" },
 };
 const execution = { runner: "playwright", reportDirectory: "C:/snapshot/.covai-system-test", reportPath: "report.json", coverageDir: "missing-coverage" };
 const testRun = { totalTests: 2, passedTests: 2, failedTests: 0, skippedTests: 0, stabilityScorePct: 100, durationMs: 12, status: "PASSED", startedAt: new Date(), finishedAt: new Date() };

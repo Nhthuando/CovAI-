@@ -118,7 +118,7 @@ export default function EnvImportDialog({ snapshotId, revision, onClose, onImpor
       {preview && <div className="space-y-3 rounded-lg border border-[var(--color-border)] p-3">
         <PreviewGroup title="Rejected" items={preview.rejected ?? []} icon={CircleAlert} tone="rounded-md bg-rose-500/10 text-rose-400 border border-rose-500/20" />
         <PreviewGroup title="Will add" items={recognized.filter(item => item.action === 'add')} icon={Plus} tone="rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" />
-        <PreviewGroup title="Will replace" items={recognized.filter(item => item.action === 'replace')} icon={RefreshCw} tone="rounded-md bg-sky-500/10 text-sky-400 border border-sky-500/20" />
+        <PreviewGroup title="Will replace" items={recognized.filter(item => item.action === 'replace')} icon={RefreshCw} tone="rounded-md bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]" />
         {!!preview.ignored?.length && <details className="text-xs text-[var(--color-text-muted)]">
           <summary className="cursor-pointer">Not used by this app (<span className="font-mono tabular-nums">{preview.ignored.length}</span>)</summary>
           <p className="mt-1 break-words font-mono">{preview.ignored.join(', ')}</p>

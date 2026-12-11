@@ -212,7 +212,7 @@ describe('automatic Full Stack setup', () => {
     });
     it('allows retry after a model failure', async () => {
         const root=fixture();
-        await expect(ensureFullSystemSetup({rootDir:root,dependencies:{generate:async()=>{throw new Error('offline');}}})).rejects.toThrow('AI is unavailable while preparing Full Stack configuration');
+        await expect(ensureFullSystemSetup({rootDir:root,dependencies:{generate:async()=>{throw new Error('offline');}}})).rejects.toThrow('AI is unavailable while preparing real-backend System Test configuration');
         expect((await ensureFullSystemSetup({rootDir:root,dependencies:{generate:generate(proposal())}})).generated).toBe(true);
     });
     it('configures a frontend-only application without requiring an invented backend', async () => {

@@ -1,8 +1,8 @@
 services:
   server:
     build:
-      context: ./server
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: server/Dockerfile
     container_name: covai_server_prod
     ports:
       - "127.0.0.1:5000:5000"
@@ -70,7 +70,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: covai_redis_prod
-    command: redis-server --maxmemory 200mb --maxmemory-policy allkeys-lru
+    command: redis-server --maxmemory 200mb --maxmemory-policy noeviction
     ports:
       - "127.0.0.1:6379:6379"
     mem_limit: 256m

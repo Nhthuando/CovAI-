@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Activity, Server, CheckCircle2, AlertTriangle } from "lucide-react";
 import { PillarBadge } from "../../unified/primitives/PillarBadge.jsx";
+import { PortfolioGeminiUsageCard } from "../cards/PortfolioGeminiUsageCard.jsx";
 
 export function PortfolioActivityAndInfraZone({
   activityFeed = [],
   runnerInfrastructure = null,
+  geminiModelUsage = null,
   onInspectRun,
   className = "",
 }) {
@@ -134,8 +136,9 @@ export function PortfolioActivityAndInfraZone({
         </div>
       </div>
 
-      <div className="col-span-12 lg:col-span-4 ps-panel p-4 sm:p-5 flex flex-col justify-between space-y-4">
-        <div className="space-y-3">
+      <div className="col-span-12 lg:col-span-4 flex flex-col gap-4">
+        <div className="ps-panel p-4 sm:p-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-3">
           <div className="flex items-center justify-between pb-3 border-b border-[var(--ps-line)]">
             <div className="flex items-center gap-2">
               <Server
@@ -232,6 +235,9 @@ export function PortfolioActivityAndInfraZone({
                 : "● Redis Offline"}
           </span>
         </div>
+        </div>
+
+        <PortfolioGeminiUsageCard usage={geminiModelUsage} />
       </div>
     </section>
   );

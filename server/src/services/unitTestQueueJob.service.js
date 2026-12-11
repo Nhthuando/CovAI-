@@ -47,6 +47,27 @@ function safeParseJson(raw, fallback = {}) {
   }
 }
 
+function buildUnitGenerationSummary(result) {
+  const failedFiles = Array.isArray(result?.failedFiles) ? result.failedFiles : [];
+  const generatedFiles = Array.isArray(result?.results) ? result.results.length : 0;
+  const requestedFiles = Number.isFinite(Number(result?.requestedCount))
+    ? Number(result.requestedCount)
+    : generatedFiles + failedFiles.length;
+  const status = result?.status || (failedFiles.length > 0 ? 'PARTIAL' : 'COMPLETED');
+
+  return {
+    status,
+    requestedFiles,
+    generatedFiles,
+    failedFiles: failedFiles.length,
+    drafts: Array.isArray(result?.suggestions) ? result.suggestions.length : 0,
+    failedPaths: failedFiles
+      .map((item) => item?.filePath)
+      .filter(Boolean)
+      .slice(0, 100),
+  };
+}
+
 async function withJobHeartbeat(jobId, label, fn) {
   const interval = setInterval(() => {
     if (isJobCanceled(jobId)) return;
@@ -150,14 +171,31 @@ export async function processUnitTestSuggestJob(jobId) {
       return null;
     }
 
+    const generationSummary = buildUnitGenerationSummary(result);
     await Promise.all([
       addJobLog(
         jobId,
         'INFO',
-        `Generated ${Array.isArray(result?.suggestions) ? result.suggestions.length : 0} test suggestion(s).`
+        `Generated ${Array.isArray(result?.suggestions) ? result.suggestions.length : 0} test suggestion(s). Batch status: ${result?.status || 'COMPLETED'}.`
       ),
-      markJobSuccess(jobId, result),
+      (async () => {
+        try {
+          await prisma.job.update({
+            where: { id: jobId },
+            data: {
+              payloadJson: JSON.stringify({
+                ...payload,
+                resultStatus: generationSummary.status,
+                resultSummary: generationSummary,
+              }),
+            },
+          });
+        } catch (summaryError) {
+          console.error(`[processUnitTestSuggestJob] Could not persist generation summary for ${jobId}:`, summaryError);
+        }
+      })(),
     ]);
+    await markJobSuccess(jobId, result);
     return result;
   } catch (error) {
     console.error(`[processUnitTestSuggestJob] Job ${jobId} failed:`, error);

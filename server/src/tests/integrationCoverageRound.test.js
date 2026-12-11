@@ -57,3 +57,13 @@ test('a run without coverage is reported as unknown', () => {
     fs.writeFileSync(path.join(root, 'coverage-final.json'), '{broken');
     expect(readRunCoverage(root)).toBeNull();
 });
+
+test('a new suite never takes the file of a suite that is already in the project', async () => {
+    const { pickNonCollidingTargetFilePath } = await import('../services/integrationApiService.service.js');
+    const file = 'tests/integration/api.test.js';
+    expect(pickNonCollidingTargetFilePath(file, new Set(), root)).toBe(file);
+    fs.mkdirSync(path.join(root, 'tests/integration'), { recursive: true });
+    fs.writeFileSync(path.join(root, file), '// applied earlier\n');
+    expect(pickNonCollidingTargetFilePath(file, new Set(), root)).toBe('tests/integration/api-2.test.js');
+    expect(pickNonCollidingTargetFilePath(file, new Set(['tests/integration/api-2.test.js']), root)).toBe('tests/integration/api-3.test.js');
+});

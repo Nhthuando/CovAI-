@@ -30,6 +30,12 @@ const parseJobResult = (resultJson) => {
 
 const generationFramework = mode => String(mode || '').toUpperCase() === 'CYPRESS' ? 'cypress' : 'playwright';
 const fastScenarioGenerationEnabled = () => String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? 'true').toLowerCase() !== 'false';
+const generationTimeoutMs = payload => {
+    const isFastFrontend = payload?.fastGeneration !== false && String(payload?.executionMode || 'frontend').toLowerCase() !== 'full';
+    const fallback = isFastFrontend ? 6 * 60 * 1000 : 20 * 60 * 1000;
+    const configured = Number.parseInt(process.env.SYSTEM_FAST_GENERATION_TIMEOUT_MS || '', 10);
+    return isFastFrontend && Number.isFinite(configured) && configured > 0 ? configured : fallback;
+};
 
 const persistedTaskView = job => {
     if (!job) return null;
@@ -117,7 +123,7 @@ export async function getPersistedSystemGenerationTask(snapshotId) {
 }
 
 /** Enqueues a durable System Test draft-generation task. */
-export async function enqueueSystemGenerationTask({ snapshotId, projectId, userId, framework, targetRoutes = [], executionMode = 'full', model = null, draftId = null, fastGeneration = fastScenarioGenerationEnabled() }) {
+export async function enqueueSystemGenerationTask({ snapshotId, projectId, userId, framework, targetRoutes = [], executionMode = 'frontend', model = null, draftId = null, fastGeneration = fastScenarioGenerationEnabled() }) {
     const { createAiTestsJob } = await import('./job.service.js');
     const job = await createAiTestsJob({
         projectId,
@@ -169,14 +175,18 @@ export async function processSystemGenerationJob(jobId) {
         const payload = parseJobPayload(job.payloadJson);
         const { createSystemGenerationDraft } = await import('./systemGenerationProposal.service.js');
         await addJobLog(jobId, 'INFO', 'Preparing your project for System Test generation');
-        const signal = AbortSignal.any([cancellation.signal, AbortSignal.timeout(20 * 60 * 1000)]);
+        const isFastFrontend = payload.fastGeneration !== false && String(payload.executionMode || 'frontend').toLowerCase() !== 'full';
+        if (isFastFrontend) {
+            await addJobLog(jobId, 'INFO', 'Fast browser draft enabled: max 45s per AI request, 2 provider slots, 6 AI requests');
+        }
+        const signal = AbortSignal.any([cancellation.signal, AbortSignal.timeout(generationTimeoutMs(payload))]);
         const draft = await createSystemGenerationDraft({
             snapshotId: job.snapshotId,
             userId: job.userId,
             draftId: payload.draftId || undefined,
             framework: generationFramework(payload.mode),
             targetRoutes: Array.isArray(payload.targetRoutes) ? payload.targetRoutes : [],
-            executionMode: payload.executionMode || 'full',
+            executionMode: payload.executionMode || 'frontend',
             model: payload.model || null,
             fastGeneration: payload.fastGeneration !== false,
             signal,

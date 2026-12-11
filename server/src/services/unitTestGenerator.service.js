@@ -84,6 +84,38 @@ import {
   validateVitestAstStructure,
 } from "./vitestCollectionValidator.service.js";
 
+const UNIT_TEST_AI_REQUEST_TIMEOUT_MS = Number.parseInt(
+  process.env.UNIT_TEST_AI_REQUEST_TIMEOUT_MS || "15000",
+  10,
+);
+const UNIT_TEST_AI_TOTAL_TIMEOUT_MS = Number.parseInt(
+  process.env.UNIT_TEST_AI_TOTAL_TIMEOUT_MS || "45000",
+  10,
+);
+const UNIT_TEST_FAST_AI_REQUEST_TIMEOUT_MS = Number.parseInt(
+  process.env.UNIT_TEST_FAST_AI_REQUEST_TIMEOUT_MS || "15000",
+  10,
+);
+const UNIT_TEST_FAST_AI_TOTAL_TIMEOUT_MS = Number.parseInt(
+  process.env.UNIT_TEST_FAST_AI_TOTAL_TIMEOUT_MS || "45000",
+  10,
+);
+const UNIT_TEST_FULL_AI_REQUEST_TIMEOUT_MS = Number.parseInt(
+  process.env.UNIT_TEST_FULL_AI_REQUEST_TIMEOUT_MS ||
+    process.env.UNIT_TEST_AI_REQUEST_TIMEOUT_MS ||
+    "60000",
+  10,
+);
+const UNIT_TEST_FULL_AI_TOTAL_TIMEOUT_MS = Number.parseInt(
+  process.env.UNIT_TEST_FULL_AI_TOTAL_TIMEOUT_MS ||
+    process.env.UNIT_TEST_AI_TOTAL_TIMEOUT_MS ||
+    "300000",
+  10,
+);
+
+const positiveTimeout = (value, fallback) =>
+  Number.isFinite(value) && value > 0 ? value : fallback;
+
 /**
  * STAGE 3: AI TEST GENERATION VIA LLM
  *
@@ -1600,6 +1632,7 @@ export const generateAiUnitTestSuite = async ({
   targetTestFile,
   selectedAiModel = null,
   validateCollection = false,
+  validationMode = "fast",
   // Preview callers (e.g. PR remediation) have no runnable workspace, so skip the run/repair loop.
   skipVerification = false,
   preferGeminiPool = false,
@@ -1700,7 +1733,8 @@ export const generateAiUnitTestSuite = async ({
     },
   });
 
-  // 3. Invoke LLM with 90s Timeout
+  // 3. Invoke LLM with a mode-specific timeout so Fast provider failover does
+  // not stall the whole batch while Full has enough time for a large suite.
   const draftContext = {
     sourceCode,
     sourceFile: cleanSource,
@@ -1711,9 +1745,11 @@ export const generateAiUnitTestSuite = async ({
     proposeEmptyArrayFallbackTest({ ...draftContext, coverageDetails }) ||
     proposeCommonJsTestDraft({ ...draftContext, framework }) ||
     proposeShopprControllerDraft({ ...draftContext, framework });
+  let generationSource = aiParsedResult ? "LOCAL_TEMPLATE" : "AI";
   let aiGenerationError = null;
   let generationTimer = null;
   let telemetry = null;
+  let generationController = null;
 
   // One slip in a long answer (a stray comma, a cut-off string) must not throw the whole suite away,
   // so an unusable answer gets a single second attempt that names the problem.
@@ -1729,28 +1765,51 @@ export const generateAiUnitTestSuite = async ({
     try {
       const callStart = Date.now();
       const useFastPool = Boolean(preferGeminiPool && !selectedAiModel);
+      const isFullGeneration = validationMode === "full";
+      const requestTimeoutMs = useFastPool
+        ? 24000
+        : positiveTimeout(
+            isFullGeneration
+              ? UNIT_TEST_FULL_AI_REQUEST_TIMEOUT_MS
+              : UNIT_TEST_FAST_AI_REQUEST_TIMEOUT_MS,
+            isFullGeneration ? 60000 : 15000,
+          );
       // The long answer for a large file takes up to twenty seconds, and the provider often refuses the first request.
-      const raceLimitMs = useFastPool
+      const totalTimeoutMs = useFastPool
         ? Math.max(15000, 38000 - (callStart - generationStart))
-        : 65000;
+        : positiveTimeout(
+            isFullGeneration
+              ? UNIT_TEST_FULL_AI_TOTAL_TIMEOUT_MS
+              : UNIT_TEST_FAST_AI_TOTAL_TIMEOUT_MS,
+            isFullGeneration ? 300000 : 45000,
+          );
+      generationController = new AbortController();
       const aiResponse = await Promise.race([
         generateText(attemptPrompt, selectedAiModel, {
-          requestTimeoutMs: useFastPool ? 24000 : 35000,
-          totalTimeoutMs: raceLimitMs - (useFastPool ? 1000 : 0),
-          maxAttempts: 2,
+          requestTimeoutMs,
+          totalTimeoutMs: totalTimeoutMs - (useFastPool ? 1000 : 0),
+          requestProfile: isFullGeneration ? "unit-full" : "unit-fast",
           // A ceiling, not a target: a lower one cuts long suites off in the middle.
           maxOutputTokens: 16384,
-          ...(useFastPool ? { preferGeminiPool: true } : {}),
+          signal: generationController.signal,
+          ...(useFastPool
+            ? { maxAttempts: 2, preferGeminiPool: true }
+            : {
+                maxAttempts: isFullGeneration ? 2 : 1,
+                providerSlotBudget: isFullGeneration ? 8 : 2,
+                maxOpenAiSlots: isFullGeneration ? 6 : 1,
+              }),
         }),
         new Promise((_, reject) => {
           generationTimer = setTimeout(
-            () =>
-              reject(
-                new Error(
-                  `AI generation timed out (${Math.round(raceLimitMs / 1000)}s limit reached)`,
-                ),
-              ),
-            raceLimitMs,
+            () => {
+              const timeoutError = new Error(
+                `AI generation timed out (${totalTimeoutMs}ms limit reached)`,
+              );
+              generationController?.abort(timeoutError);
+              reject(timeoutError);
+            },
+            totalTimeoutMs,
           );
         }),
       ]).finally(() => {
@@ -1791,6 +1850,7 @@ export const generateAiUnitTestSuite = async ({
 
       if (parseCheck.success && parseCheck.parsed) {
         aiParsedResult = parseCheck.parsed;
+        generationSource = "AI";
       } else if (
         parseCheck.parsed &&
         parseCheck.syntaxValid &&
@@ -1799,6 +1859,7 @@ export const generateAiUnitTestSuite = async ({
         // The remaining findings are heuristics about mock shapes. Apply runs every test and drops the
         // ones that fail, so they are advice and not a reason to replace the suite with a template.
         aiParsedResult = parseCheck.parsed;
+        generationSource = "AI";
         console.warn(
           `[unitTestGenerator] Kept the suite for ${cleanSource} with mock warnings: ${(parseCheck.errors || []).join("; ").slice(0, 400)}`,
         );
@@ -1814,6 +1875,7 @@ export const generateAiUnitTestSuite = async ({
         `[unitTestGenerator] AI Generation fallback triggered (${framework}): ${aiErr.message}`,
       );
     } finally {
+      generationController = null;
       if (generationTimer) {
         clearTimeout(generationTimer);
         generationTimer = null;
@@ -1833,6 +1895,7 @@ export const generateAiUnitTestSuite = async ({
       existingContent: testFileInfo.content,
       sourceCode,
     });
+    generationSource = "LOCAL_FALLBACK";
   }
 
   const stripLeadingCaseNoise = (rawTitle = "") =>
@@ -2243,7 +2306,7 @@ export const generateAiUnitTestSuite = async ({
         code: b.code,
         startLine: b.startLine,
         endLine: b.endLine,
-        origin: "AI_DRAFT",
+        origin: generationSource === "AI" ? "AI_DRAFT" : generationSource,
       };
     });
 
@@ -2312,6 +2375,8 @@ export const generateAiUnitTestSuite = async ({
         },
     decisionTableSummary: unitTestContext?.decisionTable?.summary,
     scenarioMatrix,
+    generationSource,
+    ...(aiGenerationError && generationSource !== "AI" ? { aiGenerationError } : {}),
     telemetry: telemetry || {
       durationMs: 0,
       durationSeconds: 0,
@@ -2320,8 +2385,20 @@ export const generateAiUnitTestSuite = async ({
     },
   };
 
+  if (validationMode !== "full") {
+    primarySuggestion.validation = {
+      status: "UNVERIFIED_DRAFT",
+      validationState: "NEEDS_PREVIEW",
+      coverageGoalStatus: "UNAVAILABLE",
+      message:
+        "Draft passed static validation and requires manual preview before Apply.",
+      previewRequired: true,
+    };
+  }
+
   let finalSuggestion = primarySuggestion;
   if (
+    validationMode === "full" &&
     !skipVerification &&
     !process.env.JEST_WORKER_ID &&
     snapshot?.rootDir &&
@@ -2347,6 +2424,47 @@ export const generateAiUnitTestSuite = async ({
     finalSuggestion.fullUpdatedContent ||
     finalSuggestion.suggestedTestCode ||
     resolvedTestCode;
+
+  // Full mode must not publish a draft that failed its isolated execution.
+  // Fast mode deliberately does not execute Jest/Vitest here; its draft is
+  // retained for the user's explicit Run Draft Preview action.
+  if (
+    validationMode === "full" &&
+    !skipVerification &&
+    finalSuggestion.validation &&
+    ["NEEDS_REVIEW", "UNVERIFIED"].includes(
+      String(finalSuggestion.validation.status || "").toUpperCase(),
+    )
+  ) {
+    const validationMessage =
+      finalSuggestion.validation.message ||
+      `Draft execution failed for ${cleanTargetTest}.`;
+    throw Object.assign(
+      new Error(`Generated unit test draft is not runnable: ${validationMessage}`),
+      {
+        code: "UNIT_TEST_DRAFT_NOT_RUNNABLE",
+        filePath: cleanTargetTest,
+        validation: finalSuggestion.validation,
+      },
+    );
+  }
+
+  // Normalization, import rebasing, mock hoisting, and deduplication all
+  // happen after the first AI parse. The exact content returned to the UI must
+  // be parsed again before it can become a runnable draft.
+  if (finalResolvedCode.trim()) {
+    const finalSyntaxCheck = parseJavaScriptCode(finalResolvedCode, {
+      filePath: cleanTargetTest,
+    });
+    if (!finalSyntaxCheck.success) {
+      throw Object.assign(
+        new Error(
+          `Generated unit test draft failed final syntax validation: ${finalSyntaxCheck.error || "Invalid test syntax"}`,
+        ),
+        { code: "INVALID_GENERATED_TEST_SYNTAX", filePath: cleanTargetTest },
+      );
+    }
+  }
 
   const { suggestions: _omittedNestedSuggestions, ...cleanFinalSuggestion } =
     finalSuggestion || {};
@@ -2678,7 +2796,15 @@ export const verifyAndRefineUnitTestDraft = async ({
       `[verifyAndRefineUnitTestDraft] Initial evaluation skipped for ${cleanSource}:`,
       evalErr.message,
     );
-    return suggestion;
+    return {
+      ...suggestion,
+      validation: {
+        ...(suggestion.validation || {}),
+        status: "NEEDS_REVIEW",
+        validationState: "UNVERIFIED",
+        message: `Draft execution could not be verified: ${evalErr.message}`,
+      },
+    };
   }
 
   const aiCall = generateTextFn || generateText;
@@ -2728,9 +2854,18 @@ export const verifyAndRefineUnitTestDraft = async ({
 
     try {
       const rawResp = await aiCall(refinePrompt, selectedAiModel, {
-        requestTimeoutMs: 45000,
-        totalTimeoutMs: 60000,
+        requestTimeoutMs: positiveTimeout(
+          UNIT_TEST_FULL_AI_REQUEST_TIMEOUT_MS,
+          60000,
+        ),
+        totalTimeoutMs: positiveTimeout(
+          UNIT_TEST_FULL_AI_TOTAL_TIMEOUT_MS,
+          300000,
+        ),
         maxAttempts: 1,
+        requestProfile: "unit-full",
+        providerSlotBudget: 8,
+        maxOpenAiSlots: 6,
         maxOutputTokens: 8192,
       });
       const respText =

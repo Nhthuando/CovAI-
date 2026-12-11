@@ -29,9 +29,38 @@ const DEFAULT_JOB_ESTIMATES_MS = Object.freeze({
   PARSE_COVERAGE: 20_000,
 });
 
+const payloadFor = (job) => {
+  if (!job?.payloadJson) {
+    if (
+      job?._mode !== undefined ||
+      job?._resultStatus !== undefined ||
+      job?._fastGeneration !== undefined ||
+      job?._systemGenerationDraft !== undefined
+    ) {
+      return {
+        ...(job._mode ? { mode: job._mode } : {}),
+        ...(job._resultStatus ? { resultStatus: job._resultStatus } : {}),
+        ...(job._fastGeneration ? { fastGeneration: true } : {}),
+        ...(job._systemGenerationDraft ? { systemGenerationDraft: true } : {}),
+      };
+    }
+    return {};
+  }
+  try {
+    return typeof job.payloadJson === "string"
+      ? JSON.parse(job.payloadJson)
+      : job.payloadJson;
+  } catch (error) {
+    console.warn(`[job.controller] Could not parse job payload for ${job?.id}:`, error?.message || error);
+    return {};
+  }
+};
+
 const attachJobMode = (rows = []) =>
-  rows.map(({ payloadJson, ...rest }) => {
-    let mode = null;
+  rows.map(({ payloadJson, _mode, _resultStatus, _fastGeneration, _systemGenerationDraft, ...rest }) => {
+    let mode = _mode ? String(_mode) : null;
+    let resultStatus = _resultStatus ? String(_resultStatus).toUpperCase() : null;
+    let resultSummary = null;
     if (payloadJson) {
       try {
         const parsed =
@@ -39,27 +68,32 @@ const attachJobMode = (rows = []) =>
             ? JSON.parse(payloadJson)
             : payloadJson;
         if (parsed?.mode) mode = String(parsed.mode);
-      } catch (_) {}
+        if (parsed?.resultStatus) resultStatus = String(parsed.resultStatus).toUpperCase();
+        if (parsed?.resultSummary && typeof parsed.resultSummary === "object") {
+          resultSummary = parsed.resultSummary;
+        }
+      } catch (error) {
+        console.warn(`[job.controller] Could not parse job payload for ${rest.id}:`, error?.message || error);
+      }
     }
-    return mode ? { ...rest, mode } : rest;
+    const decorated = {
+      ...rest,
+      ...(mode ? { mode } : {}),
+      ...(resultStatus ? { resultStatus } : {}),
+      ...(resultSummary ? { resultSummary } : {}),
+    };
+    // JobStatus intentionally remains SUCCESS in Prisma because the shared job
+    // state enum is used by all runners. Expose Unit Test partial completion as
+    // a read-model status so the queue does not present 30/36 files as complete.
+    if (rest.type === "UNIT_TEST_SUGGEST" && resultStatus === "PARTIAL") {
+      decorated.status = "PARTIAL";
+    }
+    return decorated;
   });
 
 const toMs = (value) => {
   const result = value ? new Date(value).getTime() : 0;
   return Number.isFinite(result) ? result : 0;
-};
-
-const payloadFor = (job) => {
-  try {
-    return job?.payloadJson
-      ? typeof job.payloadJson === "string"
-        ? JSON.parse(job.payloadJson)
-        : job.payloadJson
-      : {};
-  } catch (error) {
-    console.warn(`[job.controller] Could not parse job payload for ${job?.id}:`, error?.message || error);
-    return {};
-  }
 };
 
 const estimateKeyFor = (job) => {
@@ -163,6 +197,80 @@ const throttledCleanup = async (userId) => {
   }
 };
 
+const JOB_LIST_PAYLOAD_INLINE_LIMIT = 16384;
+
+async function queryCompactJobs({ projectId = null, userId = null, excludeEvaluationTypes = false, includeProjectName = false, take = 50 }) {
+  if (typeof prisma.$queryRawUnsafe === "function") {
+    const conditions = [];
+    const params = [];
+    if (projectId) {
+      params.push(projectId);
+      conditions.push(`j."projectId" = $${params.length}`);
+    }
+    if (userId) {
+      params.push(userId);
+      conditions.push(`j."userId" = $${params.length}`);
+    }
+    if (excludeEvaluationTypes) {
+      conditions.push(`j.type NOT IN ('AI_EVALUATION', 'AI_EVALUATION_PREPARE')`);
+    }
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    const projectJoin = includeProjectName ? `LEFT JOIN "Project" p ON p.id = j."projectId"` : "";
+    const projectCol = includeProjectName ? `, p.name AS "_projectName"` : "";
+    params.push(take);
+    const sql = `
+      SELECT j.id, j."projectId", j."snapshotId", j."userId", j.type, j.status, j.progress,
+             CASE
+               WHEN j.status = 'QUEUED' OR COALESCE(length(j."payloadJson"), 0) <= ${JOB_LIST_PAYLOAD_INLINE_LIMIT}
+               THEN j."payloadJson"
+               ELSE NULL
+             END AS "payloadJson",
+             CASE WHEN COALESCE(length(j."payloadJson"), 0) > ${JOB_LIST_PAYLOAD_INLINE_LIMIT} THEN substring(j."payloadJson" from '"mode"\\s*:\\s*"([^"]+)"') ELSE NULL END AS "_mode",
+             CASE WHEN COALESCE(length(j."payloadJson"), 0) > ${JOB_LIST_PAYLOAD_INLINE_LIMIT} THEN substring(j."payloadJson" from '"resultStatus"\\s*:\\s*"([^"]+)"') ELSE NULL END AS "_resultStatus",
+             CASE WHEN COALESCE(length(j."payloadJson"), 0) > ${JOB_LIST_PAYLOAD_INLINE_LIMIT} THEN (j."payloadJson" ~ '"fastGeneration"\\s*:\\s*true') ELSE FALSE END AS "_fastGeneration",
+             CASE WHEN COALESCE(length(j."payloadJson"), 0) > ${JOB_LIST_PAYLOAD_INLINE_LIMIT} THEN (j."payloadJson" ~ '"systemGenerationDraft"\\s*:\\s*true') ELSE FALSE END AS "_systemGenerationDraft",
+             j."errorMessage", j."startedAt", j."finishedAt", j."createdAt", j."computeTimeMs"${projectCol}
+      FROM "Job" j
+      ${projectJoin}
+      ${whereClause}
+      ORDER BY j."createdAt" DESC
+      LIMIT $${params.length}
+    `;
+    const rows = await prisma.$queryRawUnsafe(sql, ...params);
+    if (!includeProjectName) return rows;
+    return rows.map(({ _projectName, ...row }) => ({
+      ...row,
+      project: _projectName != null ? { name: _projectName } : null,
+    }));
+  }
+
+  return prisma.job.findMany({
+    where: {
+      ...(projectId ? { projectId } : {}),
+      ...(userId ? { userId } : {}),
+      ...(excludeEvaluationTypes ? { type: { notIn: ["AI_EVALUATION", "AI_EVALUATION_PREPARE"] } } : {}),
+    },
+    select: {
+      id: true,
+      projectId: true,
+      snapshotId: true,
+      userId: true,
+      type: true,
+      status: true,
+      progress: true,
+      payloadJson: true,
+      errorMessage: true,
+      startedAt: true,
+      finishedAt: true,
+      createdAt: true,
+      computeTimeMs: true,
+      ...(includeProjectName ? { project: { select: { name: true } } } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    take,
+  });
+}
+
 export const listProjectJobs = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -177,27 +285,10 @@ export const listProjectJobs = async (req, res) => {
 
     void throttledCleanup(userId).catch(() => {});
 
-    const JOB_LIST_SELECT = {
-      id: true,
-      projectId: true,
-      snapshotId: true,
-      userId: true,
-      type: true,
-      status: true,
-      progress: true,
-      payloadJson: true,
-      errorMessage: true,
-      startedAt: true,
-      finishedAt: true,
-      createdAt: true,
-      computeTimeMs: true,
-    };
-
     const jobs = await withDbRetry(() =>
-      prisma.job.findMany({
-        where: { projectId: projectId, ...(projectAccess.role !== 'OWNER' ? { type: { notIn: ['AI_EVALUATION', 'AI_EVALUATION_PREPARE'] } } : {}) },
-        select: JOB_LIST_SELECT,
-        orderBy: { createdAt: "desc" },
+      queryCompactJobs({
+        projectId,
+        excludeEvaluationTypes: projectAccess.role !== "OWNER",
         take: 50,
       })
     );
@@ -246,28 +337,12 @@ export const listUserJobs = async (req, res) => {
     if (!userId)
       return res.status(401).json({ message: "Unable to retrieve user ID!" });
 
-    await throttledCleanup(userId);
+    void throttledCleanup(userId).catch(() => {});
 
     const jobs = await withDbRetry(() =>
-      prisma.job.findMany({
-        where: { userId },
-        select: {
-          id: true,
-          projectId: true,
-          snapshotId: true,
-          userId: true,
-          type: true,
-          status: true,
-          progress: true,
-          payloadJson: true,
-          errorMessage: true,
-          startedAt: true,
-          finishedAt: true,
-          createdAt: true,
-          computeTimeMs: true,
-          project: { select: { name: true } },
-        },
-        orderBy: { createdAt: "desc" },
+      queryCompactJobs({
+        userId,
+        includeProjectName: true,
         take: 50,
       })
     );
@@ -288,6 +363,7 @@ export const getJobDetail = async (req, res) => {
     const { jobId } = req.params;
     const isSummaryOnly = req.query?.summary === "1" || req.query?.summary === "true";
     const includeLogs = req.query?.includeLogs === "1" || req.query?.includeLogs === "true";
+    const includeOutput = req.query?.includeOutput === "1" || req.query?.includeOutput === "true";
 
     const job = await withDbRetry(() =>
       prisma.job.findUnique({
@@ -311,6 +387,13 @@ export const getJobDetail = async (req, res) => {
                       orderBy: { createdAt: "desc" },
                       take: 50,
                       select: { id: true, level: true, message: true, createdAt: true },
+                    },
+                  }
+                : {}),
+              ...(includeOutput
+                ? {
+                    output: {
+                      select: { stdout: true, stderr: true },
                     },
                   }
                 : {}),
@@ -339,10 +422,25 @@ export const getJobDetail = async (req, res) => {
     const jobAccess = await resolveProjectAccess({projectId:job.projectId,userId,capability:'project.read'});
     if (['AI_EVALUATION', 'AI_EVALUATION_PREPARE'].includes(job.type) && jobAccess.role !== 'OWNER') throw new ServiceError('Only the project owner can access evaluation jobs', 403, 'OWNER_REQUIRED');
 
+    const MAX_DETAIL_OUTPUT_CHARS = 100 * 1024;
+    const cappedOutput = job.output
+      ? {
+          stdout:
+            typeof job.output.stdout === "string" && job.output.stdout.length > MAX_DETAIL_OUTPUT_CHARS
+              ? job.output.stdout.slice(-MAX_DETAIL_OUTPUT_CHARS)
+              : job.output.stdout || "",
+          stderr:
+            typeof job.output.stderr === "string" && job.output.stderr.length > MAX_DETAIL_OUTPUT_CHARS
+              ? job.output.stderr.slice(-MAX_DETAIL_OUTPUT_CHARS)
+              : job.output.stderr || "",
+        }
+      : undefined;
+
     return res.status(200).json({
       message: "Job details retrieved successfully",
       job: {
         ...job,
+        ...(cappedOutput !== undefined ? { output: cappedOutput } : {}),
         payload: job.payloadJson ? JSON.parse(job.payloadJson) : null,
         result: job.resultJson ? JSON.parse(job.resultJson) : null,
         payloadJson: undefined,
