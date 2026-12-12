@@ -94,6 +94,99 @@ describe('scanWorkspaceJob.service', () => {
     expect(markJobFailedMock).not.toHaveBeenCalled();
   });
 
+  test('UNIT_SCAN_FUNCTIONS scans JS/TS entrypoints, public scripts, and JSX components that declare functions', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'covai-unit-scan-all-'));
+    tempDirs.push(tmpRoot);
+    fs.mkdirSync(path.join(tmpRoot, 'public'), { recursive: true });
+    fs.mkdirSync(path.join(tmpRoot, 'src', 'components'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpRoot, 'package.json'),
+      JSON.stringify({ name: 'simple-app', version: '1.0.0' }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmpRoot, 'server.js'),
+      `function sendJson(res, payload) { res.end(JSON.stringify(payload)); }\nfunction getContentType(fp) { return fp.endsWith('.js') ? 'text/javascript' : 'text/plain'; }\n`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmpRoot, 'public', 'app.js'),
+      `function filterProducts(items, q) { return items.filter(Boolean); }\nconst formatPrice = (p) => String(p);\n`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmpRoot, 'src', 'components', 'Card.jsx'),
+      `export function Card({ title }) { return <div>{title}</div>; }\n`,
+      'utf8',
+    );
+    fs.mkdirSync(path.join(tmpRoot, 'src', 'routes'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpRoot, 'src', 'routes', 'empty-route.js'),
+      `export const CONSTANT_ONLY = 42;\n`,
+      'utf8',
+    );
+
+    const createManyFileMock = jest.fn(async ({ data }) => ({ count: data.length }));
+    const createManyFuncMock = jest.fn(async ({ data }) => ({ count: data.length }));
+    const markJobSuccessMock = jest.fn(async () => {});
+    const markJobFailedMock = jest.fn(async () => {});
+
+    jest.unstable_mockModule('../config/prisma.js', () => ({
+      default: {
+        $transaction: async (fn) =>
+          fn({
+            coverageFile: { createMany: createManyFileMock },
+            coverageFunction: { createMany: createManyFuncMock },
+          }),
+      },
+    }));
+    jest.unstable_mockModule('../services/job.service.js', () => ({
+      getJobById: jest.fn(async () => ({
+        id: 'job-unit-all',
+        snapshotId: 'snap-all',
+        payloadJson: JSON.stringify({ snapshotId: 'snap-all', mode: 'UNIT_SCAN_FUNCTIONS' }),
+        snapshot: { id: 'snap-all', rootDir: tmpRoot },
+      })),
+      markJobRunning: jest.fn(async () => {}),
+      markJobSuccess: markJobSuccessMock,
+      markJobFailed: markJobFailedMock,
+      updateJobProgress: jest.fn(async () => {}),
+      addJobLog: jest.fn(async () => {}),
+    }));
+    jest.unstable_mockModule('../services/integrationWorkspace.service.js', () => ({
+      buildIntegrationWorkspace: jest.fn(),
+    }));
+    jest.unstable_mockModule('../controllers/coverage.controller.js', () => ({
+      invalidateCoverageCache: jest.fn(),
+    }));
+
+    const { processParseCoverageJob } = await import('../services/scanWorkspaceJob.service.js');
+    await processParseCoverageJob('job-unit-all');
+
+    const persistedFiles = createManyFileMock.mock.calls.flatMap((c) =>
+      c[0].data.map((d) => d.filePath),
+    );
+    expect(persistedFiles).toEqual(
+      expect.arrayContaining(['server.js', 'public/app.js', 'src/components/Card.jsx']),
+    );
+    expect(persistedFiles).not.toContain('src/routes/empty-route.js');
+    const persistedFns = createManyFuncMock.mock.calls.flatMap((c) =>
+      c[0].data.map((f) => f.functionName),
+    );
+    expect(persistedFns).toEqual(
+      expect.arrayContaining(['sendJson', 'getContentType', 'filterProducts', 'formatPrice', 'Card']),
+    );
+    expect(markJobSuccessMock).toHaveBeenCalledWith(
+      'job-unit-all',
+      expect.objectContaining({
+        mode: 'UNIT_SCAN_FUNCTIONS',
+        fileCount: 3,
+        functionCount: 5,
+      }),
+    );
+    expect(markJobFailedMock).not.toHaveBeenCalled();
+  });
+
   test('INTEGRATION_SCAN_APIS triggers buildIntegrationWorkspace with scanNow and records endpointCount', async () => {
     const buildIntegrationMock = jest.fn(async () => ({
       endpoints: [{ method: 'GET', path: '/api/v1/products' }],

@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { TEST_UI } from "../shared/testingUiTokens.js";
+import { computeFourMetricAveragePct } from "../../../../../shared/coverageAverage.js";
 import {
   cancelJobApi,
   getJobDetailApi,
@@ -72,6 +73,10 @@ import SystemKpiCards from "./SystemKpiCards.jsx";
 import SystemNoticeSlot, { SystemNoticeToast } from "./SystemNoticeSlot.jsx";
 import SystemTestBreakpointModal from "./SystemTestBreakpointModal.jsx";
 import SystemTestSetupDialog from "./SystemTestSetupDialog.jsx";
+import {
+  getMissingSystemEnvVariables,
+  shouldPromptSetupBeforeRun,
+} from "./systemSetupPreflight.js";
 import SystemTestReportView from "./SystemTestReportView.jsx";
 import SystemTestVersionHistory from "./SystemTestVersionHistory.jsx";
 import ProjectFrameworkBadge from "../shared/ProjectFrameworkBadge.jsx";
@@ -120,7 +125,7 @@ function normalizeSpecPath(filePath = "") {
 function extractDraftTitlesFromCode(code = "") {
   const titles = [];
   const regex =
-    /(?:^|\s)(?:test|it)(?:\.(?:only|skip))?\(\s*(['"`])((?:\\.|(?!\1).)+)\1/gm;
+    /(?:^|\s)(?:test|it)(?:\.(?:only|skip|fixme))?\s*\(\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/gm;
   let match;
   while ((match = regex.exec(String(code || ""))) !== null) {
     if (match[2]) titles.push(match[2]);
@@ -184,7 +189,10 @@ export default function SystemTestWorkspace({
   const [runningTests, setRunningTests] = useState(false);
   const [runningTarget, setRunningTarget] = useState(null);
   const [jobProgress, setJobProgress] = useState(null);
-  const [selectedMatrixScope, setSelectedMatrixScope] = useState({ files: [], titles: [] });
+  const [selectedMatrixScope, setSelectedMatrixScope] = useState({
+    files: [],
+    titles: [],
+  });
   const [activePlannedScenarios, setActivePlannedScenarios] = useState([]);
 
   const [syncingCatalog, setSyncingCatalog] = useState(false);
@@ -218,13 +226,16 @@ export default function SystemTestWorkspace({
   const pendingOpsCount = countStagedOps(pendingSystemOps);
 
   const [setupOpen, setSetupOpen] = useState(false);
+  const [pendingRunSetupActive, setPendingRunSetupActive] = useState(false);
   const [focusServiceId, setFocusServiceId] = useState();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [generatorView, setGeneratorView] = useState(null);
   const [generatorInitialRoutes, setGeneratorInitialRoutes] = useState([]);
   const [generationTask, setGenerationTask] = useState();
   const [dismissedGenerationId, setDismissedGenerationId] = useState(null);
-  const generationRunning = ["QUEUED", "RUNNING"].includes(generationTask?.state);
+  const generationRunning = ["QUEUED", "RUNNING"].includes(
+    generationTask?.state,
+  );
   const runningGenerationId = generationRunning ? generationTask.id : null;
   const [inspectedScenario, setInspectedScenario] = useState(null);
   const [editorModal, setEditorModal] = useState({
@@ -235,6 +246,16 @@ export default function SystemTestWorkspace({
   });
 
   const activeJobRef = useRef(null);
+  const activeRunWatchRef = useRef(false);
+  const [activeRunWatch, setActiveRunWatch] = useState(false);
+  const [watchRecording, setWatchRecording] = useState({
+    runKey: null,
+    jobId: null,
+    assessmentId: null,
+    startedAtMs: null,
+    frames: [],
+    events: [],
+  });
   const matrixRef = useRef(null);
   const frameworkDiscoveryRef = useRef(null);
   const runRequestRef = useRef(false);
@@ -252,7 +273,13 @@ export default function SystemTestWorkspace({
   const refreshData = useCallback(() => {
     if (snapshotId) {
       queryClient.removeQueries({ queryKey: ["systemWorkspace", snapshotId] });
+      queryClient.invalidateQueries({
+        queryKey: ["unifiedDashboard", snapshotId],
+      });
     }
+    queryClient.invalidateQueries({ queryKey: ["unifiedDashboard"] });
+    queryClient.invalidateQueries({ queryKey: ["projectsPortfolio"] });
+    queryClient.invalidateQueries({ queryKey: ["projects"] });
     if (projectId && snapshotId) {
       queryClient.removeQueries({
         queryKey: ["systemFrameworks", projectId, snapshotId],
@@ -303,6 +330,12 @@ export default function SystemTestWorkspace({
         if (controller.signal.aborted) return;
         setGenerationTask(task);
         if (task?.id === runningGenerationId && task.state === "SUCCEEDED") {
+          const generatedCount = Number(task.scenarioCount || 0);
+          setNotice(
+            generatedCount > 0
+              ? `Generated ${generatedCount} system test scenario${generatedCount === 1 ? "" : "s"} in the list below.`
+              : "System test generation complete.",
+          );
           if (projectId) invalidateProjectTree(projectId, snapshotId);
           refreshData();
           window.dispatchEvent(new CustomEvent("covai:ai-usage-updated"));
@@ -379,7 +412,10 @@ export default function SystemTestWorkspace({
       .then(async (record) => {
         if (ignore) return;
         if (record?.jobId && ["QUEUED", "RUNNING"].includes(record.status)) {
+          const resumedWatch = Boolean(record?.reportJson?.input?.watch);
           activeJobRef.current = record.jobId;
+          activeRunWatchRef.current = resumedWatch;
+          setActiveRunWatch(resumedWatch);
           setActiveJobId(record.jobId);
           if (record.id) setActiveAssessmentId(record.id);
           setRunningTests(true);
@@ -409,7 +445,18 @@ export default function SystemTestWorkspace({
             ].includes(j.type),
         );
         if (runningSystemJob) {
+          let resumedWatch = false;
+          try {
+            const parsedPayload = runningSystemJob.payloadJson
+              ? JSON.parse(runningSystemJob.payloadJson)
+              : null;
+            resumedWatch = Boolean(parsedPayload?.watch);
+          } catch {
+            resumedWatch = false;
+          }
           activeJobRef.current = runningSystemJob.id;
+          activeRunWatchRef.current = resumedWatch;
+          setActiveRunWatch(resumedWatch);
           setActiveJobId(runningSystemJob.id);
           setRunningTests(true);
           setJobProgress({
@@ -460,7 +507,10 @@ export default function SystemTestWorkspace({
           return;
         }
 
-        if (status === "SUCCESS" && ["QUEUED", "RUNNING"].includes(previousStatus)) {
+        if (
+          status === "SUCCESS" &&
+          ["QUEUED", "RUNNING"].includes(previousStatus)
+        ) {
           systemDiscoveryStatusRef.current = status;
           if (!ignore) {
             setSyncingCatalog(false);
@@ -469,15 +519,23 @@ export default function SystemTestWorkspace({
           return;
         }
 
-        if (["FAILED", "CANCELED", "CANCELLED"].includes(status) && ["QUEUED", "RUNNING"].includes(previousStatus)) {
+        if (
+          ["FAILED", "CANCELED", "CANCELLED"].includes(status) &&
+          ["QUEUED", "RUNNING"].includes(previousStatus)
+        ) {
           systemDiscoveryStatusRef.current = status;
           if (!ignore) {
             setSyncingCatalog(false);
-            setError(discoveryJob.errorMessage || "System screen discovery failed.");
+            setError(
+              discoveryJob.errorMessage || "System screen discovery failed.",
+            );
           }
         }
       } catch (error) {
-        console.warn("[SystemTestWorkspace] Failed to poll screen discovery:", error);
+        console.warn(
+          "[SystemTestWorkspace] Failed to poll screen discovery:",
+          error,
+        );
       }
     };
 
@@ -494,21 +552,24 @@ export default function SystemTestWorkspace({
     let retryTimer;
     if (!projectId || !snapshotId) return;
 
-    const cachedFrameworks = queryClient.getQueryData([
-      "systemFrameworks",
-      projectId,
-      snapshotId,
-    ]);
-    // Show the cached result at once, then ask again: applying a suite changes what is ready to run.
-    const showCached = Promise.resolve().then(() => {
-      if (!ignore && cachedFrameworks) setFrameworksData(cachedFrameworks.data || null);
-    });
+    const frameworksQueryKey = ["systemFrameworks", projectId, snapshotId];
+    const cachedFrameworksState = queryClient.getQueryState(frameworksQueryKey);
+    const cachedFrameworks =
+      cachedFrameworksState && !cachedFrameworksState.isInvalidated
+        ? cachedFrameworksState.data
+        : null;
+    const frameworkRequest = cachedFrameworks
+      ? Promise.resolve(cachedFrameworks)
+      : getSystemTestFrameworks(projectId, snapshotId);
 
     showCached
       .then(() => getSystemTestFrameworks(projectId, snapshotId))
       .then((response) => {
         if (ignore) return;
-        queryClient.setQueryData(["systemFrameworks", projectId, snapshotId], response);
+        queryClient.setQueryData(
+          ["systemFrameworks", projectId, snapshotId],
+          response,
+        );
         setSnapshotPreparing(false);
         setFrameworksData(response?.data || null);
         setDiscoveryError(null);
@@ -558,42 +619,38 @@ export default function SystemTestWorkspace({
       }
       try {
         const filters = { runner: activeFramework };
-        const workspaceKey = ["systemWorkspace", snapshotId, activeFramework];
-        const showWorkspace = (data) => {
-          setSummaryData(data.summaryResponse?.data || null);
-          setCatalogData(data.catalogResponse || null);
-          setLatestDraft(data.draftResponse || null);
-          setTestPlans(data.plansResponse || []);
-          setSetupReport(data.setupResponse || null);
-        };
-        // Cached data only fills the screen while loading: drafts, runs and setup change
-        // after every job, so the server is always asked as well.
-        const cachedWorkspace = queryClient.getQueryData(workspaceKey);
-        if (cachedWorkspace) {
-          showWorkspace(cachedWorkspace);
-          setLoading(false);
-        }
-        const [sumRes, catRes, draftRes, plansRes, setupRes] = await Promise.all([
-          getSystemTestSummary(snapshotId, filters).catch(() => null),
-          systemEvidenceRequest(snapshotId, "catalog").catch(() => null),
-          systemEvidenceRequest(snapshotId, "generation-drafts/latest").catch(
-            () => null,
-          ),
-          getSystemTestPlans(snapshotId).catch(() => []),
-          systemEvidenceRequest(snapshotId, "setup").catch(() => null),
-        ]);
+        const workspaceQueryKey = [
+          "systemWorkspace",
+          snapshotId,
+          activeFramework,
+        ];
+        const cachedWorkspaceState =
+          queryClient.getQueryState(workspaceQueryKey);
+        const cachedWorkspace =
+          cachedWorkspaceState && !cachedWorkspaceState.isInvalidated
+            ? cachedWorkspaceState.data
+            : null;
+        const [sumRes, catRes, draftRes, plansRes, setupRes] = cachedWorkspace
+          ? [
+              cachedWorkspace.summaryResponse,
+              cachedWorkspace.catalogResponse,
+              cachedWorkspace.draftResponse,
+              cachedWorkspace.plansResponse,
+              cachedWorkspace.setupResponse,
+            ]
+          : await Promise.all([
+              getSystemTestSummary(snapshotId, filters).catch(() => null),
+              systemEvidenceRequest(snapshotId, "catalog").catch(() => null),
+              systemEvidenceRequest(
+                snapshotId,
+                "generation-drafts/latest",
+              ).catch(() => null),
+              getSystemTestPlans(snapshotId).catch(() => []),
+              executionMode === "full"
+                ? systemEvidenceRequest(snapshotId, "setup").catch(() => null)
+                : Promise.resolve(null),
+            ]);
         if (ignore) return;
-
-        const freshWorkspace = {
-          runner: activeFramework,
-          summaryResponse: sumRes,
-          catalogResponse: catRes,
-          draftResponse: draftRes,
-          plansResponse: plansRes,
-          setupResponse: setupRes,
-        };
-        queryClient.setQueryData(workspaceKey, freshWorkspace);
-        showWorkspace(freshWorkspace);
 
         const sum = sumRes?.data || null;
         // Feature discovery walks the imported source tree. It is useful for
@@ -604,18 +661,39 @@ export default function SystemTestWorkspace({
             if (!ignore) setFeaturesData(features || null);
           })
           .catch((error) => {
-            console.warn("[SystemTest] Feature discovery unavailable:", error?.message || error);
+            console.warn(
+              "[SystemTest] Feature discovery unavailable:",
+              error?.message || error,
+            );
           });
 
+        let scRes = cachedWorkspace?.scenariosResponse || null;
         if (sum?.hasRun || sum?.testRunId) {
-          const scRes = await getSystemTestScenarios(snapshotId, {
-            ...filters,
-          }).catch(() => null);
+          if (!scRes) {
+            scRes = await getSystemTestScenarios(snapshotId, {
+              ...filters,
+            }).catch(() => null);
+          }
           if (!ignore) {
             setExecutedTestFiles(scRes?.data?.testFiles || []);
           }
-        } else {
+        } else if (!ignore) {
           setExecutedTestFiles([]);
+        }
+
+        if (
+          !ignore &&
+          (!cachedWorkspace || (scRes && !cachedWorkspace.scenariosResponse))
+        ) {
+          queryClient.setQueryData(workspaceQueryKey, {
+            runner: activeFramework,
+            summaryResponse: sumRes,
+            scenariosResponse: scRes,
+            catalogResponse: catRes,
+            draftResponse: draftRes,
+            plansResponse: plansRes,
+            setupResponse: setupRes,
+          });
         }
       } catch (err) {
         if (!ignore) {
@@ -655,6 +733,9 @@ export default function SystemTestWorkspace({
         )
       ) {
         activeJobRef.current = null;
+        const wasWatchRun = activeRunWatchRef.current;
+        activeRunWatchRef.current = false;
+        setActiveRunWatch(false);
         setCompletedJob({
           jobId: payload.jobId,
           snapshotId,
@@ -684,6 +765,9 @@ export default function SystemTestWorkspace({
           setNotice(
             "System test execution completed. Results synced to matrix & report.",
           );
+          if (!wasWatchRun) {
+            setActiveTab("report");
+          }
         }
         refreshData();
         return;
@@ -773,6 +857,35 @@ export default function SystemTestWorkspace({
     };
   }, [snapshotId]);
 
+  // Fallback sync when a system run finishes while this view was unmounted or socket events arrived via dashboard channel
+  useEffect(() => {
+    const onSystemRunStatus = (event) => {
+      const detail = event?.detail || {};
+      const pillar = String(detail.pillar || "").toLowerCase();
+      const status = String(detail.status || "").toUpperCase();
+      if (
+        detail.snapshotId === snapshotId &&
+        pillar === "system" &&
+        ["SUCCESS", "COMPLETED", "FAILED", "CANCELED", "CANCELLED"].includes(
+          status,
+        )
+      ) {
+        if (detail.jobId && activeJobRef.current === detail.jobId) {
+          applyJobUpdateRef.current?.(detail);
+        } else if (!activeJobRef.current) {
+          refreshData();
+        }
+      }
+    };
+
+    window.addEventListener("covai:dashboard-run-status", onSystemRunStatus);
+    return () =>
+      window.removeEventListener(
+        "covai:dashboard-run-status",
+        onSystemRunStatus,
+      );
+  }, [snapshotId, refreshData]);
+
   // Build unified Spec File / Feature groups from Executed Run + Disk Frameworks + Catalog + Unapplied Draft
   const specGroups = useMemo(() => {
     const byFile = new Map();
@@ -842,6 +955,13 @@ export default function SystemTestWorkspace({
               ? resolvedFile
               : existing.testFile,
           origin: resolvedOrigin,
+          code: sc.code || existing.code,
+          aiTestId: sc.aiTestId || existing.aiTestId,
+          stagedTemp: sc.stagedTemp ?? existing.stagedTemp,
+          caseKey: sc.caseKey ?? existing.caseKey,
+          planItemId: sc.planItemId ?? existing.planItemId,
+          targetRoute: sc.targetRoute ?? existing.targetRoute,
+          screenKey: sc.screenKey ?? existing.screenKey,
         });
       } else {
         group.scenarioByKey.set(keyTitle, {
@@ -897,7 +1017,123 @@ export default function SystemTestWorkspace({
       }
     }
 
-    // 2. Reconcile executed scenarios into disk groups (updates status/duration in place, zero duplicates)
+    // 2. Seed pending generated AI tests BEFORE reconciling executed results
+    // so executed draft scenarios (Pass/Fail) keep their run outcomes before Apply.
+    const draftActive =
+      latestDraft &&
+      !latestDraft.applied &&
+      !latestDraft.appliedAt &&
+      ["GENERATED", "REVIEWED", "PENDING", "DRAFT"].includes(
+        String(
+          latestDraft.state || latestDraft.status || "DRAFT",
+        ).toUpperCase(),
+      );
+
+    const draftFiles = draftActive
+      ? Array.isArray(latestDraft.files) && latestDraft.files.length > 0
+        ? latestDraft.files
+        : latestDraft.filePath
+          ? [
+              {
+                filePath: latestDraft.filePath,
+                content: latestDraft.code || "",
+                scenarios: latestDraft.scenarios || [],
+              },
+            ]
+          : []
+      : [];
+
+    for (const df of draftFiles) {
+      const normalizedDraftPath = normalizeSpecPath(df.filePath);
+      const onDisk = discoveredDiskFiles.has(normalizedDraftPath);
+      const g = ensureGroup(df.filePath);
+      if (!g) continue;
+      g.hasDraft = true;
+      if (!onDisk) g.hasDraftOnly = true;
+      const metaScenarios = Array.isArray(df.scenarios) ? df.scenarios : [];
+      const metaByTitle = new Map();
+      for (const s of metaScenarios) {
+        const key = String(s?.title || s?.name || "")
+          .trim()
+          .toLowerCase();
+        if (key && !metaByTitle.has(key)) metaByTitle.set(key, s);
+      }
+      const codeTitles = extractDraftTitlesFromCode(df.content || "");
+      const mergedDraftScenarios = [];
+      const seenDraftKeys = new Set();
+      for (const title of codeTitles) {
+        const key = String(title || "")
+          .trim()
+          .toLowerCase();
+        if (!key || seenDraftKeys.has(key)) continue;
+        seenDraftKeys.add(key);
+        const meta = metaByTitle.get(key) || {};
+        mergedDraftScenarios.push({ ...meta, title });
+      }
+      for (const meta of metaScenarios) {
+        const title = meta?.title || meta?.name;
+        const key = String(title || "")
+          .trim()
+          .toLowerCase();
+        if (!key || seenDraftKeys.has(key)) continue;
+        seenDraftKeys.add(key);
+        mergedDraftScenarios.push({ ...meta, title });
+      }
+      for (const scenario of mergedDraftScenarios) {
+        const t = scenario.title || scenario.name;
+        if (!t) continue;
+        upsertScenario(g, {
+          id: `ai::${g.filePath}::${t}`,
+          aiTestId: latestDraft.aiTestId || null,
+          title: t,
+          testFile: g.filePath,
+          code: df.content || "",
+          status: "NOT_RUN",
+          origin: "AI",
+          ...(scenario.caseKey !== undefined && { caseKey: scenario.caseKey }),
+          ...(scenario.planItemId !== undefined && {
+            planItemId: scenario.planItemId,
+          }),
+          ...(scenario.targetRoute !== undefined && {
+            targetRoute: scenario.targetRoute,
+          }),
+          ...(scenario.screenKey !== undefined && {
+            screenKey: scenario.screenKey,
+          }),
+        });
+      }
+    }
+
+    // 3. Seed manually staged temporary scenarios before reconciling executed results
+    const stagedAddItems = pendingSystemOps.adds || [];
+    for (const a of stagedAddItems) {
+      const nf = normalizeSpecPath(a.testFile);
+      const g = ensureGroup(nf, {
+        routes: a.targetRoute ? [a.targetRoute] : [],
+      });
+      if (!g) continue;
+      g.hasDraft = true;
+      if (!discoveredDiskFiles.has(nf)) g.hasDraftOnly = true;
+      const title = a.testName || a.title;
+      if (!title) continue;
+      upsertScenario(
+        g,
+        {
+          id: a.id,
+          title,
+          testFile: g.filePath,
+          code: a.code,
+          targetRoute: a.targetRoute || null,
+          screenKey: a.screenKey || null,
+          status: "NOT_RUN",
+          origin: "PROJECT_EXISTING",
+          stagedTemp: true,
+        },
+        { preferIncoming: true },
+      );
+    }
+
+    // 4. Reconcile executed scenarios into disk & active draft groups (updates status/duration in place, zero duplicates)
     for (const tf of executedTestFiles || []) {
       const normGroupPath = normalizeSpecPath(tf.filePath);
       for (const sc of tf.scenarios || []) {
@@ -927,6 +1163,8 @@ export default function SystemTestWorkspace({
         if (
           !targetGroup &&
           discoveredDiskFiles.size === 0 &&
+          draftFiles.length === 0 &&
+          stagedAddItems.length === 0 &&
           normTestFile &&
           normTestFile !== "unknown"
         ) {
@@ -946,7 +1184,7 @@ export default function SystemTestWorkspace({
       }
     }
 
-    // 3. Merge catalog scenarios not yet seeded
+    // 5. Merge catalog scenarios not yet seeded
     for (const cs of catalogData?.scenarios || []) {
       const g = ensureGroup(cs.filePath || cs.testFile, {
         featureName: cs.featureName || cs.feature || "",
@@ -966,7 +1204,7 @@ export default function SystemTestWorkspace({
       });
     }
 
-    // 4. Attach feature metadata if available
+    // 6. Attach feature metadata if available
     for (const feat of featuresData?.features || []) {
       for (const f of feat.files || feat.testFiles || []) {
         ensureGroup(f, {
@@ -1011,12 +1249,18 @@ export default function SystemTestWorkspace({
       const metaByTitle = new Map(
         (Array.isArray(df.scenarios) ? df.scenarios : [])
           .filter((s) => s?.title || s?.name)
-          .map((s) => [String(s.title || s.name).trim().toLowerCase(), s]),
+          .map((s) => [
+            String(s.title || s.name)
+              .trim()
+              .toLowerCase(),
+            s,
+          ]),
       );
       const draftScenarios =
         codeTitles.length > 0
           ? codeTitles.map(
-              (title) => metaByTitle.get(title.trim().toLowerCase()) || { title },
+              (title) =>
+                metaByTitle.get(title.trim().toLowerCase()) || { title },
             )
           : Array.from(metaByTitle.values());
       for (const scenario of draftScenarios) {
@@ -1038,7 +1282,7 @@ export default function SystemTestWorkspace({
 
     const realGroups = Array.from(byFile.values()).map((g) => {
       const baseScenarios = Array.from(g.scenarioByKey.values());
-      const stagedBase = baseScenarios
+      const scenarios = baseScenarios
         .filter((sc) => {
           const t = {
             key: sc.id,
@@ -1072,20 +1316,6 @@ export default function SystemTestWorkspace({
             stagedEdit: true,
           };
         });
-      const stagedAdds = (pendingSystemOps.adds || [])
-        .filter((a) => normalizeSpecPath(a.testFile) === g.filePath)
-        .map((a) => ({
-          id: a.id,
-          title: a.testName || a.title,
-          testFile: g.filePath,
-          code: a.code,
-          targetRoute: a.targetRoute || null,
-          screenKey: a.screenKey || null,
-          status: "NOT_RUN",
-          origin: "PROJECT_EXISTING",
-          stagedTemp: true,
-        }));
-      const scenarios = [...stagedBase, ...stagedAdds];
       return {
         ...g,
         scenarios,
@@ -1093,39 +1323,6 @@ export default function SystemTestWorkspace({
         caseCov: getSystemGroupCaseCoverage(g, scenarios),
       };
     });
-
-    // Also include staged adds targeting brand new spec files
-    for (const a of pendingSystemOps.adds || []) {
-      const nf = normalizeSpecPath(a.testFile);
-      if (!nf || realGroups.some((g) => g.filePath === nf)) continue;
-      const scenarios = [
-        {
-          id: a.id,
-          title: a.testName || a.title,
-          testFile: nf,
-          code: a.code,
-          targetRoute: a.targetRoute || null,
-          screenKey: a.screenKey || null,
-          status: "NOT_RUN",
-          origin: "PROJECT_EXISTING",
-          stagedTemp: true,
-        },
-      ];
-      const stub = {
-        key: nf,
-        filePath: nf,
-        testPlan: plansByFile.get(nf),
-        featureName: "",
-        routes: a.targetRoute ? [a.targetRoute] : [],
-        scenarios,
-        hasDraft: false,
-        hasDraftOnly: false,
-      };
-      realGroups.push({
-        ...stub,
-        caseCov: getSystemGroupCaseCoverage(stub, scenarios),
-      });
-    }
 
     // 6. Follow Unit & Integration Test: until Scan E2E is run (when no executed runs exist),
     // do NOT display raw .spec files as fake top-level Screen rows.
@@ -1168,6 +1365,10 @@ export default function SystemTestWorkspace({
         .pop()
         ?.replace(/\.[a-z0-9]+$/i, "")
         .toLowerCase();
+      const screenFileStem = screenFileBase?.replace(
+        /(?:page|screen|view)$/i,
+        "",
+      );
       const rgPath = normalizeSpecPath(sc.testFile || rg.filePath);
       const specHint = specMappingByPath.get(rgPath);
       const specRoutes = Array.isArray(specHint?.routes) ? specHint.routes : [];
@@ -1181,7 +1382,10 @@ export default function SystemTestWorkspace({
 
       let score = 0;
       if (
-        (sc.screenKey && (screen.key === sc.screenKey || `screen::${screen.route || "/"}::${screen.name || ""}` === sc.screenKey)) ||
+        (sc.screenKey &&
+          (screen.key === sc.screenKey ||
+            `screen::${screen.route || "/"}::${screen.name || ""}` ===
+              sc.screenKey)) ||
         (sc.targetRoute && sc.targetRoute === screenRoute)
       ) {
         score += 50;
@@ -1221,7 +1425,12 @@ export default function SystemTestWorkspace({
         !["index", "app", "main"].includes(screenFileBase) &&
         (titleLower.includes(screenFileBase) ||
           featureLower.includes(screenFileBase) ||
-          pathLower.includes(screenFileBase))
+          pathLower.includes(screenFileBase) ||
+          (screenFileStem &&
+            screenFileStem.length >= 3 &&
+            (titleLower.includes(screenFileStem) ||
+              featureLower.includes(screenFileStem) ||
+              pathLower.includes(screenFileStem))))
       ) {
         score += 3;
       }
@@ -1411,8 +1620,12 @@ export default function SystemTestWorkspace({
       covCoveredBranches += Number(tier.counters.branches?.covered || 0);
       covTotalBranches += Number(tier.counters.branches?.total || 0);
     }
-    const calcPct = (cov, tot, fallback) =>
-      tot > 0 ? Number(((cov * 100) / tot).toFixed(1)) : (fallback ?? null);
+    const calcPct = (cov, tot, fallback, allowZeroRule7 = false) =>
+      tot > 0
+        ? Number(((cov * 100) / tot).toFixed(1))
+        : allowZeroRule7 && covCoveredLines > 0
+          ? 100
+          : (fallback ?? null);
     const codeLinesPct = calcPct(
       covCoveredLines,
       covTotalLines,
@@ -1427,29 +1640,47 @@ export default function SystemTestWorkspace({
       covCoveredFuncs,
       covTotalFuncs,
       covObj?.functionsPct,
+      true,
     );
     const codeBranchesPct = calcPct(
       covCoveredBranches,
       covTotalBranches,
       covObj?.branchesPct,
+      true,
     );
     const hasCodeCoverage = codeLinesPct !== null || covObj?.linesPct != null;
+    const codeAvgPct = hasCodeCoverage
+      ? computeFourMetricAveragePct({
+          branches: codeBranchesPct ?? 0,
+          lines: codeLinesPct ?? 0,
+          functions: codeFuncsPct ?? 0,
+          statements: codeStmtsPct ?? 0,
+        })
+      : null;
 
+    const isPassStatus = (s) =>
+      ["PASS", "PASSED"].includes(String(s?.status || "").toUpperCase());
     const coveredScreens = specGroups.filter((g) => {
       const scs = g.scenarios || [];
       if (scs.length === 0) return false;
-      const allPassed = scs.every((s) =>
-        ["PASS", "PASSED"].includes(String(s.status || "").toUpperCase()),
-      );
+      return scs.some(isPassStatus) || (g.caseCov?.passedCasesCount || 0) > 0;
+    }).length;
+    const partialScreens = specGroups.filter((g) => {
+      const scs = g.scenarios || [];
+      if (scs.length === 0) return false;
+      const anyPassed =
+        scs.some(isPassStatus) || (g.caseCov?.passedCasesCount || 0) > 0;
+      const allPassed = scs.every(isPassStatus);
       const casesMet =
         !g.caseCov?.totalRequired ||
         g.caseCov.passedCasesCount >= g.caseCov.totalRequired;
-      return allPassed && casesMet;
+      return anyPassed && (!allPassed || !casesMet);
     }).length;
 
     return {
       totalSpecs: specGroups.length,
       coveredScreens,
+      partialScreens,
       totalScenarios,
       passedScenarios,
       failedScenarios,
@@ -1461,6 +1692,7 @@ export default function SystemTestWorkspace({
       codeStmtsPct: codeStmtsPct ?? 0,
       codeFuncsPct: codeFuncsPct ?? 0,
       codeBranchesPct: codeBranchesPct ?? 0,
+      codeAvgPct,
       hasCodeCoverage,
       durationMs: summaryData?.durationMs ?? 0,
       hasRun:
@@ -1546,7 +1778,7 @@ export default function SystemTestWorkspace({
     [snapshotId, pendingSystemOps, activeFramework, projectId, refreshData],
   );
 
-  // Execute System Tests (both user PROJECT_EXISTING and AI tests)
+  // Execute System Tests (both user PROJECT_EXISTING and temporary UI drafts/scenarios without mutating disk)
   const handleRunTests = useCallback(
     async ({
       selectedFiles = null,
@@ -1554,6 +1786,8 @@ export default function SystemTestWorkspace({
       onlyFile = null,
       targetLabel = null,
       watch,
+      pendingOpsOverride = null,
+      skipEnvCheck = false,
     } = {}) => {
       if (!projectAccess.can("tests.run") || !snapshotId) return;
       if (runRequestRef.current || activeJobRef.current) return;
@@ -1563,32 +1797,14 @@ export default function SystemTestWorkspace({
       setNotice(null);
 
       try {
-        let diskFiles = getFrameworkSpecFiles(frameworksData, activeFramework)
+        const activePendingOps = pendingOpsOverride || pendingSystemOps;
+        const diskFiles = getFrameworkSpecFiles(frameworksData, activeFramework)
           .map((file) =>
             normalizeSpecPath(
               typeof file === "string" ? file : file.filePath || file.path,
             ),
           )
           .filter(Boolean);
-        if (pendingOpsCount > 0) {
-          const ok = await flushPendingSystemOps({ reload: false });
-          if (!ok) {
-            runRequestRef.current = false;
-            return;
-          }
-          const { data: discovery } = await getSystemTestFrameworks(
-            projectId,
-            snapshotId,
-          );
-          setFrameworksData(discovery);
-          diskFiles = getFrameworkSpecFiles(discovery, activeFramework)
-            .map((file) =>
-              normalizeSpecPath(
-                typeof file === "string" ? file : file.filePath || file.path,
-              ),
-            )
-            .filter(Boolean);
-        }
         const diskFilesSet = new Set(diskFiles);
         const draftOnlyFiles = new Set();
         for (const g of specGroups) {
@@ -1608,6 +1824,12 @@ export default function SystemTestWorkspace({
             }
           }
         }
+        for (const a of activePendingOps?.adds || []) {
+          const normalized = normalizeSpecPath(a?.testFile);
+          if (normalized && !diskFilesSet.has(normalized)) {
+            draftOnlyFiles.add(normalized);
+          }
+        }
         const allSuiteFiles = Array.from(
           new Set([
             ...diskFiles,
@@ -1624,41 +1846,171 @@ export default function SystemTestWorkspace({
           ? requestedFiles.map(normalizeSpecPath).filter(Boolean)
           : allSuiteFiles;
 
-        // A generated System draft is a runnable candidate. Keep it in the draft store
-        // and let the queued runner materialize it in an isolated workspace; applying
-        // before execution would make a failing candidate mutate the user's project.
-        const needsDraftRun = effectiveSelectedFiles.some((f) =>
+        // Generated AI drafts and UI-staged additions/edits stay non-destructive:
+        // package them as draftTests so the worker runs them in isolation before Apply.
+        const effectiveFileSetForDrafts = new Set(
+          effectiveSelectedFiles.map(normalizeSpecPath),
+        );
+        const latestDraftFiles =
+          latestDraft && !latestDraft.applied && !latestDraft.appliedAt
+            ? Array.isArray(latestDraft.files) && latestDraft.files.length > 0
+              ? latestDraft.files
+              : latestDraft.filePath && latestDraft.code
+                ? [
+                    {
+                      filePath: latestDraft.filePath,
+                      content: latestDraft.code,
+                    },
+                  ]
+                : []
+            : [];
+        const latestPrimaryNorm = normalizeSpecPath(latestDraft?.filePath);
+        const matchedDraftOnly = effectiveSelectedFiles.some((f) =>
           draftOnlyFiles.has(normalizeSpecPath(f)),
         );
         const draftId = latestDraft?.aiTestId || latestDraft?.id;
-        const runnableDraftId = needsDraftRun && draftId ? draftId : null;
+        const matchedLatestDraftFile = latestDraftFiles.some((df) =>
+          effectiveFileSetForDrafts.has(normalizeSpecPath(df.filePath)),
+        );
+        const runnableDraftId =
+          draftId && (matchedLatestDraftFile || matchedDraftOnly)
+            ? draftId
+            : null;
         const runnableDraftHash = runnableDraftId
           ? latestDraft?.candidateHash || null
           : null;
+
+        const draftTestsForRun = [];
+        for (const df of latestDraftFiles) {
+          const normDf = normalizeSpecPath(df?.filePath);
+          const code = typeof df?.content === "string" ? df.content : "";
+          if (!normDf || !code.trim()) continue;
+          if (!effectiveFileSetForDrafts.has(normDf)) continue;
+          if (runnableDraftId && normDf === latestPrimaryNorm) continue;
+          draftTestsForRun.push({
+            testFile: normDf,
+            code,
+            runner: activeFramework === "cypress" ? "cypress" : "playwright",
+          });
+        }
+        for (const a of activePendingOps?.adds || []) {
+          const normAdd = normalizeSpecPath(a?.testFile);
+          if (!normAdd || !String(a?.code || "").trim()) continue;
+          if (!effectiveFileSetForDrafts.has(normAdd)) continue;
+          draftTestsForRun.push({
+            testFile: normAdd,
+            testName: a.testName || a.title || "",
+            code: a.code,
+            mode: "add",
+            runner: a.framework || activeFramework || "playwright",
+          });
+        }
+        for (const u of activePendingOps?.updates || []) {
+          const normUpd = normalizeSpecPath(u?.testFile);
+          if (!normUpd || !String(u?.code || "").trim()) continue;
+          if (!effectiveFileSetForDrafts.has(normUpd)) continue;
+          draftTestsForRun.push({
+            testFile: normUpd,
+            testName: u.testName || u.title || "",
+            originalTestName: u.originalTestName || u.testName || "",
+            code: u.code,
+            mode: "update",
+            runner: activeFramework === "cypress" ? "cypress" : "playwright",
+          });
+        }
+
+        const hasDraftOrStagedPayload =
+          Boolean(runnableDraftId) ||
+          matchedDraftOnly ||
+          draftTestsForRun.length > 0;
 
         if (effectiveSelectedFiles.length === 0) {
           setError(NO_RUNNABLE_TESTS);
           return;
         }
 
+        if (executionMode === "full" && !skipEnvCheck) {
+          let latestSetup = setupReport;
+          if (!latestSetup) {
+            latestSetup = await systemEvidenceRequest(
+              snapshotId,
+              "setup",
+            ).catch(() => null);
+            if (latestSetup) setSetupReport(latestSetup);
+          }
+          if (shouldPromptSetupBeforeRun(latestSetup, { executionMode })) {
+            const missing = getMissingSystemEnvVariables(latestSetup);
+            pendingRunRef.current = {
+              selectedFiles,
+              selectedTitles,
+              onlyFile,
+              targetLabel,
+              watch,
+              pendingOpsOverride,
+            };
+            setPendingRunSetupActive(true);
+            setFocusServiceId(missing.find((m) => m.serviceId)?.serviceId);
+            setSetupOpen(true);
+            return;
+          }
+        }
+
         const runWatch = watch !== undefined ? Boolean(watch) : watchMode;
         const planned = [];
-        const selectedTitleSet = Array.isArray(selectedTitles) && selectedTitles.length > 0
-          ? new Set(selectedTitles.map((t) => String(t).trim().toLowerCase()))
-          : null;
-        const effectiveFileSet = new Set(effectiveSelectedFiles.map(normalizeSpecPath));
+        const seenPlannedKeys = new Set();
+        const selectedTitleSet =
+          Array.isArray(selectedTitles) && selectedTitles.length > 0
+            ? new Set(selectedTitles.map((t) => String(t).trim().toLowerCase()))
+            : null;
+        const effectiveFileSet = new Set(
+          effectiveSelectedFiles.map(normalizeSpecPath),
+        );
         for (const g of specGroups) {
           for (const sc of g.scenarios || []) {
             const title = sc.title || sc.testName;
             const sf = normalizeSpecPath(sc.testFile || g.filePath);
             if (!title) continue;
-            if (effectiveFileSet.size > 0 && sf && !effectiveFileSet.has(sf)) continue;
-            if (selectedTitleSet && !selectedTitleSet.has(String(title).trim().toLowerCase())) continue;
+            if (effectiveFileSet.size > 0 && sf && !effectiveFileSet.has(sf))
+              continue;
+            if (
+              selectedTitleSet &&
+              !selectedTitleSet.has(String(title).trim().toLowerCase())
+            )
+              continue;
+            const key = `${sf}::${String(title).trim().toLowerCase()}`;
+            if (seenPlannedKeys.has(key)) continue;
+            seenPlannedKeys.add(key);
             planned.push({ title, testFile: sf || sc.testFile || g.filePath });
           }
         }
+        for (const a of pendingOpsOverride?.adds || []) {
+          const title = a.testName || a.title;
+          const sf = normalizeSpecPath(a.testFile);
+          if (!title) continue;
+          if (effectiveFileSet.size > 0 && sf && !effectiveFileSet.has(sf))
+            continue;
+          if (
+            selectedTitleSet &&
+            !selectedTitleSet.has(String(title).trim().toLowerCase())
+          )
+            continue;
+          const key = `${sf}::${String(title).trim().toLowerCase()}`;
+          if (seenPlannedKeys.has(key)) continue;
+          seenPlannedKeys.add(key);
+          planned.push({ title, testFile: sf || a.testFile });
+        }
         setActivePlannedScenarios(planned);
+        activeRunWatchRef.current = runWatch;
+        setActiveRunWatch(runWatch);
         if (runWatch) {
+          setWatchRecording({
+            runKey: null,
+            jobId: null,
+            assessmentId: null,
+            startedAtMs: null,
+            frames: [],
+            events: [],
+          });
           setActiveTab("live");
         }
         setRunningTests(true);
@@ -1677,17 +2029,14 @@ export default function SystemTestWorkspace({
 
         let responseData = null;
 
-        // Prefer /assessments for Playwright so Istanbul code coverage (and live frames in Watch mode) stream cleanly.
-        if (activeFramework === "playwright") {
+        // Prefer /assessments for Playwright only when running applied disk suites (no unapplied drafts or staged edits).
+        if (activeFramework === "playwright" && !hasDraftOrStagedPayload) {
           try {
             const capabilities = await systemEvidenceRequest(
               snapshotId,
               "capabilities",
             ).catch(() => null);
-            // Assessment uses the applied suite. Draft candidates must go through
-            // the analysis runner so the worker can materialize the draft only in
-            // its isolated workspace.
-            if (capabilities?.enabled && capabilities.coverageEnabled && !runnableDraftId) {
+            if (capabilities?.enabled && capabilities.coverageEnabled) {
               const assessRes = await systemEvidenceRequest(
                 snapshotId,
                 "assessments",
@@ -1726,6 +2075,9 @@ export default function SystemTestWorkspace({
             selectedTitles: selectedTitles?.length ? selectedTitles : undefined,
             draftId: runnableDraftId,
             expectedCandidateHash: runnableDraftHash,
+            ...(draftTestsForRun.length > 0
+              ? { draftTests: draftTestsForRun }
+              : {}),
             headed: headedMode,
             watch: runWatch,
           });
@@ -1738,6 +2090,18 @@ export default function SystemTestWorkspace({
         }
 
         activeJobRef.current = jid;
+        activeRunWatchRef.current = runWatch;
+        setActiveRunWatch(runWatch);
+        if (runWatch) {
+          setWatchRecording({
+            runKey: responseData.assessmentId || responseData.id || jid,
+            jobId: jid,
+            assessmentId: responseData.assessmentId || responseData.id || null,
+            startedAtMs: null,
+            frames: [],
+            events: [],
+          });
+        }
         setActiveJobId(jid);
         setCompletedJob(null);
         setActiveAssessmentId(
@@ -1768,14 +2132,15 @@ export default function SystemTestWorkspace({
       projectId,
       snapshotId,
       activeFramework,
+      executionMode,
       headedMode,
       watchMode,
       frameworksData,
       latestDraft,
       specGroups,
       specCompatibility,
-      pendingOpsCount,
-      flushPendingSystemOps,
+      pendingSystemOps,
+      setupReport,
       refreshData,
     ],
   );
@@ -1879,8 +2244,8 @@ export default function SystemTestWorkspace({
     const upper = String(sc.origin || "").toUpperCase();
     return Boolean(
       sc.stagedTemp ||
-        upper.startsWith("AI") ||
-        String(sc.id || "").startsWith("ai::"),
+      upper.startsWith("AI") ||
+      String(sc.id || "").startsWith("ai::"),
     );
   };
 
@@ -1901,7 +2266,10 @@ export default function SystemTestWorkspace({
       const testName = sc.title || sc.testName;
       if (!testFile || !testName) continue;
 
-      if (sc.stagedTemp || String(sc.origin || "").toUpperCase() === "STAGED_ADD") {
+      if (
+        sc.stagedTemp ||
+        String(sc.origin || "").toUpperCase() === "STAGED_ADD"
+      ) {
         stagedAddItems.push({ sc, testFile, testName });
       } else if (isAiSystemDraftScenario(sc)) {
         const draftPaths = new Set(
@@ -2354,11 +2722,12 @@ export default function SystemTestWorkspace({
 
           {(workspaceLoading || syncingCatalog) && !jobProgress && (
             <div className="flex min-w-0 items-center gap-2 py-1 text-[11px] font-mono text-[var(--color-text-muted)]">
-              <RefreshCw
-                size={11}
-                className="shrink-0 animate-spin"
-              />
-              <span>{syncingCatalog ? "Syncing screens..." : "Loading system data..."}</span>
+              <RefreshCw size={11} className="shrink-0 animate-spin" />
+              <span>
+                {syncingCatalog
+                  ? "Syncing screens..."
+                  : "Loading system data..."}
+              </span>
             </div>
           )}
 
@@ -2440,7 +2809,7 @@ export default function SystemTestWorkspace({
         <SystemNoticeSlot
           generation={{
             task:
-              activeTab === "matrix" || generationTask?.state !== "SUCCEEDED"
+              generationTask?.state && generationTask.state !== "SUCCEEDED"
                 ? generationTask
                 : null,
             dismissedId: dismissedGenerationId,
@@ -2506,7 +2875,9 @@ export default function SystemTestWorkspace({
               runningTarget={runningTarget}
               fixingTarget={fixingTarget}
               deletingTarget={deletingTarget}
-              canRunTests={!projectAccess.access || projectAccess.can("tests.run")}
+              canRunTests={
+                !projectAccess.access || projectAccess.can("tests.run")
+              }
               canEditTests={
                 !projectAccess.access ||
                 projectAccess.can("files.write") ||
@@ -2636,10 +3007,16 @@ export default function SystemTestWorkspace({
                 })
               }
               onOpenAddTest={(group) => {
-                const slug = String(group?.screenName || group?.displayName || group?.targetRoute || "user-flow")
-                  .toLowerCase()
-                  .replace(/[^a-z0-9]+/g, "-")
-                  .replace(/^-+|-+$/g, "") || "user-flow";
+                const slug =
+                  String(
+                    group?.screenName ||
+                      group?.displayName ||
+                      group?.targetRoute ||
+                      "user-flow",
+                  )
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-+|-+$/g, "") || "user-flow";
                 const fallbackSpec =
                   activeFramework === "cypress"
                     ? `cypress/e2e/${slug}.cy.js`
@@ -2686,9 +3063,11 @@ export default function SystemTestWorkspace({
               pendingDraftCount={draftScenarioCount}
               canApplyDraft={Boolean(
                 latestDraft &&
-                  (String(latestDraft.generationMode || "").toUpperCase() !==
-                    "FAST_DRAFT" ||
-                    canApplySystemDraftRun(latestDraft.runtimeVerification)),
+                (String(latestDraft.generationMode || "").toUpperCase() !==
+                  "FAST_DRAFT" ||
+                  String(
+                    latestDraft.runtimeVerification?.status || "",
+                  ).toUpperCase() === "PASSED"),
               )}
               applyingDraft={applyingDraft}
               onApplyDraft={() => handleApplyDraft(latestDraft)}
@@ -2718,31 +3097,39 @@ export default function SystemTestWorkspace({
             jobExecuting={jobProgress?.executing}
             specGroups={specGroups}
             runningTests={runningTests}
+            isWatchRun={activeRunWatch}
             watchMode={watchMode}
             onWatchModeChange={handleWatchModeChange}
+            watchRecording={watchRecording}
+            onWatchRecordingChange={setWatchRecording}
             selectedRunScope={selectedMatrixScope}
             plannedScenarios={activePlannedScenarios}
-            onRunSelectedSuite={(watch) => {
+            onRunSelectedSuite={() => {
+              handleWatchModeChange(true);
               if (selectedMatrixScope.titles.length > 0) {
                 handleRunTests({
                   selectedFiles: selectedMatrixScope.files,
                   selectedTitles: selectedMatrixScope.titles,
                   targetLabel: `${selectedMatrixScope.titles.length} selected scenario(s)`,
-                  watch,
+                  watch: true,
                 });
               } else {
-                handleRunTests({ watch });
+                handleRunTests({ watch: true });
               }
             }}
-            onRunAllSuite={(watch) => handleRunTests({ watch })}
-            onRunScenario={(sc, group, watch) =>
+            onRunAllSuite={() => {
+              handleWatchModeChange(true);
+              handleRunTests({ watch: true });
+            }}
+            onRunScenario={(sc, group) => {
+              handleWatchModeChange(true);
               handleRunTests({
                 onlyFile: sc.testFile || group?.filePath,
                 selectedTitles: [sc.title || sc.testName],
                 targetLabel: sc.title || sc.testName,
-                watch,
-              })
-            }
+                watch: true,
+              });
+            }}
           />
         )}
 
@@ -2752,6 +3139,7 @@ export default function SystemTestWorkspace({
             assessment={workspace.assessment}
             specGroups={specGroups}
             summary={summaryData}
+            telemetry={telemetry}
             hasRun={telemetry.hasRun}
             canUseAi={projectAccess.can("ai.use")}
             canRunTests={projectAccess.can("tests.run")}
@@ -2804,35 +3192,41 @@ export default function SystemTestWorkspace({
               code,
               testName || "Scenario",
             );
-            if (mode === "add") {
-              setPendingSystemOps((prev) =>
-                stageAddOp(prev, {
-                  testFile,
-                  testName: resolvedTitle,
-                  title: resolvedTitle,
-                  code,
-                  framework: fw,
-                  targetRoute: editorModal.targetRoute || null,
-                  screenKey: editorModal.screenKey || null,
-                }),
-              );
+            const nextOps =
+              mode === "add"
+                ? stageAddOp(pendingSystemOps, {
+                    testFile,
+                    testName: resolvedTitle,
+                    title: resolvedTitle,
+                    code,
+                    framework: fw,
+                    targetRoute: editorModal.targetRoute || null,
+                    screenKey: editorModal.screenKey || null,
+                  })
+                : stageUpdateOp(pendingSystemOps, {
+                    key: editorModal.scenario?.id,
+                    id: editorModal.scenario?.id,
+                    testFile,
+                    originalTestName:
+                      originalTestName || editorModal.scenario?.title,
+                    testName: resolvedTitle,
+                    title: resolvedTitle,
+                    code,
+                  });
+            setPendingSystemOps(nextOps);
+            if (runAfterSave && testFile) {
+              void handleRunTests({
+                selectedFiles: [testFile],
+                selectedTitles: resolvedTitle ? [resolvedTitle] : undefined,
+                targetLabel: resolvedTitle || testFile,
+                watch: true,
+                pendingOpsOverride: nextOps,
+              });
             } else {
-              setPendingSystemOps((prev) =>
-                stageUpdateOp(prev, {
-                  key: editorModal.scenario?.id,
-                  id: editorModal.scenario?.id,
-                  testFile,
-                  originalTestName:
-                    originalTestName || editorModal.scenario?.title,
-                  testName: resolvedTitle,
-                  title: resolvedTitle,
-                  code,
-                }),
+              setNotice(
+                `Saved "${resolvedTitle}" in UI (Temp). Run to verify coverage or click Apply Changes to write to ${testFile}.`,
               );
             }
-            setNotice(
-              `Saved "${resolvedTitle}" in UI (Temp). Click Apply Changes to write to ${testFile}.`,
-            );
             return;
           }
           if (projectId) invalidateProjectTree(projectId, snapshotId);
@@ -2905,8 +3299,10 @@ export default function SystemTestWorkspace({
           focusServiceId={focusServiceId}
           projectId={projectId}
           snapshotId={snapshotId}
+          pendingRunActive={pendingRunSetupActive}
           onClose={() => {
             pendingRunRef.current = null;
+            setPendingRunSetupActive(false);
             setFocusServiceId(undefined);
             setSetupOpen(false);
             if (snapshotId) {
@@ -2926,14 +3322,26 @@ export default function SystemTestWorkspace({
             const pending = pendingRunRef.current;
             if (!pending) return; // opened manually (e.g. Add key / Test setup): keep the dialog open
             pendingRunRef.current = null;
+            setPendingRunSetupActive(false);
             setFocusServiceId(undefined);
             setSetupOpen(false);
-            void handleRunTests(pending);
+            void handleRunTests({ ...pending, skipEnvCheck: true });
+          }}
+          onContinueRun={() => {
+            const pending = pendingRunRef.current;
+            pendingRunRef.current = null;
+            setPendingRunSetupActive(false);
+            setFocusServiceId(undefined);
+            setSetupOpen(false);
+            if (pending) {
+              void handleRunTests({ ...pending, skipEnvCheck: true });
+            }
           }}
           runtimeMessage={error}
           onGenerate={() => {
             if (generationRunning) return;
             pendingRunRef.current = null;
+            setPendingRunSetupActive(false);
             setFocusServiceId(undefined);
             setSetupOpen(false);
             openGenerator("generate");
@@ -3014,7 +3422,7 @@ export default function SystemTestWorkspace({
                 : "Delete this AI-generated system test scenario?"
         }
         confirmText={
-            pendingConfirmAction?.kind === "discard"
+          pendingConfirmAction?.kind === "discard"
             ? "Discard Changes"
             : "Delete"
         }

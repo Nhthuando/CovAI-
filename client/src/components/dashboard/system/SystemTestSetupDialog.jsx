@@ -15,6 +15,10 @@ import { Button } from '../../ui/button.jsx';
 import { useProjectAccess } from '../../../hooks/useProjectAccess';
 import { systemEvidenceRequest } from '../../../services/systemTest.service.js';
 import ExternalServicesPanel from './ExternalServicesPanel.jsx';
+import {
+  getMissingSystemEnvVariables,
+  shouldPromptSetupBeforeRun,
+} from './systemSetupPreflight.js';
 
 const buttonMotion = 'transition-colors duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/40';
 const warningTone = 'bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]';
@@ -40,6 +44,8 @@ export default function SystemTestSetupDialog({
   onChanged,
   onStatus,
   onReady,
+  onContinueRun,
+  pendingRunActive = false,
   onGenerate,
   runtimeMessage,
   focusServiceId,
@@ -59,7 +65,7 @@ export default function SystemTestSetupDialog({
   const [configText, setConfigText] = useState('');
   const [reviewed, setReviewed] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ fromUserAction = false } = {}) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -73,7 +79,12 @@ export default function SystemTestSetupDialog({
       if (controller.signal.aborted) return;
       setReport(data);
       onStatus?.(data);
-      if (data.ready) readyCallback.current?.(data);
+      const stillNeedsPrompt = shouldPromptSetupBeforeRun(data);
+      if (!stillNeedsPrompt || (!pendingRunActive && data.ready)) {
+        readyCallback.current?.(data);
+      } else if (fromUserAction && data.ready && !stillNeedsPrompt) {
+        readyCallback.current?.(data);
+      }
       if (!edited.current) {
         setConfigText(
           data.candidateConfig
@@ -86,7 +97,7 @@ export default function SystemTestSetupDialog({
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [snapshotId, onStatus]);
+  }, [snapshotId, onStatus, pendingRunActive]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -126,7 +137,7 @@ export default function SystemTestSetupDialog({
       edited.current = false;
       setEditorOpen(false);
       onChanged?.();
-      await load();
+      await load({ fromUserAction: true });
     } catch (err) {
       setError(failureMessage(err));
     } finally {
@@ -146,7 +157,7 @@ export default function SystemTestSetupDialog({
         },
       });
       onChanged?.();
-      await load();
+      await load({ fromUserAction: true });
     } catch (err) {
       setError(err.response?.data?.message || 'Could not remove test keys. Try again.');
     } finally {
@@ -156,9 +167,11 @@ export default function SystemTestSetupDialog({
 
   const otherVariables = report?.environment.filter(row => row.status !== 'MANAGED' && !row.provider) ?? [];
   const managed = report?.environment.filter(row => row.status === 'MANAGED') ?? [];
+  const missingEnvVars = getMissingSystemEnvVariables(report);
   const canEditStartup = Boolean(report && report.status !== 'UNSUPPORTED');
   const canEditKeys = access.can('evidence.approve');
   const needsKeys = report?.externalServices?.some(service => ['NEEDS_CONFIG', 'HARDCODED'].includes(service.status));
+  const hasRequiredEnvGap = !report?.ready || needsKeys || missingEnvVars.some((v) => v.required);
   const statusLabel = report?.status === 'UNSUPPORTED' ? 'Unsupported stack'
     : needsKeys ? 'Needs keys'
     : report?.ready ? 'Ready' : 'Action required';
@@ -227,6 +240,19 @@ export default function SystemTestSetupDialog({
           ) : (
             report && (
               <>
+                {pendingRunActive && missingEnvVars.length > 0 && (
+                  <div role="status" className="flex items-start gap-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)]">
+                    <AlertCircle size={15} className="mt-0.5 shrink-0 text-[var(--color-primary)]" />
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-medium text-[var(--color-text)]">
+                        Configure environment variables before running System Tests
+                      </p>
+                      <p className="font-mono text-[11px] text-[var(--color-text-muted)] break-all">
+                        Unconfigured ({missingEnvVars.length}): {missingEnvVars.map((v) => v.name).join(', ')}
+                      </p>
+                    </div>
+                  </div>
+                )}
                 {/* Setup problems */}
                 {!report.ready && (
                   <div role="alert" className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${warningTone}`}>
@@ -452,7 +478,7 @@ export default function SystemTestSetupDialog({
                   focusServiceId={focusServiceId}
                   canEdit={canEditKeys}
                   disabled={saving}
-                  onSaved={async () => { onChanged?.(); await load(); }}
+                  onSaved={async () => { onChanged?.(); await load({ fromUserAction: true }); }}
                   onForget={() => forgetKeys()}
                 />
                 {!!legacyFiles.length && (
@@ -478,10 +504,26 @@ export default function SystemTestSetupDialog({
             <Lock size={13} className="shrink-0" aria-hidden="true" /> Keys stay in memory for this session only. Never saved to disk.
           </p>
           <div className="ml-auto flex items-center gap-2">
-            <Button type="button" size="sm" variant="secondary" disabled={loading || saving} onClick={load} className={buttonMotion}>
+            <Button type="button" size="sm" variant="secondary" disabled={loading || saving} onClick={() => load({ fromUserAction: true })} className={buttonMotion}>
               <RotateCcw /> Check again
             </Button>
-            <Button type="button" size="sm" disabled={saving} onClick={onClose} className={buttonMotion}>Done</Button>
+            {pendingRunActive ? (
+              <>
+                <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={onClose} className={buttonMotion}>Cancel</Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={loading || saving || hasRequiredEnvGap}
+                  onClick={() => (onContinueRun || onReady)?.(report)}
+                  className={buttonMotion}
+                  title={hasRequiredEnvGap ? 'Complete required startup setup or required keys first' : 'Start running System Tests now'}
+                >
+                  {missingEnvVars.length > 0 ? 'Skip & Run Tests' : 'Run Tests'}
+                </Button>
+              </>
+            ) : (
+              <Button type="button" size="sm" disabled={saving} onClick={onClose} className={buttonMotion}>Done</Button>
+            )}
           </div>
         </footer>
       </div>

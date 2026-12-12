@@ -119,9 +119,54 @@ const humanizeScreenName = (filePath = '') => {
     return base;
 };
 
-const inferRouteForScreenFile = (filePath = '', content = '', allRoutes = ['/']) => {
+const extractSpaComponentRoutes = (spaUiFiles = []) => {
+    const components = new Set();
+    const routesByComponent = new Map();
+    const record = (name, route) => {
+        if (!name || !/^[A-Z][A-Za-z0-9_]*$/.test(name)) return;
+        components.add(name);
+        if (route && (!routesByComponent.has(name) || routesByComponent.get(name) === '/')) {
+            routesByComponent.set(name, route);
+        }
+    };
+    for (const f of spaUiFiles) {
+        const content = f.content || '';
+        for (const m of content.matchAll(/<Route\b([^>]*)>/g)) {
+            const attrs = m[1] || '';
+            const comp = attrs.match(/\belement=\{\s*<([A-Z][A-Za-z0-9_]*)\b/)?.[1];
+            const route = attrs.match(/\bpath=["']([^"']+)["']/)?.[1];
+            if (comp) record(comp, route && !route.includes('*') ? route : undefined);
+        }
+        for (const m of content.matchAll(/\{[^{}]*\bpath\s*:\s*["']([^"']+)["'][^{}]*\b(?:element\s*:\s*<([A-Z][A-Za-z0-9_]*)\b|(?:component|Component)\s*:\s*([A-Z][A-Za-z0-9_]*)\b)/g)) {
+            record(m[2] || m[3], m[1]);
+        }
+        for (const m of content.matchAll(/\b(?:component|Component)\s*:\s*([A-Z][A-Za-z0-9_]*)\b/g)) {
+            components.add(m[1]);
+        }
+        const varRouteMap = new Map();
+        for (const m of content.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*[^;\n]*\bpathname\s*(?:===|==|\.startsWith\()\s*["'`](\/[^"'`]*)["'`]/g)) {
+            const cleanRoute = m[2].replace(/\/$/, '') || '/';
+            varRouteMap.set(m[1], cleanRoute);
+        }
+        for (const m of content.matchAll(/\b([A-Za-z_$][A-Za-z0-9_$]*)\s*\?\s*<([A-Z][A-Za-z0-9_]*)\b[^>]*\/?>\s*:\s*<([A-Z][A-Za-z0-9_]*)\b/g)) {
+            const mapped = varRouteMap.get(m[1]);
+            if (mapped) {
+                record(m[2], mapped);
+                record(m[3], '/');
+            }
+        }
+        for (const m of content.matchAll(/\bpathname\s*(?:===|==|\.startsWith\()\s*["'`](\/[^"'`]*)["'`][^?]*\?\s*<([A-Z][A-Za-z0-9_]*)\b[^>]*\/?>\s*:\s*<([A-Z][A-Za-z0-9_]*)\b/g)) {
+            record(m[2], m[1].replace(/\/$/, '') || '/');
+            record(m[3], '/');
+        }
+    }
+    return { routeReferencedComponents: components, routesByComponent };
+};
+
+const inferRouteForScreenFile = (filePath = '', content = '', allRoutes = ['/'], routesByComponent = null) => {
     const norm = String(filePath || '').replace(/\\/g, '/');
-    const base = path.posix.basename(norm, path.posix.extname(norm)).toLowerCase();
+    const rawBase = path.posix.basename(norm, path.posix.extname(norm));
+    const base = rawBase.toLowerCase();
     if (base === 'index' || base === 'app' || base === 'main') {
         const parent = path.posix.basename(path.posix.dirname(norm)).toLowerCase();
         if (['.', 'public', 'src', 'views', 'pages', 'client', 'frontend', 'app'].includes(parent)) return '/';
@@ -133,6 +178,8 @@ const inferRouteForScreenFile = (filePath = '', content = '', allRoutes = ['/'])
     }
     const nextAppMatch = norm.match(/(?:^|\/)app\/(.+)\/page\.[cm]?[jt]sx?$/i);
     if (nextAppMatch?.[1]) return '/' + nextAppMatch[1];
+    const mappedRoute = routesByComponent?.get(rawBase);
+    if (mappedRoute) return mappedRoute;
     const cleanBase = base.replace(/(?:page|screen|view)$/i, '');
     const matched = (allRoutes || []).find(r => r !== '/' && cleanBase && r.toLowerCase().includes(cleanBase));
     if (matched) return matched;
@@ -269,27 +316,20 @@ export const discoverSystemE2ETargets = ({ snapshotId, rootDir, specFilesCount =
             !inExtension(f.path) &&
             !/(^|\/)(server|backend)\//i.test(f.path),
         );
-        const routeReferencedComponents = new Set();
-        for (const f of spaUiFiles) {
-            for (const m of f.content.matchAll(/<Route\b[^>]*\belement=\{\s*<([A-Z][A-Za-z0-9_]*)\b/g)) {
-                routeReferencedComponents.add(m[1]);
-            }
-            for (const m of f.content.matchAll(/\bcomponent\s*:\s*([A-Z][A-Za-z0-9_]*)\b/g)) {
-                routeReferencedComponents.add(m[1]);
-            }
-        }
+        const { routeReferencedComponents, routesByComponent } = extractSpaComponentRoutes(spaUiFiles);
         const spaScreenFiles = spaUiFiles.filter(f => {
             const base = path.posix.basename(f.path, path.posix.extname(f.path));
             return (
                 /(^|\/)(?:pages|views|screens)\//i.test(f.path) ||
                 /(^|\/)app\/.+\/page\.[cm]?[jt]sx?$/i.test(f.path) ||
-                routeReferencedComponents.has(base)
+                routeReferencedComponents.has(base) ||
+                /(?:Page|Screen|View)$/.test(base)
             );
         });
-        // If SPA exists without dedicated page/route components, treat App component as the screen
-        if (spaScreenFiles.length === 0 && spaUiFiles.length > 0) {
-            const appScreen = spaUiFiles.find(f => /^App$/i.test(path.posix.basename(f.path, path.posix.extname(f.path)))) || spaUiFiles[0];
-            if (appScreen) spaScreenFiles.push(appScreen);
+        // Ensure App component is included as root screen if referenced or when no dedicated App/Home screen exists
+        if (spaUiFiles.length > 0 && !spaScreenFiles.some(f => /^(?:App|Home|Index)$/i.test(path.posix.basename(f.path, path.posix.extname(f.path))))) {
+            const appScreen = spaUiFiles.find(f => /^App$/i.test(path.posix.basename(f.path, path.posix.extname(f.path)))) || (spaScreenFiles.length === 0 ? spaUiFiles[0] : null);
+            if (appScreen) spaScreenFiles.unshift(appScreen);
         }
 
         // Build screens from SPA screen files (each distinct file = distinct screen, NEVER collapsed by /url)
@@ -319,7 +359,7 @@ export const discoverSystemE2ETargets = ({ snapshotId, rootDir, specFilesCount =
                 ? matchedEps.map(ep => ({ method: String(ep.method || 'GET').toUpperCase(), path: ep.fullPath || ep.path }))
                 : apiCalls;
             const controls = extractControlsSummary(combinedText);
-            const route = inferRouteForScreenFile(screenFile.path, screenFile.content, context.routes);
+            const route = inferRouteForScreenFile(screenFile.path, screenFile.content, context.routes, routesByComponent);
             screens.push({
                 id: `screen:${screenFile.path}`,
                 name: humanizeScreenName(screenFile.path),

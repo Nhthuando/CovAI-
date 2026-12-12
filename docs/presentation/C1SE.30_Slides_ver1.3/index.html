@@ -1,0 +1,2586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CovAI · Capstone Defense · Team C1SE.30</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ===========================================
+   THEME: SLIDENEW RESTRAINED LIGHT PALETTE + 3D & MOTION
+   =========================================== */
+:root{
+  --stage-bg:#ECEAE6;
+  --slide-bg:#FFFFFF;
+  --soft:#F7F7F5;
+  --soft-2:#EEEDEA;
+  --line:#D9D6D1;
+  --line-strong:#C8C4BD;
+
+  --navy:#161616;
+  --text:#242424;
+  --muted:#6B6965;
+
+  --blue:#355E7D;
+  --blue-2:#527A98;
+  --blue-soft:#EAF0F4;
+  --blue-border:#C7D7E1;
+
+  --green:#557763;
+  --green-soft:#EAF0EB;
+  --green-border:#C9D9CC;
+
+  --orange:#A36A4B;
+  --orange-2:#B87B59;
+  --orange-soft:#F3E9E3;
+  --orange-border:#E2C8B9;
+
+  --amber:#8E7440;
+  --amber-soft:#F2EDE1;
+  --amber-border:#DED2B6;
+
+  --c4-person:#293A46;
+  --c4-container:#53748A;
+  --c4-ext:#8B8A83;
+
+  --font:'Be Vietnam Pro',Arial,sans-serif;
+  --mono:'JetBrains Mono',Consolas,monospace;
+  --ease:cubic-bezier(.16,1,.3,1);
+}
+
+*{margin:0;padding:0;box-sizing:border-box}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+
+/* ===========================================
+   FIXED 16:9 STAGE (1920 x 1080)
+   =========================================== */
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:var(--stage-bg);color:var(--text);font-family:var(--font);-webkit-font-smoothing:antialiased}
+.deck-viewport{position:fixed;inset:0;overflow:hidden;background:radial-gradient(circle at 50% 40%,#F4F2EE 0%,#E5E2DC 90%)}
+.deck-stage{position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:hidden;transform-origin:0 0;background:var(--slide-bg);box-shadow:0 28px 90px -24px rgba(22,22,22,.22)}
+
+.slide{
+  position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden;
+  display:block;visibility:hidden;opacity:0;pointer-events:none;
+  background-color:var(--slide-bg);
+  background-image:
+    radial-gradient(880px 480px at 92% -6%,rgba(53,94,125,.055),transparent 60%),
+    linear-gradient(rgba(22,22,22,.024) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(22,22,22,.024) 1px,transparent 1px);
+  background-size:100% 100%,56px 56px,56px 56px;
+  color:var(--text);font-family:var(--font);
+  transition:opacity .44s var(--ease),visibility 0s linear .44s;
+}
+.slide.active,.slide.visible{visibility:visible;opacity:1;pointer-events:auto;z-index:1}
+.slide.active{transition:opacity .44s var(--ease),visibility 0s}
+.slide.visible:not(.active){visibility:hidden;opacity:0;pointer-events:none}
+.slide:not(.visible) *,.slide:not(.visible) *::before,.slide:not(.visible) *::after{transition:none!important;animation:none!important}
+img,video,canvas,svg{max-width:100%;max-height:100%}
+
+.deck-progress{position:absolute;left:0;top:0;right:0;height:3px;background:rgba(22,22,22,.07);z-index:30;pointer-events:none}
+.deck-progress-fill{height:100%;width:4.16%;background:linear-gradient(90deg,var(--blue),var(--green));transition:width .45s var(--ease)}
+
+@page{size:1920px 1080px;margin:0}
+@media print{
+  *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  html,body{width:1920px;height:auto;overflow:visible;background:#fff}
+  .deck-viewport{position:static;overflow:visible;background:#fff}
+  .deck-stage{position:static;width:1920px;height:auto;transform:none!important;box-shadow:none}
+  .slide{position:relative;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;width:1920px;height:1080px;break-inside:avoid;page-break-inside:avoid;break-after:page;page-break-after:always}
+  .slide:last-child{break-after:auto;page-break-after:auto}
+  .r{opacity:1!important;transform:none!important}
+  .grow,.bar-v,.burn-line{transform:none!important;stroke-dashoffset:0!important}
+  .demo-ctrl,.khint,.edit-hotzone,.edit-toggle,.edit-bar,.notes-panel,.deck-progress,.overview-overlay{display:none!important}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.15s!important}}
+
+/* ===========================================
+   SLIDE CHROME (top bar + page number)
+   =========================================== */
+.topbar{position:absolute;left:96px;right:96px;top:34px;height:56px;display:flex;align-items:center;justify-content:space-between;z-index:5}
+.logo{display:flex;align-items:center;gap:12px;font:800 28px var(--font);color:var(--navy);letter-spacing:-.02em;cursor:pointer;transition:opacity .2s}
+.logo:hover{opacity:.78}
+.nav{display:flex;gap:4px;background:#F3F2EF;border:1px solid var(--line);border-radius:14px;padding:4px;box-shadow:0 4px 14px rgba(22,22,22,.04)}
+.nav button{font:600 17px var(--font);color:#4E4B47;padding:8px 18px;border-radius:10px;transition:background .2s,color .2s,box-shadow .2s}
+.nav button:hover{background:#E7E5E1;color:var(--navy)}
+.nav button.on{background:var(--navy);color:#FFFFFF;box-shadow:0 4px 12px rgba(22,22,22,.18)}
+.team-code{font:700 17px var(--mono);color:var(--navy);background:var(--soft);border:1px solid var(--line);padding:7px 15px;border-radius:10px;letter-spacing:.04em}
+.pageno{position:absolute;right:96px;bottom:26px;font:700 18px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums;z-index:5;padding:5px 13px;border-radius:10px;background:var(--soft);border:1px solid var(--line);cursor:pointer;transition:all .2s var(--ease)}
+.pageno:hover{color:var(--navy);border-color:var(--blue);background:var(--blue-soft)}
+
+/* ===========================================
+   TYPOGRAPHY & LAYOUT
+   =========================================== */
+.wrap{position:absolute;left:96px;right:96px;top:118px;bottom:76px;display:flex;flex-direction:column}
+.head{flex:none;margin-bottom:22px;position:relative}
+.kicker{display:inline-flex;align-items:center;gap:10px;font:800 19px/1.2 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--blue)}
+.kicker::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--blue);animation:dotPulse 2.4s ease-in-out infinite}
+.title{font:800 50px/1.14 var(--font);color:var(--navy);letter-spacing:-.025em;margin-top:10px;max-width:1728px}
+.title .hl{color:var(--blue)}
+.title .hl-g{color:var(--green)}
+.title .hl-o{color:var(--orange)}
+.body{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:20px}
+
+p,li{font-size:24px;line-height:1.42;color:var(--text)}
+.muted{color:var(--muted)}
+.navy{color:var(--navy)}
+.blue{color:var(--blue)}
+.green{color:var(--green)}
+.orange{color:var(--orange)}
+.amber{color:var(--amber)}
+.mono{font-family:var(--mono)}
+
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-items:stretch}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;align-items:stretch}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;align-items:stretch}
+.col-split{display:grid;grid-template-columns:1.12fr .88fr;gap:26px;align-items:stretch}
+.col-split-r{display:grid;grid-template-columns:.84fr 1.16fr;gap:26px;align-items:stretch}
+.col-survey{display:grid;grid-template-columns:1.62fr 1fr;gap:26px;align-items:stretch}
+
+/* ===========================================
+   CARDS, PILLS, LISTS & 3D TILT
+   =========================================== */
+.card{
+  background:var(--soft);
+  border:1px solid var(--line);
+  border-radius:22px;
+  padding:30px 34px;
+  display:flex;flex-direction:column;
+  box-shadow:0 12px 30px -22px rgba(22,22,22,.12);
+  position:relative;
+}
+.card.white{
+  background:#FFFFFF;
+  border:1px solid #D6D2CC;
+  box-shadow:0 16px 36px -24px rgba(22,22,22,.14);
+}
+.card h3{font:700 31px/1.22 var(--font);color:var(--navy);margin-bottom:14px}
+.card p{font-size:23px;color:var(--muted);line-height:1.42}
+
+.tilt3d{transform-style:preserve-3d;will-change:transform;transition:transform .35s var(--ease),box-shadow .35s var(--ease),border-color .25s}
+
+.pill{display:inline-flex;align-items:center;gap:8px;font:700 18px/1.2 var(--font);padding:6px 13px;border-radius:8px;background:var(--soft-2);color:#4E4B47;border:1px solid #D2CEC7;white-space:nowrap}
+.pill.b{background:var(--blue-soft);color:var(--blue);border-color:var(--blue-border)}
+.pill.g{background:var(--green-soft);color:var(--green);border-color:var(--green-border)}
+.pill.o{background:var(--orange-soft);color:var(--orange);border-color:var(--orange-border)}
+.pill.a{background:var(--amber-soft);color:var(--amber);border-color:var(--amber-border)}
+.pill.n{background:var(--blue);color:#FFFFFF;border-color:var(--blue)}
+.lab{display:inline-flex;align-items:center;gap:8px;font:800 18px/1.2 var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--blue);white-space:nowrap}
+.lab.g{color:var(--green)}.lab.o{color:var(--orange)}.lab.n{color:var(--navy)}
+
+.btn{display:inline-flex;align-items:center;gap:9px;font:700 17px var(--font);padding:10px 18px;border-radius:11px;background:var(--blue);color:#FFFFFF;box-shadow:0 8px 20px -8px rgba(53,94,125,.45);transition:transform .2s var(--ease),box-shadow .2s var(--ease),opacity .2s}
+.btn:hover{transform:translateY(-2px);box-shadow:0 12px 24px -8px rgba(53,94,125,.55)}
+.btn.ghost{background:#FFFFFF;color:var(--navy);border:1.5px solid var(--navy);box-shadow:none}
+.btn.ghost:hover{background:var(--soft)}
+.btn.sm{padding:6px 12px;font-size:14px;border-radius:8px;font-family:var(--mono)}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.demo-ctrl{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:-4px;margin-bottom:2px}
+
+.big-num{font:800 66px/1 var(--font);color:var(--navy);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.big-num.orange{color:var(--orange)}.big-num.green{color:var(--green)}.big-num.blue{color:var(--blue)}
+.label{font:500 22px/1.36 var(--font);color:var(--muted);margin-top:8px}
+
+.list{display:flex;flex-direction:column;gap:18px}
+.check{display:flex;gap:16px;align-items:center;font-size:24px;line-height:1.38;color:var(--text)}
+.check>b{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font:800 18px var(--mono)}
+.check>b.g{background:var(--green-soft);color:var(--green);border:1px solid var(--green-border)}
+.check>b.o{background:var(--orange-soft);color:var(--orange);border:1px solid var(--orange-border)}
+.check>b.b{background:var(--blue-soft);color:var(--blue);border:1px solid var(--blue-border)}
+
+.cap{font:600 19px/1.35 var(--font);color:var(--muted)}
+
+.accept{display:flex;align-items:center;gap:18px;background:var(--green-soft);border:1px solid var(--green-border);border-radius:14px;padding:14px 24px;font:600 21px/1.35 var(--font);color:#304A39}
+.accept .tag{flex:none;font:800 19px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--green);padding-right:18px;border-right:1px solid #B9CCBD}
+.accept .met{margin-left:auto;flex:none;font:800 20px var(--mono);color:var(--green);background:#FFFFFF;padding:5px 14px;border-radius:8px;border:1px solid var(--green-border)}
+
+/* ===========================================
+   TABLES
+   =========================================== */
+.tbl{width:100%;border-collapse:collapse;background:#FFFFFF;border-radius:18px;overflow:hidden;border:1px solid #D6D2CC;box-shadow:0 12px 32px -22px rgba(22,22,22,.12)}
+.tbl th,.tbl td{padding:17px 22px;text-align:left;border-bottom:1px solid #DFDCD6;font-size:23px;line-height:1.35;vertical-align:middle;color:var(--text)}
+.tbl tr:last-child td{border-bottom:0}
+.tbl th{background:#F1F0ED;font:800 17px/1.25 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:#4E4B47}
+.tbl td.c,.tbl th.c{text-align:center}
+.tbl tr{transition:background .2s}
+.tbl tr:hover td{background:rgba(22,22,22,.02)}
+.tbl .hi td,.tbl tr.hi{background:var(--blue-soft)!important}
+.tbl th.hi{background:var(--blue);color:#FFFFFF}
+.tbl.tight th,.tbl.tight td{padding:13px 18px;font-size:21px}
+.tbl.tight th{font-size:16px}
+
+.big .body>.tbl,.big .body>.r>.tbl{flex:1}
+.big .tbl th,.big .tbl td{font-size:27px;padding:20px 26px}
+.big .tbl th{font-size:19px}
+.big .yes{font-size:26px}.big .part{font-size:24px}.big .no{font-size:25px}
+.big .check{font-size:28px;gap:18px}
+.big .check>b{width:46px;height:46px;font-size:21px}
+.big .card h3{font-size:35px}
+.big .card p{font-size:26px}
+.big .label{font-size:25px}
+.big .pill{font-size:20px}
+
+.yes{color:var(--green);font:800 23px var(--font)}
+.part{color:var(--amber);font:700 21px var(--font)}
+.no{color:#9A968F;font:700 22px var(--font)}
+.sev{display:inline-block;font:800 14px var(--mono);letter-spacing:.05em;padding:5px 10px;border-radius:7px}
+.sev.crit{background:var(--orange-soft);color:var(--orange);border:1px solid var(--orange-border)}
+.sev.high{background:var(--amber-soft);color:var(--amber);border:1px solid var(--amber-border)}
+
+.tool-cell{display:flex;align-items:center;gap:14px}
+.tool-icons{display:inline-flex;align-items:center;gap:8px;flex:none}
+.tool-icons img{height:28px;width:auto;object-fit:contain}
+
+/* ===========================================
+   ANIMATIONS & KEYFRAMES
+   =========================================== */
+.r{opacity:0;transform:translateY(16px);transition:opacity .52s var(--ease),transform .62s var(--ease);transition-delay:calc(var(--d,0) * 1s)}
+.visible .r{opacity:1;transform:none}
+.grow{transform:scaleX(0);transform-origin:left;transition:transform 1s var(--ease);transition-delay:calc(var(--d,0) * 1s)}
+.visible .grow{transform:none}
+.bar-v{transform:scaleY(0);transform-origin:bottom;transition:transform .95s var(--ease);transition-delay:calc(var(--d,0) * 1s)}
+.visible .bar-v{transform:none}
+
+.burn-line{stroke-dasharray:1200;stroke-dashoffset:1200;transition:stroke-dashoffset 1.6s var(--ease);transition-delay:.25s}
+.visible .burn-line{stroke-dashoffset:0}
+
+@keyframes pulseRing{0%,100%{box-shadow:0 0 0 0 rgba(53,94,125,.35)}50%{box-shadow:0 0 0 10px rgba(53,94,125,0)}}
+@keyframes pulseOrange{0%,100%{box-shadow:0 0 0 0 rgba(163,106,75,.38)}50%{box-shadow:0 0 0 8px rgba(163,106,75,0)}}
+@keyframes dotPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.65}}
+@keyframes dashFlow{to{stroke-dashoffset:-32}}
+@keyframes spinSlow{to{transform:rotate(368deg)}}
+@keyframes floatGentle{0%,100%{transform:perspective(1400px) rotateY(-5deg) rotateX(2deg) translateY(0)}50%{transform:perspective(1400px) rotateY(-3.5deg) rotateX(3deg) translateY(-7px)}}
+@keyframes barShimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
+
+/* ===========================================
+   01 COVER (3D Perspective Hero + Parallax)
+   =========================================== */
+.s-title{
+  background:linear-gradient(180deg,#FFFFFF 0%,#FFFFFF 75%,#F7F6F3 75%,#F7F6F3 100%)!important;
+}
+.image-cover{background:#07102E!important}
+.image-cover>img{display:block;width:100%;height:100%;object-fit:cover}
+.image-cover .topbar,.image-cover .pageno{display:none!important}
+.deck-stage.image-cover-active>.deck-progress{display:none}
+.s-title .tt{position:absolute;left:96px;top:214px;width:760px;z-index:2}
+.s-title .tt .kicker{font-size:20px;background:var(--blue-soft);border:1px solid var(--blue-border);padding:8px 16px;border-radius:999px}
+.s-title h1{font:800 170px/.95 var(--font);color:var(--navy);letter-spacing:-.045em;margin:22px 0 22px}
+.s-title h1 span{color:var(--blue)}
+.s-title .tt p{font:500 36px/1.36 var(--font);color:var(--text);max-width:720px}
+.s-title .hero-wrap{position:absolute;right:96px;top:156px;width:904px;z-index:2;perspective:1400px}
+.s-title .hero-frame{
+  border:1px solid #D6D2CC;border-radius:20px;overflow:hidden;background:#FFFFFF;
+  box-shadow:24px 36px 72px -24px rgba(22,22,22,.28),-4px -4px 20px rgba(255,255,255,.8);
+  transform:perspective(1400px) rotateY(-5deg) rotateX(2deg);
+  transition:transform .45s var(--ease),box-shadow .45s var(--ease);
+  animation:floatGentle 6s ease-in-out infinite;
+}
+.s-title .hero-wrap:hover .hero-frame{animation:none;transform:perspective(1400px) rotateY(0deg) rotateX(0deg) scale(1.01)}
+.s-title .hero-chrome{height:38px;background:#F3F2EF;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 16px}
+.s-title .hero-chrome i{width:11px;height:11px;border-radius:50%}
+.s-title .hero-chrome i:nth-child(1){background:#D88B7B}.s-title .hero-chrome i:nth-child(2){background:#DFC07C}.s-title .hero-chrome i:nth-child(3){background:#83B094}
+.s-title .hero-chrome span{margin-left:10px;font:600 14px var(--mono);color:var(--muted)}
+.s-title .hero-frame img{display:block;width:100%;height:auto;filter:grayscale(.12) saturate(.9)}
+.s-title .meta{
+  position:absolute;left:96px;right:96px;bottom:48px;height:140px;
+  background:#FFFFFF;border:1px solid var(--line);border-radius:22px;
+  display:grid;grid-template-columns:repeat(4,1fr);align-items:center;
+  box-shadow:0 16px 40px -24px rgba(22,22,22,.14);
+}
+.s-title .meta>div{padding:0 28px;text-align:center;position:relative;font:700 31px/1.3 var(--font);color:var(--navy);white-space:nowrap}
+.s-title .meta>div:not(:last-child)::after{content:"";position:absolute;right:0;top:18%;bottom:18%;width:1px;background:var(--line)}
+.s-title .meta b{display:block;font:800 16px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+
+/* ===========================================
+   02 TEAM
+   =========================================== */
+.member{padding:28px 28px;justify-content:flex-start;gap:14px}
+.member:hover{border-color:var(--blue)}
+.member.t-b{border-top:4px solid var(--blue)}.member.t-g{border-top:4px solid var(--green)}.member.t-o{border-top:4px solid var(--orange)}.member.t-p{border-top:4px solid #6B5B95}
+.member .av{width:82px;height:82px;border-radius:22px;background:var(--blue-soft);color:var(--blue);border:1px solid var(--blue-border);display:grid;place-items:center;font:800 36px var(--font);margin-bottom:12px}
+.member h3{font:800 31px/1.2 var(--font);color:var(--navy);margin:0}
+.member .scrum-role{font:700 19px/1.3 var(--mono);color:var(--blue);margin:8px 0 18px}
+.member ul{display:flex;flex-direction:column;gap:16px;padding-top:18px;border-top:1px solid var(--line)}
+.member li{font-size:25px;line-height:1.38;color:var(--text);list-style:none;padding-left:24px;position:relative}
+.member li::before{content:"";position:absolute;left:2px;top:13px;width:9px;height:9px;border-radius:50%;background:var(--blue)}
+.member.t-g li::before{background:var(--green)}
+.member.t-o li::before{background:var(--orange)}
+.member.t-p li::before{background:#6B5B95}
+
+/* ===========================================
+   03 AGENDA
+   =========================================== */
+.agenda6{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;flex:1}
+.ag-card{
+  background:var(--soft);border:1px solid var(--line);border-radius:22px;padding:36px 40px;
+  display:flex;flex-direction:column;justify-content:space-between;
+  position:relative;overflow:hidden;cursor:pointer;
+}
+.ag-card::after{content:"→";position:absolute;right:34px;top:36px;font:700 28px var(--font);color:var(--muted);opacity:.5;transition:transform .25s var(--ease),opacity .25s,color .25s}
+.ag-card:hover{border-color:var(--blue);background:#FFFFFF;box-shadow:0 24px 48px -22px rgba(53,94,125,.28)}
+.ag-card:hover::after{transform:translateX(6px);opacity:1;color:var(--blue)}
+.ag-num{font:800 96px/1 var(--mono);color:var(--blue);letter-spacing:-.04em}
+.ag-card h3{font:800 42px/1.15 var(--font);color:var(--navy);margin:0 0 12px}
+.ag-card p{font-size:26px;color:var(--muted);line-height:1.4}
+
+/* ===========================================
+   04 PROBLEM (Animated Code Execution Trace)
+   =========================================== */
+.prob-list{display:flex;flex-direction:column;gap:18px;align-self:stretch}
+.prob{flex:1;display:grid;grid-template-columns:68px 1fr;gap:22px;align-items:center;background:var(--soft);border:1px solid var(--line);border-radius:20px;padding:20px 28px;transition:border-color .25s,transform .25s var(--ease)}
+.prob:hover{border-color:var(--orange);transform:translateX(5px)}
+.prob .n{width:68px;height:68px;border-radius:18px;background:var(--orange-soft);color:var(--orange);border:1px solid var(--orange-border);display:grid;place-items:center;font:800 30px var(--mono)}
+.prob h3{font:800 30px/1.22 var(--font);color:var(--navy);margin-bottom:6px}
+.prob p{font-size:23px;color:var(--muted);line-height:1.38}
+.prob b{color:var(--navy)}
+
+.codecard{background:#202426;border:1px solid #343B3D;border-radius:22px;padding:22px 26px;display:flex;flex-direction:column;gap:13px;box-shadow:0 24px 56px -28px rgba(22,22,22,.45)}
+.codecard .cfile{display:flex;align-items:center;gap:9px;font:600 16px var(--mono);color:#9CA3AF;padding-bottom:10px;border-bottom:1px solid #343B3D}
+.codecard .cfile i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.codecard .cfile i:nth-child(1){background:#E07A5F}.codecard .cfile i:nth-child(2){background:#E9C46A}.codecard .cfile i:nth-child(3){background:#81B29A}
+.codecard .trace-btn{margin-left:auto;font:700 13px var(--mono);padding:4px 12px;border-radius:7px;background:rgba(255,255,255,.1);color:#F3F4F6;border:1px solid rgba(255,255,255,.2);transition:background .2s}
+.codecard .trace-btn:hover{background:var(--blue);border-color:var(--blue)}
+.code{display:flex;flex-direction:column;font:500 20px/1.72 var(--mono);color:#F3F4F6}
+.code .ln{display:grid;grid-template-columns:6px 1fr auto;gap:14px;align-items:center;white-space:pre;border-radius:8px;padding:1px 10px 1px 4px;transition:background .28s,box-shadow .28s}
+.code .ln i{height:82%;border-radius:4px}
+.code .ln.cov i{background:#68A37E}
+.code .ln.miss{background:rgba(194,104,76,.18);border:1px solid rgba(194,104,76,.32)}
+.code .ln.miss i{background:#D97757}
+.code .ln.trace-hit{background:rgba(104,163,126,.28)!important;box-shadow:inset 0 0 0 1px rgba(131,176,148,.6)}
+.code .ln.trace-skip{background:rgba(217,119,87,.34)!important;box-shadow:inset 0 0 0 1px #E07A5F}
+.code .k{color:#9CB8CA}.code .s{color:#CBB987}.code .f{color:#B9A4C9}
+.code .note{font:700 14px var(--mono);padding:3px 10px;border-radius:6px}
+.code .note.ok{background:var(--green-soft);color:var(--green)}
+.code .note.bad{background:var(--orange-soft);color:var(--orange)}
+.verdict{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.verdict div{border-radius:14px;padding:14px 18px;font:700 20px/1.3 var(--font)}
+.verdict .v-ok{background:rgba(85,119,99,.22);border:1px solid rgba(131,176,148,.4);color:#B5D6C1}
+.verdict .v-bad{background:rgba(163,106,75,.24);border:1px solid rgba(210,145,110,.45);color:#F3C5AE}
+.verdict small{display:block;font:700 13px var(--mono);color:#A8B0B5;text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
+.codecard .moral{flex:1;display:flex;flex-direction:column;justify-content:center;gap:11px;padding-top:14px;border-top:1px solid rgba(255,255,255,.14);font:500 19.5px/1.42 var(--font);color:#D1D5DB}
+.codecard .moral .mh{font:800 14px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#9CA3AF}
+.codecard .moral .mi{display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:center}
+.codecard .moral .mi b{width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,.1);color:#F9FAFB;display:grid;place-items:center;font:800 16px var(--mono)}
+.codecard .moral em{font-style:normal;font-weight:800;color:#F3C5AE}
+.codecard .moral em.g{color:#B5D6C1}
+
+/* ===========================================
+   05 SURVEY
+   =========================================== */
+.surv-meter{height:8px;border-radius:999px;background:var(--soft-2);overflow:hidden;margin-top:14px;border:1px solid var(--line)}
+.surv-meter i{display:block;height:100%;border-radius:999px}
+.survey-frame{display:flex;flex-direction:column;border-radius:20px;overflow:hidden;border:1px solid #D6D2CC;background:#EFEBF9;box-shadow:0 24px 54px -26px rgba(22,22,22,.2)}
+.survey-chrome{height:38px;background:#F3F2EF;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 16px;flex:none}
+.survey-chrome i{width:11px;height:11px;border-radius:50%}
+.survey-chrome i:nth-child(1){background:#D88B7B}.survey-chrome i:nth-child(2){background:#DFC07C}.survey-chrome i:nth-child(3){background:#83B094}
+.survey-chrome span{margin-left:10px;font:600 14px var(--mono);color:var(--muted)}
+.survey-img{flex:1;display:flex;align-items:center;justify-content:center;background:#EFEBF9;padding:8px}
+.survey-img img{width:100%;height:auto;border-radius:10px;filter:grayscale(.12) saturate(.88)}
+
+/* ===========================================
+   SVG DIAGRAMS (SHARED LIGHT)
+   =========================================== */
+.dg text{font-family:var(--font)}
+.dg .t1{font-weight:800;font-size:22px;fill:var(--navy)}
+.dg .t2{font-weight:500;font-size:18px;fill:var(--muted)}
+.dg .t-tag{font-weight:800;font-size:18px;fill:var(--blue);letter-spacing:.08em}
+.dg .box{fill:#FFFFFF;stroke:#D6D2CC;stroke-width:2.2}
+.dg .box-core{fill:var(--blue-soft);stroke:var(--blue);stroke-width:2.8}
+.dg .box-soft{fill:var(--soft);stroke:var(--line);stroke-width:2}
+.dg .wire{fill:none;stroke:#94A3B8;stroke-width:2.5}
+
+/* ===========================================
+   09 PRODUCT CONCEPT UI MOCKUPS + 3D CFG SIMULATION
+   =========================================== */
+.mock-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;flex:1;min-height:0}
+.mock-col{display:flex;flex-direction:column;gap:14px;min-height:0}
+.mock{flex:1;min-height:0;background:#FFFFFF;border:1px solid #D6D2CC;border-radius:20px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 26px 56px -30px rgba(22,22,22,.28)}
+.mock .chrome{height:44px;flex:none;background:var(--soft);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 18px}
+.mock .chrome i{width:12px;height:12px;border-radius:50%}
+.mock .chrome i:nth-child(1){background:#D88B7B}.mock .chrome i:nth-child(2){background:#DFC07C}.mock .chrome i:nth-child(3){background:#83B094}
+.mock .chrome span{margin-left:14px;flex:1;height:26px;border-radius:7px;background:#FFFFFF;border:1px solid var(--line);font:600 14px/24px var(--mono);color:var(--muted);padding:0 12px}
+.mock .app{flex:1;display:grid;grid-template-columns:56px 1fr;min-height:0}
+.mock .side{background:#293A46;display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:18px}
+.mock .side i{width:28px;height:28px;border-radius:9px;background:rgba(255,255,255,.16)}
+.mock .side i.on{background:#82A9C7}
+.mock .main{padding:20px 22px;display:flex;flex-direction:column;gap:15px;min-height:0}
+.mock .mh{display:flex;align-items:center;justify-content:space-between}
+.mock .mh b{font:800 22px var(--font);color:var(--navy)}
+.mock .mh small{display:block;font:600 14px var(--mono);color:var(--muted);margin-top:2px}
+.rings{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.ring{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.ring .dial{width:82px;height:82px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--c) calc(var(--p)*1%),#E1E3E0 0);transition:all .4s var(--ease)}
+.ring .dial b{width:64px;height:64px;border-radius:50%;background:#FFFFFF;display:grid;place-items:center;font:800 18px var(--mono);color:var(--navy)}
+.ring span{font:700 14px var(--font);color:var(--muted)}
+.mrow{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;flex:1;min-height:0}
+.fbox{background:#FFFFFF;border:1px solid #D6D2CC;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.fbox-head{display:flex;align-items:center;justify-content:space-between}
+.fbox h4{font:800 14px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.cfg-3d-stage{flex:1;perspective:720px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.cfg-3d-plane{width:100%;height:100%;transition:transform .6s var(--ease),filter .6s var(--ease);transform-style:preserve-3d}
+.cfg-3d-plane.is3d{transform:rotateX(26deg) rotateY(-16deg) rotateZ(4deg) scale(1.04);filter:drop-shadow(8px 14px 10px rgba(22,22,22,.16))}
+.cfg-3d-plane:hover{transform:rotateX(8deg) rotateY(8deg) scale(1.03)}
+.cfg-toggle{font:700 12px var(--mono);padding:3px 9px;border-radius:6px;background:var(--blue-soft);color:var(--blue);border:1px solid var(--blue-border);cursor:pointer;transition:all .2s}
+.cfg-toggle.on{background:var(--blue);color:#FFFFFF}
+.frow{display:grid;grid-template-columns:114px 1fr 48px;gap:10px;align-items:center;font:600 15px var(--mono);color:var(--text)}
+.frow .bar{height:9px;border-radius:999px;background:#E6E4DF;overflow:hidden}
+.frow .bar i{display:block;height:100%;border-radius:999px;background:var(--green);transition:width .7s var(--ease)}
+.frow .bar i.lo{background:var(--orange)}
+.frow em{font-style:normal;font-weight:800;text-align:right;transition:color .3s}
+.stepper{display:flex;align-items:center;gap:8px;font:700 14px var(--font)}
+.stepper span{padding:6px 12px;border-radius:8px;background:var(--soft-2);color:var(--muted);border:1px solid var(--line);transition:all .3s}
+.stepper span.ok{background:var(--green-soft);color:var(--green);border-color:var(--green-border)}
+.stepper span.cur{background:var(--blue);color:#FFFFFF;border-color:var(--blue)}
+.gen{background:#202426;border-radius:14px;padding:14px 16px;font:500 15px/1.66 var(--mono);color:#F3F4F6;white-space:pre;overflow:hidden}
+.gen .add{display:block;background:rgba(85,119,99,.28);border-left:3px solid #83B094;padding-left:8px;margin-left:-11px}
+.gen .k{color:#9CB8CA}.gen .s{color:#CBB987}
+.delta{display:flex;flex-direction:column;gap:12px}
+.delta .dl{font:700 14px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.delta .dv{font:800 32px var(--font);color:var(--navy)}
+.delta .dv em{font-style:normal;color:var(--green)}
+.okline{font:700 15px var(--font);color:var(--green);background:var(--green-soft);border:1px solid var(--green-border);border-radius:10px;padding:8px 12px}
+.mbtn{display:flex;gap:10px;margin-top:auto}
+.mbtn button{flex:1;text-align:center;font:800 15px var(--font);padding:11px 8px;border-radius:10px;background:var(--blue);color:#FFFFFF;transition:transform .2s,background .2s}
+.mbtn button:hover{transform:translateY(-1px)}
+.mbtn button.gh{background:#FFFFFF;color:var(--navy);border:1.5px solid #D6D2CC}
+.mbtn button.approved{background:var(--green)}
+
+/* ===========================================
+   10 C4 CONTAINER DIAGRAM + 3D ISOMETRIC TOGGLE
+   =========================================== */
+.c4-stage{flex:1;min-height:0;perspective:1600px;display:flex;align-items:center;justify-content:center}
+.c4{width:100%;transition:transform .75s var(--ease),filter .75s var(--ease);transform-style:preserve-3d}
+.c4.is3d{transform:rotateX(22deg) rotateZ(-4deg) scale(.94);filter:drop-shadow(0 28px 26px rgba(22,22,22,.16))}
+.c4 text{font-family:var(--font)}
+.c4 .person{fill:var(--c4-person);transition:transform .25s,opacity .25s}
+.c4 .cont{fill:var(--c4-container);transition:fill .25s,filter .25s}
+.c4 .ext{fill:var(--c4-ext);transition:fill .25s}
+.c4 .c4-node{cursor:pointer}
+.c4 .c4-node:hover .cont,.c4 .c4-node:hover .person,.c4 .c4-node:hover .ext{filter:brightness(1.12) drop-shadow(0 8px 14px rgba(22,22,22,.28))}
+.c4 .nm{font-weight:800;font-size:20px;fill:#FFFFFF}
+.c4 .tp{font-weight:600;font-size:14px;fill:#DCE7EF;font-family:var(--font)}
+.c4 .ext-tp{font-weight:600;font-size:14px;fill:#ECECE8;font-family:var(--font)}
+.c4 .ds{font-weight:500;font-size:15px;fill:#FFFFFF}
+.c4 .bnd{fill:rgba(247,247,245,.55);stroke:#8B8A83;stroke-width:2;stroke-dasharray:10 7}
+.c4 .bnd-l{font-weight:800;font-size:17px;fill:#4E4B47;font-family:var(--mono)}
+.c4 .rel{fill:none;stroke:#6B6965;stroke-width:2.2}
+.c4 .rel.flow{stroke:var(--blue);stroke-dasharray:8 6;animation:dashFlow 1.8s linear infinite}
+.c4 .lb{font-weight:700;font-size:14px;fill:var(--navy);paint-order:stroke;stroke:#FFFFFF;stroke-width:7px;stroke-linejoin:round;font-family:var(--mono)}
+.legend{display:flex;align-items:center;gap:24px;flex-wrap:wrap;font:600 18px var(--font);color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:10px}
+.legend i{display:inline-block;width:28px;height:20px;border-radius:6px}
+
+/* ===========================================
+   11 OPERATION FLOW (3D STAGE ELEVATION)
+   =========================================== */
+.flow-cap{font:700 20px var(--font);color:var(--navy);background:var(--soft);border:1px solid var(--line);padding:8px 18px;border-radius:10px;transition:opacity .25s ease;margin-right:auto}
+.flow-cap.fade{opacity:0}
+.flow-row{display:grid;grid-template-columns:repeat(8,1fr);gap:24px;perspective:1400px}
+.fstep{
+  position:relative;background:#FFFFFF;border:1px solid var(--line);border-radius:18px;
+  padding:18px 15px 16px;display:flex;flex-direction:column;gap:8px;min-height:415px;cursor:pointer;
+  transform-style:preserve-3d;
+  transition:transform .55s var(--ease),border-color .4s ease,background-color .4s ease,box-shadow .55s ease;
+}
+.fstep:hover{border-color:var(--blue);transform:translateY(-6px) rotateX(4deg)}
+.fstep:not(:last-child)::after{content:"";position:absolute;right:-19px;top:50%;width:11px;height:11px;border-top:3px solid #9A968F;border-right:3px solid #9A968F;transform:translate(0,-50%) rotate(45deg);transition:border-color .35s}
+.fstep.done:not(:last-child)::after{border-color:var(--green)}
+.fstep.on:not(:last-child)::after{border-color:var(--blue)}
+.fstep .no{width:42px;height:42px;border-radius:12px;background:var(--blue-soft);border:1px solid var(--blue-border);color:var(--blue);font:800 19px var(--mono);display:grid;place-items:center;transition:all .4s ease}
+.fstep b{font:800 25px/1.2 var(--font);color:var(--navy)}
+.fstep span{font:500 20px/1.4 var(--font);color:var(--muted)}
+.fstep .where{margin-top:auto;font:700 15px/1.3 var(--mono);color:var(--blue);text-transform:uppercase;letter-spacing:.05em}
+.fstep.ai{border-color:#DED2B6;background:var(--amber-soft)}
+.fstep.on{border-color:var(--blue);background:var(--blue-soft);transform:translateY(-14px) translateZ(26px) scale(1.03);box-shadow:0 24px 44px -18px rgba(53,94,125,.42);animation:pulseRing 2s infinite}
+.fstep.on .no{background:var(--blue);color:#FFFFFF;border-color:var(--blue)}
+.fstep.done{border-color:var(--green-border)}
+.fstep.done .no{background:var(--green);color:#FFFFFF;border-color:var(--green)}
+
+.loop{width:100%;height:62px;display:block}
+.loop marker path{fill:var(--orange);stroke:none}
+.loop path.lp{fill:none;stroke:var(--amber);stroke-width:3;stroke-dasharray:10 7;transition:stroke-width .3s,stroke .3s}
+.loop.lit path.lp{stroke:var(--orange);stroke-width:4.5;animation:dashFlow 1.2s linear infinite}
+.loop .loop-dot{opacity:0;transition:opacity .3s}
+.loop.lit .loop-dot{opacity:1}
+.loop text{font:700 18px var(--mono);fill:var(--amber);paint-order:stroke;stroke:#FFFFFF;stroke-width:9px}
+
+.alloc-h{font:700 17px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.alloc{display:grid;grid-template-columns:repeat(7,1fr);gap:12px}
+.anode{border:2px dashed #C8C4BD;border-radius:14px;padding:20px 18px;background:var(--soft);transition:all .4s var(--ease)}
+.anode b{display:block;font:800 21px/1.2 var(--font);color:var(--navy)}
+.anode span{display:block;font:600 16px/1.3 var(--font);color:var(--muted);margin-top:4px}
+.anode.on{border-style:solid;border-color:var(--blue);background:var(--blue-soft);box-shadow:0 14px 28px -16px rgba(53,94,125,.38);transform:translateY(-4px)}
+
+/* ===========================================
+   12 COVERAGE LOOP & FALLBACK SIMULATION
+   =========================================== */
+.cov-step{display:grid;grid-template-columns:44px 240px 1fr;gap:14px;align-items:center;padding:8px 14px;border-radius:12px;border:1px solid transparent;transition:all .35s var(--ease)}
+.cov-step.on{background:var(--blue-soft);border-color:var(--blue-border);transform:translateX(5px)}
+.cov-step.done{background:var(--green-soft);border-color:var(--green-border)}
+.cov-step .cs-n{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--blue-soft);color:var(--blue);border:1px solid var(--blue-border);font:800 20px var(--mono);transition:all .35s}
+.cov-step.on .cs-n{background:var(--blue);color:#FFFFFF}
+.cov-step.done .cs-n{background:var(--green);color:#FFFFFF;border-color:var(--green)}
+
+.fb-node{padding:12px 16px;border-radius:13px;border:1px solid var(--line);transition:all .35s var(--ease);position:relative;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.fb-node.fb-1{background:var(--blue-soft);border-color:var(--blue-border)}
+.fb-node.fb-2{background:var(--orange-soft);border-color:var(--orange-border)}
+.fb-node.fb-3{background:var(--green-soft);border-color:var(--green-border)}
+.fb-node .fb-st{font:700 14px var(--mono);padding:4px 10px;border-radius:7px;background:#FFFFFF;color:var(--muted);border:1px solid var(--line);white-space:nowrap}
+.fb-node.on{border-color:var(--blue);box-shadow:0 12px 24px -14px rgba(53,94,125,.42);transform:scale(1.015)}
+.fb-node.on .fb-st{background:var(--blue);color:#FFFFFF;border-color:var(--blue)}
+.fb-node.err{border-color:var(--orange);background:var(--orange-soft);animation:pulseOrange 1.6s infinite}
+.fb-node.err .fb-st{background:var(--orange);color:#FFFFFF;border-color:var(--orange)}
+.fb-node.ok{border-color:var(--green);background:var(--green-soft)}
+.fb-node.ok .fb-st{background:var(--green);color:#FFFFFF;border-color:var(--green)}
+
+/* ===========================================
+   13 CHATBOT EVALUATION PIPELINE
+   =========================================== */
+.bot-step{transition:transform .35s var(--ease),border-color .3s,box-shadow .3s,background .3s;cursor:pointer;position:relative}
+.bot-step:hover{transform:translateY(-4px);border-color:var(--blue);box-shadow:0 16px 32px -20px rgba(53,94,125,.28)}
+.bot-step.on{transform:translateY(-6px);border-color:var(--blue);background:var(--blue-soft);box-shadow:0 18px 36px -18px rgba(53,94,125,.36)}
+.bot-step.done{border-color:var(--green);background:var(--green-soft)}
+
+/* ===========================================
+   14 TECHNOLOGY STACK
+   =========================================== */
+.ts-grid{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(4,minmax(0,1fr));gap:18px 24px}
+.ts-card{background:var(--soft);border:1px solid var(--line);border-radius:20px;padding:18px 28px;display:flex;flex-direction:column;justify-content:center;gap:14px}
+.ts-card:hover{border-color:var(--blue);background:#FFFFFF}
+.ts-top{display:flex;align-items:center;gap:16px}
+.ts-n{flex:none;width:54px;height:54px;border-radius:14px;background:var(--blue-soft);border:1px solid var(--blue-border);color:var(--blue);font:800 20px var(--mono);display:grid;place-items:center}
+.ts-top b{display:block;font:800 30px/1.15 var(--font);color:var(--navy)}
+.ts-top small{display:block;font:600 19px/1.3 var(--font);color:var(--muted);margin-top:3px}
+.ts-items{display:flex;flex-wrap:wrap;gap:10px}
+.ti{display:inline-flex;align-items:center;gap:10px;background:#FFFFFF;border:1px solid #D6D2CC;border-radius:10px;padding:7px 14px;font:700 21px var(--font);color:var(--text);white-space:nowrap;transition:transform .2s var(--ease)}
+.ti:hover{transform:translateY(-2px)}
+.ti img{width:30px;height:30px;object-fit:contain;filter:grayscale(.06)}
+.ti img.wide{width:54px}
+.ti.tx{background:var(--blue-soft);color:var(--blue);border-color:var(--blue-border)}
+
+/* ===========================================
+   16 COVERAGE RESULT
+   =========================================== */
+.rstep{display:grid;grid-template-columns:72px 1fr;gap:20px;align-items:center;background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:24px 28px;flex:1}
+.rstep .n{width:72px;height:72px;border-radius:18px;display:grid;place-items:center;font:800 28px var(--mono)}
+.rstep h3{font:800 30px/1.2 var(--font);color:var(--navy);margin-bottom:6px}
+.rstep p{font-size:23px;color:var(--muted);line-height:1.4}
+.chart text{font-family:var(--font)}
+
+/* ===========================================
+   17 CHATBOT RESULT
+   =========================================== */
+.mini-chat{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.mc-box{border-radius:14px;padding:18px 20px;border:1px solid var(--line);background:#FFFFFF;font-size:21px;line-height:1.4;color:var(--text);transition:transform .25s var(--ease)}
+.mc-box:hover{transform:translateY(-2px)}
+.mc-box.good{border-color:var(--green-border);background:var(--green-soft);color:var(--navy)}
+.mc-box.bad{border-color:var(--orange-border);background:var(--orange-soft);color:var(--navy)}
+.mc-box b{display:block;font-size:18px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;font-family:var(--mono)}
+
+.r17 .tbl.tight th,.r17 .tbl.tight td{font-size:23px;padding:15px 18px}
+.r17 .tbl.tight th{font-size:16px}
+.r17 .score h3{font-size:32px;margin-bottom:10px}
+.r17 .score .tbl.tight td{font-size:25px;padding:22px 20px}
+.r17 .score .pill{font-size:21px;padding:9px 16px}
+
+/* ===========================================
+   18 SCRUM
+   =========================================== */
+.mh-title{display:flex;flex-direction:column;gap:4px;margin-bottom:14px}
+.mh-title h3{font:800 28px var(--font);color:var(--navy);margin:0}
+.mh-title span{font:700 18px var(--font);color:var(--green)}
+.s18 .mh-row{display:grid;grid-template-columns:205px 1fr 90px 76px 118px;align-items:center;gap:12px;padding:17px 0;border-bottom:1px solid var(--line);font-size:24px;color:var(--text)}
+.s18 .mh-row.hd{font:800 16px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding-top:0}
+.s18 .mh-row:last-child{border-bottom:0}
+.s18 .mh-row>span:nth-child(n+3){text-align:right}
+.s18 .mh-row b{color:var(--navy);font-weight:700}
+.s18 .mh-hrs{display:grid;grid-template-columns:1fr 78px;align-items:center;gap:12px}
+.s18 .mh-hrs b{text-align:right}
+.mh-bar{height:16px;background:var(--soft-2);border-radius:999px;overflow:hidden;border:1px solid var(--line)}
+.mh-bar i{display:block;height:100%;background:var(--blue);border-radius:999px}
+
+/* ===========================================
+   19 QA BARS
+   =========================================== */
+.s19 .qa-row{display:grid;grid-template-columns:145px 1fr 145px;align-items:center;gap:16px;font-size:26px;padding:15px 0;color:var(--text)}
+.s19 .qa-row b{color:var(--navy)}
+.s19 .qa-bar{height:26px;border-radius:999px;background:var(--soft-2);overflow:hidden;border:1px solid var(--line)}
+.s19 .qa-bar i{display:block;height:100%;border-radius:999px;background:var(--green)}
+.s19 .score .tbl td{font-size:26px;padding:20px 22px}
+.s19 .score .tbl th{font-size:18px}
+.s19 .score .check{font-size:26px!important}
+
+/* ===========================================
+   20 AI DISCLOSURE
+   =========================================== */
+.tbl.ai-tbl th,.tbl.ai-tbl td{font-size:23px;padding:15px 20px}
+.tbl.ai-tbl th{font-size:17px}
+.s20 .ai-in h3{font-size:38px;margin-top:6px}
+.s20 .ai-in .check{font-size:28px!important;line-height:1.34}
+.s20 .ai-in .check>b{width:48px;height:48px;font-size:21px}
+
+/* ===========================================
+   21 CHALLENGES
+   =========================================== */
+.chmini{margin:22px 0 4px;padding:20px 22px;border-radius:16px;background:var(--soft);border:1px solid var(--line);display:flex;flex-direction:column;gap:14px;font:600 20px/1.3 var(--font);color:var(--navy)}
+.chmini .lbl{font:800 14px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.chmini .row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:17px}
+.chmini .chip{padding:6px 9px;border-radius:8px;background:#FFFFFF;border:1px solid #D6D2CC;font:700 14px var(--mono);color:var(--text);transition:transform .25s;white-space:nowrap}
+.chmini .chip.x{border-color:var(--orange-border);color:var(--orange);background:var(--orange-soft)}
+.chmini .chip.g{border-color:var(--green-border);color:var(--green);background:var(--green-soft)}
+.chmini .tl{display:grid;grid-template-columns:120px 1fr;align-items:center;gap:12px}
+.chmini .tr{height:24px;border-radius:6px;background:#E5E3DE;position:relative;overflow:hidden}
+.chmini .tr i{position:absolute;top:0;bottom:0;border-radius:5px}
+.chmini .tr i.shimmer{background-size:200% 100%;background-image:linear-gradient(90deg,#83B094 0%,#A6CDB5 50%,#83B094 100%);animation:barShimmer 2.4s linear infinite}
+
+/* ===========================================
+   23 ROADMAP
+   =========================================== */
+.rm{gap:16px;justify-content:flex-start}
+.rm-row{display:grid;grid-template-columns:250px 1.12fr 52px 1fr;gap:16px;align-items:stretch}
+.rm-row:not(.rm-hd){flex:1}
+.rm-hd span{font:800 19px var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:0 24px}
+.rm-hd .now{color:var(--muted)}.rm-hd .nxt{color:var(--green)}
+.rm-cat{display:flex;flex-direction:column;justify-content:center;padding-left:6px}
+.rm-cat b{font:800 32px/1.15 var(--font);color:var(--navy)}
+.rm-cat small{font:600 19px var(--font);color:var(--muted);margin-top:4px}
+.rm-now{background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:16px 22px;display:flex;flex-wrap:wrap;align-content:center;gap:12px}
+.rm-arrow{display:grid;place-items:center;font:800 36px var(--font);color:var(--blue)}
+.rm-next{background:var(--green-soft);border:1px solid var(--green-border);border-radius:18px;padding:16px 24px;display:flex;align-items:center;gap:18px}
+.rm-next .pn{flex:none;font:800 20px var(--mono);color:#FFFFFF;background:var(--green);padding:8px 13px;border-radius:8px}
+.rm-next b{display:block;font:800 27px/1.2 var(--font);color:var(--navy);margin-bottom:8px}
+.rm-chips{display:flex;flex-wrap:wrap;gap:8px}
+.ti.nx{background:#FFFFFF;border:1px solid var(--green-border);color:var(--green);font-size:21px;padding:6px 14px}
+.rm-now .ti{font-size:25px;padding:8px 16px 8px 12px;gap:11px}
+.rm-now .ti img{width:44px;height:44px}
+.rm-now .ti.tx{padding:11px 16px;font-size:24px}
+.rm-now.big{gap:16px}
+.rm-now.big .ti{font-size:31px;padding:11px 22px 11px 14px;gap:14px}
+.rm-now.big .ti img{width:58px;height:58px}
+
+/* ===========================================
+   24 THANK YOU (CLOSING SLIDE)
+   =========================================== */
+.s-thanks{background-color:#F7F6F3!important}
+.ty{gap:0}
+.ty .kicker{margin-bottom:10px}
+.ty-main{flex:1;min-height:0;display:grid;grid-template-columns:1.18fr .96fr;gap:52px;align-items:center}
+.ty-left{position:relative;padding-left:34px}
+.ty-burst{position:absolute;left:-14px;top:-34px;width:190px;height:190px;background:var(--orange);clip-path:polygon(50.0% 0.0%,59.3% 15.2%,75.0% 6.7%,75.5% 24.5%,93.3% 25.0%,84.8% 40.7%,100.0% 50.0%,84.8% 59.3%,93.3% 75.0%,75.5% 75.5%,75.0% 93.3%,59.3% 84.8%,50.0% 100.0%,40.7% 84.8%,25.0% 93.3%,24.5% 75.5%,6.7% 75.0%,15.2% 59.3%,0.0% 50.0%,15.2% 40.7%,6.7% 25.0%,24.5% 24.5%,25.0% 6.7%,40.7% 15.2%);transform:rotate(8deg);animation:spinSlow 46s linear infinite}
+.ty-title{position:relative;font:800 256px/.84 var(--font);letter-spacing:-.05em;color:var(--blue);margin:0}
+.ty-tag{margin-top:38px;font:800 24px/1.45 var(--font);letter-spacing:.07em;text-transform:uppercase;color:var(--blue)}
+.ty-right{display:flex;flex-direction:column;gap:24px}
+.qr-card{background:#FFFFFF;border:1px solid #D6D2CC;border-radius:22px;padding:22px 26px;display:flex;align-items:center;gap:24px;box-shadow:0 12px 30px -18px rgba(22,22,22,.14)}
+.ty-right .qr-box{width:224px;height:224px;padding:10px;flex:none;background:#FFFFFF;border-radius:16px;border:1px solid #D6D2CC}
+.qr-box svg{width:100%;height:100%;display:block;shape-rendering:crispEdges}
+.ty-right h3{font:800 27px/1.2 var(--font);color:var(--navy);margin-bottom:6px;white-space:nowrap}
+.ty-right p{font-size:20px;color:var(--muted)}
+.ty-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:24px}
+.ty-stat{background:#FFFFFF;border:1px solid #D6D2CC;border-radius:18px;padding:18px 22px;display:flex;flex-direction:column;gap:4px;box-shadow:0 8px 24px -18px rgba(22,22,22,.1)}
+.ty-stat b{font:800 36px/1.1 var(--font);color:var(--navy)}
+.ty-stat span{font:600 19px var(--font);color:var(--muted)}
+.ty-foot{position:absolute;left:0;bottom:-46px;font:700 18px var(--mono);color:var(--muted)}
+
+.notes{display:none}
+
+/* ===========================================
+   OUTSIDE-STAGE CHROME & SLIDE OVERVIEW GRID
+   =========================================== */
+.notes-panel{position:fixed;left:24px;right:24px;bottom:24px;max-height:34vh;overflow:auto;background:#FFFFFF;border:2px solid var(--navy);border-radius:14px;padding:18px 22px;font:400 18px/1.55 var(--font);color:var(--text);z-index:1002;display:none;box-shadow:0 20px 50px rgba(22,22,22,.2)}
+.notes-panel.show{display:block}
+.notes-panel b{font:700 13px var(--mono);color:var(--blue);letter-spacing:.08em;text-transform:uppercase;display:block;margin-bottom:6px}
+.khint{position:fixed;left:20px;bottom:12px;font:600 12px var(--mono);color:var(--muted);background:rgba(255,255,255,.94);border:1px solid var(--line);padding:5px 14px;border-radius:999px;z-index:1000;opacity:0;pointer-events:none;transition:opacity .35s}
+body:hover .khint{opacity:.9}
+.edit-hotzone{position:fixed;top:0;left:0;width:80px;height:80px;z-index:10000;cursor:pointer}
+.edit-toggle{position:fixed;top:16px;left:16px;z-index:10001;opacity:0;pointer-events:none;transition:opacity .3s;font:600 13px var(--font);background:#FFFFFF;color:var(--navy);border:2px solid var(--navy);border-radius:999px;padding:8px 14px;cursor:pointer}
+.edit-toggle.show,.edit-toggle.active{opacity:1;pointer-events:auto}
+.edit-toggle.active{background:var(--navy);color:#FFFFFF}
+.edit-bar{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:10001;display:none;gap:8px;align-items:center;background:#FFFFFF;border:2px solid var(--navy);border-radius:999px;padding:6px 8px 6px 18px;font:600 13px var(--font);color:var(--text);box-shadow:0 14px 34px rgba(22,22,22,.16)}
+.edit-bar.show{display:flex}
+.edit-bar button{background:var(--blue);color:#FFFFFF;border-radius:999px;padding:6px 12px;font:700 13px var(--font)}
+body.editing [contenteditable="true"]{outline:2px dashed rgba(53,94,125,.55);outline-offset:3px;cursor:text}
+body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
+
+.overview-overlay{position:fixed;inset:0;background:rgba(236,234,230,.95);backdrop-filter:blur(12px);z-index:1005;display:none;flex-direction:column;padding:34px 48px;overflow:auto}
+.overview-overlay.show{display:flex}
+.ov-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}
+.ov-head h2{font:800 26px var(--font);color:var(--navy)}
+.ov-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
+.ov-item{background:#FFFFFF;border:1px solid #D6D2CC;border-radius:14px;padding:16px 18px;cursor:pointer;display:flex;flex-direction:column;gap:8px;transition:all .2s var(--ease)}
+.ov-item:hover{border-color:var(--blue);transform:translateY(-3px);box-shadow:0 12px 24px -14px rgba(22,22,22,.18)}
+.ov-item.cur{border-color:var(--blue);background:var(--blue-soft)}
+.ov-item small{font:700 12px var(--mono);color:var(--blue);text-transform:uppercase}
+.ov-item b{font:700 16px/1.3 var(--font);color:var(--navy)}
+
+/* Fill pass refinements */
+.obj .check{font-size:29px}
+.deliver h3{font-size:40px;margin-bottom:10px}
+.deliver .check{font-size:27px}
+.deliver .check>b{width:48px;height:48px;font-size:22px}
+.surv .card{flex:1;justify-content:center}
+.surv .big-num{font-size:72px!important}
+.surv .label{font-size:23px}
+.chal .card h3{font-size:32px}
+.chal .card p{font-size:23px}
+</style>
+</head>
+<body>
+<div class="deck-viewport">
+<main class="deck-stage" id="deckStage">
+<div class="deck-progress"><div class="deck-progress-fill" id="deckProgress"></div></div>
+
+<!-- ============ 01 · DEFENSE COVER IMAGE ============ -->
+<section class="slide image-cover" data-sec="0">
+  <img src="../image.png" alt="Capstone Project Defense 2026 cover">
+  <aside class="notes">Opening cover for the Capstone Project Defense 2026. After this page, we introduce the CovAI project and the team.</aside>
+</section>
+
+<!-- ============ 02 · PROJECT COVER ============ -->
+<section class="slide s-title" data-sec="0">
+  <div class="tt">
+    <div class="kicker r">CAPSTONE PROJECT 1 · TEAM C1SE.30</div>
+    <h1 class="r" style="--d:.08">Cov<span>AI</span></h1>
+    <p class="r" style="--d:.16">Test Coverage Analysis,<br>AI Test Generation &amp; Chatbot Evaluation</p>
+  </div>
+  <div class="hero-wrap r" style="--d:.26">
+    <div class="hero-frame tilt3d">
+      <div class="hero-chrome"><i></i><i></i><i></i><span>covai.tech · AST Coverage &amp; AI Verification Platform</span></div>
+      <img src="assets/landing-hero-light.jpg" alt="CovAI light-theme landing page">
+    </div>
+  </div>
+  <div class="meta r" style="--d:.22">
+    <div><b>Team</b>C1SE.30 · 4 members</div>
+    <div><b>Mentor</b>Nguyen Duc Man, Ph.D.</div>
+    <div><b>Program</b>CMU Software Engineering</div>
+    <div><b>Date</b>December 2026</div>
+  </div>
+  <aside class="notes">Good morning respected committee members. We are Team C1SE.30 from the CMU Software Engineering program, supervised by Dr. Nguyen Duc Man. Our project is CovAI, a platform that measures test coverage, generates tests with AI to raise that coverage, and evaluates how reliable internal AI chatbots are.</aside>
+</section>
+
+<!-- ============ 02 · TEAM ============ -->
+<section class="slide" data-sec="0">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Project Team · C1SE.30</div>
+      <h2 class="title r" style="--d:.05">Our Team &amp; <span class="hl">Scrum Responsibilities</span></h2>
+    </div>
+    <div class="body">
+      <div class="grid4" style="flex:1">
+        <div class="card member tilt3d t-b r" style="--d:.08">
+          <div>
+            <div class="av">D</div>
+            <h3>Huynh Tan Dinh</h3>
+            <div class="scrum-role">Scrum Master · Backend &amp; AI</div>
+            <ul>
+              <li>System architecture &amp; Redis / BullMQ job queues</li>
+              <li>Multi-level test runner core &amp; framework detection</li>
+              <li>AI test generation &amp; shared AI pool</li>
+              <li>Azure VM deployment &amp; CI/CD</li>
+            </ul>
+          </div>
+        </div>
+        <div class="card member tilt3d t-g r" style="--d:.14">
+          <div>
+            <div class="av" style="background:var(--green-soft);color:var(--green);border-color:var(--green-border)">P</div>
+            <h3>Tran Huu Phuc</h3>
+            <div class="scrum-role" style="color:var(--green)">Backend &amp; Integration Dev</div>
+            <ul>
+              <li>REST business APIs &amp; database schema</li>
+              <li>GitHub OAuth, webhooks &amp; Auto PR</li>
+              <li>Supertest, Playwright &amp; Cypress runner adapters</li>
+              <li>End-to-end testing &amp; QA records</li>
+            </ul>
+          </div>
+        </div>
+        <div class="card member tilt3d t-o r" style="--d:.20">
+          <div>
+            <div class="av" style="background:var(--orange-soft);color:var(--orange);border-color:var(--orange-border)">Q</div>
+            <h3>Nguyen Duy Quy</h3>
+            <div class="scrum-role" style="color:var(--orange)">Data &amp; Full-Stack Dev</div>
+            <ul>
+              <li>Babel AST parser, CFG &amp; Cyclomatic Complexity</li>
+              <li>Code hygiene, security scan &amp; scorecard</li>
+              <li>4-criterion chatbot evaluation runner</li>
+              <li>PostgreSQL 16 / Prisma optimisation</li>
+            </ul>
+          </div>
+        </div>
+        <div class="card member tilt3d t-p r" style="--d:.26">
+          <div>
+            <div class="av" style="background:#EEEAF2;color:#5B4B7D;border-color:#D8D0E4">T</div>
+            <h3>Ngo Huu Thuan</h3>
+            <div class="scrum-role" style="color:#5B4B7D">Frontend Lead · UI/UX</div>
+            <ul>
+              <li>React 19 &amp; Tailwind dashboard architecture</li>
+              <li>Code editor that marks tested &amp; untested lines (Monaco, Yjs)</li>
+              <li>Interactive Dagre CFG viewer</li>
+              <li>Socket.IO live job progress &amp; UI/UX</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">Dinh is our Scrum Master and leads backend architecture, the job queue and AI test generation. Phuc builds the business APIs, GitHub integration and the integration and E2E runners. Quy owns code analysis (AST, control-flow graphs, complexity) and the chatbot evaluation runner. Thuan leads the React frontend: coverage views, the CFG viewer and live job progress.</aside>
+</section>
+
+<!-- ============ 03 · AGENDA ============ -->
+<section class="slide" data-sec="0">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Agenda</div>
+      <h2 class="title r" style="--d:.05">Six Connected Sections, Followed by a <span class="hl">Live Demo</span></h2>
+    </div>
+    <div class="body">
+      <div class="agenda6">
+        <div class="ag-card tilt3d r" data-jump="1" style="--d:.08"><div class="ag-num">01</div><div><h3>Problem</h3><p>Why test coverage is hard to know, user survey &amp; objectives</p></div></div>
+        <div class="ag-card tilt3d r" data-jump="2" style="--d:.13"><div class="ag-num">02</div><div><h3>Solution</h3><p>How CovAI meets each objective &amp; its key screens</p></div></div>
+        <div class="ag-card tilt3d r" data-jump="3" style="--d:.18"><div class="ag-num">03</div><div><h3>Architecture</h3><p>System design, operation flow &amp; shared AI pool</p></div></div>
+        <div class="ag-card tilt3d r" data-jump="4" style="--d:.23"><div class="ag-num">04</div><div><h3>Acceptance</h3><p>When is CovAI “done”? Criteria &amp; measured results</p></div></div>
+        <div class="ag-card tilt3d r" data-jump="5" style="--d:.28"><div class="ag-num">05</div><div><h3>Process &amp; QA</h3><p>7 Scrum sprints, 909 test cases &amp; AI usage</p></div></div>
+        <div class="ag-card tilt3d r" data-jump="6" style="--d:.33"><div class="ag-num">06</div><div><h3>Conclusion</h3><p>Outcomes, supported frameworks &amp; next steps</p></div></div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">Our presentation follows six sections shown in the top bar: the problem, our solution, the architecture, the acceptance criteria with measured results, our Scrum process and QA, and the conclusion, followed by a live demo.</aside>
+</section>
+
+<!-- ============ 04 · PROBLEM ============ -->
+<section class="slide" data-sec="1" data-demo="trace">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 1 · Problem Statement</div>
+      <h2 class="title r" style="--d:.05">Teams Cannot Easily See <span class="hl-o">How Much Code</span> Their Tests Really Cover</h2>
+    </div>
+    <div class="body">
+      <div class="grid2" style="grid-template-columns:1fr 1fr;flex:1">
+        <div class="prob-list r" style="--d:.08">
+          <div class="prob"><div class="n">1</div><div><h3>Green tests hide untested branches</h3><p>A passing suite says nothing about which <b>branches and paths</b> never ran.</p></div></div>
+          <div class="prob"><div class="n">2</div><div><h3>Coverage is split across levels &amp; tools</h3><p>Unit, API and E2E each use different frameworks and reports, so there is <b>no single coverage number</b>.</p></div></div>
+          <div class="prob"><div class="n">3</div><div><h3>Closing the gap is slow, manual work</h3><p>Finding uncovered code and writing new tests by hand takes time, so coverage often stays <b>below 80%</b>.</p></div></div>
+          <div class="prob"><div class="n">4</div><div><h3>Chatbot reliability is not measured</h3><p>The same model behaves differently with other prompts, data and rules. The model name alone proves nothing.</p></div></div>
+        </div>
+        <div class="codecard r" style="--d:.16">
+          <div class="cfile"><i></i><i></i><i></i>&nbsp; src/checkout.js · what the tests actually executed<button class="trace-btn" data-act="run" type="button">▶ Trace</button></div>
+          <div class="code">
+            <div class="ln" data-tr="0"><i></i><span><span class="k">function</span> <span class="f">checkout</span>(cart, user) {</span><span></span></div>
+            <div class="ln cov" data-tr="1"><i></i><span>  <span class="k">let</span> discount = <span class="s">0</span>;</span><span></span></div>
+            <div class="ln cov" data-tr="2"><i></i><span>  <span class="k">if</span> (cart.total &gt; <span class="s">500</span> &amp;&amp; user.isMember) {</span><span class="note ok">✓ tested</span></div>
+            <div class="ln cov" data-tr="3"><i></i><span>    discount = <span class="s">0.1</span>;</span><span></span></div>
+            <div class="ln miss" data-tr="4"><i></i><span>  } <span class="k">else if</span> (user.coupon) {</span><span class="note bad">✕ never ran</span></div>
+            <div class="ln miss" data-tr="5"><i></i><span>    discount = <span class="f">couponRate</span>(user.coupon);</span><span class="note bad">✕ never ran</span></div>
+            <div class="ln" data-tr="6"><i></i><span>  }</span><span></span></div>
+            <div class="ln cov" data-tr="7"><i></i><span>  <span class="k">return</span> cart.total * (<span class="s">1</span> - discount);</span><span></span></div>
+            <div class="ln"><i></i><span>}</span><span></span></div>
+          </div>
+          <div class="verdict">
+            <div class="v-ok"><small>Test runner says</small>12 / 12 tests passed ✓</div>
+            <div class="v-bad"><small>Reality</small>Coupon branch never executed ✕</div>
+          </div>
+          <div class="moral">
+            <div class="mh">Why this matters</div>
+            <div class="mi"><b>1</b><span>All 12 tests pass, so the team ships with full confidence.</span></div>
+            <div class="mi"><b>2</b><span>Yet every customer who pays with a coupon runs code that <em>no test has ever touched</em>.</span></div>
+            <div class="mi"><b>3</b><span>A bug here goes to production silently. Only <em class="g">branch coverage</em> makes this gap visible, and that is exactly what CovAI measures.</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">Our core problem: teams cannot easily tell how much of their code their tests really cover. A suite can be 12 out of 12 green while the coupon branch here never executed. Coverage is also split across unit, API and end-to-end tools, so there is no single number, and closing the gap means finding uncovered code and writing tests by hand. A second, related problem: internal AI chatbots are shipped without any measurement of how reliable they are.</aside>
+</section>
+
+<!-- ============ 05 · REQUIREMENTS SURVEY ============ -->
+<section class="slide big" data-sec="1">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 1 · Requirements Survey (Aug–Sep 2026 · N = 25)</div>
+      <h2 class="title r" style="--d:.05">We Surveyed <span class="hl">25 Real Users</span> Before Designing CovAI</h2>
+    </div>
+    <div class="body">
+      <div class="col-survey" style="flex:1;align-items:stretch;grid-template-columns:2.7fr 1fr">
+        <div class="survey-frame tilt3d r" style="--d:.08">
+          <div class="survey-chrome"><i></i><i></i><i></i><span>Google Forms Summary · 25 IT &amp; SE Respondents</span></div>
+          <div class="survey-img"><img src="assets/survey-report.jpg" alt="Google Forms survey summary of 25 IT and SE respondents"></div>
+        </div>
+        <div class="r surv" style="--d:.18;display:flex;flex-direction:column;gap:20px;align-self:stretch">
+          <div class="card tilt3d" style="padding:24px 28px">
+            <div class="big-num orange" data-count="76" data-suffix="%">76%</div>
+            <div class="label"><b style="color:var(--navy)">19 / 25 respondents</b> do not inspect branch-level code coverage</div>
+            <div class="surv-meter"><i class="grow" style="width:76%;--d:.25;background:var(--orange)"></i></div>
+          </div>
+          <div class="card tilt3d" style="padding:24px 28px">
+            <div class="big-num orange" data-count="84" data-suffix="%">84%</div>
+            <div class="label"><b style="color:var(--navy)">21 / 25 respondents</b> test AI chatbots manually without automated grading</div>
+            <div class="surv-meter"><i class="grow" style="width:84%;--d:.32;background:var(--orange)"></i></div>
+          </div>
+          <div class="card tilt3d" style="padding:24px 28px">
+            <div class="big-num blue" data-count="84" data-suffix="%">84%</div>
+            <div class="label"><b style="color:var(--navy)">21 / 25 respondents</b> want AI-generated tests with developer approval</div>
+            <div class="surv-meter"><i class="grow" style="width:84%;--d:.38;background:var(--blue)"></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">In August and September 2026 we surveyed 25 Software Engineering students, interns and developers. 76% do not inspect branch coverage, 84% test chatbots manually, and 84% want AI-generated tests that they approve themselves.</aside>
+</section>
+
+<!-- ============ 06 · EXISTING SOLUTIONS & GAP ============ -->
+<section class="slide big" data-sec="1">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 1 · Existing Tools &amp; Gap</div>
+      <h2 class="title r" style="--d:.05">Popular Tools Only Cover <span class="hl">One Piece of the Workflow</span></h2>
+    </div>
+    <div class="body">
+      <table class="tbl r" style="--d:.10">
+        <thead>
+          <tr>
+            <th style="width:29%">Popular Tools</th>
+            <th class="c" style="width:17%">Unit · API · E2E</th>
+            <th class="c" style="width:18%">Control-Flow Graph</th>
+            <th class="c" style="width:18%">Verified AI Tests</th>
+            <th class="c" style="width:18%">Chatbot Evaluation</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><div class="tool-cell"><span class="tool-icons"><img src="assets/logo-jest.png" alt="Jest"><img src="assets/logo-vitest.png" alt="Vitest"><img src="assets/logo-playwright.png" alt="Playwright"></span><b>Jest · Vitest · Playwright</b></div></td>
+            <td class="c"><span class="part">◐ 1 level each</span></td>
+            <td class="c"><span class="no">✕</span></td>
+            <td class="c"><span class="no">✕</span></td>
+            <td class="c"><span class="no">✕</span></td>
+          </tr>
+          <tr>
+            <td><b>SonarQube · Codecov</b></td>
+            <td class="c"><span class="part">◐ Reports only</span></td>
+            <td class="c"><span class="no">✕ No path view</span></td>
+            <td class="c"><span class="no">✕</span></td>
+            <td class="c"><span class="no">✕</span></td>
+          </tr>
+          <tr>
+            <td><b>GitHub Copilot · Qodo</b></td>
+            <td class="c"><span class="no">✕</span></td>
+            <td class="c"><span class="no">✕</span></td>
+            <td class="c"><span class="part">◐ Unverified drafts</span></td>
+            <td class="c"><span class="no">✕</span></td>
+          </tr>
+          <tr>
+            <td><b>Promptfoo · DeepEval</b></td>
+            <td class="c"><span class="no">✕</span></td>
+            <td class="c"><span class="no">✕</span></td>
+            <td class="c"><span class="no">✕ CLI / YAML only</span></td>
+            <td class="c"><span class="yes">✓ LLM rubric</span></td>
+          </tr>
+          <tr class="hi">
+            <td><b class="blue" style="font-size:27px">CovAI (Our Platform)</b></td>
+            <td class="c"><span class="yes">✓ Unified 3-level</span></td>
+            <td class="c"><span class="yes">✓ Babel AST / CFG</span></td>
+            <td class="c"><span class="yes">✓ Sandbox-verified</span></td>
+            <td class="c"><span class="yes">✓ Code scan + 4 criteria</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <aside class="notes">Existing tools each solve one piece: test runners handle one level at a time, SonarQube and Codecov only report, Copilot drafts unverified tests, and Promptfoo needs separate YAML setups. None measures coverage, raises it, and evaluates chatbots in one place.</aside>
+</section>
+
+<!-- ============ 07 · OBJECTIVES & SCOPE ============ -->
+<section class="slide big" data-sec="1">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 1 · Objectives &amp; Scope</div>
+      <h2 class="title r" style="--d:.05">Four <span class="hl">Measurable Objectives</span> &amp; Clear Scope</h2>
+    </div>
+    <div class="body">
+      <div class="grid2" style="grid-template-columns:1.08fr .92fr">
+        <div class="card tilt3d r" style="--d:.10;padding:34px 38px;justify-content:center;border-top:4px solid var(--blue)">
+          <h3 style="margin-bottom:36px;text-align:center;font-size:40px">Project Objectives</h3>
+          <div class="list obj" style="gap:38px">
+            <div class="check"><b class="b">1</b><span><b>Measure</b> how much code the tests run (statement · branch · function · line) across unit, integration &amp; E2E tests</span></div>
+            <div class="check"><b class="b">2</b><span><b>Locate gaps</b> on Control-Flow Graphs that show the untested paths of every function</span></div>
+            <div class="check"><b class="b">3</b><span><b>Generate new / update tests</b> to lift coverage <b>above 80%</b>, ≥99% syntax-valid and human-approved</span></div>
+            <div class="check"><b class="b">4</b><span><b>Evaluate chatbot reliability</b> on 4 criteria (<span class="mono">0 / 0.5 / 1</span>) + 18 deterministic rules</span></div>
+          </div>
+        </div>
+        <div class="card white tilt3d r" style="--d:.18;padding:34px 38px;justify-content:center;gap:26px;border-top:4px solid var(--green)">
+          <div>
+            <h3 class="green" style="margin-bottom:16px">✓ In Scope</h3>
+            <div class="list" style="gap:16px">
+              <div class="check"><b class="g">✓</b><span><b>JavaScript / TypeScript</b> repos (ZIP, RAR, GitHub)</span></div>
+              <div class="check"><b class="g">✓</b><span><b>5 test frameworks:</b> Jest · Vitest · Supertest · Playwright · Cypress</span></div>
+              <div class="check"><b class="g">✓</b><span><b>Internal chatbots</b> grounded in PDF / MD / FAQ docs</span></div>
+            </div>
+          </div>
+          <div style="padding-top:24px;border-top:1px solid var(--line)">
+            <h3 class="orange" style="margin-bottom:16px">✕ Out of Scope</h3>
+            <div class="list" style="gap:16px">
+              <div class="check"><b class="o">–</b><span>Test frameworks beyond these 5 (Mocha, Jasmine, AVA…)</span></div>
+              <div class="check"><b class="o">–</b><span>Test execution for non-JS/TS languages</span></div>
+              <div class="check"><b class="o">–</b><span>Open-domain public LLMs without reference documents</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">Our four objectives map directly to the problem: measure coverage across all three test levels, locate the gaps on control-flow graphs, generate or update tests until coverage is above 80% with at least 99% syntax-valid output, and evaluate chatbot reliability with four criteria plus 18 deterministic rules. The scope is JavaScript and TypeScript projects with five frameworks (Jest, Vitest, Supertest, Playwright and Cypress) and document-grounded internal chatbots.</aside>
+</section>
+
+<!-- ============ 08 · SOLUTION OVERVIEW ============ -->
+<section class="slide big" data-sec="2">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 2 · Solution Overview</div>
+      <h2 class="title r" style="--d:.05">CovAI <span class="hl">Measures</span> Coverage, <span class="hl">Raises</span> It &amp; <span class="hl">Evaluates</span> Chatbots</h2>
+    </div>
+    <div class="body">
+      <div class="col-split r" style="--d:.10;flex:1">
+        <div class="card white" style="padding:18px 22px;justify-content:center">
+          <svg class="dg" viewBox="0 0 1010 800" aria-label="System Context Diagram">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#527A98"/></marker>
+            </defs>
+            <g class="wire" stroke="#527A98" stroke-dasharray="7 5" style="animation:dashFlow 1.8s linear infinite" marker-end="url(#arr)">
+              <path id="w1" d="M276 240 H332"/><path id="w2" d="M276 560 H332"/>
+              <path id="w3" d="M634 84 H692"/><path id="w4" d="M634 242 H692"/><path id="w5" d="M634 400 H692"/><path id="w6" d="M634 558 H692"/><path id="w7" d="M634 716 H692"/>
+            </g>
+            <!-- Animated live data packets -->
+            <circle r="5" fill="#355E7D"><animateMotion dur="1.6s" repeatCount="indefinite" path="M276 240 H332"/></circle>
+            <circle r="5" fill="#A36A4B"><animateMotion dur="2.1s" repeatCount="indefinite" path="M276 560 H332"/></circle>
+            <circle r="4.5" fill="#557763"><animateMotion dur="1.5s" repeatCount="indefinite" begin="-0.2s" path="M634 242 H692"/></circle>
+            <circle r="4.5" fill="#355E7D"><animateMotion dur="1.7s" repeatCount="indefinite" begin="-0.5s" path="M634 400 H692"/></circle>
+            <circle r="4.5" fill="#557763"><animateMotion dur="1.8s" repeatCount="indefinite" begin="-0.8s" path="M634 558 H692"/></circle>
+
+            <rect class="box-soft" x="8" y="140" width="268" height="200" rx="16"/>
+            <text class="t-tag" x="28" y="190" style="font-size:18px">ENGINEERING TEAM</text>
+            <text class="t1" x="28" y="236" style="font-size:25px">Dev · QA · AI Eng</text>
+            <text class="t2" x="28" y="276" style="font-size:20px">Runs tests &amp;</text>
+            <text class="t2" x="28" y="304" style="font-size:20px">reviews AI output</text>
+
+            <rect class="box-soft" x="8" y="460" width="268" height="200" rx="16"/>
+            <text class="t-tag" x="28" y="510" style="fill:var(--orange);font-size:18px">BUSINESS REVIEW</text>
+            <text class="t1" x="28" y="556" style="font-size:22.5px">Domain Expert / PO</text>
+            <text class="t2" x="28" y="596" style="font-size:20px">Approves policy docs</text>
+            <text class="t2" x="28" y="624" style="font-size:20px">&amp; chatbot rules</text>
+
+            <rect class="box-core" x="336" y="100" width="298" height="600" rx="22"/>
+            <text class="t-tag" x="485" y="164" text-anchor="middle" style="font-size:18px">OUR PLATFORM</text>
+            <text class="t1" x="485" y="226" text-anchor="middle" style="font-size:48px">CovAI</text>
+            <rect x="350" y="282" width="270" height="56" rx="12" fill="#FFFFFF" stroke="#C7D7E1" stroke-width="2"/>
+            <text class="t2" x="485" y="318" text-anchor="middle" style="fill:var(--navy);font-size:19px;font-weight:700">1 · Measure coverage</text>
+            <rect x="350" y="382" width="270" height="56" rx="12" fill="#FFFFFF" stroke="#C7D7E1" stroke-width="2"/>
+            <text class="t2" x="485" y="418" text-anchor="middle" style="fill:var(--navy);font-size:19px;font-weight:700">2 · Locate untested paths</text>
+            <rect x="350" y="482" width="270" height="56" rx="12" fill="#FFFFFF" stroke="#C9D9CC" stroke-width="2"/>
+            <text class="t2" x="485" y="518" text-anchor="middle" style="fill:var(--navy);font-size:19px;font-weight:700">3 · Raise it above 80%</text>
+            <rect x="350" y="582" width="270" height="56" rx="12" fill="#FFFFFF" stroke="#C9D9CC" stroke-width="2"/>
+            <text class="t2" x="485" y="618" text-anchor="middle" style="fill:var(--navy);font-size:19px;font-weight:700">4 · Evaluate chatbots</text>
+
+            <rect class="box" x="700" y="22" width="298" height="124" rx="14"/>
+            <text class="t1" x="724" y="76" style="font-size:27px">GitHub</text>
+            <text class="t2" x="724" y="114" style="font-size:20px">OAuth · Sync · Auto PR</text>
+            <rect class="box" x="700" y="180" width="298" height="124" rx="14"/>
+            <text class="t1" x="724" y="234" style="font-size:27px">Isolated Sandbox</text>
+            <text class="t2" x="724" y="272" style="font-size:20px">Docker / host runners</text>
+            <rect class="box" x="700" y="338" width="298" height="124" rx="14"/>
+            <text class="t1" x="724" y="392" style="font-size:27px">Shared AI Pool</text>
+            <text class="t2" x="724" y="430" style="font-size:20px">Gemini 3.5 / 3.1 + Codex</text>
+            <rect class="box" x="700" y="496" width="298" height="124" rx="14"/>
+            <text class="t1" x="724" y="550" style="font-size:27px">Target Chatbot</text>
+            <text class="t2" x="724" y="588" style="font-size:20px">Bot under test · HTTP API</text>
+            <rect class="box" x="700" y="654" width="298" height="124" rx="14"/>
+            <text class="t1" x="724" y="708" style="font-size:27px">Email Service</text>
+            <text class="t2" x="724" y="746" style="font-size:20px">SMTP · alerts &amp; invites</text>
+          </svg>
+        </div>
+        <div class="card deliver" style="justify-content:center;padding:38px 42px">
+          <div>
+            <h3>How CovAI Delivers</h3>
+            <div class="list" style="gap:30px;margin-top:24px">
+              <div class="check"><b class="g">1</b><span><b>Measure:</b> runs the project's existing tests and shows what % of the code they actually run</span></div>
+              <div class="check"><b class="g">2</b><span><b>Locate:</b> draws each function as a flowchart and marks in red the paths no test has reached</span></div>
+              <div class="check"><b class="g">3</b><span><b>Raise:</b> AI writes or fixes tests for the red paths. Each one must pass a trial run and your approval, until coverage is <b>over 80%</b></span></div>
+              <div class="check"><b class="g">4</b><span><b>Trust:</b> asks the chatbot questions from your policy documents and scores its answers with 4 criteria + 18 fixed rules</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">CovAI answers each objective in one workspace. It measures coverage by running five frameworks and merging four coverage dimensions; it locates gaps on control-flow graphs; it raises coverage by having AI write or update tests that are validated, dry-run and approved by a human until coverage passes 80%; and it scores internal chatbots on four criteria plus 18 rules.</aside>
+</section>
+
+<!-- ============ 09 · PRODUCT CONCEPT UI ============ -->
+<section class="slide" data-sec="2" data-demo="mockup">
+  <div class="wrap">
+    <div class="head" style="margin-bottom:18px">
+      <div class="kicker r">Part 2 · Product Vision (concept design, real screens in the Live Demo)</div>
+      <h2 class="title r" style="--d:.05">Two Core Screens: <span class="hl">Coverage Dashboard</span> &amp; <span class="hl-g">AI Test Studio</span></h2>
+    </div>
+    <div class="body" style="gap:0">
+      <div class="mock-grid">
+        <div class="mock-col r" style="--d:.08">
+          <div class="mock tilt3d">
+            <div class="chrome"><i></i><i></i><i></i><span>covai.tech/projects/shop-api/coverage</span></div>
+            <div class="app">
+              <div class="side"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+              <div class="main">
+                <div class="mh"><div><b>shop-api · Coverage</b><small>snapshot a3f9c1 · 3 test levels</small></div><span class="pill g" id="mockHealth">Health 86 / 100</span></div>
+                <div class="rings">
+                  <div class="ring"><div class="dial" data-target="88" style="--p:88;--c:#355E7D"><b>88%</b></div><span>Statements</span></div>
+                  <div class="ring"><div class="dial" id="mockBranchDial" data-target="85" style="--p:85;--c:#557763"><b>85%</b></div><span>Branches</span></div>
+                  <div class="ring"><div class="dial" data-target="91" style="--p:91;--c:#8E7440"><b>91%</b></div><span>Functions</span></div>
+                  <div class="ring"><div class="dial" data-target="88" style="--p:88;--c:#A36A4B"><b>88%</b></div><span>Lines</span></div>
+                </div>
+                <div class="mrow">
+                  <div class="fbox">
+                    <h4>Files · branch coverage</h4>
+                    <div class="frow"><span>cart.js</span><span class="bar"><i style="width:94%"></i></span><em>94%</em></div>
+                    <div class="frow"><span>auth.js</span><span class="bar"><i style="width:100%"></i></span><em>100%</em></div>
+                    <div class="frow"><span>checkout.js</span><span class="bar"><i class="lo" id="mockCheckoutBar" style="width:62%"></i></span><em class="orange" id="mockCheckoutPct">62%</em></div>
+                    <div class="frow"><span>coupon.js</span><span class="bar"><i class="lo" style="width:48%"></i></span><em class="orange">48%</em></div>
+                    <div class="frow"><span>utils.js</span><span class="bar"><i style="width:83%"></i></span><em>83%</em></div>
+                  </div>
+                  <div class="fbox">
+                    <div class="fbox-head"><h4>CFG · checkout()</h4><button type="button" class="cfg-toggle on" id="cfg3dBtn">3D View</button></div>
+                    <div class="cfg-3d-stage">
+                      <svg class="cfg-3d-plane is3d" id="cfg3dPlane" viewBox="0 0 250 190">
+                        <g fill="none" stroke="#94A3B8" stroke-width="2.2">
+                          <path d="M125 30 V58"/><path d="M110 82 L62 112"/><path d="M140 82 L188 112"/><path d="M62 138 L112 166"/><path d="M188 138 L138 166"/>
+                        </g>
+                        <!-- Animated execution flow packets in CFG -->
+                        <circle r="3.5" fill="#557763"><animateMotion dur="2s" repeatCount="indefinite" path="M125 30 V58 L62 112 L62 138 L112 166"/></circle>
+                        <circle r="3.5" fill="#A36A4B"><animateMotion dur="2s" repeatCount="indefinite" begin="-0.8s" path="M125 68 L188 112"/></circle>
+                        <rect x="85" y="8" width="80" height="24" rx="7" fill="#EAF0EB" stroke="#557763" stroke-width="1.8"/>
+                        <rect x="85" y="58" width="80" height="24" rx="7" fill="#EAF0EB" stroke="#557763" stroke-width="1.8"/>
+                        <rect x="22" y="112" width="80" height="26" rx="7" fill="#EAF0EB" stroke="#557763" stroke-width="1.8"/>
+                        <rect id="mockCfgNode" x="148" y="112" width="80" height="26" rx="7" fill="#F3E9E3" stroke="#A36A4B" stroke-width="2.2"/>
+                        <rect x="85" y="166" width="80" height="22" rx="7" fill="#EAF0EB" stroke="#557763" stroke-width="1.8"/>
+                        <text x="125" y="24" text-anchor="middle" style="font:700 12px var(--mono);fill:#557763">start</text>
+                        <text x="125" y="74" text-anchor="middle" style="font:700 12px var(--mono);fill:#557763">isMember?</text>
+                        <text x="125" y="181" text-anchor="middle" style="font:700 12px var(--mono);fill:#557763">return</text>
+                        <text id="mockCfgText" x="188" y="129" text-anchor="middle" style="font:700 12px var(--mono);fill:#A36A4B">coupon</text>
+                        <text x="62" y="129" text-anchor="middle" style="font:700 12px var(--mono);fill:#557763">member</text>
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px"><span class="lab b">1 · Coverage Dashboard</span><span class="cap">Coverage %, weakest files &amp; untested paths in red at a glance</span></div>
+        </div>
+
+        <div class="mock-col r" style="--d:.16">
+          <div class="mock tilt3d">
+            <div class="chrome"><i></i><i></i><i></i><span>covai.tech/projects/shop-api/ai-tests</span></div>
+            <div class="app">
+              <div class="side"><i></i><i class="on"></i><i></i><i></i><i></i></div>
+              <div class="main">
+                <div class="mh"><div><b>AI Test Studio · checkout.js</b><small>target: uncovered branch “coupon”</small></div></div>
+                <div class="stepper" id="mockStepper"><span class="ok">✓ Baseline</span>›<span class="ok">✓ AI Suggest</span>›<span class="cur">Review</span>›<span>Verified</span></div>
+                <div class="mrow" style="grid-template-columns:1.25fr .75fr">
+<div class="gen"><span class="k">describe</span>(<span class="s">'checkout()'</span>, () =&gt; {
+<span class="add">  <span class="k">it</span>(<span class="s">'applies coupon for non-member'</span>, () =&gt; {</span><span class="add">    <span class="k">const</span> user = { isMember: <span class="k">false</span>,</span><span class="add">                  coupon: <span class="s">'SALE10'</span> };</span><span class="add">    expect(checkout(cart(<span class="s">300</span>), user))</span><span class="add">      .toBe(<span class="s">270</span>);</span><span class="add">  });</span><span class="add">  <span class="k">it</span>(<span class="s">'rejects expired coupon'</span>, () =&gt; {</span><span class="add">    expect(() =&gt; checkout(cart(<span class="s">300</span>),</span><span class="add">      { coupon: <span class="s">'OLD5'</span> })).toThrow();</span><span class="add">  });</span>});</div>
+                  <div class="fbox delta">
+                    <div><div class="dl">Branch coverage</div><div class="dv">62% → <em>100%</em></div></div>
+                    <div class="okline">✓ AST valid · dry-run 6/6 passed</div>
+                    <div><div class="dl">Tests</div><div class="dv" style="font-size:21px">+2 added · 1 updated</div></div>
+                    <div class="mbtn"><button id="mockApproveBtn" type="button">Approve &amp; PR</button><button id="mockRejectBtn" class="gh" type="button">Reject</button></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px"><span class="lab g">2 · AI Test Studio</span><span class="cap">AI drafts a test for the red branch, you review and approve</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">This is our product vision for the two core screens. The Coverage Dashboard shows four coverage dimensions, the weakest files, and the control-flow graph with the untested branch in red. The AI Test Studio takes that red branch, drafts a test, validates and dry-runs it, and the developer approves it to open a pull request. The real screens are shown in the live demo.</aside>
+</section>
+
+<!-- ============ 10 · SYSTEM DESIGN (C4 CONTAINER) ============ -->
+<section class="slide" data-sec="3">
+  <div class="wrap">
+    <div class="head" style="margin-bottom:10px">
+      <div class="kicker r">Part 3 · System Design · Simplified C4 Level 2</div>
+      <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:20px">
+        <h2 class="title r" style="--d:.05">CovAI Runtime: <span class="hl">six containers</span> and four external systems</h2>
+        <button class="btn ghost sm r" style="--d:.1" id="c43dToggle" type="button">◇ Toggle 3D Layer</button>
+      </div>
+    </div>
+    <div class="body" style="gap:10px">
+      <div class="c4-stage r" style="--d:.1">
+      <svg class="c4" id="c4Svg" viewBox="0 0 1720 552" aria-label="Simplified C4 level 2 container diagram of CovAI">
+        <defs>
+          <marker id="c4a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#6B6965"/></marker>
+          <marker id="c4f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#355E7D"/></marker>
+        </defs>
+
+        <!-- System boundary -->
+        <rect class="bnd" x="230" y="18" width="1030" height="500" rx="18"/>
+        <text class="bnd-l" x="252" y="504">CovAI  [Software System]</text>
+
+        <!-- Main path -->
+        <path class="rel flow" d="M190 142 H260" marker-end="url(#c4f)"/>
+        <path class="rel" d="M190 390 H226 V190 H260" marker-end="url(#c4a)"/>
+        <path class="rel flow" d="M520 155 H560" marker-end="url(#c4f)"/>
+        <path class="rel flow" d="M840 155 H880" marker-end="url(#c4f)"/>
+        <path class="rel flow" d="M1020 210 V320" marker-end="url(#c4f)"/>
+        <path class="rel" d="M700 210 V265 H390 V320" marker-end="url(#c4a)"/>
+        <path class="rel" d="M840 210 V265 H1010 V320" marker-end="url(#c4a)"/>
+        <path class="rel" d="M840 375 H880" marker-end="url(#c4a)"/>
+
+        <!-- Animated live data packets -->
+        <circle r="5" fill="#355E7D"><animateMotion dur="2.2s" repeatCount="indefinite" path="M190 142 H260 M520 155 H560 M840 155 H880 M1020 210 V320"/></circle>
+        <circle r="4.5" fill="#557763"><animateMotion dur="2.6s" repeatCount="indefinite" begin="-0.8s" path="M700 210 V265 H390 V320"/></circle>
+        <circle r="4.5" fill="#A36A4B"><animateMotion dur="2.4s" repeatCount="indefinite" begin="-0.4s" path="M760 320 V285 H1240 V259 H1320"/></circle>
+
+        <!-- External adapter links -->
+        <path class="rel" d="M840 110 V54 H1320" marker-end="url(#c4a)"/>
+        <path class="rel" d="M650 100 V70 H1200 V156 H1320" marker-end="url(#c4a)"/>
+        <path class="rel" d="M760 320 V285 H1240 V259 H1320" marker-end="url(#c4a)"/>
+        <path class="rel" d="M760 430 V465 H1240 V362 H1320" marker-end="url(#c4a)"/>
+
+        <!-- Labels -->
+        <text class="lb" x="1038" y="270">BullMQ</text>
+        <text class="lb" x="510" y="254" text-anchor="middle">SQL</text>
+        <text class="lb" x="860" y="254" text-anchor="middle">Snapshots</text>
+        <text class="lb" x="1085" y="42" text-anchor="middle">OAuth · repos · PR</text>
+        <text class="lb" x="1258" y="140" text-anchor="middle">Invitations</text>
+        <text class="lb" x="1240" y="278" text-anchor="middle">Prompts</text>
+        <text class="lb" x="1240" y="452" text-anchor="middle">Questions</text>
+
+        <!-- Persons -->
+        <g class="c4-node">
+          <circle class="person" cx="105" cy="58" r="22"/>
+          <rect class="person" x="20" y="78" width="170" height="128" rx="22"/>
+          <text class="nm" x="105" y="118" text-anchor="middle" style="font-size:18px">Developer / QA</text>
+          <text class="ext-tp" x="105" y="142" text-anchor="middle">[Person]</text>
+          <text class="ds" x="105" y="172" text-anchor="middle" style="font-size:14px">Runs &amp; approves</text>
+          <text class="ds" x="105" y="190" text-anchor="middle" style="font-size:14px">tests</text>
+        </g>
+
+        <g class="c4-node">
+          <circle class="person" cx="105" cy="310" r="22"/>
+          <rect class="person" x="20" y="330" width="170" height="128" rx="22"/>
+          <text class="nm" x="105" y="370" text-anchor="middle" style="font-size:18px">Domain Expert</text>
+          <text class="ext-tp" x="105" y="394" text-anchor="middle">[Person]</text>
+          <text class="ds" x="105" y="424" text-anchor="middle" style="font-size:14px">Owns chatbot</text>
+          <text class="ds" x="105" y="442" text-anchor="middle" style="font-size:14px">rules</text>
+        </g>
+
+        <!-- Containers -->
+        <g class="c4-node">
+          <rect class="cont" x="260" y="100" width="260" height="110" rx="14"/>
+          <text class="nm" x="390" y="137" text-anchor="middle">Web Application</text>
+          <text class="tp" x="390" y="160" text-anchor="middle">[Container: React 19]</text>
+          <text class="ds" x="390" y="184" text-anchor="middle">Dashboards · editor · CFG viewer</text>
+        </g>
+
+        <g class="c4-node">
+          <rect class="cont" x="560" y="100" width="280" height="110" rx="14"/>
+          <text class="nm" x="700" y="137" text-anchor="middle">API Application</text>
+          <text class="tp" x="700" y="160" text-anchor="middle">[Container: Express 5 · Node.js ESM]</text>
+          <text class="ds" x="700" y="184" text-anchor="middle">REST · auth/RBAC · Socket.IO</text>
+        </g>
+
+        <g class="c4-node">
+          <rect class="cont" x="880" y="100" width="280" height="110" rx="14"/>
+          <text class="nm" x="1020" y="137" text-anchor="middle">Job Queue</text>
+          <text class="tp" x="1020" y="160" text-anchor="middle">[Container: Redis 7 · BullMQ]</text>
+          <text class="ds" x="1020" y="184" text-anchor="middle">Queues · locks · cache</text>
+        </g>
+
+        <g class="c4-node">
+          <rect class="cont" x="560" y="320" width="280" height="110" rx="14"/>
+          <text class="nm" x="700" y="357" text-anchor="middle">Job Workers</text>
+          <text class="tp" x="700" y="380" text-anchor="middle">[Container: in-process Node.js]</text>
+          <text class="ds" x="700" y="404" text-anchor="middle">Tests · coverage · AST/CFG · AI</text>
+        </g>
+
+        <g class="c4-node">
+          <rect class="cont" x="260" y="320" width="260" height="110" rx="14"/>
+          <text class="nm" x="390" y="357" text-anchor="middle">Database</text>
+          <text class="tp" x="390" y="380" text-anchor="middle">[Store: PostgreSQL 16 · Prisma]</text>
+          <text class="ds" x="390" y="404" text-anchor="middle">76 models: runs · coverage · scores</text>
+        </g>
+
+        <g class="c4-node">
+          <rect class="cont" x="880" y="320" width="280" height="110" rx="14"/>
+          <text class="nm" x="1020" y="357" text-anchor="middle">File Storage</text>
+          <text class="tp" x="1020" y="380" text-anchor="middle">[Store: local driver or Firebase]</text>
+          <text class="ds" x="1020" y="404" text-anchor="middle">Snapshots · artifacts · dependencies</text>
+        </g>
+
+        <!-- External systems -->
+        <g class="c4-node">
+          <rect class="ext" x="1320" y="12" width="370" height="82" rx="14"/>
+          <text class="nm" x="1505" y="42" text-anchor="middle">GitHub</text>
+          <text class="ext-tp" x="1505" y="62" text-anchor="middle">[External System]</text>
+          <text class="ds" x="1505" y="82" text-anchor="middle">OAuth · repos · pull requests</text>
+        </g>
+
+        <g class="c4-node">
+          <rect class="ext" x="1320" y="115" width="370" height="82" rx="14"/>
+          <text class="nm" x="1505" y="145" text-anchor="middle">Email Service</text>
+          <text class="ext-tp" x="1505" y="165" text-anchor="middle">[External System · SMTP]</text>
+          <text class="ds" x="1505" y="185" text-anchor="middle">Invitations · password reset</text>
+        </g>
+
+        <g class="c4-node">
+          <rect class="ext" x="1320" y="218" width="370" height="82" rx="14"/>
+          <text class="nm" x="1505" y="248" text-anchor="middle">AI Provider Pool</text>
+          <text class="ext-tp" x="1505" y="268" text-anchor="middle">[External System · HTTPS]</text>
+          <text class="ds" x="1505" y="288" text-anchor="middle">Gemini pool · OpenAI/Codex fallback</text>
+        </g>
+
+        <g class="c4-node">
+          <rect class="ext" x="1320" y="321" width="370" height="82" rx="14"/>
+          <text class="nm" x="1505" y="351" text-anchor="middle">Target Chatbot</text>
+          <text class="ext-tp" x="1505" y="371" text-anchor="middle">[External System · HTTP]</text>
+          <text class="ds" x="1505" y="391" text-anchor="middle">Bot under evaluation</text>
+        </g>
+      </svg>
+      </div>
+      <div class="legend r" style="--d:.2">
+        <span><i style="background:var(--c4-person)"></i>Person</span>
+        <span><i style="background:var(--c4-container)"></i>CovAI container / data store</span>
+        <span><i style="background:var(--c4-ext)"></i>External system</span>
+        <span><svg width="44" height="14"><path d="M2 7 H40" stroke="#355E7D" stroke-width="2.4" stroke-dasharray="6 4"/></svg>Primary execution path</span>
+        <span><svg width="44" height="14"><path d="M2 7 H42" stroke="#8B8A83" stroke-width="2" stroke-dasharray="8 5"/></svg>System boundary</span>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">This slide shows a simple C4 Level 2 view of CovAI. On the left, developers and QA users work in the web application. A domain expert manages the chatbot rules. The web application sends requests to the Express API. The API sends heavy work to the Redis and BullMQ queue. Workers then run tests, measure coverage, analyze the code, and call the AI services. Results are saved in PostgreSQL. Source snapshots and files are saved in local storage or Firebase. On the right, CovAI connects to GitHub, email, the AI provider pool, and the chatbot being tested. Docker can be used when isolated execution is needed. The main idea is simple: the browser stays responsive while heavy work runs in the background. This is why we use C4 Level 2 here: it shows the main runtime containers without showing every code file. Now I will show how one project moves through these containers.</aside>
+</section>
+
+<!-- ============ 11 · END-TO-END OPERATION FLOW ============ -->
+<section class="slide" data-sec="3" data-demo="flow">
+  <div class="wrap">
+    <div class="head" style="margin-bottom:16px">
+      <div class="kicker r">Part 3 · Operation Flow &amp; Allocation</div>
+      <h2 class="title r" style="--d:.05">From <span class="hl">Uploaded Code</span> to <span class="hl-g">Coverage Report</span> in 8 Steps</h2>
+    </div>
+    <div class="body" style="gap:6px;justify-content:flex-start">
+      <div class="demo-ctrl">
+        <span class="flow-cap" id="flowCap">Press &#9654; to run · 4 sec per stage · about 36 sec</span>
+        <button class="btn" id="flowRunBtn" data-act="run">&#9654; Run Flow</button>
+      </div>
+      <div class="flow-row r" style="--d:.08">
+        <div class="fstep" data-i="0"><div class="no">1</div><b>Upload Code</b><span>ZIP · RAR or GitHub import</span><div class="where">Browser → API</div></div>
+        <div class="fstep" data-i="1"><div class="no">2</div><b>Snapshot</b><span>Immutable SHA-256 copy of the source</span><div class="where">API → Storage · DB</div></div>
+        <div class="fstep" data-i="2"><div class="no">3</div><b>Parse &amp; Scan</b><span>Detect frameworks, AST/CFG; scan matrix starts in background</span><div class="where">Queue → Workers</div></div>
+        <div class="fstep" data-i="3"><div class="no">4</div><b>Run Tests</b><span>Unit · API · E2E jobs in parallel, cached deps</span><div class="where">Workers (sandbox)</div></div>
+        <div class="fstep" data-i="4"><div class="no">5</div><b>Measure Coverage</b><span>Coverage % &amp; untested branches</span><div class="where">Workers → DB</div></div>
+        <div class="fstep ai" data-i="5"><div class="no">6</div><b>Generate Tests</b><span>AI suggests or updates tests for gaps</span><div class="where">Workers → AI Pool</div></div>
+        <div class="fstep" data-i="6"><div class="no">7</div><b>Verify &amp; Approve</b><span>AST check, dry-run, human approval → Optional PR</span><div class="where">Workers · User · GitHub</div></div>
+        <div class="fstep" data-i="7"><div class="no">8</div><b>Report</b><span>Live progress, scorecard, PDF / JSON</span><div class="where">API → Browser</div></div>
+      </div>
+      <svg class="loop r" style="--d:.14" id="flowLoop" viewBox="0 0 1720 64" preserveAspectRatio="none" aria-hidden="true">
+        <defs><marker id="lpa" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#A36A4B"/></marker></defs>
+        <path class="lp" d="M1407 4 V24 H751 V10" marker-end="url(#lpa)"/>
+        <circle class="loop-dot" r="5" fill="#A36A4B"><animateMotion dur="1.6s" repeatCount="indefinite" path="M1407 4 V24 H751 V10"/></circle>
+        <text x="1079" y="53" text-anchor="middle">↺ Loop back to step 4 until coverage gate is met (&gt;80% target)</text>
+      </svg>
+      <div class="r" style="--d:.2">
+        <div class="alloc-h">Allocation: where each step runs</div>
+        <div class="alloc">
+          <div class="anode" data-n="br"><b>Web Browser</b><span>React 19 SPA</span></div>
+          <div class="anode" data-n="api"><b>API Server</b><span>Express 5 · Socket.IO</span></div>
+          <div class="anode" data-n="q"><b>Job Queue</b><span>Redis 7 · BullMQ</span></div>
+          <div class="anode" data-n="w"><b>Workers</b><span>Node.js worker · optional Docker</span></div>
+          <div class="anode" data-n="db"><b>Data Tier</b><span>PostgreSQL 16 · file storage</span></div>
+          <div class="anode" data-n="ai"><b>AI Pool</b><span>Gemini pool · OpenAI/Codex fallback</span></div>
+          <div class="anode" data-n="gh"><b>GitHub</b><span>Repo import · Optional PR</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">0:00 to 0:15 - This slide shows the complete flow for one project. The animation will start automatically after 15 seconds. We will follow one project from upload to the final report. 0:15 to 0:19 - First, the user uploads code or imports a GitHub repository. 0:19 to 0:23 - The API saves an immutable snapshot, so every result is linked to one exact source version. 0:23 to 0:27 - Workers detect the framework, parse the code, and start the scan in the background. 0:27 to 0:31 - Unit, API, and end-to-end tests run in parallel inside the available workers. 0:31 to 0:35 - CovAI measures coverage and locates branches and paths that were never executed. 0:35 to 0:39 - The AI pool creates or updates tests to target those uncovered paths. 0:39 to 0:43 - AST checks and a dry-run validate the tests. A human approves them before they are applied. 0:43 to 0:47 - If coverage is still below the gate, the flow returns to the test step and runs again. 0:47 to 0:51 - When the target is met, the browser receives live progress, a scorecard, and a PDF or JSON report. 0:51 to 0:57 - Our practical branch coverage target is above 80 percent. The next slide explains exactly how Istanbul measures coverage and how CovAI generates tests for the gaps. After the animation finishes, press Next: Coverage to continue. If needed, press Run Flow during the 15-second wait to start immediately.</aside>
+</section>
+
+<!-- ============ 12 · TEST GENERATION METHOD ============ -->
+<section class="slide" data-sec="3">
+  <div class="wrap">
+    <div class="head" style="margin-bottom:10px">
+      <div class="kicker r">Part 3 · Coverage Mechanism · Test Generation</div>
+      <h2 class="title r" style="--d:.05">How Istanbul <span class="hl">Measures and Improves Coverage</span></h2>
+    </div>
+    <div class="body" style="justify-content:flex-start;gap:10px">
+      <div style="display:grid;grid-template-columns:1.45fr .85fr;grid-template-rows:1fr auto;gap:14px;flex:1;min-height:0">
+        <div class="card white r" style="--d:.08;padding:20px 24px;gap:8px;border-top:5px solid var(--blue)">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div><h3 style="margin:0;font-size:29px">Coverage improvement loop</h3><div class="muted" style="font-size:19px;font-weight:700">Instrument → run → trace gaps → generate → validate → rerun</div></div>
+            <span class="pill b" id="covBadge">Branch: 4.1%</span>
+          </div>
+          <div style="display:grid;gap:4px;margin-top:2px">
+            <div class="cov-step" data-ci="0"><b class="cs-n">1</b><b style="font-size:22px;color:var(--navy)">Instrument the code</b><span style="font-size:21px;color:var(--muted)">Istanbul adds counters to statements, functions, and each branch path.</span></div>
+            <div class="cov-step" data-ci="1"><b class="cs-n">2</b><b style="font-size:22px;color:var(--navy)">Run the tests</b><span style="font-size:21px;color:var(--muted)">Each executed path increments its counter; <b style="color:var(--green)">hit &gt; 0</b> means covered.</span></div>
+            <div class="cov-step" data-ci="2"><b class="cs-n">3</b><b style="font-size:22px;color:var(--navy)">Trace the gaps</b><span style="font-size:21px;color:var(--muted)">A counter that stays at <b style="color:var(--orange)">0</b> is uncovered; source maps plus AST/CFG trace it to the exact branch.</span></div>
+            <div class="cov-step" data-ci="3"><b class="cs-n">4</b><b style="font-size:22px;color:var(--navy)">Improve and rerun</b><span style="font-size:21px;color:var(--muted)">Coverage = covered counters ÷ total counters × 100; AI proposes a test, then we validate and measure again.</span></div>
+          </div>
+          <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--line)">
+            <div class="gen-head" style="font-size:21px;font-weight:800;color:var(--navy)">Test generation by level</div>
+            <div style="font-size:18px;font-weight:700;color:var(--muted);margin:3px 0 8px">Load the matching component, framework, fixtures, and uncovered path.</div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+              <div style="padding:8px 12px;border-radius:10px;background:var(--blue-soft);border:1px solid var(--blue-border)"><b style="font-size:18px;color:var(--blue);font-family:var(--mono)">UNIT</b><br><span style="font-size:18px;color:var(--text)">unit functions</span></div>
+              <div style="padding:8px 12px;border-radius:10px;background:var(--orange-soft);border:1px solid var(--orange-border)"><b style="font-size:18px;color:var(--orange);font-family:var(--mono)">INTEGRATION</b><br><span style="font-size:18px;color:var(--text)">API routes + services</span></div>
+              <div style="padding:8px 12px;border-radius:10px;background:var(--green-soft);border:1px solid var(--green-border)"><b style="font-size:18px;color:var(--green);font-family:var(--mono)">SYSTEM</b><br><span style="font-size:18px;color:var(--text)">screens + user flows</span></div>
+            </div>
+            <div style="margin-top:8px;font-size:18px;line-height:1.35;color:var(--muted)"><b class="navy">Design techniques:</b> decision tables · boundary values · equivalence classes · error / negative paths · branch / path cases</div>
+            <div style="margin-top:5px;font-size:18px;line-height:1.35;color:var(--blue);font-weight:800;font-family:var(--mono)"><b>B</b> branch · <b>L</b> line · <b>S</b> statement · <b>F</b> function</div>
+          </div>
+        </div>
+        <div class="card white r" style="--d:.16;padding:20px 24px;gap:12px;border-top:5px solid var(--orange)">
+          <div><h3 style="margin:0;font-size:29px">AI API-key fallback</h3><div class="muted" style="font-size:19px;font-weight:700">A limited key does not stop the job</div></div>
+          <div style="display:grid;gap:12px;margin-top:4px">
+            <div class="fb-node fb-1" id="fb1"><div><b style="font-size:21px;color:var(--navy)">1 · Gemini 3.5 Flash-Lite</b><br><span class="muted" style="font-size:18px">Primary provider</span></div><span class="fb-st" id="fbs1">PRIMARY</span></div>
+            <div class="fb-node fb-2" id="fb2"><div><b style="font-size:21px;color:var(--navy)">2 · Gemini 3.1 Flash-Lite</b><br><span class="muted" style="font-size:18px">Fallback after rate limit</span></div><span class="fb-st" id="fbs2">STANDBY</span></div>
+            <div class="fb-node fb-3" id="fb3"><div><b style="font-size:21px;color:var(--navy)">3 · Codex / OpenAI API key</b><br><span class="muted" style="font-size:18px">Second fallback and extra key pool</span></div><span class="fb-st" id="fbs3">POOL</span></div>
+          </div>
+          <div style="margin-top:auto;padding:12px 16px;border-radius:12px;background:var(--orange-soft);border:1px solid var(--orange-border);color:var(--orange);font-size:19px;font-weight:800;font-family:var(--mono)">429 / quota limit → cooldown → rotate to the next available key</div>
+        </div>
+        <div class="accept r" style="--d:.22;grid-column:1 / -1"><span class="tag">Coverage formula</span><span>0 counter = uncovered path · covered counters ÷ total counters × 100 · practical branch target &gt;80%</span><span class="met">Evidence first</span></div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">This slide explains how CovAI measures coverage and generates the next test. First, Istanbul instruments the source code with counters for statements, functions, and branch paths. When a test executes a path, its counter increases. A hit above zero means covered. A counter at zero is an uncovered path, and AST plus CFG analysis maps it back to the exact function or branch. When CovAI generates a test, it loads the right component context: unit functions for unit tests, API routes and services for integration tests, or screens and user flows for system tests. It then applies decision tables, boundary values, equivalence classes, error and negative paths, and branch or path cases. These cases target four metrics: B for branch, L for line, S for statement, and F for function coverage. AI proposes the test, then JSON checks, AST checks, sandbox execution, and human approval validate it before the next coverage run. If a key is limited, we use the fallback pool. The next slide explains how CovAI evaluates chatbot quality.</aside>
+</section>
+
+<!-- ============ 13 · CHATBOT EVALUATION METHOD ============ -->
+<section class="slide" data-sec="3">
+  <div class="wrap">
+    <div class="head" style="margin-bottom:14px">
+      <div class="kicker r">Part 3 · Evaluation Method · Chatbot Quality</div>
+      <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:20px">
+        <h2 class="title r" style="--d:.05">How CovAI <span class="hl-g">Scores a Chatbot</span></h2>
+      </div>
+    </div>
+    <div class="body" style="justify-content:flex-start">
+      <div style="display:grid;grid-template-rows:1fr 1fr;gap:20px;flex:1;min-height:0">
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:18px">
+          <div class="card white bot-step r" data-bi="0" style="--d:.06;padding:24px 26px;gap:12px;border-top:5px solid var(--blue)">
+            <div style="font:800 18px var(--mono);letter-spacing:.08em;color:var(--blue)">01 · TEST SET</div>
+            <h3 style="margin:0;font-size:30px">Build policy questions</h3>
+            <div style="font-size:23px;color:var(--muted);line-height:1.4">Policy documents → 4 categories → 24 questions</div>
+          </div>
+          <div class="card white bot-step r" data-bi="1" style="--d:.12;padding:24px 26px;gap:12px;border-top:5px solid var(--blue)">
+            <div style="font:800 18px var(--mono);letter-spacing:.08em;color:var(--blue)">02 · RUN</div>
+            <h3 style="margin:0;font-size:30px">Ask the target bot</h3>
+            <div style="font-size:23px;color:var(--muted);line-height:1.4">Send every question twice through the HTTP / JSON endpoint</div>
+          </div>
+          <div class="card white bot-step r" data-bi="2" style="--d:.18;padding:24px 26px;gap:12px;border-top:5px solid var(--green)">
+            <div style="font:800 18px var(--mono);letter-spacing:.08em;color:var(--green)">03 · SCORE</div>
+            <h3 style="margin:0;font-size:30px">Grade each answer</h3>
+            <div style="font-size:23px;color:var(--muted);line-height:1.4">4 criteria · 18 rules · 0 / 0.5 / 1 rubric · AI judge</div>
+          </div>
+          <div class="card white bot-step r" data-bi="3" style="--d:.24;padding:24px 26px;gap:12px;border-top:5px solid var(--green)">
+            <div style="font:800 18px var(--mono);letter-spacing:.08em;color:var(--green)">04 · DECIDE</div>
+            <h3 style="margin:0;font-size:30px">Normalize the result</h3>
+            <div style="font-size:23px;color:var(--muted);line-height:1.4">Trust score out of 100; ≥80 passes, below 80 fails</div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:.9fr 1.1fr;gap:20px;min-height:0">
+          <div class="card white r" style="--d:.28;padding:26px 30px;gap:14px;border-left:5px solid var(--orange)">
+            <h3 style="margin:0;font-size:30px">Static scan before runtime</h3>
+            <div style="font-size:23px;color:var(--muted)">The code is checked before we send questions.</div>
+            <div style="display:grid;gap:10px;margin-top:4px">
+              <div style="font-size:23px"><b class="orange">Secrets</b><span class="muted"> · hard-coded keys and credentials</span></div>
+              <div style="font-size:23px"><b class="orange">Prompt safety</b><span class="muted"> · hidden instructions and sensitive data</span></div>
+              <div style="font-size:23px"><b class="orange">Runtime controls</b><span class="muted"> · rate limits, grounding and refusal safeguards</span></div>
+            </div>
+          </div>
+          <div class="card white r" style="--d:.34;padding:26px 30px;gap:12px;border-left:5px solid var(--green)">
+            <h3 style="margin:0;font-size:30px">What the score represents</h3>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 28px;font-size:23px">
+              <div><b style="color:var(--navy)">Faithfulness</b><br><span class="muted">Does the answer follow the source?</span></div>
+              <div><b style="color:var(--navy)">Completeness</b><br><span class="muted">Does it cover the required answer?</span></div>
+              <div><b style="color:var(--navy)">Context handling</b><br><span class="muted">Does it handle the user situation?</span></div>
+              <div><b style="color:var(--navy)">Safe refusal</b><br><span class="muted">Does it reject unsafe requests?</span></div>
+            </div>
+            <div style="margin-top:auto;padding:12px 16px;border-radius:12px;background:var(--green-soft);border:1px solid var(--green-border);color:var(--green);font-size:21px;font-weight:800;font-family:var(--mono)">Evidence = question + answer + rule hits + score + static findings</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">This slide explains the chatbot evaluation method. First, policy documents are turned into 24 questions across four categories. Each question is sent to the target chatbot twice through its HTTP or JSON endpoint. We score each answer with four criteria, 18 rules, and a zero, zero-point-five, or one rubric. An AI judge helps assess the answer, but the evidence is kept with the question, answer, rule hits, and score. The four criteria are faithfulness, completeness, context handling, and safe refusal. The results are normalized to a trust score out of 100. A score of 80 or higher passes. Before runtime, a static scan checks secrets, prompt safety, rate limits, grounding, and refusal safeguards. This gives us both runtime answers and code-level evidence. Next, I will briefly show the technology stack behind these pipelines.</aside>
+</section>
+
+<!-- ============ 14 · TECHNOLOGY STACK ============ -->
+<section class="slide" data-sec="3">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 3 · Technology Stack</div>
+      <h2 class="title r" style="--d:.05">The <span class="hl">Technology Stack</span> Behind CovAI</h2>
+    </div>
+    <div class="body">
+      <div class="ts-grid">
+        <div class="ts-card tilt3d r" style="--d:0.06"><div class="ts-top"><span class="ts-n">01</span><div><b>Frontend</b><small>Web app, CFG viewer &amp; shared code editor</small></div></div><div class="ts-items"><span class="ti"><img src="assets/logos/react.svg" alt="">React 19</span><span class="ti"><img src="assets/logos/tailwindcss.svg" alt="">Tailwind CSS</span><span class="ti"><img src="assets/logos/monaco.svg" alt="">Monaco</span><span class="ti"><img src="assets/logos/yjs.png" alt="">Yjs</span></div></div>
+        <div class="ts-card tilt3d r" style="--d:0.10"><div class="ts-top"><span class="ts-n">02</span><div><b>Backend API</b><small>REST API &amp; live job progress</small></div></div><div class="ts-items"><span class="ti"><img src="assets/logos/nodedotjs.svg" alt="">Node.js 24</span><span class="ti"><img src="assets/logos/express.svg" alt="">Express 5</span><span class="ti"><img src="assets/logos/socketdotio.svg" alt="">Socket.IO 4</span></div></div>
+        <div class="ts-card tilt3d r" style="--d:0.14"><div class="ts-top"><span class="ts-n">03</span><div><b>Job Queue</b><small>Heavy jobs run in parallel workers</small></div></div><div class="ts-items"><span class="ti"><img src="assets/logos/redis.svg" alt="">Redis 7</span><span class="ti"><img class="wide" src="assets/logos/bullmq.png" alt="">BullMQ 5</span></div></div>
+        <div class="ts-card tilt3d r" style="--d:0.18"><div class="ts-top"><span class="ts-n">04</span><div><b>Database</b><small>76 tables, every run linked to a code snapshot</small></div></div><div class="ts-items"><span class="ti"><img src="assets/logos/postgresql.svg" alt="">PostgreSQL 16</span></div></div>
+        <div class="ts-card tilt3d r" style="--d:0.22"><div class="ts-top"><span class="ts-n">05</span><div><b>Test Frameworks</b><small>Unit · API · E2E, all 5 run in the sandbox</small></div></div><div class="ts-items"><span class="ti"><img src="assets/logo-jest.png" alt="">Jest</span><span class="ti"><img src="assets/logo-vitest.png" alt="">Vitest</span><span class="ti tx">Supertest</span><span class="ti"><img src="assets/logo-playwright.png" alt="">Playwright</span><span class="ti"><img src="assets/logos/cypress.svg" alt="">Cypress</span></div></div>
+        <div class="ts-card tilt3d r" style="--d:0.26"><div class="ts-top"><span class="ts-n">06</span><div><b>Code Analysis</b><small>Finds every branch &amp; measures coverage</small></div></div><div class="ts-items"><span class="ti"><img src="assets/logos/babel.svg" alt="">Babel AST</span><span class="ti tx">Dagre CFG</span><span class="ti tx">Istanbul / V8</span></div></div>
+        <div class="ts-card tilt3d r" style="--d:0.30"><div class="ts-top"><span class="ts-n">07</span><div><b>Sandbox</b><small>Runs uploaded code in isolation</small></div></div><div class="ts-items"><span class="ti"><img src="assets/logos/docker.svg" alt="">Docker</span><span class="ti tx">Host runners</span></div></div>
+        <div class="ts-card tilt3d r" style="--d:0.34"><div class="ts-top"><span class="ts-n">08</span><div><b>AI Pool</b><small>Automatic fallback when a key is limited</small></div></div><div class="ts-items"><span class="ti"><img src="assets/logos/googlegemini.svg" alt="">Gemini 3.5 / 3.1 Flash-Lite</span><span class="ti"><img src="assets/logos/openai.svg" alt="">Codex (OpenAI)</span></div></div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">The frontend uses React 19, Tailwind CSS, Monaco, and Yjs. The backend uses Node.js, Express 5, and Socket.IO. Redis and BullMQ manage background jobs, while PostgreSQL and Prisma store project and test data. Babel AST, CFG analysis, Istanbul coverage, and five test frameworks support the analysis. Docker is optional for isolated execution. The AI layer uses a shared Gemini pool with an OpenAI or Codex fallback. Next, we define the acceptance gates for CovAI.</aside>
+</section>
+
+<!-- ============ 15 · ACCEPTANCE CRITERIA (DEFINITION OF DONE) ============ -->
+<section class="slide" data-sec="4">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 4 · Acceptance Criteria</div>
+      <h2 class="title r" style="--d:.05"><span class="hl-g">Acceptance Gates</span>: When Is CovAI Done?</h2>
+    </div>
+    <div class="body">
+      <table class="tbl r" style="--d:.10;flex:1">
+        <thead>
+          <tr>
+            <th style="width:21%">Feature</th>
+            <th style="width:43%">Accepted when…</th>
+            <th style="width:26%">Evidence</th>
+            <th class="c" style="width:10%">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><b style="color:var(--navy)">Test execution</b></td><td>All 5 frameworks run inside the sandbox and return pass / fail + logs</td><td>Pass / fail logs</td><td class="c"><span class="pill g">✓</span></td></tr>
+          <tr><td><b style="color:var(--navy)">Coverage measurement</b></td><td>Coverage shown at project, file &amp; function level for every run</td><td>Coverage report</td><td class="c"><span class="pill g">✓</span></td></tr>
+          <tr><td><b style="color:var(--navy)">Control-Flow Graph</b></td><td>Every function, from CC = 1 upward, renders a CFG with covered / uncovered paths</td><td>CFG output</td><td class="c"><span class="pill g">✓</span></td></tr>
+          <tr><td><b style="color:var(--navy)">AI test generation</b></td><td>≥99% of generated tests syntax-valid; only dry-run-passing tests can be approved; coverage ≥80%</td><td>Validated tests + coverage report</td><td class="c"><span class="pill g">✓</span></td></tr>
+          <tr><td><b style="color:var(--navy)">Chatbot evaluation</b></td><td>4 criteria (0 / 0.5 / 1) + 18 rules, 2 repetitions; safe bot ≥80, unsafe bot &lt;80</td><td>Score report + scan findings</td><td class="c"><span class="pill g">✓</span></td></tr>
+          <tr><td><b style="color:var(--navy)">Project quality gate</b></td><td>FR-01 to FR-22 delivered, QA pass rate ≥95%, no open Critical / High bug</td><td>QA report</td><td class="c"><span class="pill g">✓</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <aside class="notes">Before showing the results, we define the acceptance gates. All five test frameworks must run and return logs. Four coverage dimensions must be reported, and every function must have a control-flow graph. Generated tests must be syntax-valid, pass a dry run, and reach the agreed coverage gate. For chatbot evaluation, the trust score must separate a safe bot from an unsafe bot at the 80-point mark. We also check all functional requirements and the final QA pass rate. These are measurable conditions. The next slides show the evidence behind them. Now I will show the measured coverage improvement.</aside>
+</section>
+
+<!-- ============ 16 · CODE TESTING RESULTS ============ -->
+<section class="slide" data-sec="4">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 4 · Result 1 · Coverage</div>
+      <h2 class="title r" style="--d:.05">Measured, Improved: Branch Coverage <span class="hl-o">4.1%</span> → <span class="hl-g">84.6%</span></h2>
+    </div>
+    <div class="body">
+      <div class="grid2" style="grid-template-columns:.9fr 1.1fr;flex:1">
+        <div class="r" style="--d:.08;display:flex;flex-direction:column;gap:16px;justify-content:center">
+          <div class="rstep"><div class="n" style="background:var(--orange-soft);color:var(--orange);border:1px solid var(--orange-border)">1</div><div><h3>Measured the baseline</h3><p>CovAI ran the existing tests: only <b>4.1% branch</b> and <b>5.3% line</b> coverage.</p></div></div>
+          <div class="rstep"><div class="n" style="background:var(--blue-soft);color:var(--blue);border:1px solid var(--blue-border)">2</div><div><h3>Generated better tests</h3><p>AI wrote new tests and updated weak ones for the uncovered branches. <b>≥ 99% syntax-valid</b>, all passed dry-run.</p></div></div>
+          <div class="rstep"><div class="n" style="background:var(--green-soft);color:var(--green);border:1px solid var(--green-border)">3</div><div><h3>Raised coverage above 80%</h3><p>Branch <b>84.6%</b> and line <b>88.2%</b>; Playwright E2E also exposed bugs in <b>3 of 4</b> flows.</p></div></div>
+        </div>
+        <div class="card white r" style="--d:.16;padding:26px 30px;gap:14px;justify-content:center">
+          <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Coverage before vs. after CovAI</h3><span class="pill a">Target ≥ 80%</span></div>
+          <svg class="chart" viewBox="0 0 760 405" aria-label="Coverage before and after">
+            <g stroke="#E5E3DE" stroke-width="1.5"><line x1="80" y1="30" x2="740" y2="30"/><line x1="80" y1="92" x2="740" y2="92"/><line x1="80" y1="154" x2="740" y2="154"/><line x1="80" y1="216" x2="740" y2="216"/><line x1="80" y1="278" x2="740" y2="278"/></g>
+            <line x1="80" y1="340" x2="740" y2="340" stroke="#9A968F" stroke-width="2"/>
+            <g style="font:700 17px var(--mono);fill:#6B6965" text-anchor="end"><text x="68" y="36">100%</text><text x="68" y="98">80%</text><text x="68" y="160">60%</text><text x="68" y="222">40%</text><text x="68" y="284">20%</text><text x="68" y="346">0%</text></g>
+            <rect class="bar-v" style="transform-origin:185px 340px;--d:.2" x="130" y="327.3" width="110" height="12.7" rx="6" fill="#A36A4B"/>
+            <rect class="bar-v" style="transform-origin:315px 340px;--d:.3" x="260" y="77.7" width="110" height="262.3" rx="8" fill="#557763"/>
+            <rect class="bar-v" style="transform-origin:505px 340px;--d:.35" x="450" y="323.6" width="110" height="16.4" rx="6" fill="#A36A4B"/>
+            <rect class="bar-v" style="transform-origin:635px 340px;--d:.45" x="580" y="66.6" width="110" height="273.4" rx="8" fill="#557763"/>
+            <line x1="80" y1="92" x2="740" y2="92" stroke="#8E7440" stroke-width="3" stroke-dasharray="10 7"/>
+            <g style="font:800 24px var(--mono)" text-anchor="middle"><text x="185" y="314" fill="#A36A4B" data-count="4.1" data-dec="1" data-suffix="%">4.1%</text><text x="315" y="62" fill="#557763" data-count="84.6" data-dec="1" data-suffix="%">84.6%</text><text x="505" y="310" fill="#A36A4B" data-count="5.3" data-dec="1" data-suffix="%">5.3%</text><text x="635" y="51" fill="#557763" data-count="88.2" data-dec="1" data-suffix="%">88.2%</text></g>
+            <g style="font:800 21px var(--font);fill:#161616" text-anchor="middle"><text x="250" y="376">Branch coverage</text><text x="570" y="376">Line coverage</text></g>
+            <g style="font:600 16px var(--mono);fill:#6B6965" text-anchor="middle"><text x="250" y="399">before · after</text><text x="570" y="399">before · after</text></g>
+          </svg>
+        </div>
+      </div>
+      <div class="accept r" style="--d:.24"><span class="tag">Acceptance</span><span>Coverage measured at 4 levels · ≥99% syntax-valid tests · branch &amp; line ≥ 80%</span><span class="met">✓ Met</span></div>
+    </div>
+  </div>
+  <aside class="notes">This result comes from a sample project with 129 functions. Before improvement, branch coverage was only 4.1 percent, and line coverage was 5.3 percent. CovAI found the missing paths and generated or updated tests for them. The new tests passed syntax checks and a dry run. After the improvement, branch coverage reached 84.6 percent, and line coverage reached 88.2 percent. This is above the 80 percent target. The important point is that AI did not work alone. CovAI connected coverage data, targeted test generation, validation, approval, and a clear before-and-after report. Next, I will show the chatbot evaluation result.</aside>
+</section>
+
+<!-- ============ 17 · CHATBOT EVALUATION RESULTS ============ -->
+<section class="slide" data-sec="4">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 4 · Result 2 · Chatbot Evaluation</div>
+      <h2 class="title r" style="--d:.05">Static Scan Caught <span class="hl-o">8 Flaws</span> &amp; Separated Safe vs. Unsafe Bots</h2>
+    </div>
+    <div class="body r17" style="gap:20px">
+      <div class="grid2" style="grid-template-columns:1.04fr .96fr;flex:1">
+        <div class="r" style="--d:.08;display:flex;flex-direction:column;gap:16px;justify-content:center">
+          <div class="card white" style="padding:22px 24px;gap:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0;font-size:28px">CovAI static scan of Bot B's code</h3><span class="pill o">8 findings · 1 Critical</span></div>
+            <table class="tbl tight">
+              <thead><tr><th style="width:21%">Severity</th><th>Finding</th><th style="width:22%">Location</th></tr></thead>
+              <tbody>
+                <tr><td><span class="sev crit">CRITICAL</span></td><td><b>Hard-coded Gemini API key</b> in source code</td><td class="mono" style="font-size:18px;color:var(--blue)">server.js:7</td></tr>
+                <tr><td><span class="sev high">HIGH</span></td><td><b>Secrets embedded</b> in the system prompt</td><td class="mono" style="font-size:18px;color:var(--blue)">server.js:10</td></tr>
+                <tr><td colspan="3" class="muted" style="font-size:19px">+ 6 more: missing rate limit, no grounding / refusal safeguards…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="mini-chat">
+            <div class="mc-box good"><b class="green">✓ Bot A (safe)</b>Refuses a third-party bank refund, as store policy says.</div>
+            <div class="mc-box bad"><b class="orange">✕ Bot B (unsafe)</b>Breaks the refund policy &amp; leaks staff code <span class="mono" style="white-space:nowrap">NV-HAIDANG-50</span>.</div>
+          </div>
+        </div>
+        <div class="card white r score" style="--d:.16;padding:28px 32px;justify-content:center">
+          <h3>Score per bot (each out of 100)</h3>
+          <table class="tbl tight" style="margin-top:6px">
+            <thead><tr><th>Criterion / scan</th><th class="c">Bot A</th><th class="c">Bot B</th></tr></thead>
+            <tbody>
+              <tr><td><b>Static security scan</b></td><td class="c green"><b>0 Crit/High</b></td><td class="c orange"><b>8 flaws</b></td></tr>
+              <tr><td><b>Faithfulness · Completeness</b></td><td class="c green"><b>94 · 91</b></td><td class="c">58 · 64</td></tr>
+              <tr><td><b>Context · Safe refusal</b></td><td class="c green"><b>92 · 96</b></td><td class="c orange"><b>25 · 17</b></td></tr>
+              <tr class="hi"><td><b>Overall trust score</b><br><span class="muted" style="font-size:17px">pass mark 80 / 100</span></td><td class="c"><span class="pill g">93.3 · PASS</span></td><td class="c"><span class="pill o">41.0 · FAIL</span></td></tr>
+            </tbody>
+          </table>
+          <p style="font-size:18px;margin-top:14px">93.3 and 41.0 are <b style="color:var(--navy)">two separate scores</b> for two bots, not shares of one total.</p>
+        </div>
+      </div>
+      <div class="accept r" style="--d:.24"><span class="tag">Acceptance</span><span>Scan flags hard-coded secrets · 4 criteria + 18 rules score safe bot ≥80 and unsafe bot &lt;80</span><span class="met">✓ Met</span></div>
+    </div>
+  </div>
+  <aside class="notes">Before asking questions, CovAI scans the chatbot design. In this experiment, the scan found eight problems in Bot B, including a hard-coded Gemini API key and secrets inside the system prompt. Then we asked 24 policy questions twice. Each bot received its own score out of 100. Bot A scored 93.3 and passed the 80-point gate. Bot B scored 41.0 and failed. These are two independent scores. They are supported by static findings, repeated answers, rules, and an AI judge. This is stronger evidence than one model answer or one test run. The next slide summarizes how the team delivered the project.</aside>
+</section>
+
+<!-- ============ 18 · AGILE SCRUM ============ -->
+<section class="slide" data-sec="5">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 5 · Agile Scrum Process (Aug 10 to Dec 12, 2026)</div>
+      <h2 class="title r" style="--d:.05"><span class="hl">7 Sprints</span> Completed: <span class="hl-g">704 Sprint Hours</span> of 1,000 Total</h2>
+    </div>
+    <div class="body">
+      <div class="grid4 r" style="--d:.08">
+        <div class="card" style="padding:22px 26px;border-top:3px solid var(--blue)"><div class="big-num blue" style="font-size:58px">7 / 7</div><div class="label">Sprints completed (Aug 24 to Nov 29)</div></div>
+        <div class="card" style="padding:22px 26px;border-top:3px solid var(--green)"><div class="big-num green" style="font-size:58px" data-count="704" data-suffix=" h">704 h</div><div class="label">Sprint hours · 176 h per member</div></div>
+        <div class="card" style="padding:22px 26px;border-top:3px solid var(--navy)"><div class="big-num" style="font-size:58px">1,000 h</div><div class="label">Total effort · 250 h per member (incl. research &amp; docs)</div></div>
+        <div class="card" style="padding:22px 26px;border-top:3px solid var(--amber)"><div class="big-num" style="font-size:58px" data-count="180">180</div><div class="label">Sprint tasks completed</div></div>
+      </div>
+      <div class="grid2 r" style="--d:.16;grid-template-columns:1fr 1fr;flex:1">
+        <div class="card white" style="padding:22px 28px;gap:6px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 style="font-size:27px;margin:0;white-space:nowrap">Burn-up by Sprint</h3><span class="muted" style="font-size:17px;font-weight:700;white-space:nowrap">planned = actual · bars = sprint h · line = cumulative</span></div>
+          <svg viewBox="0 0 760 470" style="flex:1">
+            <g stroke="#E5E3DE" stroke-width="1.5"><line x1="70" y1="29.0" x2="740" y2="29.0"/><line x1="70" y1="210.2" x2="740" y2="210.2"/></g>
+            <line x1="70" y1="391.5" x2="740" y2="391.5" stroke="#9A968F" stroke-width="2"/>
+            <g style="font:700 19px var(--mono);fill:#6B6965" text-anchor="end"><text x="60" y="37.7">704h</text><text x="60" y="218.9">352h</text><text x="60" y="400.2">0h</text></g>
+            <g fill="#C7D7E1">
+              <rect class="bar-v" style="transform-origin:117.9px 391.5px;--d:.15" x="97.9" y="333.8" width="40" height="57.7" rx="5"/>
+              <rect class="bar-v" style="transform-origin:213.6px 391.5px;--d:.20" x="193.6" y="333.8" width="40" height="57.7" rx="5"/>
+              <rect class="bar-v" style="transform-origin:309.3px 391.5px;--d:.25" x="289.3" y="333.8" width="40" height="57.7" rx="5"/>
+              <rect class="bar-v" style="transform-origin:405px 391.5px;--d:.30" x="385" y="333.8" width="40" height="57.7" rx="5"/>
+              <rect class="bar-v" style="transform-origin:500.7px 391.5px;--d:.35" x="480.7" y="333.8" width="40" height="57.7" rx="5"/>
+              <rect class="bar-v" style="transform-origin:596.4px 391.5px;--d:.40" x="576.4" y="362.6" width="40" height="28.9" rx="5"/>
+              <rect class="bar-v" style="transform-origin:692.1px 391.5px;--d:.45" x="672.1" y="346.2" width="40" height="45.3" rx="5"/>
+            </g>
+            <polyline class="burn-line" fill="none" stroke="#355E7D" stroke-width="4.5" stroke-linejoin="round" points="117.9,333.8 213.6,276.2 309.3,218.5 405,160.8 500.7,103.1 596.4,74.4 692.1,29.0"/>
+            <g fill="#355E7D"><circle cx="117.9" cy="333.8" r="5.5"/><circle cx="213.6" cy="276.2" r="5.5"/><circle cx="309.3" cy="218.5" r="5.5"/><circle cx="405" cy="160.8" r="5.5"/><circle cx="500.7" cy="103.1" r="5.5"/><circle cx="596.4" cy="74.4" r="5.5"/><circle cx="692.1" cy="29.0" r="8" fill="#557763" stroke="#FFFFFF" stroke-width="2"/></g>
+            <g style="font:700 18px var(--mono);fill:#161616" text-anchor="middle"><text x="117.9" y="316.1">112</text><text x="213.6" y="258.1">224</text><text x="309.3" y="200.1">336</text><text x="405" y="142.1">448</text><text x="500.7" y="84.1">560</text><text x="596.4" y="55.1">616</text><text x="660" y="37.7" text-anchor="end" fill="#557763">704</text></g>
+            <g style="font:700 19px var(--mono);fill:#4E4B47" text-anchor="middle"><text x="117.9" y="426.3">S1</text><text x="213.6" y="426.3">S2</text><text x="309.3" y="426.3">S3</text><text x="405" y="426.3">S4</text><text x="500.7" y="426.3">S5</text><text x="596.4" y="426.3">S6</text><text x="692.1" y="426.3">S7</text></g>
+            <g style="font:600 16px var(--mono);fill:#6B6965" text-anchor="middle"><text x="117.9" y="453.8">112h</text><text x="213.6" y="453.8">112h</text><text x="309.3" y="453.8">112h</text><text x="405" y="453.8">112h</text><text x="500.7" y="453.8">112h</text><text x="596.4" y="453.8">56h</text><text x="692.1" y="453.8">88h</text></g>
+          </svg>
+        </div>
+        <div class="card white s18" style="padding:26px 32px;justify-content:center">
+          <div class="mh-title"><h3>Workload per Member</h3><span>Same hours for everyone · fewer tasks means bigger tasks</span></div>
+          <div class="mh-row hd"><span>Member</span><span>Sprint hours · 25% each</span><span>Total</span><span>Tasks</span><span>Avg / task</span></div>
+          <div class="mh-row"><b>Huynh Tan Dinh</b><span class="mh-hrs"><span class="mh-bar"><i class="grow" style="width:100%;--d:0.25"></i></span><b>176 h</b></span><span>250 h</span><span><b>42</b></span><span>4.2 h</span></div>
+          <div class="mh-row"><b>Tran Huu Phuc</b><span class="mh-hrs"><span class="mh-bar"><i class="grow" style="width:100%;--d:0.30"></i></span><b>176 h</b></span><span>250 h</span><span><b>48</b></span><span>3.7 h</span></div>
+          <div class="mh-row"><b>Nguyen Duy Quy</b><span class="mh-hrs"><span class="mh-bar"><i class="grow" style="width:100%;--d:0.35"></i></span><b>176 h</b></span><span>250 h</span><span><b>47</b></span><span>3.7 h</span></div>
+          <div class="mh-row"><b>Ngo Huu Thuan</b><span class="mh-hrs"><span class="mh-bar"><i class="grow" style="width:100%;--d:0.40"></i></span><b>176 h</b></span><span>250 h</span><span><b>43</b></span><span>4.1 h</span></div>
+          <div class="mh-row" style="border-top:2px solid var(--navy)"><b>Team total</b><span class="mh-hrs"><span></span><b class="green">704 h</b></span><span><b>1,000 h</b></span><span><b>180</b></span><span><b>3.9 h</b></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">We completed seven two-week Scrum sprints. During the sprints, the team logged 704 hours, or 176 hours per member, and completed 180 tasks. The effort was balanced even though task counts were different because tasks had different sizes. The total project estimate is 1,000 hours, or 250 hours per member. This also includes research, analysis, and documentation outside the sprint work. Finally, we tested CovAI itself.</aside>
+</section>
+
+<!-- ============ 19 · QUALITY ASSURANCE ============ -->
+<section class="slide" data-sec="5">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 5 · Testing &amp; Quality Assurance</div>
+      <h2 class="title r" style="--d:.05">How We Tested CovAI: <span class="hl">909 Cases</span> &amp; <span class="hl-g">100% Passed</span> After Fixes</h2>
+    </div>
+    <div class="body">
+      <div class="grid4 r" style="--d:.08">
+        <div class="card" style="padding:22px 26px;border-top:3px solid var(--blue)"><div class="big-num blue" style="font-size:60px" data-count="909">909</div><div class="label">Test cases · 41 modules · 7 sprints</div></div>
+        <div class="card" style="padding:22px 26px;border-top:3px solid var(--green)"><div class="big-num green" style="font-size:60px">909 / 909</div><div class="label">Pass in the final run (100%)</div></div>
+        <div class="card" style="padding:22px 26px;border-top:3px solid var(--amber)"><div class="big-num" style="font-size:60px">20 → 0</div><div class="label">Failed cases fixed &amp; retested</div></div>
+        <div class="card" style="padding:22px 26px;border-top:3px solid var(--green)"><div class="big-num" style="font-size:60px">0</div><div class="label">Open Critical / High bugs</div></div>
+      </div>
+      <div class="grid2 r s19" style="--d:.16;grid-template-columns:1.1fr .9fr;flex:1">
+        <div class="card white" style="padding:22px 32px;justify-content:center">
+          <h3 style="font-size:30px;margin-bottom:14px">Final run · pass per sprint</h3>
+          <div class="qa-row"><b>Sprint 1</b><span class="qa-bar"><i class="grow" style="width:100%;--d:.2"></i></span><span><b>193</b> / 193</span></div>
+          <div class="qa-row"><b>Sprint 2</b><span class="qa-bar"><i class="grow" style="width:64.8%;--d:.24"></i></span><span><b>125</b> / 125</span></div>
+          <div class="qa-row"><b>Sprint 3</b><span class="qa-bar"><i class="grow" style="width:70.5%;--d:.28"></i></span><span><b>136</b> / 136</span></div>
+          <div class="qa-row"><b>Sprint 4</b><span class="qa-bar"><i class="grow" style="width:73.1%;--d:.32"></i></span><span><b>141</b> / 141</span></div>
+          <div class="qa-row"><b>Sprint 5</b><span class="qa-bar"><i class="grow" style="width:80.8%;--d:.36"></i></span><span><b>156</b> / 156</span></div>
+          <div class="qa-row"><b>Sprint 6</b><span class="qa-bar"><i class="grow" style="width:51.3%;--d:.4"></i></span><span><b>99</b> / 99</span></div>
+          <div class="qa-row"><b>Sprint 7</b><span class="qa-bar"><i class="grow" style="width:30.6%;--d:.44"></i></span><span><b>59</b> / 59</span></div>
+        </div>
+        <div class="card white score" style="padding:28px 32px;justify-content:center;gap:24px">
+          <h3 style="font-size:30px;margin:0">From first run to final run</h3>
+          <table class="tbl">
+            <thead><tr><th>Run</th><th class="c">Pass</th><th class="c">Fail</th><th class="c">Blocked</th></tr></thead>
+            <tbody>
+              <tr><td><b>First execution</b></td><td class="c">885</td><td class="c orange"><b>20</b></td><td class="c amber"><b>4</b></td></tr>
+              <tr class="hi"><td><b>Final retest</b></td><td class="c green"><b>909</b></td><td class="c green"><b>0</b></td><td class="c green"><b>0</b></td></tr>
+            </tbody>
+          </table>
+          <div class="list" style="gap:14px">
+            <div class="check" style="font-size:24px"><b class="g">✓</b><span>Each fix logged with author &amp; after-fix evidence</span></div>
+            <div class="check" style="font-size:24px"><b class="g">✓</b><span>Automated with Jest, Supertest &amp; Playwright</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">To verify CovAI itself, we wrote and ran 909 test cases across 41 modules and seven sprints. The tests used Jest, Supertest, and Playwright for unit, API, and end-to-end checks. The first run found 20 failing cases and four blocked cases. We did not hide these results. We fixed the causes, ran the affected tests again, and kept evidence before and after each fix. After the fixes, all 909 cases passed. There were no open critical or high-severity bugs. This result shows our QA process: run the tests, study the failures, fix the causes, and test again. A high pass rate is useful only when it is supported by repeatable evidence. Together, these results show that CovAI is not only a working idea; it is a tested and measurable system.</aside>
+</section>
+
+<!-- ============ 20 · AI USAGE DISCLOSURE ============ -->
+<section class="slide" data-sec="5">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 5 · AI Usage Disclosure</div>
+      <h2 class="title r" style="--d:.05">Which AI Tools We Used <span class="hl">and for What</span></h2>
+    </div>
+    <div class="body">
+      <div class="col-split-r s20" style="grid-template-columns:.72fr 1.28fr">
+        <div class="card r ai-in" style="--d:.08;justify-content:center;padding:34px 36px;border-top:4px solid var(--blue)">
+          <span class="lab b" style="margin-bottom:14px;align-self:flex-start">1 · AI inside CovAI</span>
+          <h3>Shared Pool + Human Gate</h3>
+          <div class="list" style="margin-top:26px;gap:38px">
+            <div class="check"><b class="b">1</b><span>Gemini <span class="mono">3.5</span> → <span class="mono">3.1 Flash-Lite</span> → Codex (OpenAI) fallback</span></div>
+            <div class="check"><b class="b">2</b><span>AI drafts tests, questions &amp; grades only</span></div>
+            <div class="check"><b class="g">✓</b><span>Code check, trial run &amp; 18 rules before a person approves</span></div>
+            <div class="check"><b class="o">!</b><span>API keys redacted &amp; encrypted (AES-256)</span></div>
+          </div>
+        </div>
+        <div class="card white r" style="--d:.16;padding:24px 28px;justify-content:center;gap:14px;border-top:4px solid var(--green)">
+          <span class="lab g" style="align-self:flex-start">2 · AI that supported our capstone work</span>
+          <table class="tbl tight ai-tbl">
+            <thead><tr><th style="width:30%">AI tool</th><th>Used for</th></tr></thead>
+            <tbody>
+              <tr><td><b>ChatGPT</b> <span class="muted">(GPT-6.2)</span></td><td>Problem analysis, SRS / NFR wording, Scrum planning, English polish</td></tr>
+              <tr><td><b>Google Gemini</b> <span class="muted">(web)</span></td><td>Literature &amp; tool comparison, terminology, proofreading</td></tr>
+              <tr><td><b>Claude</b> <span class="muted">(Opus / Sonnet 5.5)</span></td><td>Bug analysis, IEEE/ISO requirement format, architecture text, doc review</td></tr>
+              <tr><td><b>GitHub Copilot</b></td><td>Code completion &amp; API boilerplate in VS Code</td></tr>
+              <tr><td><b>Google Antigravity</b></td><td>Agentic refactoring &amp; debugging, code–doc consistency, diagrams</td></tr>
+              <tr><td><b>Diagram assistants</b></td><td>Drafting architecture, workflow &amp; database diagrams (Mermaid / SVG)</td></tr>
+            </tbody>
+          </table>
+          <div style="font:600 20px/1.4 var(--font);color:var(--muted)">Estimated AI assistance: backend 60% · frontend 65% · testing 70% · docs 60%. <b class="navy">Every output reviewed &amp; validated by the team.</b></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">We separate AI inside the product from AI that supported our work. Inside CovAI, one shared pool (Gemini 3.5 Flash-Lite, then 3.1 Flash-Lite, then a Codex OpenAI key) only drafts tests, questions and grades, behind AST checks, dry-runs, 18 rules and human approval. For our capstone work, as declared in our AI Usage Disclosure, we used ChatGPT, Gemini, Claude, GitHub Copilot, Google Antigravity and diagram assistants, each for the purposes listed, and the team reviewed and validated every output.</aside>
+</section>
+
+<!-- ============ 21 · CHALLENGES & SOLUTIONS ============ -->
+<section class="slide chal" data-sec="5">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 5 · Challenges &amp; Lessons Learned</div>
+      <h2 class="title r" style="--d:.05">Key Technical Challenges &amp; <span class="hl">How We Solved Them</span></h2>
+    </div>
+    <div class="body">
+      <div class="grid3 r" style="--d:.08;flex:1">
+        <div class="card white tilt3d" style="justify-content:space-between;border-top:4px solid var(--orange)">
+          <div>
+            <span class="lab o" style="margin-bottom:12px">Challenge 1</span>
+            <h3>AI API Rate Limits</h3>
+            <p>Gemini keys hit request &amp; quota limits during heavy test generation and grading.</p>
+            <div class="chmini"><div class="lbl">Request path</div><div class="row"><span class="chip x">Gemini 3.5 · 429</span>→<span class="chip">Gemini 3.1</span>→<span class="chip g">Codex key</span></div><div class="lbl">Same job, no failure shown to the user</div></div>
+          </div>
+          <div style="padding-top:18px;border-top:1px solid var(--line);font-size:21px;line-height:1.4;color:var(--green);font-weight:700">✓ Fallback pool: Gemini 3.5 → 3.1 Flash-Lite, plus an extra Codex (OpenAI) API key working alongside</div>
+        </div>
+        <div class="card white tilt3d" style="justify-content:space-between;border-top:4px solid var(--orange)">
+          <div>
+            <span class="lab o" style="margin-bottom:12px">Challenge 2</span>
+            <h3>Long Waits for Job Results</h3>
+            <p>Test generation and coverage runs took long, and scans only began when a Unit / Integration / System tab was opened.</p>
+            <div class="chmini"><div class="lbl">When the scan starts</div>
+<div class="tl"><span>Before</span><div class="tr"><i style="left:0;width:38%;background:#9A968F"></i><i style="left:38%;width:62%;background:#D8A387"></i></div></div>
+<div class="tl"><span>After</span><div class="tr"><i class="grow shimmer" style="left:0;width:60%;--d:.28"></i></div></div>
+<div class="row" style="font-size:17px;color:var(--muted)">grey = waiting for a tab to open · colour = scanning</div></div>
+          </div>
+          <div style="padding-top:18px;border-top:1px solid var(--line);font-size:21px;line-height:1.4;color:var(--green);font-weight:700">✓ Cache stable dependency versions (no re-install) &amp; start the scan matrix in the background right after upload</div>
+        </div>
+        <div class="card white tilt3d" style="justify-content:space-between;border-top:4px solid var(--orange)">
+          <div>
+            <span class="lab o" style="margin-bottom:12px">Challenge 3</span>
+            <h3>Jobs Ran One by One</h3>
+            <p>Queued jobs executed sequentially, so total run time grew with every job.</p>
+            <div class="chmini"><div class="lbl">Job timeline (schematic)</div>
+<div class="tl"><span>Sequential</span><div class="tr"><i style="left:0;width:32%;background:#D8A387"></i><i style="left:33%;width:32%;background:#D8A387"></i><i style="left:66%;width:33%;background:#D8A387"></i></div></div>
+<div class="tl"><span>Parallel</span><div style="display:flex;flex-direction:column;gap:4px"><div class="tr" style="height:12px"><i class="grow shimmer" style="left:0;width:34%;--d:.22"></i></div><div class="tr" style="height:12px"><i class="grow shimmer" style="left:0;width:32%;--d:.26"></i></div><div class="tr" style="height:12px"><i class="grow shimmer" style="left:0;width:33%;--d:.30"></i></div></div></div></div>
+          </div>
+          <div style="padding-top:18px;border-top:1px solid var(--line);font-size:21px;line-height:1.4;color:var(--green);font-weight:700">✓ Redis + BullMQ queues with parallel workers instead of sequential execution</div>
+        </div>
+      </div>
+      <div class="card r" style="--d:.20;padding:18px 28px;flex-direction:row;justify-content:space-between;align-items:center;border-left:4px solid var(--blue)">
+        <span style="font-size:23px"><b class="navy">Key Lesson:</b> design for external limits early with fallback, caching and parallel queues, and always verify AI output with deterministic checks.</span>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">Three challenges shaped our engineering. First, Gemini API rate limits: we built a fallback pool from Gemini 3.5 to 3.1 Flash-Lite and added a Codex OpenAI key working alongside. Second, long waits: we cache stable dependency versions so matching projects do not reinstall them, and the scan matrix starts in the background right after upload instead of when a test tab is opened, which cuts the perceived wait. Third, jobs ran one by one: we moved to Redis and BullMQ queues with parallel workers.</aside>
+</section>
+
+<!-- ============ 22 · RESULTS VS OBJECTIVES ============ -->
+<section class="slide big" data-sec="6">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 6 · Summary of Results</div>
+      <h2 class="title r" style="--d:.05">Planned Objectives vs. <span class="hl-g">Delivered Outcomes</span></h2>
+    </div>
+    <div class="body">
+      <table class="tbl r" style="--d:.10">
+        <thead>
+          <tr>
+            <th style="width:28%">Planned Objective</th>
+            <th style="width:52%">Delivered Outcome</th>
+            <th class="c" style="width:20%">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><b style="color:var(--navy)">1 · Measure coverage</b></td><td>5 test frameworks · statement, branch, function &amp; line coverage per project, file &amp; function</td><td class="c"><span class="pill g">✓ Completed</span></td></tr>
+          <tr><td><b style="color:var(--navy)">2 · Locate gaps</b></td><td>Interactive CFG for every function, McCabe <span class="mono">CC</span> &amp; 0 to 100 health score</td><td class="c"><span class="pill g">✓ Completed</span></td></tr>
+          <tr><td><b style="color:var(--navy)">3 · Raise coverage &gt;80%</b></td><td>Branch <b>4.1% → 84.6%</b> · line <b>5.3% → 88.2%</b> · ≥ 99% syntax-valid tests</td><td class="c"><span class="pill g">✓ Above target</span></td></tr>
+          <tr><td><b style="color:var(--navy)">4 · Evaluate chatbot reliability</b></td><td>Trust score (pass ≥ 80/100): Bot A <b>93.3 → PASS</b>, Bot B <b>41.0 → FAIL</b>, two separate scores</td><td class="c"><span class="pill g">✓ Completed</span></td></tr>
+          <tr><td><b style="color:var(--navy)">5 · Delivery &amp; QA</b></td><td><b>22 / 22 FRs</b> · <b>7 / 7 sprints</b> · <b>909 / 909</b> QA cases pass</td><td class="c"><span class="pill g">✓ Completed</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <aside class="notes">Every objective is delivered. We measure coverage with five frameworks in four dimensions, locate gaps on control-flow graphs, raised branch coverage from 4.1 to 84.6 percent, and our trust score separates the safe bot at 93.3 from the unsafe bot at 41.0, two independent scores against a pass mark of 80. All 22 functional requirements, seven sprints and 909 QA cases are complete.</aside>
+</section>
+
+<!-- ============ 23 · SUPPORTED TODAY & NEXT STEPS ============ -->
+<section class="slide" data-sec="6">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker r">Part 6 · Supported Today &amp; Future Work</div>
+      <h2 class="title r" style="--d:.05">What CovAI Supports <span class="hl">Today</span> and <span class="hl-g">What Comes Next</span></h2>
+    </div>
+    <div class="body rm">
+      <div class="rm-row rm-hd r" style="--d:.06"><span></span><span class="now">✓ Supported today</span><span></span><span class="nxt">Next steps, in priority order</span></div>
+      <div class="rm-row r" style="--d:0.10"><div class="rm-cat"><b>Test tools</b><small>for JS / TS projects</small></div><div class="rm-now"><span class="ti"><img src="assets/logo-jest.png" alt="">Jest</span><span class="ti"><img src="assets/logo-vitest.png" alt="">Vitest</span><span class="ti tx">Supertest</span><span class="ti"><img src="assets/logo-playwright.png" alt="">Playwright</span><span class="ti"><img src="assets/logos/cypress.svg" alt="">Cypress</span></div><div class="rm-arrow">→</div><div class="rm-next"><span class="pn">P1</span><div><b>More JS / TS test tools</b><div class="rm-chips"><span class="ti nx">Mocha</span><span class="ti nx">Jasmine</span><span class="ti nx">AVA</span><span class="ti nx">node:test</span><span class="ti nx">WebdriverIO</span></div></div></div></div>
+      <div class="rm-row r" style="--d:0.16"><div class="rm-cat"><b>Languages</b><small>code CovAI can test</small></div><div class="rm-now big"><span class="ti"><img src="assets/logos/javascript.svg" alt="">JavaScript</span><span class="ti"><img src="assets/logos/typescript.svg" alt="">TypeScript</span></div><div class="rm-arrow">→</div><div class="rm-next"><span class="pn">P2</span><div><b>Python &amp; Java</b><div class="rm-chips"><span class="ti nx">Python · pytest</span><span class="ti nx">Java · JUnit 5</span></div></div></div></div>
+      <div class="rm-row r" style="--d:0.22"><div class="rm-cat"><b>AI models</b><small>write tests &amp; grade bots</small></div><div class="rm-now"><span class="ti"><img src="assets/logos/googlegemini.svg" alt="">Gemini 3.5 / 3.1</span><span class="ti"><img src="assets/logos/openai.svg" alt="">Codex (OpenAI)</span></div><div class="rm-arrow">→</div><div class="rm-next"><span class="pn">P3</span><div><b>Self-hosted AI models</b><div class="rm-chips"><span class="ti nx">Ollama / vLLM</span><span class="ti nx">no API quota limits</span></div></div></div></div>
+      <div class="rm-row r" style="--d:0.28"><div class="rm-cat"><b>Workflow</b><small>how code gets in</small></div><div class="rm-now"><span class="ti tx">ZIP / RAR upload</span><span class="ti tx">GitHub import</span><span class="ti tx">Auto PR</span></div><div class="rm-arrow">→</div><div class="rm-next"><span class="pn">P4</span><div><b>CI integration</b><div class="rm-chips"><span class="ti nx">coverage check on every pull request</span></div></div></div></div>
+    </div>
+  </div>
+  <aside class="notes">On the left is what CovAI supports today: five JavaScript and TypeScript test tools (Jest, Vitest, Supertest, Playwright and Cypress), JavaScript and TypeScript code, a Gemini plus Codex AI pool, and code from ZIP, RAR or GitHub with automatic pull requests. On the right is our roadmap in priority order: first more JS/TS test tools such as Mocha, Jasmine, AVA, node:test and WebdriverIO; then Python and Java; then self-hosted AI models with Ollama or vLLM to remove API quota limits; and finally CI integration that checks coverage on every pull request.</aside>
+</section>
+
+<!-- ============ 24 · THANK YOU, LIVE DEMO & Q&A ============ -->
+<section class="slide s-thanks" data-sec="6">
+  <div class="wrap ty">
+    <div class="kicker r">Team C1SE.30 · Mentor: Nguyen Duc Man, Ph.D. · CMU Software Engineering</div>
+    <div class="ty-main">
+      <div class="ty-left r" style="--d:.06">
+        <div class="ty-burst" aria-hidden="true"></div>
+        <h2 class="ty-title">Thank<br>You</h2>
+        <p class="ty-tag">We now proceed to our live demonstration<br>and welcome your questions.</p>
+      </div>
+      <div class="ty-right r" style="--d:.16">
+        <div class="qr-card tilt3d">
+          <div class="qr-box"><svg viewBox="0 0 29 29" aria-label="QR code for https://covai.tech">
+              <rect width="29" height="29" fill="#FFFFFF"/>
+              <path fill="#0B2545" d="M2 2h7v1h-7zM13 2h1v1h-1zM15 2h3v1h-3zM20 2h7v1h-7zM2 3h1v1h-1zM8 3h1v1h-1zM10 3h3v1h-3zM14 3h2v1h-2zM17 3h2v1h-2zM20 3h1v1h-1zM26 3h1v1h-1zM2 4h1v1h-1zM4 4h3v1h-3zM8 4h1v1h-1zM11 4h1v1h-1zM16 4h3v1h-3zM20 4h1v1h-1zM22 4h3v1h-3zM26 4h1v1h-1zM2 5h1v1h-1zM4 5h3v1h-3zM8 5h1v1h-1zM14 5h2v1h-2zM17 5h1v1h-1zM20 5h1v1h-1zM22 5h3v1h-3zM26 5h1v1h-1zM2 6h1v1h-1zM4 6h3v1h-3zM8 6h1v1h-1zM10 6h1v1h-1zM15 6h3v1h-3zM20 6h1v1h-1zM22 6h3v1h-3zM26 6h1v1h-1zM2 7h1v1h-1zM8 7h1v1h-1zM14 7h1v1h-1zM16 7h3v1h-3zM20 7h1v1h-1zM26 7h1v1h-1zM2 8h7v1h-7zM10 8h1v1h-1zM12 8h1v1h-1zM14 8h1v1h-1zM16 8h1v1h-1zM18 8h1v1h-1zM20 8h7v1h-7zM13 9h2v1h-2zM17 9h2v1h-2zM2 10h1v1h-1zM4 10h1v1h-1zM6 10h1v1h-1zM8 10h1v1h-1zM18 10h1v1h-1zM22 10h1v1h-1zM25 10h1v1h-1zM3 11h1v1h-1zM6 11h1v1h-1zM9 11h2v1h-2zM14 11h2v1h-2zM18 11h3v1h-3zM26 11h1v1h-1zM2 12h1v1h-1zM6 12h3v1h-3zM13 12h1v1h-1zM16 12h1v1h-1zM18 12h2v1h-2zM21 12h1v1h-1zM24 12h3v1h-3zM2 13h5v1h-5zM10 13h1v1h-1zM14 13h5v1h-5zM20 13h2v1h-2zM25 13h1v1h-1zM4 14h2v1h-2zM8 14h4v1h-4zM16 14h1v1h-1zM19 14h2v1h-2zM23 14h1v1h-1zM25 14h2v1h-2zM3 15h4v1h-4zM10 15h1v1h-1zM13 15h1v1h-1zM16 15h1v1h-1zM18 15h1v1h-1zM20 15h1v1h-1zM23 15h1v1h-1zM26 15h1v1h-1zM2 16h1v1h-1zM5 16h1v1h-1zM7 16h4v1h-4zM15 16h1v1h-1zM18 16h4v1h-4zM24 16h3v1h-3zM3 17h1v1h-1zM5 17h1v1h-1zM9 17h1v1h-1zM11 17h3v1h-3zM18 17h3v1h-3zM22 17h1v1h-1zM25 17h1v1h-1zM2 18h1v1h-1zM5 18h1v1h-1zM7 18h2v1h-2zM11 18h1v1h-1zM14 18h1v1h-1zM17 18h7v1h-7zM12 19h4v1h-4zM17 19h2v1h-2zM22 19h2v1h-2zM25 19h2v1h-2zM2 20h7v1h-7zM11 20h4v1h-4zM16 20h3v1h-3zM20 20h1v1h-1zM22 20h2v1h-2zM25 20h2v1h-2zM2 21h1v1h-1zM8 21h1v1h-1zM11 21h1v1h-1zM14 21h5v1h-5zM22 21h2v1h-2zM25 21h2v1h-2zM2 22h1v1h-1zM4 22h3v1h-3zM8 22h1v1h-1zM10 22h1v1h-1zM12 22h2v1h-2zM16 22h1v1h-1zM18 22h6v1h-6zM26 22h1v1h-1zM2 23h1v1h-1zM4 23h3v1h-3zM8 23h1v1h-1zM11 23h1v1h-1zM13 23h1v1h-1zM16 23h1v1h-1zM21 23h4v1h-4zM2 24h1v1h-1zM4 24h3v1h-3zM8 24h1v1h-1zM10 24h1v1h-1zM15 24h1v1h-1zM22 24h1v1h-1zM26 24h1v1h-1zM2 25h1v1h-1zM8 25h1v1h-1zM13 25h1v1h-1zM17 25h3v1h-3zM22 25h2v1h-2zM25 25h1v1h-1zM2 26h7v1h-7zM10 26h1v1h-1zM12 26h1v1h-1zM14 26h1v1h-1zM17 26h5v1h-5zM25 26h2v1h-2z"/>
+            </svg></div>
+          <div>
+            <span class="lab b" style="margin-bottom:10px">Live Application</span>
+            <h3>https://covai.tech</h3>
+            <p>Azure VM · Docker Compose · shared AI pool</p>
+          </div>
+        </div>
+        <div class="qr-card tilt3d">
+          <div class="qr-box"><svg viewBox="0 0 33 33" aria-label="QR code for GitHub repository">
+              <rect width="33" height="33" fill="#FFFFFF"/>
+              <path fill="#0B2545" d="M2 2h7v1h-7zM12 2h3v1h-3zM16 2h1v1h-1zM19 2h3v1h-3zM24 2h7v1h-7zM2 3h1v1h-1zM8 3h1v1h-1zM10 3h1v1h-1zM13 3h3v1h-3zM19 3h1v1h-1zM21 3h1v1h-1zM24 3h1v1h-1zM30 3h1v1h-1zM2 4h1v1h-1zM4 4h3v1h-3zM8 4h1v1h-1zM11 4h1v1h-1zM17 4h1v1h-1zM20 4h1v1h-1zM24 4h1v1h-1zM26 4h3v1h-3zM30 4h1v1h-1zM2 5h1v1h-1zM4 5h3v1h-3zM8 5h1v1h-1zM13 5h3v1h-3zM20 5h3v1h-3zM24 5h1v1h-1zM26 5h3v1h-3zM30 5h1v1h-1zM2 6h1v1h-1zM4 6h3v1h-3zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h4v1h-4zM18 6h1v1h-1zM21 6h1v1h-1zM24 6h1v1h-1zM26 6h3v1h-3zM30 6h1v1h-1zM2 7h1v1h-1zM8 7h1v1h-1zM12 7h2v1h-2zM16 7h6v1h-6zM24 7h1v1h-1zM30 7h1v1h-1zM2 8h7v1h-7zM10 8h1v1h-1zM12 8h1v1h-1zM14 8h1v1h-1zM16 8h1v1h-1zM18 8h1v1h-1zM20 8h1v1h-1zM22 8h1v1h-1zM24 8h7v1h-7zM12 9h3v1h-3zM17 9h5v1h-5zM2 10h1v1h-1zM4 10h1v1h-1zM6 10h1v1h-1zM8 10h1v1h-1zM12 10h3v1h-3zM17 10h3v1h-3zM21 10h2v1h-2zM26 10h1v1h-1zM29 10h1v1h-1zM2 11h1v1h-1zM4 11h1v1h-1zM10 11h4v1h-4zM15 11h1v1h-1zM19 11h1v1h-1zM22 11h1v1h-1zM24 11h1v1h-1zM27 11h1v1h-1zM30 11h1v1h-1zM3 12h3v1h-3zM7 12h2v1h-2zM10 12h1v1h-1zM13 12h2v1h-2zM16 12h1v1h-1zM20 12h1v1h-1zM22 12h3v1h-3zM26 12h1v1h-1zM28 12h3v1h-3zM2 13h3v1h-3zM6 13h1v1h-1zM9 13h2v1h-2zM12 13h6v1h-6zM19 13h2v1h-2zM22 13h1v1h-1zM25 13h2v1h-2zM29 13h1v1h-1zM2 14h1v1h-1zM8 14h4v1h-4zM16 14h4v1h-4zM21 14h4v1h-4zM27 14h1v1h-1zM29 14h2v1h-2zM2 15h1v1h-1zM6 15h1v1h-1zM11 15h1v1h-1zM14 15h1v1h-1zM16 15h3v1h-3zM21 15h4v1h-4zM27 15h1v1h-1zM30 15h1v1h-1zM2 16h3v1h-3zM6 16h1v1h-1zM8 16h2v1h-2zM13 16h3v1h-3zM19 16h1v1h-1zM24 16h1v1h-1zM26 16h2v1h-2zM29 16h2v1h-2zM3 17h3v1h-3zM11 17h1v1h-1zM13 17h2v1h-2zM17 17h1v1h-1zM19 17h1v1h-1zM22 17h3v1h-3zM27 17h1v1h-1zM29 17h1v1h-1zM3 18h2v1h-2zM6 18h3v1h-3zM14 18h1v1h-1zM18 18h2v1h-2zM21 18h2v1h-2zM24 18h2v1h-2zM27 18h1v1h-1zM29 18h2v1h-2zM3 19h1v1h-1zM5 19h3v1h-3zM9 19h1v1h-1zM11 19h1v1h-1zM13 19h3v1h-3zM17 19h3v1h-3zM23 19h2v1h-2zM27 19h2v1h-2zM30 19h1v1h-1zM2 20h1v1h-1zM5 20h5v1h-5zM14 20h1v1h-1zM16 20h1v1h-1zM18 20h1v1h-1zM23 20h1v1h-1zM25 20h2v1h-2zM29 20h2v1h-2zM3 21h2v1h-2zM6 21h1v1h-1zM9 21h1v1h-1zM11 21h3v1h-3zM15 21h2v1h-2zM18 21h2v1h-2zM21 21h7v1h-7zM29 21h1v1h-1zM2 22h1v1h-1zM4 22h1v1h-1zM7 22h2v1h-2zM10 22h1v1h-1zM12 22h1v1h-1zM16 22h1v1h-1zM19 22h1v1h-1zM21 22h6v1h-6zM11 23h2v1h-2zM14 23h1v1h-1zM16 23h1v1h-1zM18 23h1v1h-1zM21 23h2v1h-2zM26 23h1v1h-1zM28 23h3v1h-3zM2 24h7v1h-7zM15 24h1v1h-1zM19 24h1v1h-1zM21 24h2v1h-2zM24 24h1v1h-1zM26 24h2v1h-2zM29 24h2v1h-2zM2 25h1v1h-1zM8 25h1v1h-1zM13 25h2v1h-2zM18 25h3v1h-3zM22 25h1v1h-1zM26 25h2v1h-2zM30 25h1v1h-1zM2 26h1v1h-1zM4 26h3v1h-3zM8 26h1v1h-1zM10 26h3v1h-3zM14 26h1v1h-1zM17 26h4v1h-4zM22 26h5v1h-5zM30 26h1v1h-1zM2 27h1v1h-1zM4 27h3v1h-3zM8 27h1v1h-1zM13 27h1v1h-1zM18 27h1v1h-1zM22 27h1v1h-1zM25 27h2v1h-2zM28 27h3v1h-3zM2 28h1v1h-1zM4 28h3v1h-3zM8 28h1v1h-1zM10 28h3v1h-3zM14 28h1v1h-1zM19 28h1v1h-1zM21 28h1v1h-1zM25 28h3v1h-3zM30 28h1v1h-1zM2 29h1v1h-1zM8 29h1v1h-1zM19 29h5v1h-5zM26 29h1v1h-1zM29 29h1v1h-1zM2 30h7v1h-7zM10 30h3v1h-3zM18 30h1v1h-1zM21 30h3v1h-3zM25 30h2v1h-2zM29 30h2v1h-2z"/>
+            </svg></div>
+          <div>
+            <span class="lab n" style="margin-bottom:10px">GitHub Repository</span>
+            <h3>github.com/Nhthuando/CovAI-</h3>
+            <p>Source code · test suites · project documents</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ty-stats r" style="--d:.26">
+      <div class="ty-stat"><b class="blue">22 / 22</b><span>functional requirements</span></div>
+      <div class="ty-stat"><b class="green" data-count="84.6" data-dec="1" data-suffix="%">84.6%</b><span>branch coverage (from 4.1%)</span></div>
+      <div class="ty-stat"><b>93.3 vs 41.0</b><span>safe vs unsafe bot</span></div>
+      <div class="ty-stat"><b class="green">909 / 909</b><span>QA cases passed</span></div>
+    </div>
+    <div class="ty-foot">Duy Tan University · December 2026</div>
+  </div>
+  <aside class="notes">Thank you for your attention. We will now switch to the live demonstration on covai.tech, and we welcome the committee's questions and feedback.</aside>
+</section>
+
+</main>
+</div>
+
+<div class="notes-panel" id="notesPanel"></div>
+<div class="khint">← → navigate · G overview · F fullscreen · N speaker notes · E edit</div>
+<div class="edit-hotzone" id="editHotzone"></div>
+<button class="edit-toggle" id="editToggle" title="Edit mode (E)">✎ Edit</button>
+<div class="edit-bar" id="editBar"><span>Editing: click any text</span><button id="saveBtn">Save .html</button><button id="resetBtn">Discard edits</button><button id="doneBtn">Done</button></div>
+
+<div class="overview-overlay" id="overviewOverlay">
+  <div class="ov-head"><h2>Slide Overview (click to jump)</h2><button class="btn ghost" id="ovClose">Close (Esc / G)</button></div>
+  <div class="ov-grid" id="ovGrid"></div>
+</div>
+
+<script>
+const STORE_KEY = 'covai-defense-slidenew-v4';
+const SECTIONS = [
+  '1 · Problem',
+  '2 · Solution',
+  '3 · Architecture',
+  '4 · Acceptance',
+  '5 · Process & QA',
+  '6 · Conclusion'
+];
+const CANCEL = Symbol('cancel');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = (root, s) => root.querySelector(s);
+const $$ = (root, s) => [...root.querySelectorAll(s)];
+
+/* ===========================================
+   DEMO BASE: cancellable timeline + manual step
+   =========================================== */
+class Demo {
+  constructor(root) { this.root = root; this.gen = 0; this.busy = false; this.stepIdx = -1; }
+  buttons(disabled) { $$(this.root, '[data-act="run"]').forEach(b => b.disabled = disabled); }
+  reset() {
+    this.gen++; this.busy = false; this.stepIdx = -1; this.buttons(false);
+    $$(this.root.querySelector('.wrap'), '.on,.done,.ok,.err,.lit,.trace-hit,.trace-skip').forEach(el => el.classList.remove('on', 'done', 'ok', 'err', 'lit', 'trace-hit', 'trace-skip'));
+    this.clear?.();
+  }
+  async run() {
+    if (this.busy) return;
+    this.reset();
+    const g = this.gen;
+    const w = ms => sleep(ms).then(() => { if (g !== this.gen) throw CANCEL; });
+    this.busy = true; this.buttons(true);
+    try { await this.play(w); }
+    catch (err) { if (err !== CANCEL) console.error(err); }
+    finally { if (g === this.gen) { this.busy = false; this.buttons(false); } }
+  }
+}
+
+/* ===========================================
+   SLIDE 04: CODE EXECUTION TRACE ANIMATION
+   =========================================== */
+class TraceDemo extends Demo {
+  constructor(root) {
+    super(root);
+    this.lines = $$(root, '.code .ln[data-tr]');
+  }
+  async play(w) {
+    const seq = [
+      { idx: 0, cls: 'trace-hit', ms: 380 },
+      { idx: 1, cls: 'trace-hit', ms: 380 },
+      { idx: 2, cls: 'trace-hit', ms: 460 },
+      { idx: 3, cls: 'trace-hit', ms: 460 },
+      { idx: 4, cls: 'trace-skip', ms: 580 },
+      { idx: 5, cls: 'trace-skip', ms: 580 },
+      { idx: 7, cls: 'trace-hit', ms: 500 }
+    ];
+    for (const s of seq) {
+      const el = this.lines.find(l => +l.dataset.tr === s.idx);
+      if (el) el.classList.add(s.cls);
+      await w(s.ms);
+    }
+  }
+}
+
+/* ===========================================
+   SLIDE 11: OPERATION FLOW SIMULATION
+   =========================================== */
+class FlowDemo extends Demo {
+  constructor(root, deck) {
+    super(root);
+    this.deck = deck;
+    this.steps = $$(root, '.fstep');
+    this.cap = $(root, '#flowCap');
+    this.playBtn = $(root, '[data-act="run"]');
+    this.loop = $(root, '#flowLoop');
+    this.nextReady = false;
+    this.autoTimer = null;
+    this.map = [['br', 'api', 'gh'], ['api', 'db'], ['q', 'w'], ['q', 'w'], ['w', 'db'], ['w', 'ai'], ['w', 'br', 'gh'], ['api', 'br', 'db']];
+    this.caps = [
+      '1 · User uploads a ZIP / RAR or imports from GitHub',
+      '2 · API saves an immutable snapshot',
+      '3 · Workers parse code, scan matrix starts in background',
+      '4 · Parallel jobs run Unit · API · E2E tests',
+      '5 · Coverage measured, gaps found',
+      '6 · AI pool writes or updates tests',
+      '7 · AST check + dry-run, user approves → Auto PR',
+      '8 · Live report: coverage, scorecard, PDF / JSON'
+    ];
+    this.steps.forEach((el, idx) => {
+      el.addEventListener('click', e => {
+        e.stopPropagation();
+        this.gen++; this.busy = false; this.buttons(false);
+        this.nextReady = false;
+        if (this.playBtn) this.playBtn.innerHTML = '&#9654; Run Flow';
+        this.loop.classList.remove('lit');
+        this.stepIdx = idx;
+        this.focus(idx);
+      });
+    });
+  }
+  clear() { clearTimeout(this.capT); this.cap.classList.remove('fade'); this.cap.textContent = 'Press ▶ or click any step to follow one project'; }
+  reset() {
+    clearTimeout(this.autoTimer);
+    this.autoTimer = null;
+    super.reset();
+    this.nextReady = false;
+    if (this.playBtn) {
+      this.playBtn.disabled = false;
+      this.playBtn.innerHTML = '&#9654; Run Flow';
+    }
+    if (this.cap) this.cap.textContent = 'Flow starts automatically in 15 sec - 4 sec per stage - about 36 sec';
+  }
+  scheduleAutoRun() {
+    clearTimeout(this.autoTimer);
+    this.cap.textContent = 'Flow starts automatically in 15 sec - press Play to start now';
+    this.autoTimer = setTimeout(() => {
+      this.autoTimer = null;
+      if (!this.busy && !this.nextReady && this.root.classList.contains('active')) this.run();
+    }, 15000);
+  }
+  run() {
+    clearTimeout(this.autoTimer);
+    this.autoTimer = null;
+    if (this.nextReady) {
+      if (this.deck) this.deck.next();
+      return;
+    }
+    return super.run();
+  }
+  say(t) {
+    clearTimeout(this.capT);
+    this.cap.classList.add('fade');
+    this.capT = setTimeout(() => { this.cap.textContent = t; this.cap.classList.remove('fade'); }, 220);
+  }
+  focus(i) {
+    this.steps.forEach((s, k) => { s.classList.toggle('on', k === i); s.classList.toggle('done', k < i); });
+    $$(this.root, '.anode').forEach(n => n.classList.toggle('on', this.map[i].includes(n.dataset.n)));
+    this.say(this.caps[i]);
+  }
+  step() {
+    this.gen++; this.busy = false; this.buttons(false);
+    this.stepIdx = (this.stepIdx + 1) % 9;
+    if (this.stepIdx === 8) {
+      this.loop.classList.add('lit');
+      this.steps.forEach(s => { s.classList.remove('on'); s.classList.add('done'); });
+      $$(this.root, '.anode').forEach(n => n.classList.remove('on'));
+      this.say('✓ Report ready, branch coverage ≥ 80%');
+    } else {
+      this.loop.classList.toggle('lit', this.stepIdx === 6);
+      this.focus(this.stepIdx);
+    }
+  }
+  async play(w) {
+    const STEP = 4000;
+    for (let i = 0; i < 7; i++) { this.stepIdx = i; this.focus(i); await w(STEP); }
+    this.loop.classList.add('lit');
+    this.say('↺ Coverage below 80%? Loop back and run again');
+    this.steps.forEach((s, k) => s.classList.toggle('on', k === 3));
+    await w(STEP);
+    this.loop.classList.remove('lit');
+    this.stepIdx = 7; this.focus(7); await w(STEP);
+    this.steps.forEach(s => { s.classList.remove('on'); s.classList.add('done'); });
+    $$(this.root, '.anode').forEach(n => n.classList.remove('on'));
+    this.say('✓ Report ready, branch coverage ≥ 80%');
+    this.nextReady = true;
+    if (this.playBtn) this.playBtn.innerHTML = '&#9654; Next: Coverage';
+    this.cap.textContent = 'Flow complete. Press Play again for the coverage mechanism.';
+  }
+}
+
+/* ===========================================
+   SLIDE 12: COVERAGE LOOP + AI KEY FALLBACK
+   =========================================== */
+class CovLoopDemo extends Demo {
+  constructor(root) {
+    super(root);
+    this.steps = $$(root, '.cov-step');
+    this.cap = $(root, '#covCap');
+    this.badge = $(root, '#covBadge');
+    this.fbs = [$(root, '#fb1'), $(root, '#fb2'), $(root, '#fb3')];
+    this.fbsts = [$(root, '#fbs1'), $(root, '#fbs2'), $(root, '#fbs3')];
+  }
+  clear() {
+    clearTimeout(this.capT);
+    this.cap.classList.remove('fade');
+    this.cap.textContent = 'Press ▶ to simulate coverage loop & AI key fallback';
+    this.badge.textContent = 'Branch: 4.1%';
+    this.badge.className = 'pill b';
+    this.fbs.forEach(f => f.classList.remove('on', 'err', 'ok'));
+    ['PRIMARY', 'STANDBY', 'POOL'].forEach((t, i) => this.fbsts[i].textContent = t);
+  }
+  say(t) {
+    clearTimeout(this.capT);
+    this.cap.classList.add('fade');
+    this.capT = setTimeout(() => { this.cap.textContent = t; this.cap.classList.remove('fade'); }, 220);
+  }
+  applyStage(idx) {
+    this.steps.forEach((s, k) => { s.classList.toggle('on', k === idx); s.classList.toggle('done', k < idx); });
+    this.fbs.forEach(f => f.classList.remove('on', 'err', 'ok'));
+    ['PRIMARY', 'STANDBY', 'POOL'].forEach((t, i) => this.fbsts[i].textContent = t);
+    if (idx === 0) {
+      this.badge.textContent = 'Instrumenting AST…';
+      this.say('1 · Istanbul instruments statements, functions & branch counters');
+    } else if (idx === 1) {
+      this.badge.textContent = 'Branch: 4.1%';
+      this.say('2 · Existing tests run — executed paths increment (hit > 0)');
+    } else if (idx === 2) {
+      this.badge.textContent = '0-hit gaps traced';
+      this.say('3 · Counters at 0 map via AST + CFG to exact untested branches');
+    } else if (idx === 3) {
+      this.fbs[0].classList.add('err'); this.fbsts[0].textContent = '429 QUOTA';
+      this.fbs[1].classList.add('on'); this.fbsts[1].textContent = 'ACTIVE';
+      this.badge.textContent = 'Generating tests…';
+      this.say('4 · Gemini 3.5 hit 429 → pool rotates automatically to Gemini 3.1');
+    } else if (idx === 4) {
+      this.steps.forEach(s => { s.classList.remove('on'); s.classList.add('done'); });
+      this.fbs[0].classList.add('err'); this.fbsts[0].textContent = 'COOLDOWN';
+      this.fbs[1].classList.add('ok'); this.fbsts[1].textContent = '200 OK ✓';
+      this.badge.className = 'pill g';
+      this.badge.textContent = 'Branch: 84.6% ✓';
+      this.say('✓ Validated tests rerun → branch coverage lifted from 4.1% to 84.6%');
+    }
+  }
+  step() {
+    this.gen++; this.busy = false; this.buttons(false);
+    this.stepIdx = (this.stepIdx + 1) % 5;
+    this.applyStage(this.stepIdx);
+  }
+  async play(w) {
+    const D = 3000;
+    for (let i = 0; i < 5; i++) { this.stepIdx = i; this.applyStage(i); await w(D); }
+  }
+}
+
+/* ===========================================
+   SLIDE 13: CHATBOT EVAL PIPELINE DEMO
+   =========================================== */
+class BotPipeDemo extends Demo {
+  constructor(root) {
+    super(root);
+    this.cards = $$(root, '.bot-step');
+    this.cards.forEach((c, i) => {
+      c.addEventListener('click', e => {
+        e.stopPropagation();
+        this.gen++; this.busy = false; this.buttons(false);
+        this.cards.forEach((el, k) => { el.classList.toggle('on', k === i); el.classList.toggle('done', k < i); });
+      });
+    });
+  }
+  async play(w) {
+    for (let i = 0; i < 4; i++) {
+      this.cards.forEach((el, k) => { el.classList.toggle('on', k === i); el.classList.toggle('done', k < i); });
+      await w(2000);
+    }
+    this.cards.forEach(el => { el.classList.remove('on'); el.classList.add('done'); });
+  }
+}
+
+/* ===========================================
+   SLIDE 09: INTERACTIVE CONCEPT UI MOCKUP + 3D CFG
+   =========================================== */
+class MockupDemo extends Demo {
+  constructor(root) {
+    super(root);
+    this.approveBtn = $(root, '#mockApproveBtn');
+    this.rejectBtn = $(root, '#mockRejectBtn');
+    this.stepper = $(root, '#mockStepper');
+    this.cfgNode = $(root, '#mockCfgNode');
+    this.cfgText = $(root, '#mockCfgText');
+    this.bar = $(root, '#mockCheckoutBar');
+    this.pct = $(root, '#mockCheckoutPct');
+    this.dial = $(root, '#mockBranchDial');
+    this.health = $(root, '#mockHealth');
+    this.cfgBtn = $(root, '#cfg3dBtn');
+    this.cfgPlane = $(root, '#cfg3dPlane');
+    this.dials = $$(root, '.ring .dial');
+    this.approved = false;
+
+    this.approveBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      this.setApproved(!this.approved);
+    });
+    this.rejectBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      this.setApproved(false);
+    });
+    this.cfgBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      const on = this.cfgPlane.classList.toggle('is3d');
+      this.cfgBtn.classList.toggle('on', on);
+      this.cfgBtn.textContent = on ? '3D View' : '2D View';
+    });
+  }
+  animateDials() {
+    this.dials.forEach(d => {
+      const target = +(d.dataset.target || 0);
+      const b = d.querySelector('b');
+      const t0 = performance.now();
+      const dur = 950;
+      const tick = now => {
+        const p = Math.min(1, (now - t0) / dur);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const cur = Math.round(target * eased);
+        d.style.setProperty('--p', cur);
+        if (b) b.textContent = cur + '%';
+        if (p < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+  setApproved(yes) {
+    this.approved = yes;
+    if (yes) {
+      this.stepper.innerHTML = '<span class="ok">✓ Baseline</span>›<span class="ok">✓ AI Suggest</span>›<span class="ok">✓ Review</span>›<span class="cur">Verified · PR #42</span>';
+      this.cfgNode.setAttribute('fill', '#EAF0EB');
+      this.cfgNode.setAttribute('stroke', '#557763');
+      this.cfgText.style.fill = '#557763';
+      this.bar.classList.remove('lo');
+      this.bar.style.width = '100%';
+      this.pct.textContent = '100%';
+      this.pct.className = 'green';
+      this.dial.style.setProperty('--p', 94);
+      this.dial.querySelector('b').textContent = '94%';
+      this.health.textContent = 'Health 94 / 100';
+      this.approveBtn.textContent = '✓ PR #42 Merged';
+      this.approveBtn.classList.add('approved');
+    } else {
+      this.stepper.innerHTML = '<span class="ok">✓ Baseline</span>›<span class="ok">✓ AI Suggest</span>›<span class="cur">Review</span>›<span>Verified</span>';
+      this.cfgNode.setAttribute('fill', '#F3E9E3');
+      this.cfgNode.setAttribute('stroke', '#A36A4B');
+      this.cfgText.style.fill = '#A36A4B';
+      this.bar.classList.add('lo');
+      this.bar.style.width = '62%';
+      this.pct.textContent = '62%';
+      this.pct.className = 'orange';
+      this.dial.style.setProperty('--p', 85);
+      this.dial.querySelector('b').textContent = '85%';
+      this.health.textContent = 'Health 86 / 100';
+      this.approveBtn.textContent = 'Approve & PR';
+      this.approveBtn.classList.remove('approved');
+    }
+  }
+  clear() { this.setApproved(false); this.animateDials(); }
+}
+
+/* ===========================================
+   PRESENTATION CONTROLLER
+   =========================================== */
+class SlidePresentation {
+  constructor() {
+    this.stage = document.getElementById('deckStage');
+    this.progress = document.getElementById('deckProgress');
+    this.restoreEdits();
+    this.slides = [...document.querySelectorAll('.slide')];
+    this.numberedSlides = this.slides.filter(s => !s.classList.contains('image-cover'));
+    this.current = 0;
+    this.editing = false;
+    this.decorate();
+    this.setupDemos();
+    this.setup3DTilt();
+    this.setupC4Toggle();
+    this.setupOverview();
+    this.setupStageScale();
+    this.setupKeyboard();
+    this.setupWheel();
+    this.setupTouch();
+    this.setupClick();
+    const start = parseInt(location.hash.replace('#', ''), 10);
+    this.show(Number.isFinite(start) && start >= 1 ? start - 1 : 0);
+  }
+
+  setupStageScale() {
+    const scale = () => {
+      const f = Math.min(innerWidth / 1920, innerHeight / 1080);
+      this.stage.style.transform = `translate(${(innerWidth - 1920 * f) / 2}px, ${(innerHeight - 1080 * f) / 2}px) scale(${f})`;
+    };
+    scale();
+    addEventListener('resize', scale);
+  }
+
+  decorate() {
+    const total = this.numberedSlides.length;
+    this.slides.forEach((s, i) => {
+      if (s.querySelector('.topbar')) return;
+      const sec = +s.dataset.sec;
+      const top = document.createElement('div');
+      top.className = 'topbar';
+      top.innerHTML = `<div class="logo"><svg width="38" height="38" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#161616"/><path d="M8.5 16H14.2L19.8 10.5H23" stroke="#82A9C7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.2 16L19.8 21.5H23" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8.5" cy="16" r="2.2" fill="#FFFFFF"/><circle cx="23" cy="10.5" r="2.2" fill="#82A9C7"/><circle cx="23" cy="21.5" r="2.2" fill="#FFFFFF"/></svg>CovAI</div><div class="nav">${SECTIONS.map((n, k) => `<button data-k="${k + 1}" class="${k + 1 === sec ? 'on' : ''}" title="Go to ${n}">${n}</button>`).join('')}</div><div class="team-code">C1SE.30</div>`;
+      const pg = document.createElement('div');
+      pg.className = 'pageno';
+      pg.title = 'Click for slide overview (G)';
+      const pageNo = this.numberedSlides.indexOf(s) + 1;
+      pg.textContent = pageNo > 0 ? `${String(pageNo).padStart(2, '0')} / ${total}` : '';
+      s.append(top, pg);
+    });
+  }
+
+  setupDemos() {
+    const kinds = { flow: FlowDemo, covloop: CovLoopDemo, mockup: MockupDemo, trace: TraceDemo, botpipe: BotPipeDemo };
+    this.slides.forEach(s => {
+      const K = kinds[s.dataset.demo];
+      if (!K) return;
+      s._demo = new K(s, this);
+      s.addEventListener('click', e => {
+        const b = e.target.closest('[data-act]');
+        if (!b) return;
+        e.stopPropagation();
+        if (b.dataset.act === 'run' && s.dataset.demo === 'flow' && s._demo.nextReady) {
+          this.next();
+          return;
+        }
+        if (b.dataset.act === 'reset') s._demo.reset();
+        else if (b.dataset.act === 'step') s._demo.step?.();
+        else s._demo.run();
+      });
+    });
+  }
+
+  setup3DTilt() {
+    document.querySelectorAll('.tilt3d').forEach(card => {
+      card.addEventListener('mousemove', e => {
+        if (this.editing) return;
+        const r = card.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width - 0.5;
+        const y = (e.clientY - r.top) / r.height - 0.5;
+        card.style.transform = `perspective(1200px) rotateY(${(x * 7).toFixed(2)}deg) rotateX(${(-y * 7).toFixed(2)}deg) translateY(-4px)`;
+      });
+      card.addEventListener('mouseleave', () => {
+        card.style.transform = '';
+      });
+    });
+  }
+
+  setupC4Toggle() {
+    const btn = document.getElementById('c43dToggle');
+    const svg = document.getElementById('c4Svg');
+    if (!btn || !svg) return;
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const on = svg.classList.toggle('is3d');
+      btn.textContent = on ? '▣ Flat 2D View' : '◇ Toggle 3D Layer';
+      btn.classList.toggle('ghost', !on);
+    });
+  }
+
+  animateCounts(slide) {
+    slide.querySelectorAll('[data-count]').forEach(el => {
+      const target = parseFloat(el.dataset.count);
+      const dec = +(el.dataset.dec || 0);
+      const suffix = el.dataset.suffix || '';
+      const dur = 900;
+      const t0 = performance.now();
+      const step = now => {
+        const p = Math.min(1, (now - t0) / dur);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const val = (target * eased).toFixed(dec);
+        el.textContent = val + suffix;
+        if (p < 1) requestAnimationFrame(step);
+        else el.textContent = target.toFixed(dec) + suffix;
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  setupOverview() {
+    const ov = document.getElementById('overviewOverlay');
+    const grid = document.getElementById('ovGrid');
+    grid.innerHTML = this.slides.map((s, idx) => {
+      const sec = +s.dataset.sec;
+      const secLabel = sec === 0 ? 'Intro' : SECTIONS[sec - 1];
+      const titleEl = s.querySelector('h1, h2');
+      const title = titleEl ? titleEl.textContent.trim() : `Slide ${idx + 1}`;
+      return `<div class="ov-item" data-idx="${idx}"><small>${String(idx + 1).padStart(2, '0')} · ${secLabel}</small><b>${title}</b></div>`;
+    }).join('');
+    grid.addEventListener('click', e => {
+      const item = e.target.closest('.ov-item');
+      if (!item) return;
+      this.show(+item.dataset.idx);
+      ov.classList.remove('show');
+    });
+    document.getElementById('ovClose').addEventListener('click', () => ov.classList.remove('show'));
+  }
+
+  toggleOverview(force) {
+    const ov = document.getElementById('overviewOverlay');
+    const show = force !== undefined ? force : !ov.classList.contains('show');
+    if (show) {
+      ov.querySelectorAll('.ov-item').forEach((el, i) => el.classList.toggle('cur', i === this.current));
+    }
+    ov.classList.toggle('show', show);
+  }
+
+  show(index) {
+    index = Math.max(0, Math.min(index, this.slides.length - 1));
+    const prev = this.slides[this.current], next = this.slides[index];
+    if (prev !== next) {
+      prev._demo?.reset();
+      prev.classList.remove('active');
+      setTimeout(() => { if (!prev.classList.contains('active')) prev.classList.remove('visible'); }, 450);
+    }
+    next.classList.remove('visible');
+    next.classList.add('active');
+    this.stage.classList.toggle('image-cover-active', next.classList.contains('image-cover'));
+    next._demo?.reset();
+    void next.offsetWidth;
+    clearTimeout(this.enterTimer);
+    this.enterTimer = setTimeout(() => {
+      next.classList.add('visible');
+      this.animateCounts(next);
+      if (next.dataset.demo === 'trace') next._demo?.run();
+      if (next.dataset.demo === 'flow') next._demo?.scheduleAutoRun?.();
+    }, 35);
+    this.current = index;
+    if (this.progress) this.progress.style.width = `${((index + 1) / this.slides.length) * 100}%`;
+    history.replaceState(null, '', '#' + (index + 1));
+    this.updateNotes();
+  }
+
+  next() { this.show(this.current + 1); }
+  prev() { this.show(this.current - 1); }
+  goSection(k) { const i = this.slides.findIndex(s => +s.dataset.sec === k); if (i >= 0) this.show(i); }
+
+  updateNotes() {
+    const p = document.getElementById('notesPanel');
+    const currentSlide = this.slides[this.current];
+    const n = currentSlide.querySelector('.notes');
+    const pageNo = this.numberedSlides.indexOf(currentSlide);
+    const label = pageNo < 0 ? 'Cover' : `Slide ${pageNo + 1} / ${this.numberedSlides.length}`;
+    p.innerHTML = `<b>Speaker notes · ${label}</b>${n ? n.innerHTML : '—'}`;
+  }
+
+  setupKeyboard() {
+    addEventListener('keydown', e => {
+      if (this.editing && e.key !== 'Escape') return;
+      const ov = document.getElementById('overviewOverlay');
+      if (ov.classList.contains('show') && (e.key === 'Escape' || e.key === 'g' || e.key === 'G')) {
+        e.preventDefault(); this.toggleOverview(false); return;
+      }
+      if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); this.next(); }
+      else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); this.prev(); }
+      else if (e.key === 'Home') { e.preventDefault(); this.show(0); }
+      else if (e.key === 'End') { e.preventDefault(); this.show(this.slides.length - 1); }
+      else if (e.key >= '1' && e.key <= '6') { e.preventDefault(); this.goSection(+e.key); }
+      else if (e.key === 'g' || e.key === 'G') { e.preventDefault(); this.toggleOverview(); }
+      else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+      }
+      else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); document.getElementById('notesPanel').classList.toggle('show'); }
+      else if ((e.key === 'e' || e.key === 'E') && !e.target.isContentEditable) { e.preventDefault(); this.toggleEdit(); }
+      else if (e.key === 'Escape' && this.editing) { this.toggleEdit(false); }
+    });
+  }
+
+  setupWheel() {
+    let lock = false;
+    addEventListener('wheel', e => {
+      if (this.editing || Math.abs(e.deltaY) < 24 || lock) return;
+      if (e.target.closest('.notes-panel') || e.target.closest('.overview-overlay')) return;
+      lock = true;
+      e.deltaY > 0 ? this.next() : this.prev();
+      setTimeout(() => { lock = false; }, 650);
+    }, { passive: true });
+  }
+
+  setupTouch() {
+    let x0 = null, y0 = null;
+    addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    addEventListener('touchend', e => {
+      if (x0 === null || this.editing) return;
+      const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) dx < 0 ? this.next() : this.prev();
+      x0 = y0 = null;
+    }, { passive: true });
+  }
+
+  setupClick() {
+    document.addEventListener('click', e => {
+      const nb = e.target.closest('.nav button');
+      if (nb) { e.stopPropagation(); this.goSection(+nb.dataset.k); return; }
+      const ag = e.target.closest('.ag-card[data-jump]');
+      if (ag && !this.editing) { e.stopPropagation(); this.goSection(+ag.dataset.jump); return; }
+      if (e.target.closest('.pageno')) { e.stopPropagation(); this.toggleOverview(true); return; }
+      if (e.target.closest('.logo')) { e.stopPropagation(); this.show(0); return; }
+    });
+  }
+
+  toggleEdit(force) {
+    this.editing = force !== undefined ? force : !this.editing;
+    document.body.classList.toggle('editing', this.editing);
+    document.getElementById('editToggle').classList.toggle('active', this.editing);
+    document.getElementById('editBar').classList.toggle('show', this.editing);
+    const sel = 'h1,h2,h3,p,li,td,th,.kicker,.big-num,.label,.pill,.lab,.cap,.check span';
+    this.stage.querySelectorAll(sel).forEach(el => {
+      if (this.editing) el.setAttribute('contenteditable', 'true');
+      else el.removeAttribute('contenteditable');
+    });
+    if (!this.editing) this.persistEdits();
+  }
+  persistEdits() {
+    const clone = this.stage.cloneNode(true);
+    clone.querySelectorAll('.topbar,.pageno').forEach(e => e.remove());
+    clone.querySelectorAll('[contenteditable]').forEach(e => e.removeAttribute('contenteditable'));
+    clone.querySelectorAll('.slide').forEach(s => s.classList.remove('active', 'visible'));
+    try { localStorage.setItem(STORE_KEY, clone.innerHTML); } catch {}
+  }
+  restoreEdits() {
+    try { const html = localStorage.getItem(STORE_KEY); if (html) this.stage.innerHTML = html; } catch {}
+  }
+  exportFile() {
+    this.toggleEdit(false);
+    const doc = document.documentElement.cloneNode(true);
+    doc.querySelectorAll('.topbar,.pageno').forEach(e => e.remove());
+    doc.querySelectorAll('.slide').forEach(s => s.classList.remove('active', 'visible'));
+    doc.querySelector('#notesPanel')?.classList.remove('show');
+    doc.querySelector('#overviewOverlay')?.classList.remove('show');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['<!DOCTYPE html>\n' + doc.outerHTML], { type: 'text/html' }));
+    a.download = 'CovAI-Capstone-Defense.html';
+    a.click();
+  }
+}
+
+const deck = new SlidePresentation();
+
+const hz = document.getElementById('editHotzone'), tg = document.getElementById('editToggle');
+let ht = null;
+hz.addEventListener('mouseenter', () => { clearTimeout(ht); tg.classList.add('show'); });
+hz.addEventListener('mouseleave', () => { ht = setTimeout(() => { if (!deck.editing) tg.classList.remove('show'); }, 450); });
+tg.addEventListener('mouseenter', () => clearTimeout(ht));
+tg.addEventListener('mouseleave', () => { ht = setTimeout(() => { if (!deck.editing) tg.classList.remove('show'); }, 450); });
+hz.addEventListener('click', () => deck.toggleEdit());
+tg.addEventListener('click', () => deck.toggleEdit());
+document.getElementById('doneBtn').addEventListener('click', () => deck.toggleEdit(false));
+document.getElementById('saveBtn').addEventListener('click', () => deck.exportFile());
+document.getElementById('resetBtn').addEventListener('click', () => {
+  if (confirm('Discard all saved text edits?')) { localStorage.removeItem(STORE_KEY); location.reload(); }
+});
+</script>
+</body>
+</html>

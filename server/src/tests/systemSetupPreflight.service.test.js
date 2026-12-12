@@ -277,3 +277,31 @@ it('refuses credential changes during active jobs, after source revision changes
         expect(fs.existsSync(path.join(root,'server/.env.test'))).toBe(false);
     } finally {fs.rmSync(root,{recursive:true,force:true});}
 });
+
+it('exposes backend external service key inputs even when frontend files exceed 120KB or use dynamic env loading', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'covai-monorepo-keys-'));
+    try {
+        write(root, 'client/package.json', JSON.stringify({ scripts: { dev: 'vite' }, dependencies: { vite: '1' } }));
+        for (let i = 0; i < 6; i++) {
+            write(root, `client/src/Component${i}.jsx`, `export const c${i} = "${'x'.repeat(25000)}";`);
+        }
+        write(root, 'server/package.json', JSON.stringify({
+            scripts: { start: 'node src/index.js' },
+            dependencies: { express: '1', stripe: '1', '@google/generative-ai': '1', openai: '1' },
+        }));
+        write(root, 'server/src/index.js', "import express from 'express'; const app = express(); app.get('/api/health', (_q, r) => r.json({ ok: true })); app.listen(5000);");
+        write(root, 'server/src/services/ai.js', "export function init() { return process.env.GEMINI_API_KEY || ''; }");
+        write(root, 'server/src/services/pay.js', "export function pay() { return process.env.STRIPE_SECRET_KEY || ''; }");
+
+        const report = await inspectSystemSetup({ rootDir: root, dependencies });
+        const gemini = report.externalServices.find((s) => s.id === 'gemini');
+        const stripe = report.externalServices.find((s) => s.id === 'stripe');
+        const openai = report.externalServices.find((s) => s.id === 'openai');
+
+        expect(gemini.variables).toEqual([expect.objectContaining({ name: 'GEMINI_API_KEY', envFile: 'server/.env.test' })]);
+        expect(stripe.variables).toEqual([expect.objectContaining({ name: 'STRIPE_SECRET_KEY', envFile: 'server/.env.test' })]);
+        expect(openai.variables).toEqual([expect.objectContaining({ name: 'OPENAI_API_KEY', envFile: 'server/.env.test' })]);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});

@@ -1,0 +1,56 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  getMissingSystemEnvVariables,
+  shouldPromptSetupBeforeRun,
+} from "./systemSetupPreflight.js";
+
+test("returns empty missing list and false prompt when app setup and keys are present", () => {
+  const report = {
+    ready: true,
+    externalServices: [
+      {
+        id: "ai:gemini",
+        label: "Gemini",
+        status: "READY",
+        variables: [{ envFile: ".env", name: "GEMINI_API_KEY", status: "PRESENT" }],
+      },
+    ],
+    environment: [
+      { envFile: ".env", name: "PORT", status: "MANAGED" },
+      { envFile: ".env", name: "GEMINI_API_KEY", status: "PRESENT", provider: "ai:gemini" },
+    ],
+  };
+  assert.deepEqual(getMissingSystemEnvVariables(report), []);
+  assert.equal(shouldPromptSetupBeforeRun(report), false);
+});
+
+test("detects unconfigured optional service keys and prompts before run", () => {
+  const report = {
+    ready: true,
+    externalServices: [
+      {
+        id: "ai:gemini",
+        label: "Gemini",
+        status: "OPTIONAL",
+        variables: [{ envFile: "server/.env", name: "GEMINI_API_KEY", status: "MISSING" }],
+      },
+      {
+        id: "payments:stripe",
+        label: "Stripe",
+        status: "OPTIONAL",
+        variables: [{ envFile: "server/.env", name: "STRIPE_SECRET_KEY", status: "MISSING" }],
+      },
+    ],
+    environment: [],
+  };
+  const missing = getMissingSystemEnvVariables(report);
+  assert.equal(missing.length, 2);
+  assert.equal(missing[0].name, "GEMINI_API_KEY");
+  assert.equal(missing[0].required, false);
+  assert.equal(shouldPromptSetupBeforeRun(report), true);
+});
+
+test("prompts when report.ready is false even without externalServices", () => {
+  assert.equal(shouldPromptSetupBeforeRun({ ready: false, externalServices: [], environment: [] }), true);
+});

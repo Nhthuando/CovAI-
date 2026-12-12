@@ -8,7 +8,11 @@ import { summarizeSystemTestPlan } from "../../../../../shared/systemTestPlan.js
 
 export default function SystemNoticeSlot({ generation, error, draft, external }) {
   const { task, dismissedId, onCancel, onReview, onRetry, onDismiss } = generation;
-  const visibleTask = task && task.state !== "CANCELED" && task.id !== dismissedId;
+  const visibleTask =
+    task &&
+    task.state !== "CANCELED" &&
+    task.state !== "SUCCEEDED" &&
+    task.id !== dismissedId;
 
   if (visibleTask && task.state === "RUNNING") {
     return <GenerationProgressStrip key={task.id} task={task} onCancel={onCancel} />;

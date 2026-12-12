@@ -112,22 +112,17 @@ export async function getSystemTestCaseDetail({ snapshot, testFile, testName }) 
   };
 }
 
-export async function addSystemTestCase({ snapshot, userId, testFile, testName, code, runner = "playwright" }) {
-  if (!code || typeof code !== "string" || !code.trim()) {
-    throw new ServiceError("System test code is required.", 400);
-  }
-  const defaultPath = runner === "cypress" ? "cypress/e2e/custom.cy.js" : "tests/system/custom.spec.js";
-  const { diskRoot, absPath, relPath } = resolveSafeSpecFile(snapshot.rootDir, testFile || defaultPath, {
-    mustExist: false,
-  });
+export function composeAddedSystemSpecContent({
+  relPath,
+  originalContent = "",
+  code,
+  runner = "playwright",
+}) {
   const cleanSnippet = stripCodeFences(code);
   assertValidSpecSyntax(cleanSnippet, "new system scenario");
 
-  const exists = fs.existsSync(absPath);
-  const originalContent = exists ? fs.readFileSync(absPath, "utf8") : "";
   let updatedContent;
-
-  if (!exists || originalContent.trim().length === 0) {
+  if (!originalContent || originalContent.trim().length === 0) {
     const hasHeader = /\b(?:import|require)\b/.test(cleanSnippet);
     if (hasHeader) {
       updatedContent = cleanSnippet + "\n";
@@ -156,18 +151,15 @@ export async function addSystemTestCase({ snapshot, userId, testFile, testName, 
   }
 
   assertValidSpecSyntax(updatedContent, relPath);
-  fs.mkdirSync(path.dirname(absPath), { recursive: true });
-  fs.writeFileSync(absPath, updatedContent, "utf8");
-  await syncAndVersionSystemSuite({ snapshot, diskRoot, userId, actionLabel: "ADD_SCENARIO", detail: testName || relPath });
-  return { testFile: relPath, updatedContent, addedTestName: testName };
+  return updatedContent;
 }
 
-export async function updateSystemTestCase({ snapshot, userId, testFile, testName, code }) {
-  if (!code || typeof code !== "string" || !code.trim()) {
-    throw new ServiceError("Updated system test code is required.", 400);
-  }
-  const { diskRoot, absPath, relPath } = resolveSafeSpecFile(snapshot.rootDir, testFile, { mustExist: true });
-  const originalContent = fs.readFileSync(absPath, "utf8");
+export function composeUpdatedSystemSpecContent({
+  relPath,
+  originalContent = "",
+  testName,
+  code,
+}) {
   const cleanSnippet = stripCodeFences(code);
   assertValidSpecSyntax(cleanSnippet, relPath);
 
@@ -184,6 +176,36 @@ export async function updateSystemTestCase({ snapshot, userId, testFile, testNam
   }
 
   assertValidSpecSyntax(updatedContent, relPath);
+  return updatedContent;
+}
+
+export async function addSystemTestCase({ snapshot, userId, testFile, testName, code, runner = "playwright" }) {
+  if (!code || typeof code !== "string" || !code.trim()) {
+    throw new ServiceError("System test code is required.", 400);
+  }
+  const defaultPath = runner === "cypress" ? "cypress/e2e/custom.cy.js" : "tests/system/custom.spec.js";
+  const { diskRoot, absPath, relPath } = resolveSafeSpecFile(snapshot.rootDir, testFile || defaultPath, {
+    mustExist: false,
+  });
+
+  const exists = fs.existsSync(absPath);
+  const originalContent = exists ? fs.readFileSync(absPath, "utf8") : "";
+  const updatedContent = composeAddedSystemSpecContent({ relPath, originalContent, code, runner });
+
+  fs.mkdirSync(path.dirname(absPath), { recursive: true });
+  fs.writeFileSync(absPath, updatedContent, "utf8");
+  await syncAndVersionSystemSuite({ snapshot, diskRoot, userId, actionLabel: "ADD_SCENARIO", detail: testName || relPath });
+  return { testFile: relPath, updatedContent, addedTestName: testName };
+}
+
+export async function updateSystemTestCase({ snapshot, userId, testFile, testName, code }) {
+  if (!code || typeof code !== "string" || !code.trim()) {
+    throw new ServiceError("Updated system test code is required.", 400);
+  }
+  const { diskRoot, absPath, relPath } = resolveSafeSpecFile(snapshot.rootDir, testFile, { mustExist: true });
+  const originalContent = fs.readFileSync(absPath, "utf8");
+  const updatedContent = composeUpdatedSystemSpecContent({ relPath, originalContent, testName, code });
+
   fs.writeFileSync(absPath, updatedContent, "utf8");
   await syncAndVersionSystemSuite({ snapshot, diskRoot, userId, actionLabel: "EDIT_SCENARIO", detail: testName || relPath });
   return { testFile: relPath, updatedContent, updatedTestName: testName };

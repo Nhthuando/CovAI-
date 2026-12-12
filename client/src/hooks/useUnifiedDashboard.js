@@ -12,7 +12,11 @@ import { adaptUnifiedDashboard } from "../services/unifiedDashboard/unifiedDashb
 /**
  * Fetch 100% real data across Unified Aggregation API + Unit, Integration, and System testing layers in parallel.
  */
-export async function fetchAllTestingLayers({ snapshotId, projectId, refresh = false }) {
+export async function fetchAllTestingLayers({
+  snapshotId,
+  projectId,
+  refresh = false,
+}) {
   if (!snapshotId) {
     return {
       unifiedBackendRaw: null,
@@ -28,7 +32,9 @@ export async function fetchAllTestingLayers({ snapshotId, projectId, refresh = f
 
   // FAST PATH: Single unified endpoint returns aggregated data across all 3 tiers in < 300ms
   try {
-    const unifiedRes = await getUnifiedQualityDashboard(snapshotId, { refresh });
+    const unifiedRes = await getUnifiedQualityDashboard(snapshotId, {
+      refresh,
+    });
     if (unifiedRes?.data) {
       return {
         unifiedBackendRaw: unifiedRes.data,
@@ -40,23 +46,29 @@ export async function fetchAllTestingLayers({ snapshotId, projectId, refresh = f
       };
     }
   } catch (err) {
-    console.warn("[useUnifiedDashboard] Unified quality endpoint unavailable, falling back to multi-layer fetch:", err.message);
+    console.warn(
+      "[useUnifiedDashboard] Unified quality endpoint unavailable, falling back to multi-layer fetch:",
+      err.message,
+    );
   }
 
   // FALLBACK PATH: If unified aggregation endpoint is unavailable, fan out to legacy individual endpoints
   const [unitRes, intWorkspaceRes, sysSummaryRes, comparisonRes] =
     await Promise.all([
       // 1. Unit Test Layer (re-uses shared cached queryFn)
-      fetchCoverageDashboardData({ snapshotId, type: "unit", projectId }).catch((err) => {
-        errorsByLayer.unit = err.message || "Failed to load unit test data";
-        return null;
-      }),
+      fetchCoverageDashboardData({ snapshotId, type: "unit", projectId }).catch(
+        (err) => {
+          errorsByLayer.unit = err.message || "Failed to load unit test data";
+          return null;
+        },
+      ),
 
       // 2. Integration Workspace
       getIntegrationWorkspace(snapshotId, { skipAutoScan: true })
         .then((res) => res?.data || null)
         .catch((err) => {
-          errorsByLayer.integration = err.message || "Failed to load integration workspace";
+          errorsByLayer.integration =
+            err.message || "Failed to load integration workspace";
           return null;
         }),
 
@@ -64,15 +76,16 @@ export async function fetchAllTestingLayers({ snapshotId, projectId, refresh = f
       getSystemTestSummary(snapshotId)
         .then((res) => res?.data || null)
         .catch((err) => {
-          errorsByLayer.system = err.message || "Failed to load system test summary";
+          errorsByLayer.system =
+            err.message || "Failed to load system test summary";
           return null;
         }),
 
       // 4. Baseline Before/After Comparison (for deltas & trends)
       projectId
         ? getBeforeAfterComparison(projectId, { snapshotId })
-          .then((res) => res?.data || null)
-          .catch(() => null)
+            .then((res) => res?.data || null)
+            .catch(() => null)
         : Promise.resolve(null),
     ]);
 
@@ -107,13 +120,19 @@ export function useUnifiedDashboard({
     queryFn: () => {
       const isRefresh = isForceRefreshingRef.current;
       isForceRefreshingRef.current = false;
-      return fetchAllTestingLayers({ snapshotId: effectiveSnapshotId, projectId, refresh: isRefresh });
+      return fetchAllTestingLayers({
+        snapshotId: effectiveSnapshotId,
+        projectId,
+        refresh: isRefresh,
+      });
     },
     enabled: isEnabled,
     placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey?.[1] === effectiveSnapshotId ? previousData : undefined,
-    staleTime: 15_000,
-    refetchOnMount: false,
+      previousQuery?.queryKey?.[1] === effectiveSnapshotId
+        ? previousData
+        : undefined,
+    staleTime: 10_000,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
     gcTime: 30 * 60 * 1000,
   });
@@ -153,7 +172,8 @@ export function useUnifiedDashboard({
     });
 
     if (adapted && adapted.context) {
-      const latestSyncTime = query.dataUpdatedAt || adapted.context.updatedAt || null;
+      const latestSyncTime =
+        query.dataUpdatedAt || adapted.context.updatedAt || null;
       adapted.context.updatedAt = latestSyncTime;
     }
 
@@ -172,7 +192,11 @@ export function useUnifiedDashboard({
 
   return {
     vm,
-    errorsByLayer: query.data?.errorsByLayer || { unit: null, integration: null, system: null },
+    errorsByLayer: query.data?.errorsByLayer || {
+      unit: null,
+      integration: null,
+      system: null,
+    },
     isLoading: isEnabled ? query.isLoading : false,
     isFetching: isEnabled ? query.isFetching : false,
     isError: isEnabled ? query.isError : false,

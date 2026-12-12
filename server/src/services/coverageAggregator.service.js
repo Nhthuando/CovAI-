@@ -6,6 +6,7 @@ import { ServiceError } from "../utils/serviceError.js";
 import { canonicalizeFilePath } from "../utils/pathSanitizer.js";
 import {
     isBusinessLogicSourceFile,
+    isUnitScanSourceFile,
     extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
 
@@ -54,7 +55,19 @@ export const aggregateCoverageReports = async (rootDir, snapshotId) => {
         .map(([, file]) => file);
 
     const configExclusions = extractProjectCoverageExclusions(rootDir);
-    const dedupedFiles = new Map();
+    const strictDedupedFiles = new Map();
+    const broadDedupedFiles = new Map();
+
+    const recordDeduped = (targetMap, canonPath, data) => {
+        const existing = targetMap.get(canonPath);
+        if (
+            !existing ||
+            Number(data.lines?.total ?? 0) >
+                Number(existing.lines?.total ?? 0)
+        ) {
+            targetMap.set(canonPath, data);
+        }
+    };
 
     for (const file of selectedReports) {
         let report;
@@ -74,19 +87,16 @@ export const aggregateCoverageReports = async (rootDir, snapshotId) => {
             if (!data || typeof data !== "object") continue;
             const canonPath =
                 canonicalizeFilePath(rawFilePath, rootDir) || rawFilePath;
-            if (!isBusinessLogicSourceFile(canonPath, configExclusions)) {
-                continue;
-            }
-            const existing = dedupedFiles.get(canonPath);
-            if (
-                !existing ||
-                Number(data.lines?.total ?? 0) >
-                    Number(existing.lines?.total ?? 0)
-            ) {
-                dedupedFiles.set(canonPath, data);
+            if (isBusinessLogicSourceFile(canonPath, configExclusions)) {
+                recordDeduped(strictDedupedFiles, canonPath, data);
+            } else if (isUnitScanSourceFile(canonPath, configExclusions)) {
+                recordDeduped(broadDedupedFiles, canonPath, data);
             }
         }
     }
+
+    const dedupedFiles =
+        strictDedupedFiles.size > 0 ? strictDedupedFiles : broadDedupedFiles;
 
     const globalTotal = {
         lines: { total: 0, covered: 0 },

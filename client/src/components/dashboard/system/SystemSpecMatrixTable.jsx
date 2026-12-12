@@ -24,7 +24,6 @@ import {
   Check,
   AlertTriangle,
   RefreshCw,
-  Camera,
   FilePlus2,
   Wrench,
   Layers,
@@ -1059,8 +1058,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                     const rawTechnicalLog = Array.isArray(sc.failureMessages)
                                       ? sc.failureMessages.join("\n\n")
                                       : String(sc.failureMessages || "");
-                                    const hasEvidence =
-                                      sc.evidence?.hasScreenshot || sc.evidence?.hasDomSnapshot || Boolean(sc.failureBreakpoint);
                                     const tag = caseTag(sc);
                                     const duration = formatDuration(sc.durationMs);
                                     const title = sc.title || sc.testName;
@@ -1160,30 +1157,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                               >
                                                 {isFixingThis ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Wrench className="w-2.5 h-2.5" />}
                                                 <span>AI Fix</span>
-                                              </button>
-                                            )}
-
-                                            {hasEvidence && onInspectScenario && (
-                                              <button
-                                                type="button"
-                                                onClick={() => onInspectScenario(sc)}
-                                                title="Inspect execution screenshot & DOM snapshot"
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
-                                              >
-                                                <Camera className="w-2.5 h-2.5" />
-                                                <span>Evidence</span>
-                                              </button>
-                                            )}
-
-                                            {canRunTests && onRunScenario && (
-                                              <button
-                                                type="button"
-                                                onClick={() => onRunScenario(sc, group)}
-                                                title={`Run ${title}`}
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
-                                              >
-                                                <Play className="w-2.5 h-2.5" />
-                                                <span>Run</span>
                                               </button>
                                             )}
 

@@ -1131,6 +1131,7 @@ export const getCachedIntegrationSummary = (snapshotId) => {
     endpoints: Array.isArray(cached.data.endpoints)
       ? cached.data.endpoints
       : [],
+    cachedAt: cached.cachedAt || 0,
   };
 };
 

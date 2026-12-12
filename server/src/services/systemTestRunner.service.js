@@ -522,6 +522,7 @@ export const streamPlaywrightEvents = async (managed, onEvent, run) => {
     if (reading || !fs.existsSync(managed.eventPath)) return;
     reading = true;
     try {
+      checkLiveFrame();
       const stat = fs.statSync(managed.eventPath);
       if (stat.size > 1024 * 1024)
         throw new ServiceError("Live event stream exceeded 1 MiB", 422);
@@ -586,7 +587,7 @@ export const streamPlaywrightEvents = async (managed, onEvent, run) => {
   };
   const drainTimer = setInterval(() => {
     drain().catch(() => {});
-  }, 100);
+  }, 50);
   const frameTimer = setInterval(checkLiveFrame, 40);
   try {
     return await run();

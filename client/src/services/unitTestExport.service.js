@@ -11,6 +11,8 @@
 /**
  * Escapes characters for safe HTML inclusion.
  */
+import { computeFourMetricAveragePct } from "../../../shared/coverageAverage.js";
+
 function escapeHtml(str) {
   if (str === null || str === undefined) return "";
   return String(str)
@@ -152,11 +154,15 @@ export function normalizeUnitTestData(data = {}) {
     safeData.coverageBranchesPct ??
     (runs[0]?.coverageBranchesPct ?? null);
 
-  const coverage = {
+  const coverageBase = {
     linesPct: linesPct !== null && linesPct !== undefined ? Number(Number(linesPct).toFixed(1)) : null,
     statementsPct: statementsPct !== null && statementsPct !== undefined ? Number(Number(statementsPct).toFixed(1)) : null,
     functionsPct: functionsPct !== null && functionsPct !== undefined ? Number(Number(functionsPct).toFixed(1)) : null,
     branchesPct: branchesPct !== null && branchesPct !== undefined ? Number(Number(branchesPct).toFixed(1)) : null,
+  };
+  const coverage = {
+    ...coverageBase,
+    avgPct: computeFourMetricAveragePct(coverageBase),
   };
 
   // Collect and normalize scenarios
@@ -272,6 +278,7 @@ export function formatUnitTestMarkdownReport(data) {
       ``,
       `| Coverage Dimension | Result % |`,
       `|---|---|`,
+      `| **Average Coverage (B·L·F·S)** | ${coverage.avgPct !== null ? `${coverage.avgPct}%` : "—"} |`,
       `| **Line Coverage** | ${coverage.linesPct !== null ? `${coverage.linesPct}%` : "—"} |`,
       `| **Statement Coverage** | ${coverage.statementsPct !== null ? `${coverage.statementsPct}%` : "—"} |`,
       `| **Function Coverage** | ${coverage.functionsPct !== null ? `${coverage.functionsPct}%` : "—"} |`,
@@ -840,6 +847,11 @@ export function formatUnitTestHtmlReport(data) {
         <div class="card-title">Execution Duration</div>
         <div class="card-value val-neutral font-mono">${formatDuration(totals.durationMs)}</div>
         <div class="card-subtext font-mono">${totals.durationMs} milliseconds</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Avg Coverage (B·L·F·S)</div>
+        <div class="card-value val-primary font-mono">${coverage.avgPct !== null ? `${coverage.avgPct}%` : "N/A"}</div>
+        <div class="card-subtext font-mono">B ${coverage.branchesPct ?? 0}% · L ${coverage.linesPct ?? 0}% · F ${coverage.functionsPct ?? 0}% · S ${coverage.statementsPct ?? 0}%</div>
       </div>
       <div class="card">
         <div class="card-title">Quality Gate</div>

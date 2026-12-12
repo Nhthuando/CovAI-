@@ -146,6 +146,16 @@ export const detectModuleFormat = (ast) => {
         : MODULE_FORMATS.UNKNOWN;
 };
 
+export const extractFileDependencyMetadata = (ast) => {
+  if (!ast) {
+    return { moduleFormat: MODULE_FORMATS.UNKNOWN, references: [] };
+  }
+  return {
+    moduleFormat: detectModuleFormat(ast),
+    references: collectReferences(ast),
+  };
+};
+
 export const resolveProjectDependencies = ({ rootDir, files }) => {
   const byPath = new Map(files.map((file) => [file.relativePath, file]));
   const externalPackages = manifestDependencies(rootDir);
@@ -155,9 +165,14 @@ export const resolveProjectDependencies = ({ rootDir, files }) => {
     file.importedBy = [];
   }
   for (const file of files) {
-    if (!file.ast) continue;
-    file.moduleFormat = detectModuleFormat(file.ast);
-    for (const reference of collectReferences(file.ast)) {
+    if (!file.ast && !Array.isArray(file._references)) continue;
+    const refs = Array.isArray(file._references)
+      ? file._references
+      : collectReferences(file.ast);
+    if (!file.moduleFormat || file.moduleFormat === MODULE_FORMATS.UNKNOWN) {
+      if (file.ast) file.moduleFormat = detectModuleFormat(file.ast);
+    }
+    for (const reference of refs) {
       if (!reference.literal) {
         file.imports.push({
           type: "unresolved",
@@ -280,6 +295,7 @@ export const resolveProjectDependencies = ({ rootDir, files }) => {
       }
     }
     delete file.ast;
+    delete file._references;
   }
   return {
     edges,

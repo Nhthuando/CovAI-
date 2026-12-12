@@ -1,6 +1,7 @@
 import PDFDocument from "pdfkit";
 import { fileURLToPath } from "node:url";
 import { getEndpointCaseCoverage } from "../../../shared/integrationCaseCoverage.js";
+import { computeFourMetricAveragePct } from "../../../shared/coverageAverage.js";
 
 const FONTS_DIR = new URL("../assets/fonts/", import.meta.url);
 
@@ -369,6 +370,7 @@ export const buildIntegrationExportDto = ({
           linesPct: Number(codeCov.linesPct ?? codeCov.line ?? codeCov.stmtsPct ?? 0),
           branchesPct: Number(codeCov.branchesPct ?? codeCov.branch ?? 0),
           funcsPct: Number(codeCov.funcsPct ?? codeCov.function ?? 0),
+          avgPct: computeFourMetricAveragePct(codeCov),
         }
       : null,
     latestExecution: {
@@ -675,8 +677,9 @@ export const renderIntegrationReportPdf = (dto) =>
 
       if (dto?.projectCodeCoverage) {
         const cc = dto.projectCodeCoverage;
+        const avgPct = cc.avgPct ?? computeFourMetricAveragePct(cc);
         paragraph(
-          `Measured code coverage: Lines ${formatPct(cc.linesPct)}  |  Statements ${formatPct(cc.stmtsPct)}  |  Branches ${formatPct(cc.branchesPct)}  |  Functions ${formatPct(cc.funcsPct)}`,
+          `Measured code coverage: Avg (B·L·F·S) ${formatPct(avgPct)}  |  Branches ${formatPct(cc.branchesPct)}  |  Lines ${formatPct(cc.linesPct)}  |  Functions ${formatPct(cc.funcsPct)}  |  Statements ${formatPct(cc.stmtsPct)}`,
           { size: 8.5, color: COLORS.body },
         );
       }

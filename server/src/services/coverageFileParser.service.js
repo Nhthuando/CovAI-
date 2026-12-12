@@ -3,13 +3,23 @@ import { ServiceError } from "../utils/serviceError.js";
 import { canonicalizeFilePath } from "../utils/pathSanitizer.js";
 import {
   isBusinessLogicSourceFile,
+  isUnitScanSourceFile,
   isTestFilePath,
   extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
 import path from "node:path";
 import { resolveProjectAccess } from "./projectAccess.service.js";
-import { operationSnapshot, currentProjectOperation, stagePreparedPublication } from "./projectOperationWorkspace.service.js";
+import {
+  operationSnapshot,
+  currentProjectOperation,
+  stagePreparedPublication,
+} from "./projectOperationWorkspace.service.js";
 import { upsertCoverageFileRows } from "./coverageFilePersistence.service.js";
+import {
+  operationSnapshot,
+  currentProjectOperation,
+  stagePreparedPublication,
+} from "./projectOperationWorkspace.service.js";
 
 const assertStringField = (value, fieldName) => {
   if (!value || typeof value !== "string" || value.trim().length === 0) {
@@ -71,7 +81,12 @@ export const extractFilePath = (entry, key, rootDir = "") => {
   if (!raw || typeof raw !== "string") return null;
   if (rootDir && path.isAbsolute(raw)) {
     const relative = path.relative(rootDir, raw);
-    if (relative && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
+    if (
+      relative &&
+      relative !== ".." &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative)
+    ) {
       raw = relative;
     }
   }
@@ -129,7 +144,7 @@ const getCoverageRecords = (coverageReport, rootDir = "") => {
       const filePath = extractFilePath(
         entry,
         entry.filePath || entry.path || index,
-        rootDir
+        rootDir,
       );
       if (!filePath || typeof filePath !== "string") {
         return null;
@@ -184,9 +199,14 @@ const getTotalCoverageSummary = (coverageReport) => {
   const astFuncsPct = calculateIstanbulPct(total.f);
   const astBranchesPct = calculateIstanbulPct(total.b);
 
-  const rawStmtsPct = calculatePct(total.statements) ?? calculatePct(total.statement) ?? calculatePct(total.stmts);
-  const rawFuncsPct = calculatePct(total.functions) ?? calculatePct(total.function);
-  const rawBranchesPct = calculatePct(total.branches) ?? calculatePct(total.branch);
+  const rawStmtsPct =
+    calculatePct(total.statements) ??
+    calculatePct(total.statement) ??
+    calculatePct(total.stmts);
+  const rawFuncsPct =
+    calculatePct(total.functions) ?? calculatePct(total.function);
+  const rawBranchesPct =
+    calculatePct(total.branches) ?? calculatePct(total.branch);
   const rawLinesPct = calculatePct(total.lines) ?? calculatePct(total.line);
 
   return {
@@ -233,9 +253,13 @@ export const parseCoverageFilesForSnapshot = async ({
     throw new ServiceError("Snapshot not found for this project", 404);
   }
 
-  await resolveProjectAccess({ projectId, userId, capability: "tests.run", db });
-    snapshot = operationSnapshot(snapshot);
-
+  await resolveProjectAccess({
+    projectId,
+    userId,
+    capability: "tests.run",
+    db,
+  });
+  snapshot = operationSnapshot(snapshot);
 
   const configExclusions = snapshot.rootDir
     ? extractProjectCoverageExclusions(snapshot.rootDir)
@@ -248,12 +272,28 @@ export const parseCoverageFilesForSnapshot = async ({
       filePath.replace(/\\/g, "/"),
     );
 
+  const strictUnitRows =
+    testType === "UNIT"
+      ? coverageRows.filter(
+          (row) =>
+            row.filePath &&
+            isBusinessLogicSourceFile(row.filePath, configExclusions),
+        )
+      : [];
+  const useStrictUnitFilter = testType === "UNIT" && strictUnitRows.length > 0;
+
   const dedupedMap = new Map();
   for (const row of coverageRows) {
     if (!row.filePath) continue;
     if (testType === "UNIT") {
-      if (!isBusinessLogicSourceFile(row.filePath, configExclusions)) continue;
-    } else if (isTestFilePath(row.filePath) || isIgnoredArtifactPath(row.filePath)) {
+      const eligible = useStrictUnitFilter
+        ? isBusinessLogicSourceFile(row.filePath, configExclusions)
+        : isUnitScanSourceFile(row.filePath, configExclusions);
+      if (!eligible) continue;
+    } else if (
+      isTestFilePath(row.filePath) ||
+      isIgnoredArtifactPath(row.filePath)
+    ) {
       continue;
     }
     if (!dedupedMap.has(row.filePath)) {
@@ -268,7 +308,10 @@ export const parseCoverageFilesForSnapshot = async ({
     } else {
       const existing = dedupedMap.get(row.filePath);
       existing.linesPct = Math.max(existing.linesPct || 0, row.linesPct || 0);
-      existing.branchesPct = Math.max(existing.branchesPct || 0, row.branchesPct || 0);
+      existing.branchesPct = Math.max(
+        existing.branchesPct || 0,
+        row.branchesPct || 0,
+      );
       existing.funcsPct = Math.max(existing.funcsPct || 0, row.funcsPct || 0);
       existing.stmtsPct = Math.max(existing.stmtsPct || 0, row.stmtsPct || 0);
     }
@@ -283,7 +326,11 @@ export const parseCoverageFilesForSnapshot = async ({
     stmtsPct: 0,
   };
 
-  if (testType === "UNIT" && !Array.isArray(coverageReport) && typeof coverageReport === "object") {
+  if (
+    testType === "UNIT" &&
+    !Array.isArray(coverageReport) &&
+    typeof coverageReport === "object"
+  ) {
     const rawEntries = Object.entries(coverageReport).filter(
       ([k, v]) =>
         k !== "total" &&
@@ -295,7 +342,14 @@ export const parseCoverageFilesForSnapshot = async ({
         v.lines?.total != null,
     );
     const allowedSet = new Set(formattedRows.map((r) => r.filePath));
-    let lCov = 0, lTot = 0, bCov = 0, bTot = 0, fCov = 0, fTot = 0, sCov = 0, sTot = 0;
+    let lCov = 0,
+      lTot = 0,
+      bCov = 0,
+      bTot = 0,
+      fCov = 0,
+      fTot = 0,
+      sCov = 0,
+      sTot = 0;
     let countedAny = false;
     for (const [k, v] of rawEntries) {
       const fp = extractFilePath(v, k, snapshot.rootDir);
@@ -312,7 +366,12 @@ export const parseCoverageFilesForSnapshot = async ({
     }
     if (countedAny) {
       const lPct = lTot > 0 ? Number(((lCov / lTot) * 100).toFixed(1)) : 0;
-      const bPct = bTot > 0 ? Number(((bCov / bTot) * 100).toFixed(1)) : (lCov > 0 && lPct === 100 ? 100 : 0);
+      const bPct =
+        bTot > 0
+          ? Number(((bCov / bTot) * 100).toFixed(1))
+          : lCov > 0 && lPct === 100
+            ? 100
+            : 0;
       const fPct = fTot > 0 ? Number(((fCov / fTot) * 100).toFixed(1)) : 0;
       const sPct = sTot > 0 ? Number(((sCov / sTot) * 100).toFixed(1)) : 0;
       summaryRow = {
@@ -333,14 +392,31 @@ export const parseCoverageFilesForSnapshot = async ({
     return 0;
   };
 
-  const persist = async tx => {
+  const persist = async (tx) => {
     if (testType === "INTEGRATION" || preserveOtherFiles) {
-      // Preserve previously parsed CoverageFile rows while upserting updated files.
-      // Batched: one remote round trip instead of one upsert per file.
-      const keepUnitMetrics = (row) =>
-        testType === "INTEGRATION" && preserveUnitRows && isBusinessLogicSourceFile(row.filePath, configExclusions);
-      await upsertCoverageFileRows(tx, formattedRows.filter((row) => !keepUnitMetrics(row)));
-      await upsertCoverageFileRows(tx, formattedRows.filter(keepUnitMetrics), { insertOnly: true });
+      // Preserve previously parsed CoverageFile rows while upserting updated files
+      for (const row of formattedRows) {
+        await tx.coverageFile.upsert({
+          where: {
+            snapshotId_filePath: {
+              snapshotId: row.snapshotId,
+              filePath: row.filePath,
+            },
+          },
+          create: row,
+          update:
+            testType === "INTEGRATION" &&
+            preserveUnitRows &&
+            isBusinessLogicSourceFile(row.filePath, configExclusions)
+              ? {}
+              : {
+                  linesPct: row.linesPct,
+                  branchesPct: row.branchesPct,
+                  funcsPct: row.funcsPct,
+                  stmtsPct: row.stmtsPct,
+                },
+        });
+      }
     } else {
       await tx.coverageFile.deleteMany({
         where: { snapshotId },
@@ -354,7 +430,12 @@ export const parseCoverageFilesForSnapshot = async ({
       }
     }
 
-    if (rawSummary && testType !== "INTEGRATION" && !preserveOtherFiles && !skipSummaryUpsert) {
+    if (
+      rawSummary &&
+      testType !== "INTEGRATION" &&
+      !preserveOtherFiles &&
+      !skipSummaryUpsert
+    ) {
       await tx.coverageSummary.upsert({
         where: { snapshotId },
         update: {
@@ -373,7 +454,8 @@ export const parseCoverageFilesForSnapshot = async ({
       });
     }
   };
-  if (currentProjectOperation()?.preparedPublications) await stagePreparedPublication(persist);
+  if (currentProjectOperation()?.preparedPublications)
+    await stagePreparedPublication(persist);
   else if (db !== prisma) await persist(db);
   else await db.$transaction(persist, { maxWait: 15000, timeout: 30000 });
 

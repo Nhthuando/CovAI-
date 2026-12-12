@@ -142,6 +142,7 @@ import {
 } from "../utils/pathSanitizer.js";
 import {
   isBusinessLogicSourceFile,
+  isUnitScanSourceFile,
   extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
 
@@ -230,11 +231,7 @@ const ensureSnapshotSourceOnDisk = async (snapshot, resolvedRootDir) => {
   if (resolvedRootDir && fs.existsSync(resolvedRootDir)) {
     return resolvedRootDir;
   }
-  if (
-    snapshot?.source === "ZIP" &&
-    snapshot?.storagePath &&
-    snapshot?.id
-  ) {
+  if (snapshot?.source === "ZIP" && snapshot?.storagePath && snapshot?.id) {
     try {
       const { extractZipSnapshot } =
         await import("../services/zipExtraction.service.js");
@@ -265,11 +262,7 @@ const ensureSnapshotSourceOnDisk = async (snapshot, resolvedRootDir) => {
 const hasDeclaredPackageDependency = (rootDir, packageName) => {
   const candidateDirs = ["", "server", "backend", "api"];
   for (const relativeDir of candidateDirs) {
-    const packagePath = path.join(
-      rootDir,
-      relativeDir,
-      "package.json",
-    );
+    const packagePath = path.join(rootDir, relativeDir, "package.json");
     if (!fs.existsSync(packagePath)) continue;
     try {
       const packageJson = JSON.parse(fs.readFileSync(packagePath, "utf8"));
@@ -415,9 +408,21 @@ export const getCoverageFrameworks = async (req, res) => {
         : {
             ...cached,
             generationSetups: {
-              unit: resolveTestGenerationSetup({ layer: "UNIT", rootDir: resolvedRootDir, detection: cached }),
-              integration: resolveTestGenerationSetup({ layer: "INTEGRATION", rootDir: resolvedRootDir, detection: cached }),
-              system: resolveTestGenerationSetup({ layer: "SYSTEM", rootDir: resolvedRootDir, detection: cached }),
+              unit: resolveTestGenerationSetup({
+                layer: "UNIT",
+                rootDir: resolvedRootDir,
+                detection: cached,
+              }),
+              integration: resolveTestGenerationSetup({
+                layer: "INTEGRATION",
+                rootDir: resolvedRootDir,
+                detection: cached,
+              }),
+              system: resolveTestGenerationSetup({
+                layer: "SYSTEM",
+                rootDir: resolvedRootDir,
+                detection: cached,
+              }),
             },
           };
       frameworksCache.set(snapshot.id, cachedData);
@@ -485,19 +490,15 @@ export const runCoverageByType = async (req, res) => {
     const userId = req.user?.id;
     const snapshot = await findOwnedSnapshot(snapshotId, userId);
     if (!snapshot)
-      return res
-        .status(404)
-        .json({
-          success: false,
-          message: "Snapshot not found or unauthorized.",
-        });
+      return res.status(404).json({
+        success: false,
+        message: "Snapshot not found or unauthorized.",
+      });
     if (!snapshot.rootDir)
-      return res
-        .status(409)
-        .json({
-          success: false,
-          message: "Snapshot is not ready for analysis.",
-        });
+      return res.status(409).json({
+        success: false,
+        message: "Snapshot is not ready for analysis.",
+      });
 
     invalidateCoverageCache(snapshot.id);
     if (snapshotId !== snapshot.id) invalidateCoverageCache(snapshotId);
@@ -518,7 +519,8 @@ export const runCoverageByType = async (req, res) => {
             supported: { unit: [], integration: ["supertest"], system: [] },
             testScriptFramework: null,
           }
-        : frameworksCache.get(snapshot.id) || detectCoverageFrameworks(resolvedRootDir);
+        : frameworksCache.get(snapshot.id) ||
+          detectCoverageFrameworks(resolvedRootDir);
     if (coverageType !== "integration") {
       frameworksCache.set(snapshot.id, detection);
     }
@@ -533,14 +535,23 @@ export const runCoverageByType = async (req, res) => {
       const rawReqFw = String(req.body?.framework || "")
         .trim()
         .toLowerCase();
-      const requestedUnitFramework = ["jest", "vitest", "auto"].includes(rawReqFw)
+      const requestedUnitFramework = ["jest", "vitest", "auto"].includes(
+        rawReqFw,
+      )
         ? rawReqFw
         : "auto";
-      if (requestedUnitFramework === "jest" || requestedUnitFramework === "vitest") {
+      if (
+        requestedUnitFramework === "jest" ||
+        requestedUnitFramework === "vitest"
+      ) {
         framework = requestedUnitFramework;
       } else {
         framework =
-          hasJest && hasVitest ? "jest & vitest" : hasVitest ? "vitest" : "jest";
+          hasJest && hasVitest
+            ? "jest & vitest"
+            : hasVitest
+              ? "vitest"
+              : "jest";
       }
       if (!framework) framework = "jest";
       const draftTests = Array.isArray(req.body?.draftTests)
@@ -573,13 +584,24 @@ export const runCoverageByType = async (req, res) => {
                 d.framework === "vitest" || d.framework === "jest"
                   ? d.framework
                   : null,
+              ...(d.mode === "add" || d.mode === "update"
+                ? { mode: d.mode }
+                : {}),
+              ...(typeof d.originalTestName === "string" &&
+              d.originalTestName.trim()
+                ? { originalTestName: d.originalTestName.trim() }
+                : {}),
+              ...(typeof d.testName === "string" && d.testName.trim()
+                ? { testName: d.testName.trim() }
+                : {}),
               code: d.code,
             }))
         : [];
       const unitSetup = resolveTestGenerationSetup({
         layer: "UNIT",
         rootDir: resolvedRootDir,
-        requestedFramework: requestedUnitFramework === "auto" ? null : requestedUnitFramework,
+        requestedFramework:
+          requestedUnitFramework === "auto" ? null : requestedUnitFramework,
         detection,
       });
       // Generated Unit drafts are executed in the isolated runner workspace
@@ -591,7 +613,8 @@ export const runCoverageByType = async (req, res) => {
         return res.status(409).json({
           success: false,
           code: "TEST_SETUP_NOT_READY",
-          message: "Unit test generation is available, but the selected test setup is not ready for execution.",
+          message:
+            "Unit test generation is available, but the selected test setup is not ready for execution.",
           data: { generationSetup: unitSetup },
         });
       }
@@ -609,9 +632,8 @@ export const runCoverageByType = async (req, res) => {
             .filter((id) => typeof id === "string" && id.trim())
             .map((id) => id.trim())
         : [];
-      const selectionMode = req.body?.selectionMode === "selected"
-        ? "selected"
-        : "full";
+      const selectionMode =
+        req.body?.selectionMode === "selected" ? "selected" : "full";
       if (
         selectionMode === "selected" &&
         targetFiles.length === 0 &&
@@ -850,7 +872,8 @@ export const runCoverageByType = async (req, res) => {
           return res.status(409).json({
             success: false,
             code: "TEST_SETUP_NOT_READY",
-            message: "System test generation is available, but the selected test setup is not ready for execution.",
+            message:
+              "System test generation is available, but the selected test setup is not ready for execution.",
             data: { generationSetup: systemSetup },
           });
         }
@@ -1094,7 +1117,11 @@ export const getCoverageSummary = async (req, res) => {
               "unit",
               "vitest-coverage-summary.json",
             ),
-            path.join(resolvedRootDir, "coverage", "jest-coverage-summary.json"),
+            path.join(
+              resolvedRootDir,
+              "coverage",
+              "jest-coverage-summary.json",
+            ),
             path.join(
               resolvedRootDir,
               "coverage",
@@ -1132,9 +1159,14 @@ export const getCoverageSummary = async (req, res) => {
           for (const entry of subEntries) {
             if (
               entry.isDirectory() &&
-              !["node_modules", ".git", "dist", ".gemini", "storage", "coverage"].includes(
-                entry.name,
-              )
+              ![
+                "node_modules",
+                ".git",
+                "dist",
+                ".gemini",
+                "storage",
+                "coverage",
+              ].includes(entry.name)
             ) {
               candidateSummaryFiles.push(
                 path.join(
@@ -1188,80 +1220,133 @@ export const getCoverageSummary = async (req, res) => {
 
         if (raw) {
           if (typeFilter === "integration") {
-          const apiFileEntries = Object.entries(raw).filter(([filePath]) => {
-            if (filePath === "total") return false;
-            return isApiFilePath(filePath);
-          });
+            const apiFileEntries = Object.entries(raw).filter(([filePath]) => {
+              if (filePath === "total") return false;
+              return isApiFilePath(filePath);
+            });
 
-          if (apiFileEntries.length > 0) {
-            let stmtsCovered = 0,
-              stmtsTotal = 0;
-            let branchesCovered = 0,
-              branchesTotal = 0;
-            let funcsCovered = 0,
-              funcsTotal = 0;
-            let linesCovered = 0,
-              linesTotal = 0;
+            if (apiFileEntries.length > 0) {
+              let stmtsCovered = 0,
+                stmtsTotal = 0;
+              let branchesCovered = 0,
+                branchesTotal = 0;
+              let funcsCovered = 0,
+                funcsTotal = 0;
+              let linesCovered = 0,
+                linesTotal = 0;
 
-            for (const [, data] of apiFileEntries) {
-              stmtsCovered += data.statements?.covered || 0;
-              stmtsTotal += data.statements?.total || 0;
-              branchesCovered += data.branches?.covered || 0;
-              branchesTotal += data.branches?.total || 0;
-              funcsCovered += data.functions?.covered || 0;
-              funcsTotal += data.functions?.total || 0;
-              linesCovered += data.lines?.covered || 0;
-              linesTotal += data.lines?.total || 0;
-            }
+              for (const [, data] of apiFileEntries) {
+                stmtsCovered += data.statements?.covered || 0;
+                stmtsTotal += data.statements?.total || 0;
+                branchesCovered += data.branches?.covered || 0;
+                branchesTotal += data.branches?.total || 0;
+                funcsCovered += data.functions?.covered || 0;
+                funcsTotal += data.functions?.total || 0;
+                linesCovered += data.lines?.covered || 0;
+                linesTotal += data.lines?.total || 0;
+              }
 
-            const stmtsPct =
-              stmtsTotal > 0
-                ? Number(((stmtsCovered / stmtsTotal) * 100).toFixed(1))
-                : 0;
-            const linesPct =
-              linesTotal > 0
-                ? Number(((linesCovered / linesTotal) * 100).toFixed(1))
-                : 0;
-            const funcsPct =
-              funcsTotal > 0
-                ? Number(((funcsCovered / funcsTotal) * 100).toFixed(1))
-                : 0;
-            const branchesPct =
-              branchesTotal > 0
-                ? Number(((branchesCovered / branchesTotal) * 100).toFixed(1))
-                : linesCovered > 0 && linesPct === 100
-                  ? 100
+              const stmtsPct =
+                stmtsTotal > 0
+                  ? Number(((stmtsCovered / stmtsTotal) * 100).toFixed(1))
                   : 0;
+              const linesPct =
+                linesTotal > 0
+                  ? Number(((linesCovered / linesTotal) * 100).toFixed(1))
+                  : 0;
+              const funcsPct =
+                funcsTotal > 0
+                  ? Number(((funcsCovered / funcsTotal) * 100).toFixed(1))
+                  : 0;
+              const branchesPct =
+                branchesTotal > 0
+                  ? Number(((branchesCovered / branchesTotal) * 100).toFixed(1))
+                  : linesCovered > 0 && linesPct === 100
+                    ? 100
+                    : 0;
 
-            rawTotals = {
-              statements: {
-                total: stmtsTotal,
-                covered: stmtsCovered,
-                pct: stmtsPct,
-              },
-              branches: {
-                total: branchesTotal,
-                covered: branchesCovered,
-                pct: branchesPct,
-              },
-              functions: {
-                total: funcsTotal,
-                covered: funcsCovered,
-                pct: funcsPct,
-              },
-              lines: {
-                total: linesTotal,
-                covered: linesCovered,
-                pct: linesPct,
-              },
-            };
+              rawTotals = {
+                statements: {
+                  total: stmtsTotal,
+                  covered: stmtsCovered,
+                  pct: stmtsPct,
+                },
+                branches: {
+                  total: branchesTotal,
+                  covered: branchesCovered,
+                  pct: branchesPct,
+                },
+                functions: {
+                  total: funcsTotal,
+                  covered: funcsCovered,
+                  pct: funcsPct,
+                },
+                lines: {
+                  total: linesTotal,
+                  covered: linesCovered,
+                  pct: linesPct,
+                },
+              };
 
-            coverage = {
-              statements: stmtsPct,
-              branches: branchesPct,
-              functions: funcsPct,
-              lines: linesPct,
-            };
+              coverage = {
+                statements: stmtsPct,
+                branches: branchesPct,
+                functions: funcsPct,
+                lines: linesPct,
+              };
+            } else if (raw.total) {
+              let rawBranchesPct = raw.total.branches?.pct ?? 0;
+              if (
+                (raw.total.branches?.covered === 0 ||
+                  raw.total.branches?.total === 0) &&
+                (raw.total.statements?.pct === 0 ||
+                  raw.total.lines?.pct === 0 ||
+                  (raw.total.lines?.covered || 0) === 0)
+              ) {
+                rawBranchesPct = 0;
+              }
+              rawTotals = {
+                statements: raw.total.statements || null,
+                branches: raw.total.branches
+                  ? { ...raw.total.branches, pct: rawBranchesPct }
+                  : null,
+                functions: raw.total.functions || null,
+                lines: raw.total.lines || null,
+              };
+            }
+          } else if (typeFilter === "system") {
+            // System test coverage: strictly derived from Playwright / Cypress, never from Jest or Vitest
+            rawTotals = null;
+            coverage = { statements: 0, branches: 0, functions: 0, lines: 0 };
+            const sysFiles = [
+              path.join(
+                resolvedRootDir,
+                "coverage",
+                "playwright-coverage-summary.json",
+              ),
+              path.join(
+                resolvedRootDir,
+                "coverage",
+                "cypress-coverage-summary.json",
+              ),
+            ];
+            for (const sf of sysFiles) {
+              if (fs.existsSync(sf)) {
+                try {
+                  const sysRaw = JSON.parse(fs.readFileSync(sf, "utf8"));
+                  if (sysRaw?.total) {
+                    rawTotals = sysRaw.total;
+                    coverage = {
+                      statements: sysRaw.total.statements?.pct ?? 0,
+                      branches: sysRaw.total.branches?.pct ?? 0,
+                      functions: sysRaw.total.functions?.pct ?? 0,
+                      lines: sysRaw.total.lines?.pct ?? 0,
+                    };
+                    break;
+                  }
+                } catch (_) {}
+              }
+            }
           } else if (raw.total) {
             let rawBranchesPct = raw.total.branches?.pct ?? 0;
             if (
@@ -1282,59 +1367,6 @@ export const getCoverageSummary = async (req, res) => {
               lines: raw.total.lines || null,
             };
           }
-        } else if (typeFilter === "system") {
-          // System test coverage: strictly derived from Playwright / Cypress, never from Jest or Vitest
-          rawTotals = null;
-          coverage = { statements: 0, branches: 0, functions: 0, lines: 0 };
-          const sysFiles = [
-            path.join(
-              resolvedRootDir,
-              "coverage",
-              "playwright-coverage-summary.json",
-            ),
-            path.join(
-              resolvedRootDir,
-              "coverage",
-              "cypress-coverage-summary.json",
-            ),
-          ];
-          for (const sf of sysFiles) {
-            if (fs.existsSync(sf)) {
-              try {
-                const sysRaw = JSON.parse(fs.readFileSync(sf, "utf8"));
-                if (sysRaw?.total) {
-                  rawTotals = sysRaw.total;
-                  coverage = {
-                    statements: sysRaw.total.statements?.pct ?? 0,
-                    branches: sysRaw.total.branches?.pct ?? 0,
-                    functions: sysRaw.total.functions?.pct ?? 0,
-                    lines: sysRaw.total.lines?.pct ?? 0,
-                  };
-                  break;
-                }
-              } catch (_) {}
-            }
-          }
-        } else if (raw.total) {
-          let rawBranchesPct = raw.total.branches?.pct ?? 0;
-          if (
-            (raw.total.branches?.covered === 0 ||
-              raw.total.branches?.total === 0) &&
-            (raw.total.statements?.pct === 0 ||
-              raw.total.lines?.pct === 0 ||
-              (raw.total.lines?.covered || 0) === 0)
-          ) {
-            rawBranchesPct = 0;
-          }
-          rawTotals = {
-            statements: raw.total.statements || null,
-            branches: raw.total.branches
-              ? { ...raw.total.branches, pct: rawBranchesPct }
-              : null,
-            functions: raw.total.functions || null,
-            lines: raw.total.lines || null,
-          };
-        }
         }
       }
     }
@@ -1374,7 +1406,7 @@ export const getCoverageSummary = async (req, res) => {
               : f.filePath;
             if (
               typeFilter === "unit" &&
-              !isBusinessLogicSourceFile(can, configExclusions)
+              !isUnitScanSourceFile(can, configExclusions)
             )
               continue;
             if (typeFilter === "integration" && !isApiFilePath(can)) continue;
@@ -1579,7 +1611,9 @@ export const getCoverageSummary = async (req, res) => {
       try {
         const configExclusions =
           extractProjectCoverageExclusions(resolvedRootDir);
-        const logicFiles = findLogicSourceFiles(resolvedRootDir);
+        const logicFiles = findLogicSourceFiles(resolvedRootDir, {
+          includeAllAppDirs: true,
+        });
         let stmtsTotal = 0;
         let linesTotal = 0;
         let funcsTotal = 0;
@@ -1589,7 +1623,7 @@ export const getCoverageSummary = async (req, res) => {
           const can =
             resolveProjectRelativePath(lf.relativePath, resolvedRootDir) ||
             lf.relativePath;
-          if (!isBusinessLogicSourceFile(can, configExclusions)) continue;
+          if (!isUnitScanSourceFile(can, configExclusions)) continue;
 
           let content = "";
           try {
@@ -1799,12 +1833,30 @@ export const getCoverageSummary = async (req, res) => {
               : [];
             peakReport = await capturePeakUnitReportIfHigher(snapshot.id, {
               summaryTotal: rawTotals || {
-                lines: { total: 100, covered: Math.round(curCov.lines || 0), pct: curCov.lines || 0 },
-                branches: { total: 100, covered: Math.round(curCov.branches || 0), pct: curCov.branches || 0 },
-                functions: { total: 100, covered: Math.round(curCov.functions || 0), pct: curCov.functions || 0 },
-                statements: { total: 100, covered: Math.round(curCov.statements || 0), pct: curCov.statements || 0 },
+                lines: {
+                  total: 100,
+                  covered: Math.round(curCov.lines || 0),
+                  pct: curCov.lines || 0,
+                },
+                branches: {
+                  total: 100,
+                  covered: Math.round(curCov.branches || 0),
+                  pct: curCov.branches || 0,
+                },
+                functions: {
+                  total: 100,
+                  covered: Math.round(curCov.functions || 0),
+                  pct: curCov.functions || 0,
+                },
+                statements: {
+                  total: 100,
+                  covered: Math.round(curCov.statements || 0),
+                  pct: curCov.statements || 0,
+                },
               },
-              fileCoverages: dbFilesForPeak.filter((f) => isBusinessLogicSourceFile(f.filePath, peakConfigExclusions)),
+              fileCoverages: dbFilesForPeak.filter((f) =>
+                isUnitScanSourceFile(f.filePath, peakConfigExclusions),
+              ),
               testStats: latestTestRun
                 ? {
                     total: latestTestRun.totalTests || 0,
@@ -1818,7 +1870,10 @@ export const getCoverageSummary = async (req, res) => {
           }
         }
       } catch (peakErr) {
-        console.warn("[CoverageSummary] Peak unit report lookup warning:", peakErr?.message);
+        console.warn(
+          "[CoverageSummary] Peak unit report lookup warning:",
+          peakErr?.message,
+        );
       }
     }
     return res.status(200).json({
@@ -2377,16 +2432,20 @@ export const getCoverageFiles = async (req, res) => {
             where: { id: snapshotId },
             select: { rootDir: true },
           }),
-          prisma.job.findFirst({
-            where: {
-              snapshotId,
-              type: "PARSE_COVERAGE",
-              status: "SUCCESS",
-              payloadJson: { contains: "UNIT_SCAN_FUNCTIONS" },
-            },
-            select: { id: true },
-          }).catch(() => null),
-          prisma.coverageFunction.count({ where: { snapshotId } }).catch(() => 0),
+          prisma.job
+            .findFirst({
+              where: {
+                snapshotId,
+                type: "PARSE_COVERAGE",
+                status: "SUCCESS",
+                payloadJson: { contains: "UNIT_SCAN_FUNCTIONS" },
+              },
+              select: { id: true },
+            })
+            .catch(() => null),
+          prisma.coverageFunction
+            .count({ where: { snapshotId } })
+            .catch(() => 0),
           prisma.coverageFunction?.findMany
             ? prisma.coverageFunction
                 .findMany({
@@ -2396,15 +2455,17 @@ export const getCoverageFiles = async (req, res) => {
                 })
                 .catch(() => [])
             : Promise.resolve([]),
-          prisma.job.findFirst({
-            where: {
-              snapshotId,
-              type: "PARSE_COVERAGE",
-              status: { in: ["QUEUED", "RUNNING"] },
-              payloadJson: { contains: "UNIT_SCAN_FUNCTIONS" },
-            },
-            select: { id: true, status: true },
-          }).catch(() => null),
+          prisma.job
+            .findFirst({
+              where: {
+                snapshotId,
+                type: "PARSE_COVERAGE",
+                status: { in: ["QUEUED", "RUNNING"] },
+                payloadJson: { contains: "UNIT_SCAN_FUNCTIONS" },
+              },
+              select: { id: true, status: true },
+            })
+            .catch(() => null),
         ]);
         activeUnitScanJob = activeUnitScanJobRecord;
 
@@ -2513,7 +2574,7 @@ export const getCoverageFiles = async (req, res) => {
         for (const f of dbFiles) {
           const can =
             resolveProjectRelativePath(f.filePath, effectiveRoot) || f.filePath;
-          if (!isBusinessLogicSourceFile(can, configExclusions)) continue;
+          if (!isUnitScanSourceFile(can, configExclusions)) continue;
           const sanitizedFile = applyUnitMetrics(can, f);
 
           const matchKey = getNormalizedMatchKey(can);
@@ -2559,8 +2620,10 @@ export const getCoverageFiles = async (req, res) => {
         // inventory from the function records so a completed job never leaves
         // the Unit matrix empty.
         for (const row of dbUnitFunctionFiles || []) {
-          const can = resolveProjectRelativePath(row?.filePath, effectiveRoot) || row?.filePath;
-          if (!can || !isBusinessLogicSourceFile(can, configExclusions)) continue;
+          const can =
+            resolveProjectRelativePath(row?.filePath, effectiveRoot) ||
+            row?.filePath;
+          if (!can || !isUnitScanSourceFile(can, configExclusions)) continue;
           const matchKey = getNormalizedMatchKey(can);
           if (seen.has(can) || seenByMatchKey.has(matchKey)) continue;
           seen.set(
@@ -2584,7 +2647,7 @@ export const getCoverageFiles = async (req, res) => {
           Boolean(effectiveRoot) &&
           !hasScannedUnitJob &&
           !activeUnitScanJob &&
-          dbFiles.length === 0;
+          (dbFiles.length === 0 || !hasUnitRun);
         if (shouldAugmentFromDisk) {
           const logicFiles = findLogicSourceFiles(effectiveRoot, {
             includeAllAppDirs: true,
@@ -2595,7 +2658,7 @@ export const getCoverageFiles = async (req, res) => {
               lf.relativePath,
               effectiveRoot,
             );
-            if (!isBusinessLogicSourceFile(can, configExclusions)) continue;
+            if (!can || !isUnitScanSourceFile(can, configExclusions)) continue;
 
             const matchKey = getNormalizedMatchKey(can);
             const existingKey = seen.has(can)
@@ -2628,7 +2691,8 @@ export const getCoverageFiles = async (req, res) => {
         let analyzeSourceAstFn = null;
         if (shouldAugmentFromDisk) {
           try {
-            const astMod = await import("../services/businessLogicAstAnalyzer.service.js");
+            const astMod =
+              await import("../services/businessLogicAstAnalyzer.service.js");
             analyzeSourceAstFn = astMod.analyzeSourceAst || null;
           } catch (_) {
             analyzeSourceAstFn = null;
@@ -2859,7 +2923,11 @@ export const getTestExecution = async (req, res) => {
       for (const run of effectiveRuns) {
         const sanitized = sanitizeRun(run);
         for (const sc of sanitized?.scenarios || []) {
-          const key = `${String(sc.testFile || "").toLowerCase()}::${String(sc.title || "").trim().toLowerCase()}`;
+          const key = `${String(sc.testFile || "").toLowerCase()}::${String(
+            sc.title || "",
+          )
+            .trim()
+            .toLowerCase()}`;
           if (!mergedMap.has(key)) {
             mergedMap.set(key, sc);
           }
@@ -2875,7 +2943,10 @@ export const getTestExecution = async (req, res) => {
       return {
         ...latest,
         scenarios: mergedScenarios,
-        totalTests: Math.max(Number(latest.totalTests || 0), mergedScenarios.length),
+        totalTests: Math.max(
+          Number(latest.totalTests || 0),
+          mergedScenarios.length,
+        ),
         passedTests: Math.max(Number(latest.passedTests || 0), passedCount),
         failedTests: failedCount,
       };
@@ -3562,10 +3633,12 @@ export const getCoverageTestSuites = async (req, res) => {
       let associatedSourceFile = null;
       if (requestedType === "unit") {
         try {
-          const { findAssociatedSourceFile } = await import(
-            "../services/unitTestSuggestion.service.js"
+          const { findAssociatedSourceFile } =
+            await import("../services/unitTestSuggestion.service.js");
+          const resolvedSrc = findAssociatedSourceFile(
+            snapshotRootDir,
+            cleanPath,
           );
-          const resolvedSrc = findAssociatedSourceFile(snapshotRootDir, cleanPath);
           if (resolvedSrc) {
             associatedSourceFile =
               resolveProjectRelativePath(resolvedSrc, snapshotRootDir) ||
@@ -3581,7 +3654,9 @@ export const getCoverageTestSuites = async (req, res) => {
           : [];
       const staticByTitle = new Map();
       for (const sa of staticAssertions) {
-        const key = String(sa.title || "").trim().toLowerCase();
+        const key = String(sa.title || "")
+          .trim()
+          .toLowerCase();
         if (key && !staticByTitle.has(key)) {
           staticByTitle.set(key, sa);
         }
@@ -3591,10 +3666,16 @@ export const getCoverageTestSuites = async (req, res) => {
       const suiteResult = resolveSuiteResult(relPath, baseName, framework);
 
       const cleanBase = baseName
-        .replace(/(?:\.(?:partial|redundant))?\.(?:test|spec|testcase|steps?)\.[a-z0-9]+$/i, "")
+        .replace(
+          /(?:\.(?:partial|redundant))?\.(?:test|spec|testcase|steps?)\.[a-z0-9]+$/i,
+          "",
+        )
         .toLowerCase();
       const assocBase = associatedSourceFile
-        ? path.basename(associatedSourceFile).replace(/\.[^.]+$/, "").toLowerCase()
+        ? path
+            .basename(associatedSourceFile)
+            .replace(/\.[^.]+$/, "")
+            .toLowerCase()
         : "";
       const fileKnownFunctions =
         functionsByBaseName.get(assocBase) ||
@@ -3609,7 +3690,9 @@ export const getCoverageTestSuites = async (req, res) => {
 
       const assertions = sourceAssertions.map((a) => {
         const matchedStatic = staticByTitle.get(
-          String(a?.title || "").trim().toLowerCase(),
+          String(a?.title || "")
+            .trim()
+            .toLowerCase(),
         );
         let targetFunction = null;
         try {
@@ -3640,7 +3723,12 @@ export const getCoverageTestSuites = async (req, res) => {
           categoryName: catInfo.categoryName,
           categoryBadge: catInfo.categoryBadge,
           categoryColor: catInfo.categoryColor,
-          line: a?.location?.line || a?.line || a?.startLine || matchedStatic?.line || null,
+          line:
+            a?.location?.line ||
+            a?.line ||
+            a?.startLine ||
+            matchedStatic?.line ||
+            null,
           ...(a?.code || matchedStatic?.code
             ? { code: a?.code || matchedStatic?.code }
             : {}),
@@ -3934,7 +4022,9 @@ export const getCoverageFunctions = async (req, res) => {
         ? await hasUnitExecutionEvidence(snapshot.id, effectiveRootForFuncs)
         : true;
     const unitFuncArtifacts =
-      typeFilter === "unit" ? findUnitCoverageArtifacts(effectiveRootForFuncs) : { finalPath: null };
+      typeFilter === "unit"
+        ? findUnitCoverageArtifacts(effectiveRootForFuncs)
+        : { finalPath: null };
     const unitFnHitsByPath = new Map();
     if (typeFilter === "unit" && unitFuncArtifacts.finalPath) {
       try {
@@ -3950,8 +4040,9 @@ export const getCoverageFunctions = async (req, res) => {
             return `${String(c).toLowerCase()}::${String(f.functionName || "").toLowerCase()}::${Number(f.startLine || 0)}`;
           }),
         );
-        const configExclForFuncs =
-          extractProjectCoverageExclusions(effectiveRootForFuncs);
+        const configExclForFuncs = extractProjectCoverageExclusions(
+          effectiveRootForFuncs,
+        );
         for (const [fp, fileCov] of Object.entries(finalJson || {})) {
           const can =
             resolveProjectRelativePath(fp, effectiveRootForFuncs) || fp;
@@ -3964,7 +4055,10 @@ export const getCoverageFunctions = async (req, res) => {
             const rawName = String(fnMeta?.name || `anonymous_${id}`);
             const name = rawName.toLowerCase();
             const line = Number(
-              fnMeta?.decl?.start?.line ?? fnMeta?.loc?.start?.line ?? fnMeta?.line ?? 0,
+              fnMeta?.decl?.start?.line ??
+                fnMeta?.loc?.start?.line ??
+                fnMeta?.line ??
+                0,
             );
             const endLine = Number(
               fnMeta?.decl?.end?.line ?? fnMeta?.loc?.end?.line ?? line,
@@ -3974,7 +4068,7 @@ export const getCoverageFunctions = async (req, res) => {
             if (
               (!filePathFilter ||
                 can.toLowerCase().includes(filePathFilter.toLowerCase())) &&
-              isBusinessLogicSourceFile(can, configExclForFuncs)
+              isUnitScanSourceFile(can, configExclForFuncs)
             ) {
               const fnKey = `${can.toLowerCase()}::${name}::${line}`;
               if (!existingFnKeys.has(fnKey)) {
@@ -4169,8 +4263,12 @@ export const generateIntegrationTestsController = async (req, res) => {
       return res.status(401).json({ success: false, message: "Unauthorized." });
 
     const { snapshotId } = req.params;
-    const { framework, targetEndpoints, force, validationMode = "fast" } =
-      req.body || {};
+    const {
+      framework,
+      targetEndpoints,
+      force,
+      validationMode = "fast",
+    } = req.body || {};
     if (!["fast", "full"].includes(validationMode)) {
       return res.status(400).json({
         success: false,
@@ -4404,29 +4502,23 @@ export const installMissingDependencyController = async (req, res) => {
 
     const snapshot = await findOwnedSnapshot(snapshotId, userId);
     if (!snapshot)
-      return res
-        .status(404)
-        .json({
-          success: false,
-          message: "Snapshot not found or unauthorized.",
-        });
+      return res.status(404).json({
+        success: false,
+        message: "Snapshot not found or unauthorized.",
+      });
     if (!snapshot.rootDir)
-      return res
-        .status(409)
-        .json({
-          success: false,
-          message: "Snapshot directory is not available.",
-        });
+      return res.status(409).json({
+        success: false,
+        message: "Snapshot directory is not available.",
+      });
 
     const { installPackageInWorkspace, isValidNpmPackageName } =
       await import("../services/dependencyResolution.service.js");
     if (!isValidNpmPackageName(packageName)) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: `Invalid or unsafe package name: '${packageName}'`,
-        });
+      return res.status(400).json({
+        success: false,
+        message: `Invalid or unsafe package name: '${packageName}'`,
+      });
     }
 
     const installResult = await installPackageInWorkspace({
@@ -4703,12 +4795,10 @@ export const suggestUnitTestcase = async (req, res) => {
       validationMode = "fast",
     } = req.body || {};
     if (!["fast", "full"].includes(validationMode))
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Invalid suggestion validation mode.",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Invalid suggestion validation mode.",
+      });
 
     if (!filePath)
       return res
@@ -4764,12 +4854,10 @@ export const suggestUnitTestcase = async (req, res) => {
     return res.status(200).json({ success: true, data: result });
   } catch (error) {
     console.error("[suggestUnitTestcase] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to suggest unit testcases.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to suggest unit testcases.",
+    });
   }
 };
 export const getIntegrationHistory = async (req, res) => {
@@ -5841,6 +5929,41 @@ export const runSystemTestCoverage = async (req, res) => {
     const expectedCandidateHash = req.body?.expectedCandidateHash
       ? String(req.body.expectedCandidateHash).trim()
       : null;
+    const draftTests = Array.isArray(req.body?.draftTests)
+      ? req.body.draftTests
+          .filter(
+            (d) =>
+              d &&
+              typeof d === "object" &&
+              typeof (d.testFile || d.filePath) === "string" &&
+              String(d.testFile || d.filePath).trim() &&
+              !String(d.testFile || d.filePath).includes("..") &&
+              typeof d.code === "string" &&
+              d.code.trim() &&
+              d.code.length <= 512 * 1024,
+          )
+          .slice(0, 100)
+          .map((d) => ({
+            testFile: String(d.testFile || d.filePath)
+              .replace(/\\/g, "/")
+              .replace(/^\/+/, "")
+              .trim(),
+            ...(d.mode === "add" || d.mode === "update"
+              ? { mode: d.mode }
+              : {}),
+            ...(typeof d.originalTestName === "string" &&
+            d.originalTestName.trim()
+              ? { originalTestName: d.originalTestName.trim() }
+              : {}),
+            ...(typeof d.testName === "string" && d.testName.trim()
+              ? { testName: d.testName.trim() }
+              : {}),
+            ...(d.runner === "cypress" || d.runner === "playwright"
+              ? { runner: d.runner }
+              : {}),
+            code: d.code,
+          }))
+      : [];
     const headed = Boolean(req.body?.headed);
     const watch = req.body?.watch;
     if (watch !== undefined && typeof watch !== "boolean") {
@@ -5858,6 +5981,7 @@ export const runSystemTestCoverage = async (req, res) => {
       selectedTitles,
       draftId,
       expectedCandidateHash,
+      draftTests,
       headed,
       ...(watch !== undefined ? { watch } : {}),
     });
@@ -5873,6 +5997,7 @@ export const runSystemTestCoverage = async (req, res) => {
       selectedTitles,
       ...(draftId ? { draftId } : {}),
       ...(expectedCandidateHash ? { expectedCandidateHash } : {}),
+      ...(draftTests.length > 0 ? { draftTests } : {}),
       headed,
       ...(watch !== undefined ? { watch } : {}),
     });
@@ -6057,18 +6182,24 @@ export const getSystemTestSummary = async (req, res) => {
     const stabilityScorePct = null;
     const coverageSummary = coverageSummaryFor(latestRun.systemMeasurement);
     const coverageAvailable = Object.values(coverageSummary.tiers).some(
-      (tier) => tier.status === "MEASURED",
+      (tier) =>
+        (tier.status === "MEASURED" || tier.status === "PARTIAL") &&
+        Number(tier.counters?.lines?.total || 0) > 0,
     );
 
-    const EXECUTION_COPY_PATH = /(^|[\\/])(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[^\\/]*|\.covai-system-test(?:[\\/]|$))/i;
+    const EXECUTION_COPY_PATH =
+      /(^|[\\/])(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[^\\/]*|\.covai-system-test(?:[\\/]|$))/i;
     const hasSourceSpec = ({ filePath }) =>
-      typeof filePath === "string" && filePath.length > 0 &&
+      typeof filePath === "string" &&
+      filePath.length > 0 &&
       !/^(?:[a-zA-Z]:[\\/]|[\\/])/.test(filePath) &&
       !EXECUTION_COPY_PATH.test(filePath);
-    const systemTestFiles = (latestRun.testFiles || []).filter(hasSourceSpec).map((file) => ({
-      ...file,
-      coverageLinesPct: null,
-    }));
+    const systemTestFiles = (latestRun.testFiles || [])
+      .filter(hasSourceSpec)
+      .map((file) => ({
+        ...file,
+        coverageLinesPct: null,
+      }));
 
     // Parse scenarios: use DB records if available, otherwise check report files on disk
     let scenarios = [];
@@ -6194,27 +6325,50 @@ export const getSystemTestSummary = async (req, res) => {
         featureCoverage: null,
         files: systemTestFiles,
         testFiles: systemTestFiles,
-        testRuns: testRuns.map((run) => ({
-          ...run,
-          testFiles: (run.testFiles || []).filter(hasSourceSpec),
-          coverageLinesPct: null,
-          coverageBranchesPct: null,
-          coverageStatementsPct: null,
-          coverageFunctionsPct: null,
-          coverageSummary: coverageSummaryFor(run.systemMeasurement),
-          scenarios: run.scenarios?.map(({ screenshotPath, ...scenario }) => ({
-            ...scenario,
-            hasEvidence: Boolean(screenshotPath),
-          })),
-        })),
+        testRuns: testRuns.map((run) => {
+          const runCoverageSummary = coverageSummaryFor(run.systemMeasurement);
+          return {
+            ...run,
+            testFiles: (run.testFiles || []).filter(hasSourceSpec),
+            coverageLinesPct:
+              runCoverageSummary.linesPct ?? run.coverageLinesPct ?? null,
+            coverageBranchesPct:
+              runCoverageSummary.branchesPct ?? run.coverageBranchesPct ?? null,
+            coverageStatementsPct:
+              runCoverageSummary.statementsPct ??
+              run.coverageStatementsPct ??
+              null,
+            coverageFunctionsPct:
+              runCoverageSummary.functionsPct ??
+              run.coverageFunctionsPct ??
+              null,
+            coverageSummary: runCoverageSummary,
+            scenarios: run.scenarios?.map(
+              ({ screenshotPath, ...scenario }) => ({
+                ...scenario,
+                hasEvidence: Boolean(screenshotPath),
+              }),
+            ),
+          };
+        }),
         scenarios,
         latestRun: {
           ...latestRun,
           testFiles: systemTestFiles,
-          coverageLinesPct: null,
-          coverageBranchesPct: null,
-          coverageStatementsPct: null,
-          coverageFunctionsPct: null,
+          coverageLinesPct:
+            coverageSummary.linesPct ?? latestRun.coverageLinesPct ?? null,
+          coverageBranchesPct:
+            coverageSummary.branchesPct ??
+            latestRun.coverageBranchesPct ??
+            null,
+          coverageStatementsPct:
+            coverageSummary.statementsPct ??
+            latestRun.coverageStatementsPct ??
+            null,
+          coverageFunctionsPct:
+            coverageSummary.functionsPct ??
+            latestRun.coverageFunctionsPct ??
+            null,
           coverageSummary,
           scenarios: undefined,
         },
@@ -6277,7 +6431,11 @@ export const getSystemTestScenarios = async (req, res) => {
       const mergedFilesMap = new Map();
       for (const run of recentSystemRuns) {
         for (const sc of run.scenarios || []) {
-          const key = `${cleanStoragePath(sc.testFile || "").toLowerCase()}::${String(sc.title || "").trim().toLowerCase()}`;
+          const key = `${cleanStoragePath(sc.testFile || "").toLowerCase()}::${String(
+            sc.title || "",
+          )
+            .trim()
+            .toLowerCase()}`;
           if (!mergedScenariosMap.has(key)) {
             mergedScenariosMap.set(key, sc);
           }
@@ -6637,7 +6795,11 @@ export const generateColdStartSystemTestsController = async (req, res) => {
         .json({ success: false, message: "snapshotId is required." });
     }
     const userId = req.user.id;
-    const snapshotAccess = await resolveSnapshotAccess({ snapshotId, userId, capability: "ai.use" });
+    const snapshotAccess = await resolveSnapshotAccess({
+      snapshotId,
+      userId,
+      capability: "ai.use",
+    });
     const data = await enqueueSystemGenerationTask({
       snapshotId,
       projectId: snapshotAccess.snapshot.projectId,
@@ -6675,21 +6837,37 @@ function sendSystemGenerationRequestError(res, error) {
   });
 }
 
-const systemGenerationTaskController = (capability, action) => async (req, res) => {
-  const userId = req.user?.id;
-  if (!userId) return res.status(401).json({ success: false, message: "Authentication required" });
-  const { snapshotId } = req.params;
-  if (!snapshotId) return res.status(400).json({ success: false, message: "snapshotId is required." });
-  try {
-    await resolveSnapshotAccess({ snapshotId, userId, capability });
-    return res.status(200).json({ success: true, data: await action(snapshotId) });
-  } catch (error) {
-    return sendSystemGenerationRequestError(res, error);
-  }
-};
+const systemGenerationTaskController =
+  (capability, action) => async (req, res) => {
+    const userId = req.user?.id;
+    if (!userId)
+      return res
+        .status(401)
+        .json({ success: false, message: "Authentication required" });
+    const { snapshotId } = req.params;
+    if (!snapshotId)
+      return res
+        .status(400)
+        .json({ success: false, message: "snapshotId is required." });
+    try {
+      await resolveSnapshotAccess({ snapshotId, userId, capability });
+      return res
+        .status(200)
+        .json({ success: true, data: await action(snapshotId) });
+    } catch (error) {
+      return sendSystemGenerationRequestError(res, error);
+    }
+  };
 
-export const getSystemGenerationStatusController = systemGenerationTaskController("project.read", getPersistedSystemGenerationTask);
-export const cancelSystemGenerationController = systemGenerationTaskController("ai.use", cancelPersistedSystemGenerationTask);
+export const getSystemGenerationStatusController =
+  systemGenerationTaskController(
+    "project.read",
+    getPersistedSystemGenerationTask,
+  );
+export const cancelSystemGenerationController = systemGenerationTaskController(
+  "ai.use",
+  cancelPersistedSystemGenerationTask,
+);
 
 /**
  * POST /api/coverage/:snapshotId/apply-suggestion
@@ -6722,22 +6900,18 @@ export const applySuggestion = async (req, res) => {
         .json({ success: false, message: "Invalid request ID" });
 
     if (!suggestion && (!suggestions || suggestions.length === 0)) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "suggestion or suggestions array is required.",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "suggestion or suggestions array is required.",
+      });
     }
 
     const snapshot = await findOwnedSnapshot(snapshotId, userId);
     if (!snapshot)
-      return res
-        .status(404)
-        .json({
-          success: false,
-          message: "Snapshot not found or unauthorized.",
-        });
+      return res.status(404).json({
+        success: false,
+        message: "Snapshot not found or unauthorized.",
+      });
 
     const actualSnapshotId = snapshot.id;
     const actualProjectId =
@@ -6807,16 +6981,14 @@ export const applySuggestion = async (req, res) => {
       }
     }
 
-    return res
-      .status(200)
-      .json({
-        success: true,
-        data: {
-          ...result,
-          backgroundJob,
-          ...(postApplyAnalysisError ? { postApplyAnalysisError } : {}),
-        },
-      });
+    return res.status(200).json({
+      success: true,
+      data: {
+        ...result,
+        backgroundJob,
+        ...(postApplyAnalysisError ? { postApplyAnalysisError } : {}),
+      },
+    });
   } catch (error) {
     console.error("[applySuggestion] Error:", error);
     return res.status(error.statusCode || 500).json({
@@ -7326,12 +7498,10 @@ export const getUnitTestVersionsController = async (req, res) => {
 
     const snapshot = await findOwnedSnapshot(snapshotId, userId);
     if (!snapshot)
-      return res
-        .status(404)
-        .json({
-          success: false,
-          message: "Snapshot not found or unauthorized.",
-        });
+      return res.status(404).json({
+        success: false,
+        message: "Snapshot not found or unauthorized.",
+      });
 
     const versions = await getCommittedUnitTestVersions({
       snapshot,
@@ -7381,12 +7551,10 @@ export const switchUnitTestVersionController = async (req, res) => {
 
     const snapshot = await findOwnedSnapshot(snapshotId, userId);
     if (!snapshot)
-      return res
-        .status(404)
-        .json({
-          success: false,
-          message: "Snapshot not found or unauthorized.",
-        });
+      return res.status(404).json({
+        success: false,
+        message: "Snapshot not found or unauthorized.",
+      });
 
     const isAllFiles = Boolean(allFiles);
     const cleanFilePath =
@@ -7505,21 +7673,17 @@ export const saveUnitTestVersionsController = async (req, res) => {
 
     const snapshot = await findOwnedSnapshot(snapshotId, userId);
     if (!snapshot)
-      return res
-        .status(404)
-        .json({
-          success: false,
-          message: "Snapshot not found or unauthorized.",
-        });
-
-    return res
-      .status(409)
-      .json({
+      return res.status(404).json({
         success: false,
-        code: "VERIFIED_BATCH_REQUIRED",
-        message:
-          "Versions are created only after the complete Apply batch passes runner and coverage verification.",
+        message: "Snapshot not found or unauthorized.",
       });
+
+    return res.status(409).json({
+      success: false,
+      code: "VERIFIED_BATCH_REQUIRED",
+      message:
+        "Versions are created only after the complete Apply batch passes runner and coverage verification.",
+    });
   } catch (error) {
     console.error("[saveUnitTestVersionsController] Error:", error);
     return res.status(error.statusCode || 500).json({
@@ -7552,22 +7716,18 @@ export const suggestUnitTestcaseAll = async (req, res) => {
       filePaths.some((file) => typeof file !== "string" || !file.trim()) ||
       !["fast", "full"].includes(validationMode)
     ) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Invalid suggestion file list or validation mode.",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Invalid suggestion file list or validation mode.",
+      });
     }
 
     const snapshot = await findOwnedSnapshot(snapshotId, userId);
     if (!snapshot)
-      return res
-        .status(404)
-        .json({
-          success: false,
-          message: "Snapshot not found or unauthorized.",
-        });
+      return res.status(404).json({
+        success: false,
+        message: "Snapshot not found or unauthorized.",
+      });
 
     const actualSnapshotId = snapshot.id;
     const actualProjectId =
@@ -7613,13 +7773,11 @@ export const suggestUnitTestcaseAll = async (req, res) => {
     return res.status(200).json({ success: true, data: result });
   } catch (error) {
     console.error("[suggestUnitTestcaseAll] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message:
-          error.message || "Failed to suggest unit testcases for all files.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message:
+        error.message || "Failed to suggest unit testcases for all files.",
+    });
   }
 };
 
@@ -7683,12 +7841,10 @@ export const getSimulationSources = async (req, res, next) => {
         .status(error.statusCode || 400)
         .json({ success: false, message: error.message });
     if (typeof next === "function") return next(error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to get simulation sources.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to get simulation sources.",
+    });
   }
 };
 
@@ -7729,12 +7885,10 @@ export const getSimulationTrace = async (req, res, next) => {
     if (req.body?.capture === true) {
       const owned = await findOwnedSnapshot(snapshotId, req.user?.id);
       if (!req.user?.id || !owned)
-        return res
-          .status(404)
-          .json({
-            success: false,
-            message: "Snapshot not found or unauthorized.",
-          });
+        return res.status(404).json({
+          success: false,
+          message: "Snapshot not found or unauthorized.",
+        });
       const { resolveProjectAccess } =
         await import("../services/projectAccess.service.js");
       await resolveProjectAccess({
@@ -7775,12 +7929,10 @@ export const getSimulationTrace = async (req, res, next) => {
         .status(error.statusCode || 400)
         .json({ success: false, message: error.message });
     if (typeof next === "function") return next(error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to generate simulation trace.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to generate simulation trace.",
+    });
   }
 };
 
@@ -7893,12 +8045,10 @@ export const getUnitTestCaseController = async (req, res) => {
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[getUnitTestCaseController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to load unit test case.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to load unit test case.",
+    });
   }
 };
 
@@ -7918,12 +8068,10 @@ export const addUnitTestCaseController = async (req, res) => {
     return res.status(201).json({ success: true, data });
   } catch (error) {
     console.error("[addUnitTestCaseController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to add unit test case.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to add unit test case.",
+    });
   }
 };
 
@@ -7943,12 +8091,10 @@ export const updateUnitTestCaseController = async (req, res) => {
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[updateUnitTestCaseController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to update unit test case.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to update unit test case.",
+    });
   }
 };
 
@@ -7969,12 +8115,10 @@ export const deleteUnitTestCaseController = async (req, res) => {
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[deleteUnitTestCaseController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to delete unit test case.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to delete unit test case.",
+    });
   }
 };
 
@@ -8005,12 +8149,10 @@ export const aiFixUnitTestCaseController = async (req, res) => {
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[aiFixUnitTestCaseController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to AI fix unit test case.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to AI fix unit test case.",
+    });
   }
 };
 
@@ -8034,12 +8176,10 @@ export const getSystemTestCaseController = async (req, res) => {
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[getSystemTestCaseController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to load system test scenario.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to load system test scenario.",
+    });
   }
 };
 
@@ -8063,12 +8203,10 @@ export const addSystemTestCaseController = async (req, res) => {
     return res.status(201).json({ success: true, data });
   } catch (error) {
     console.error("[addSystemTestCaseController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to add system test scenario.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to add system test scenario.",
+    });
   }
 };
 
@@ -8092,12 +8230,10 @@ export const updateSystemTestCaseController = async (req, res) => {
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[updateSystemTestCaseController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to update system test scenario.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to update system test scenario.",
+    });
   }
 };
 
@@ -8122,12 +8258,10 @@ export const deleteSystemTestCaseController = async (req, res) => {
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[deleteSystemTestCaseController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to delete system test scenario.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to delete system test scenario.",
+    });
   }
 };
 
@@ -8159,12 +8293,10 @@ export const aiFixSystemTestCaseController = async (req, res) => {
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[aiFixSystemTestCaseController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message: error.message || "Failed to AI fix system test scenario.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to AI fix system test scenario.",
+    });
   }
 };
 
@@ -8191,9 +8323,8 @@ export const getIntegrationSimulationTraceController = async (req, res) => {
         .json({ success: false, message: "Snapshot not found." });
     }
 
-    const { simulateIntegrationScenarioTrace } = await import(
-      "../services/integrationSimulationEngine.service.js"
-    );
+    const { simulateIntegrationScenarioTrace } =
+      await import("../services/integrationSimulationEngine.service.js");
     const data = await simulateIntegrationScenarioTrace(snapshotId, {
       ...(req.body || {}),
       snapshot,
@@ -8201,13 +8332,11 @@ export const getIntegrationSimulationTraceController = async (req, res) => {
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[getIntegrationSimulationTraceController] Error:", error);
-    return res
-      .status(error.statusCode || 500)
-      .json({
-        success: false,
-        message:
-          error.message || "Failed to generate integration simulation trace.",
-      });
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message:
+        error.message || "Failed to generate integration simulation trace.",
+    });
   }
 };
 
@@ -8219,7 +8348,9 @@ async function handleTriggerWorkspaceScan(req, res, { mode, createJobFn }) {
     }
     const { snapshotId } = req.params;
     if (!snapshotId || typeof snapshotId !== "string" || !snapshotId.trim()) {
-      return res.status(400).json({ success: false, message: "snapshotId is required." });
+      return res
+        .status(400)
+        .json({ success: false, message: "snapshotId is required." });
     }
 
     const snapshot = await prisma.projectSnapshot.findUnique({
@@ -8227,7 +8358,9 @@ async function handleTriggerWorkspaceScan(req, res, { mode, createJobFn }) {
       select: { id: true, projectId: true },
     });
     if (!snapshot) {
-      return res.status(404).json({ success: false, message: "Snapshot not found." });
+      return res
+        .status(404)
+        .json({ success: false, message: "Snapshot not found." });
     }
 
     const job = await createJobFn({

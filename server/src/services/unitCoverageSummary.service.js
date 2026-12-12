@@ -4,6 +4,7 @@ import prisma from "../config/prisma.js";
 import { cleanStoragePath, canonicalizeFilePath } from "../utils/pathSanitizer.js";
 import {
   isBusinessLogicSourceFile,
+  isUnitScanSourceFile,
   extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
@@ -316,30 +317,39 @@ export const computeFilteredUnitCoverageFromRaw = async (
   const canonicalMap = new Map();
   const canonicalByMatchKey = new Map();
 
-  for (const [filePath, data] of Object.entries(raw)) {
-    if (filePath === "total" || !data) continue;
-    const can =
-      resolveProjectRelativePath(filePath, resolvedRootDir) || filePath;
-    if (
-      isBusinessLogicSourceFile(can, exclusions) &&
-      !matchesThresholdException(can, exceptions)
-    ) {
-      const matchKey = getNormalizedMatchKey(can);
-      const existingKey = canonicalMap.has(can)
-        ? can
-        : canonicalByMatchKey.get(matchKey) || null;
+  const collectFromRaw = (predicate) => {
+    for (const [filePath, data] of Object.entries(raw)) {
+      if (filePath === "total" || !data) continue;
+      const can =
+        resolveProjectRelativePath(filePath, resolvedRootDir) || filePath;
       if (
-        !existingKey ||
-        (canonicalMap.get(existingKey).statements?.total || 0) <
-          (data.statements?.total || 0)
+        predicate(can, exclusions) &&
+        !matchesThresholdException(can, exceptions)
       ) {
-        if (existingKey && existingKey !== can) {
-          canonicalMap.delete(existingKey);
+        const matchKey = getNormalizedMatchKey(can);
+        const existingKey = canonicalMap.has(can)
+          ? can
+          : canonicalByMatchKey.get(matchKey) || null;
+        if (
+          !existingKey ||
+          (canonicalMap.get(existingKey).statements?.total || 0) <
+            (data.statements?.total || 0)
+        ) {
+          if (existingKey && existingKey !== can) {
+            canonicalMap.delete(existingKey);
+          }
+          canonicalMap.set(can, data);
+          canonicalByMatchKey.set(matchKey, can);
         }
-        canonicalMap.set(can, data);
-        canonicalByMatchKey.set(matchKey, can);
       }
     }
+  };
+
+  collectFromRaw(isBusinessLogicSourceFile);
+  let usedBroadUnitFallback = false;
+  if (canonicalMap.size === 0) {
+    collectFromRaw(isUnitScanSourceFile);
+    usedBroadUnitFallback = canonicalMap.size > 0;
   }
 
   if (
@@ -351,14 +361,21 @@ export const computeFilteredUnitCoverageFromRaw = async (
       const { findLogicSourceFiles, extractBranches } = await import(
         "./runTestsJob.service.js"
       );
-      const logicFiles = findLogicSourceFiles(resolvedRootDir);
+      const strictLogicFiles = findLogicSourceFiles(resolvedRootDir);
+      const useAllAppFiles = usedBroadUnitFallback || strictLogicFiles.length === 0;
+      const logicFiles = useAllAppFiles
+        ? findLogicSourceFiles(resolvedRootDir, { includeAllAppDirs: true })
+        : strictLogicFiles;
+      const isEligible = useAllAppFiles
+        ? isUnitScanSourceFile
+        : isBusinessLogicSourceFile;
       for (const lf of logicFiles) {
         const can =
           resolveProjectRelativePath(lf.relativePath, resolvedRootDir) ||
           lf.relativePath;
         if (
           matchesThresholdException(can, exceptions) ||
-          !isBusinessLogicSourceFile(can, exclusions)
+          !isEligible(can, exclusions)
         ) {
           continue;
         }
@@ -649,13 +666,18 @@ export const resolveCanonicalUnitCoverage = async ({
   const peakScore = peakCov ? computeCompositeCoverageScore(peakCov) : -1;
 
   if (peakUnitReport && peakScore > 0 && (!liveResult || peakScore > liveScore)) {
-    const filteredPeakFiles = Array.isArray(peakUnitReport.fileCoverages)
-      ? peakUnitReport.fileCoverages.filter((f) =>
-          f?.filePath
-            ? isBusinessLogicSourceFile(f.filePath, configExclusions)
-            : false,
-        )
+    const rawPeakFiles = Array.isArray(peakUnitReport.fileCoverages)
+      ? peakUnitReport.fileCoverages
       : [];
+    const strictPeakFiles = rawPeakFiles.filter((f) =>
+      f?.filePath ? isBusinessLogicSourceFile(f.filePath, configExclusions) : false,
+    );
+    const filteredPeakFiles =
+      strictPeakFiles.length > 0
+        ? strictPeakFiles
+        : rawPeakFiles.filter((f) =>
+            f?.filePath ? isUnitScanSourceFile(f.filePath, configExclusions) : false,
+          );
     return {
       coverage: peakCov,
       rawTotals: peakUnitReport.rawTotals || null,

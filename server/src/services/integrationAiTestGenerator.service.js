@@ -548,7 +548,7 @@ const collectAppEntryAndRouteFiles = (sourceCode = [], endpoints = []) => {
         /(?:^|\/)(?:src\/)?(?:index|app|server|main)\.[jt]sx?$/i.test(
           f.normPath,
         ) &&
-        /\bexpress\s*\(/.test(f.content) &&
+        /\b(?:express|createServer)\s*\(/.test(f.content) &&
         !/node_modules|client\/|frontend\//i.test(f.normPath),
     )
     .slice(0, 2);
@@ -711,6 +711,11 @@ export const buildIntegrationTestPrompt = ({
       });
       prompt += `\n`;
     }
+    const hasRawHttpServerEntry = entryFiles.some(
+      (ef) =>
+        /\bcreateServer\s*\(/.test(ef.content || "") &&
+        !/\bexpress\s*\(/.test(ef.content || ""),
+    );
     for (const ef of entryFiles) {
       let relImportExample = "";
       if (targetFilePath && ef.path) {
@@ -730,7 +735,16 @@ export const buildIntegrationTestPrompt = ({
           "../".repeat(Math.max(0, fromParts.length - common)) || "./";
         relImportExample = `${ups}${toParts.slice(common).join("/")}`;
       }
-      prompt += `\`\`\`javascript\n// Express Entry File (EXACT app.use mounts & imports): ${ef.path}${relImportExample ? `\n// Import in test via: const { default: app } = await import('${relImportExample}');` : ""}\n${ef.content.slice(0, 2500)}\n\`\`\`\n`;
+      const isRawHttpEntry =
+        /\bcreateServer\s*\(/.test(ef.content || "") &&
+        !/\bexpress\s*\(/.test(ef.content || "");
+      const entryLabel = isRawHttpEntry
+        ? `Node http.Server Entry File (http.createServer — NOT Express; app.handle does NOT exist)`
+        : `Express Entry File (EXACT app.use mounts & imports)`;
+      prompt += `\`\`\`javascript\n// ${entryLabel}: ${ef.path}${relImportExample ? `\n// Import in test via: const { default: app } = await import('${relImportExample}');` : ""}\n${ef.content.slice(0, 2500)}\n\`\`\`\n`;
+    }
+    if (hasRawHttpServerEntry) {
+      prompt += `**NODE HTTP SERVER RULE:** The entry file creates a native \`http.Server\` via \`http.createServer(...)\` (NOT Express). Supertest \`request(app)\` supports \`http.Server\` directly, but \`app.handle\` is \`undefined\`. **NEVER access, bind, or overwrite \`app.handle\` (e.g. NEVER write \`app.handle.bind(app)\`).**\n`;
     }
     for (const rf of routeFiles) {
       prompt += `\`\`\`javascript\n// Route Definition: ${rf.path}\n${rf.content.slice(0, 800)}\n\`\`\`\n`;
@@ -753,7 +767,7 @@ export const buildIntegrationTestPrompt = ({
   prompt += `- Existing user/project scenarios are authoritative for the required case they already cover. Generate ONLY the missing required cases listed for each endpoint. NEVER generate a duplicate HAPPY, VALIDATION, AUTH, NOT_FOUND, or EDGE case just because an existing test has a different title. Existing tests must remain untouched.\n`;
   prompt += `- **STRICT STATUS ASSERTION:** Assert ONE exact HTTP status code per test (e.g. \`expect(res.status).toBe(200)\`, \`400\`, \`404\`, \`500\`). NEVER hedge with \`expect([200, 201, 404]).toContain(res.status)\`. Always inspect the controller's \`catch\` block in Section 3 to know the exact status code returned (e.g. 400 vs 404) and exact JSON keys returned (e.g. \`res.body.data.sessionId\` vs \`res.body.data.id\`).\n`;
   prompt += `- **UNIQUE TEST TITLES RULE:** Every \`${isPlaywright ? "test" : "it"}(...)\` title MUST be globally unique across the entire file by including the endpoint/resource context (e.g. \`"Validation Error [POST /summarize]: returns 400 when content is missing"\` instead of generic \`"Validation Error: returns 400 when content is missing"\`).\n`;
-  prompt += `- **EXCEPTION / EDGE CASE (500) RULE:** For every \`Edge / Server Error (500)\` required case, trigger the controller's \`catch\` / error handler by calling \`.mockRejectedValueOnce(new Error("Simulated internal error"))\` on the mocked DB/service call ONLY for that test (never mutate shared mock behavior across tests), **AND ALWAYS SEND A VALID NON-EMPTY REQUEST BODY/PARAMS** (never send \`content: ''\` or missing required fields when testing a 500 error, or input validation will return 400 before the mocked service/DB call runs!). When spying on a service exported as a singleton instance (\`export default new XxxService()\`), call \`jest.spyOn(serviceModule.default, 'methodName')\` — NEVER call \`new serviceModule.default()\`. Assert \`expect(res.status).toBe(500)\` plus the actual JSON error key from the controller.\n`;
+  prompt += `- **EXCEPTION / EDGE CASE (500) RULE:** For every \`Edge / Server Error (500)\` required case, trigger the controller's \`catch\` / error handler by calling \`.mockRejectedValueOnce(new Error("Simulated internal error"))\` on the mocked DB/service/\`fs\` call ONLY for that test (never mutate shared mock behavior across tests), **AND ALWAYS SEND A VALID NON-EMPTY REQUEST BODY/PARAMS** (never send \`content: ''\` or missing required fields when testing a 500 error, or input validation will return 400 before the mocked service/DB call runs!). **NEVER fabricate errors by calling or reassigning \`app.handle\` / \`app.handle.bind(app)\`** (especially on \`node:http\` \`http.Server\` entries where \`app.handle\` is \`undefined\`). When spying on a service exported as a singleton instance (\`export default new XxxService()\`), call \`jest.spyOn(serviceModule.default, 'methodName')\` — NEVER call \`new serviceModule.default()\`. Assert \`expect(res.status).toBe(500)\` plus the actual JSON error key from the controller.\n`;
   prompt += `- **URL PARAM BLANK/VALIDATION RULE:** When testing 400 validation on a blank/whitespace URL param (e.g. \`/:sessionId\`), ALWAYS use URL-encoded \`/%20\` (NEVER raw unencoded spaces like \`'/   '\`, which HTTP/Express strips to a trailing slash and returns 404!).\n`;
   prompt += `- **COMPLETE PRISMA & MODULE MOCKS RULE:** Whenever mocking ANY project module via \`jest.unstable_mockModule(...)\` or \`jest.mock(...)\`, you MUST export **every** \`default\` AND named export used across the entry, routes, controllers, or services (e.g. for \`socket.js\`, include BOTH \`initializeSocketServer\` AND \`getSocketInstance\`; for \`prisma\`, include ALL CRUD methods used by any service — \`findUnique\`, \`findFirst\`, \`findMany\`, \`create\`, \`createMany\`, \`update\`, \`updateMany\`, \`upsert\`, \`delete\`, \`deleteMany\`, \`count\`, \`$connect\`, \`$transaction\` — on every mocked model so downstream service calls never throw \`TypeError: ... is not a function\`). Better yet: only mock leaf external/DB/side-effect modules (\`prisma\`, \`ai.service\`, \`socket.js\`, \`cron\`), NOT controllers or routes!\n`;
   prompt += `- **IMPORT REAL ENTRY APP:** Whenever an Express entry file is shown in Section 1.2 (e.g. \`index.js\` / \`app.js\`), mock any side-effect modules it imports (DB, socket, cron jobs, external AI services) BEFORE dynamically importing the real entry file \`const { default: app } = await import(...)\` — never re-declare synthetic \`app.get("/", ...)\` stubs.\n\n`;
@@ -913,7 +927,13 @@ export const buildIntegrationRepairPrompt = ({
   if (entryFiles.length > 0 || routeFiles.length > 0) {
     prompt += `### 2.8 EXPRESS ENTRY & ROUTE FILES (EXACT APP MOUNTS — CHECK BEFORE TOUCHING ROUTES!)\n`;
     for (const ef of entryFiles) {
-      prompt += `\`\`\`javascript\n// Express Entry File: ${ef.path}\n${ef.content.slice(0, 2200)}\n\`\`\`\n`;
+      const isRawHttpEntry =
+        /\bcreateServer\s*\(/.test(ef.content || "") &&
+        !/\bexpress\s*\(/.test(ef.content || "");
+      const entryLabel = isRawHttpEntry
+        ? `Node http.Server Entry File (http.createServer — NOT Express; app.handle is undefined)`
+        : `Express Entry File`;
+      prompt += `\`\`\`javascript\n// ${entryLabel}: ${ef.path}\n${ef.content.slice(0, 2200)}\n\`\`\`\n`;
     }
     for (const rf of routeFiles) {
       prompt += `\`\`\`javascript\n// Route File: ${rf.path}\n${rf.content.slice(0, 600)}\n\`\`\`\n`;
@@ -938,7 +958,7 @@ export const buildIntegrationRepairPrompt = ({
 
   prompt += `### 4. STRICT REPAIR RULES\n`;
   prompt += `1. Keep ONE single top-level import block (no duplicate imports/declarations).\n`;
-  prompt += `2. Fix wrong payloads, missing DB/external service mocks (read the controller/service \`console.error\` / \`TypeError\` / \`RangeError\` in Section 2 carefully — if mocking \`prisma\`, ensure EVERY model used in Section 3 has all methods like \`findUnique\`, \`findFirst\`, \`findMany\`, \`create\`, \`update\`, \`upsert\`, \`delete\`, \`deleteMany\`, \`count\`; in ESM use \`await jest.unstable_mockModule(...)\` BEFORE \`await import(...)\`), wrong route mount prefixes (check Section 2.8!), or hallucinated response body keys (verify exact field names like \`sessionId\` vs \`id\` in Section 3).\n`;
+  prompt += `2. Fix wrong payloads, missing DB/external service mocks (read the controller/service \`console.error\` / \`TypeError\` / \`RangeError\` in Section 2 carefully — if mocking \`prisma\`, ensure EVERY model used in Section 3 has all methods like \`findUnique\`, \`findFirst\`, \`findMany\`, \`create\`, \`update\`, \`upsert\`, \`delete\`, \`deleteMany\`, \`count\`; in ESM use \`await jest.unstable_mockModule(...)\` BEFORE \`await import(...)\`; if the entry exports a \`node:http\` \`http.Server\` from \`http.createServer(...)\`, \`app.handle\` is \`undefined\` so NEVER access \`app.handle\` or \`app.handle.bind(app)\`), wrong route mount prefixes (check Section 2.8!), or hallucinated response body keys (verify exact field names like \`sessionId\` vs \`id\` in Section 3).\n`;
   prompt += `3. Assert ONE exact HTTP status code per test (matching what the controller's \`catch\` block or response actually returns for that case — e.g. 400 vs 404). When a 500 error test failed with \`Received: 400\`, your test sent an empty/invalid payload (like \`content: ''\`) that triggered validation before the mocked service threw — replace it with a VALID non-empty payload so the mocked \`.mockRejectedValueOnce(...)\` is reached! When a Stripe route failed with 400/500, ensure mocked Stripe objects include \`created: Math.floor(Date.now() / 1000)\` and \`checkout.sessions.list\` / \`paymentIntents.list\`, OR remove \`jest.unstable_mockModule('stripe', ...)\` to use CovAI's built-in complete Stripe mock.\n`;
   prompt += `4. Do NOT delete failing endpoints or scenarios — fix them so ALL ${endpoints.length} endpoints and ALL required cases are covered AND PASSING. Never replace a real imported route/app handler with a stubbed inline \`app.get(...)\` in the test file.\n`;
   prompt += `5. Return ONLY a JSON object inside \`\`\`json\`\`\`:\n\`\`\`json\n{\n  "content": "// Complete repaired, runnable test file..."\n}\n\`\`\``;

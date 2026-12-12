@@ -123,7 +123,7 @@ export default function SystemTestCaseEditorModal({
     setSaving(true);
     setError("");
     try {
-      if (!runAfterSave && onSaved) {
+      if (onSaved) {
         onSaved({
           staged: true,
           mode,
@@ -132,7 +132,7 @@ export default function SystemTestCaseEditorModal({
           originalTestName: scenario?.title || scenario?.testName || cleanTitle,
           code: cleanCode,
           framework,
-          runAfterSave: false,
+          runAfterSave: Boolean(runAfterSave),
         });
         onClose();
         return;
@@ -276,7 +276,7 @@ export default function SystemTestCaseEditorModal({
         {/* Footer */}
         <div className="px-5 py-3 border-t border-[var(--color-border)] bg-[var(--color-surface-secondary)]/40 flex items-center justify-between gap-3">
           <span className="text-[11px] text-[var(--color-text-muted)]">
-            Changes sync immediately to spec file, catalog &amp; version history.
+            Saved as a temporary workspace draft until you apply changes.
           </span>
           <div className="flex items-center gap-2">
             <button

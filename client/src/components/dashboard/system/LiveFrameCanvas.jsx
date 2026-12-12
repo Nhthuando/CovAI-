@@ -1,27 +1,31 @@
-import { useEffect, useImperativeHandle, useRef } from 'react';
+import { useEffect, useImperativeHandle, useRef } from "react";
 
 function toFrameBlob(frame, mime) {
-  if (frame && typeof frame === 'object' && frame.type === 'Buffer' && Array.isArray(frame.data)) {
-    frame = new Uint8Array(frame.data);
-  }
-  if (typeof frame !== 'string') return new Blob([frame], { type: mime || 'image/jpeg' });
+  if (frame instanceof Blob) return frame;
+  if (typeof frame !== "string")
+    return new Blob([frame], { type: mime || "image/jpeg" });
 
-  const dataUri = frame.startsWith('data:');
-  const separator = dataUri ? frame.indexOf(',') : -1;
-  const header = dataUri ? frame.slice(5, separator) : '';
-  if (dataUri && !/;base64$/i.test(header)) return fetch(frame).then(response => response.blob());
+  const dataUri = frame.startsWith("data:");
+  const separator = dataUri ? frame.indexOf(",") : -1;
+  const header = dataUri ? frame.slice(5, separator) : "";
+  if (dataUri && !/;base64$/i.test(header))
+    return fetch(frame).then((response) => response.blob());
 
   const base64 = frame.slice(separator + 1);
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-  const type = header.split(';')[0] || mime || (base64.startsWith('iVBOR') ? 'image/png' : 'image/jpeg');
+  for (let index = 0; index < binary.length; index++)
+    bytes[index] = binary.charCodeAt(index);
+  const type =
+    header.split(";")[0] ||
+    mime ||
+    (base64.startsWith("iVBOR") ? "image/png" : "image/jpeg");
   return new Blob([bytes], { type });
 }
 
 async function decodeFrame(frame, mime) {
   const blob = await toFrameBlob(frame, mime);
-  if (typeof createImageBitmap === 'function') {
+  if (typeof createImageBitmap === "function") {
     try {
       return await createImageBitmap(blob);
     } catch {
@@ -47,21 +51,25 @@ export default function LiveFrameCanvas({ frame, mime, onFrameStats, ref }) {
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
 
-  useImperativeHandle(ref, () => ({
-    push: (...args) => streamRef.current?.push(...args),
-    clear: () => streamRef.current?.clear(),
-  }), []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      push: (...args) => streamRef.current?.push(...args),
+      clear: () => streamRef.current?.clear(),
+    }),
+    [],
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext("2d");
     if (!context) return;
 
     let pending = null;
     let busy = false;
     let cancelDraw;
     let generation = 0;
-    let url = 'about:blank';
+    let url = "about:blank";
     let hasFrame = false;
     let frameTimes = [];
     let published;
@@ -84,10 +92,11 @@ export default function LiveFrameCanvas({ frame, mime, onFrameStats, ref }) {
             cancelDraw = undefined;
             try {
               if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-              if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
+              if (canvas.height !== bitmap.height)
+                canvas.height = bitmap.height;
               context.clearRect(0, 0, canvas.width, canvas.height);
               context.drawImage(bitmap, 0, 0);
-              canvas.style.visibility = 'visible';
+              canvas.style.visibility = "visible";
               hasFrame = true;
               resolve();
             } catch (error) {
@@ -114,8 +123,8 @@ export default function LiveFrameCanvas({ frame, mime, onFrameStats, ref }) {
       cancelDraw?.();
       cancelDraw = undefined;
       context.clearRect(0, 0, canvas.width, canvas.height);
-      canvas.style.visibility = 'hidden';
-      url = 'about:blank';
+      canvas.style.visibility = "hidden";
+      url = "about:blank";
       hasFrame = false;
       frameTimes = [];
       clearTimeout(fpsExpiry);
@@ -125,7 +134,7 @@ export default function LiveFrameCanvas({ frame, mime, onFrameStats, ref }) {
       push(nextFrame, nextMime, nextUrl) {
         if (nextFrame == null) return;
         pending = { frame: nextFrame, mime: nextMime };
-        if (typeof nextUrl === 'string' && nextUrl) url = nextUrl;
+        if (typeof nextUrl === "string" && nextUrl) url = nextUrl;
         frameTimes.push(performance.now());
         drawNext();
       },
@@ -134,9 +143,13 @@ export default function LiveFrameCanvas({ frame, mime, onFrameStats, ref }) {
 
     const timer = setInterval(() => {
       const now = performance.now();
-      frameTimes = frameTimes.filter(time => now - time < 1000);
+      frameTimes = frameTimes.filter((time) => now - time < 1000);
       const stats = { url, fps: frameTimes.length, hasFrame };
-      if (stats.url !== published?.url || stats.fps !== published?.fps || stats.hasFrame !== published?.hasFrame) {
+      if (
+        stats.url !== published?.url ||
+        stats.fps !== published?.fps ||
+        stats.hasFrame !== published?.hasFrame
+      ) {
         published = stats;
         onFrameStats?.(stats);
       }
@@ -169,7 +182,7 @@ export default function LiveFrameCanvas({ frame, mime, onFrameStats, ref }) {
       role="img"
       aria-label="Live browser view"
       className="invisible block h-auto max-h-full w-full object-contain"
-      style={{ aspectRatio: 'auto 16 / 9', imageRendering: 'auto' }}
+      style={{ aspectRatio: "auto 16 / 9", imageRendering: "auto" }}
     />
   );
 }

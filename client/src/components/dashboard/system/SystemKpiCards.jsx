@@ -1,5 +1,6 @@
 import TestWorkspaceKpiSkeleton from "../shared/TestWorkspaceKpiSkeleton.jsx";
 import { TEST_UI, calmProgressFillClass } from "../shared/testingUiTokens.js";
+import { computeFourMetricAveragePct } from "../../../../../shared/coverageAverage.js";
 
 const relativeTime = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
@@ -10,7 +11,8 @@ function formatRunTime(timestamp) {
   const minutes = Math.round((date - Date.now()) / 60_000);
   if (Math.abs(minutes) < 1) return "Just now";
   if (Math.abs(minutes) < 60) return relativeTime.format(minutes, "minute");
-  if (Math.abs(minutes) < 1440) return relativeTime.format(Math.round(minutes / 60), "hour");
+  if (Math.abs(minutes) < 1440)
+    return relativeTime.format(Math.round(minutes / 60), "hour");
   return relativeTime.format(Math.round(minutes / 1440), "day");
 }
 
@@ -27,6 +29,7 @@ export default function SystemKpiCards({
     codeStmtsPct = 0,
     codeBranchesPct = 0,
     codeFuncsPct = 0,
+    codeAvgPct = null,
     passRate = 0,
     passedScenarios = 0,
     totalScenarios = 0,
@@ -34,12 +37,29 @@ export default function SystemKpiCards({
     coveredCases = 0,
     totalCases = 0,
     coveredScreens = 0,
+    partialScreens = 0,
     totalSpecs = 0,
     failedScenarios = 0,
     flakyScenarios = 0,
   } = telemetry || {};
 
-  const percent = hasCodeCoverage ? codeLinesPct : passRate;
+  const computedAvgPct =
+    codeAvgPct ??
+    computeFourMetricAveragePct({
+      branches: codeBranchesPct,
+      lines: codeLinesPct,
+      functions: codeFuncsPct,
+      statements: codeStmtsPct,
+    }) ??
+    0;
+  const flowCasePct =
+    totalCases > 0 ? Math.round((coveredCases / totalCases) * 100) : 0;
+  const hasDisplayMetric = hasCodeCoverage || totalCases > 0 || hasRun;
+  const percent = hasCodeCoverage
+    ? computedAvgPct
+    : totalCases > 0
+      ? flowCasePct
+      : 0;
   const lastRunTime = formatRunTime(summary?.runStartedAt);
   const isLoading = loading && !summary;
 
@@ -53,28 +73,40 @@ export default function SystemKpiCards({
       <div className="lg:col-span-5 px-4 py-3 flex flex-col justify-between gap-2">
         <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)] gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span>{hasCodeCoverage ? "System code coverage" : "System test coverage"}</span>
+            <span>
+              {hasCodeCoverage
+                ? "System code coverage"
+                : "System test coverage"}
+            </span>
           </div>
           <span className="font-mono tabular-nums text-[var(--color-text-muted)] text-[11px] shrink-0">
             {hasCodeCoverage
-              ? `S ${Number(codeStmtsPct).toFixed(0)}% · B ${Number(codeBranchesPct).toFixed(0)}% · F ${Number(codeFuncsPct).toFixed(0)}%`
-              : "System Test"}
+              ? `B ${Number(codeBranchesPct).toFixed(0)}% · L ${Number(codeLinesPct).toFixed(0)}% · F ${Number(codeFuncsPct).toFixed(0)}% · S ${Number(codeStmtsPct).toFixed(0)}%`
+              : "B — · L — · F — · S —"}
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-3">
           <div className="flex items-baseline gap-2 font-mono tabular-nums">
             <span className="text-2xl font-bold tracking-tight text-[var(--color-text)]">
-              {hasCodeCoverage || hasRun ? `${Number(percent).toFixed(hasCodeCoverage ? 1 : 0)}%` : "—"}
+              {hasCodeCoverage
+                ? `${Number(percent).toFixed(1)}%`
+                : totalCases > 0
+                  ? `${flowCasePct}%`
+                  : "—"}
             </span>
             <span className="text-xs text-[var(--color-text-muted)]">
-              {hasCodeCoverage ? "lines" : "pass rate"}
+              {hasCodeCoverage
+                ? "avg (B·L·F·S)"
+                : totalCases > 0
+                  ? `flow cases (${coveredCases}/${totalCases})`
+                  : "avg (B·L·F·S)"}
             </span>
           </div>
           <div className={`flex-1 max-w-[160px] ${TEST_UI.progressTrack}`}>
             <div
-              className={calmProgressFillClass(hasCodeCoverage || hasRun ? percent : 0)}
+              className={calmProgressFillClass(hasDisplayMetric ? percent : 0)}
               style={{
-                width: `${hasCodeCoverage || hasRun ? Math.min(100, Math.max(0, Number(percent))) : 0}%`,
+                width: `${hasDisplayMetric ? Math.min(100, Math.max(0, Number(percent))) : 0}%`,
               }}
             />
           </div>
@@ -96,6 +128,11 @@ export default function SystemKpiCards({
           <span className="text-[11px] text-[var(--color-text-muted)]">
             covered
           </span>
+          {partialScreens > 0 && (
+            <span className="text-[11px] text-[var(--color-text-muted)]">
+              · {partialScreens} partial
+            </span>
+          )}
         </div>
       </div>
 
@@ -148,7 +185,9 @@ export default function SystemKpiCards({
           />
           <span
             className={`text-sm font-medium truncate ${
-              failedScenarios > 0 ? "text-rose-300/90" : "text-[var(--color-text-secondary)]"
+              failedScenarios > 0
+                ? "text-rose-300/90"
+                : "text-[var(--color-text-secondary)]"
             }`}
           >
             {!hasRun

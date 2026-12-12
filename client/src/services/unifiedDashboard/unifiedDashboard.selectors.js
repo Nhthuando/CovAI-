@@ -1,4 +1,5 @@
 import { UNIFIED_DASHBOARD_CONFIG } from "./unifiedDashboard.config.js";
+import { computeFourMetricAveragePct } from "../../../../shared/coverageAverage.js";
 
 function toFiniteOrNull(val) {
   if (val === null || val === undefined || val === "") return null;
@@ -374,6 +375,10 @@ export function computeCoverageIndex(pillars = {}) {
   return {
     overall,
     codePct,
+    codeAvgPct:
+      unitTotal > 0
+        ? computeFourMetricAveragePct(pillars.unit?.coverageMetrics)
+        : 0,
     branchPct,
     apiPct,
     flowPct,

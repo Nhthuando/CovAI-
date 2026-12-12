@@ -5,8 +5,10 @@ export const SUPPORTED_SOURCE_EXTENSIONS = Object.freeze([
 ]);
 
 export const IGNORED_DIRECTORY_NAMES = new Set([
-    "node_modules", ".git", "dist", "build", "coverage", ".cache",
-    ".next", ".nuxt", ".turbo", "vendor", ".covai-collaboration",
+    "node_modules", ".git", "dist", "build", "coverage", "coverage-report",
+    ".cache", ".next", ".nuxt", ".turbo", ".vite", ".vitest", ".nyc_output",
+    "vendor", "uploads", "playwright-report", "test-results",
+    ".covai", ".covai-temp", ".covai-system-test", ".covai-collaboration",
 ]);
 
 export const MODULE_FORMATS = Object.freeze({

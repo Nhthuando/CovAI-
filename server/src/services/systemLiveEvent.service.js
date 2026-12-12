@@ -10,6 +10,7 @@ const sanitize = payload => ({
     artifactId: string(payload.artifactId, 100),
     stepTitle: string(payload.stepTitle), stepCategory: string(payload.stepCategory, 40),
     status: string(payload.status, 30), durationMs: Number.isFinite(payload.durationMs) ? Math.max(0, Math.min(payload.durationMs, 600000)) : null,
+    errorMessage: string(payload.errorMessage, 500),
 });
 
 export const recordSystemLiveFrame = ({ assessmentId, snapshotId, runIndex = 1, frame, url }) => {

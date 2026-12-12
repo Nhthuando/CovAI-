@@ -5,6 +5,7 @@ export {
   isTrivialCallbackFunctionName,
   isUnitTestPassed,
   isUnitTestFailed,
+  isUnitTestPending,
   extractLeadingFunctionTag,
   classifyUnitTestTechnique,
   getTestableUnitFunctions,

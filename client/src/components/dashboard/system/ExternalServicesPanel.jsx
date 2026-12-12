@@ -61,7 +61,7 @@ function KeyField({ row, helper, value, rejected, disabled, canEdit, onChange })
         className="pr-10 font-mono tabular-nums text-xs aria-invalid:border-rose-500" />}
     </label>
     {canEdit && <div className="relative h-0">
-      <Button variant="ghost" size="icon-sm" className={buttonMotion + ' absolute -top-[2.5rem] right-0.5'}
+      <Button type="button" variant="ghost" size="icon-sm" className={buttonMotion + ' absolute -top-[2.5rem] right-0.5'}
         aria-label={`${visible ? 'Hide' : 'Show'} ${row.name}`} disabled={disabled}
         onClick={() => setVisible(!visible)}>{visible ? <EyeOff /> : <Eye />}</Button>
     </div>}

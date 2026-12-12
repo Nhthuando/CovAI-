@@ -122,6 +122,7 @@ export const inspectSystemSetupSource = root => {
         }
         setupSourceCache.delete(cacheKey);
     }
+export const inspectSystemSetupSource = (root, { budgetBytes = 120000 } = {}) => {
     const files = [];
     // Package topology must not depend on which source files consume the AI
     // context budget first. Discover metadata separately and deterministically.
@@ -129,27 +130,43 @@ export const inspectSystemSetupSource = root => {
         const entryFile=inferNodeEntryFile(path.join(root,relative),pkg);
         return {directory:relative,scripts:pkg.scripts || {},dependencies:{...pkg.dependencies,...pkg.devDependencies},...(entryFile?{entryFile}:{})};
     });
-    let remaining = 120000;
+    let remaining = Math.max(1000, Number(budgetBytes) || 120000);
     let visited = 0;
     let truncated = false;
-    const walk = (directory, depth = 0) => {
-        if (depth > 8 || remaining <= 0 || visited > 1500) {truncated=true;return;}
+    const seenPaths = new Set();
+    const walk = (directory, depth = 0, pkgBudget = null) => {
+        if (depth > 8 || remaining <= 0 || (pkgBudget !== null && pkgBudget.left <= 0) || visited > 1500) {truncated=true;return;}
         for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
             if (++visited > 1500) {truncated=true;break;}
             if (entry.isSymbolicLink() || ignored.has(entry.name) || /(?:^\.env|credential|secret|service[-_]account|firebase.*(?:key|admin)|lock\.json$|lock\.yaml$)/i.test(entry.name)) continue;
             const file = containedPath(root, path.relative(root, path.join(directory, entry.name)));
-            if (entry.isDirectory()) { walk(file, depth + 1); continue; }
+            if (entry.isDirectory()) { walk(file, depth + 1, pkgBudget); continue; }
             if (!entry.isFile() || !/\.(?:[cm]?js|jsx|ts|tsx|sql|prisma|json)$/.test(entry.name) || /\.(test|spec)\./.test(entry.name) || /^(?:playwright|cypress|jest|vitest)\.config\./i.test(entry.name)) continue;
-            if (fs.statSync(file).size > Math.min(remaining, 40000)) {truncated=true;continue;}
+            const relative = path.relative(root, file).replaceAll('\\', '/');
+            if (seenPaths.has(relative)) continue;
+            const sizeLimit = pkgBudget !== null ? Math.min(remaining, pkgBudget.left, 40000) : Math.min(remaining, 40000);
+            if (fs.statSync(file).size > sizeLimit) {truncated=true;continue;}
             const content = fs.readFileSync(file, 'utf8');
             remaining -= content.length;
-            const relative = path.relative(root, file).replaceAll('\\', '/');
+            if (pkgBudget !== null) pkgBudget.left -= content.length;
+            seenPaths.add(relative);
             files.push({ path: relative, content: redact(content) });
         }
     };
+    // Give each discovered runtime package (excluding root '.') a guaranteed slice of the budget
+    // so client/extension assets do not starve server/backend services and env references.
+    const nestedPackages = packages.filter((pkg) => pkg.directory !== '.');
+    if (nestedPackages.length > 1) {
+        const perPackageBudget = Math.max(20000, Math.floor(remaining / nestedPackages.length));
+        for (const pkg of nestedPackages) {
+            const pkgDir = containedPath(root, pkg.directory);
+            if (fs.existsSync(pkgDir)) {
+                walk(pkgDir, 0, { left: perPackageBudget });
+            }
+        }
+    }
     walk(root);
-    // Deterministically ensure each package's schema and entrypoints are present even if the 120KB walk budget truncated earlier folders.
-    const seenPaths = new Set(files.map(f => f.path));
+    // Deterministically ensure each package's schema and entrypoints are present even if the walk budget truncated earlier folders.
     for (const pkg of packages) {
         const prefix = pkg.directory === '.' ? '' : pkg.directory + '/';
         for (const relCandidate of ['prisma/schema.prisma', 'schema.prisma', 'init.sql', 'schema.sql', 'src/index.js', 'src/app.js', 'src/server.js', 'index.js', 'app.js', 'server.js']) {

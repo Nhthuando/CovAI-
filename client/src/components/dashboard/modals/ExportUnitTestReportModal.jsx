@@ -570,9 +570,9 @@ export function ExportUnitTestReportModal({ isOpen = false, onClose, data = {} }
             </span>
           </div>
           <div className="flex flex-col">
-            <span className="text-[10px] text-[var(--color-text-muted,#94A3B8)] uppercase font-semibold">Line Cov.</span>
-            <span className={`font-bold text-sm tabular-nums ${getCoverageTextClass(norm.coverage.linesPct)}`}>
-              {norm.coverage.linesPct !== null ? `${norm.coverage.linesPct}%` : "N/A"}
+            <span className="text-[10px] text-[var(--color-text-muted,#94A3B8)] uppercase font-semibold">Avg Cov. (B·L·F·S)</span>
+            <span className={`font-bold text-sm tabular-nums ${getCoverageTextClass(norm.coverage.avgPct ?? norm.coverage.linesPct)}`}>
+              {(norm.coverage.avgPct ?? norm.coverage.linesPct) !== null ? `${norm.coverage.avgPct ?? norm.coverage.linesPct}%` : "N/A"}
             </span>
           </div>
           <div className="flex flex-col">

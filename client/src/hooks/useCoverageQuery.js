@@ -255,21 +255,30 @@ export function invalidateCoverageQueries(snapshotId = null) {
           if (!Array.isArray(key) || key.length < 2) return false;
           const [domain, snap] = key;
           return (
-            (domain === "coverageDashboard" ||
+            ((domain === "coverageDashboard" ||
               domain === "fileCoverage" ||
               domain === "integrationWorkspace" ||
-              domain === "unifiedDashboard") &&
-            snap === snapshotId
+              domain === "unifiedDashboard" ||
+              domain === "systemWorkspace") &&
+              snap === snapshotId) ||
+            (domain === "systemFrameworks" && key[2] === snapshotId)
           );
         },
         cancelRefetch: false,
       })
       .catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ["projectsPortfolio"], cancelRefetch: false }).catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ["projects"], cancelRefetch: false }).catch(() => {});
+    queryClient.removeQueries({ queryKey: ["systemWorkspace", snapshotId] });
   } else {
     queryClient.invalidateQueries({ queryKey: ["coverageDashboard"], cancelRefetch: false }).catch(() => {});
     queryClient.invalidateQueries({ queryKey: ["fileCoverage"], cancelRefetch: false }).catch(() => {});
     queryClient.invalidateQueries({ queryKey: ["integrationWorkspace"], cancelRefetch: false }).catch(() => {});
     queryClient.invalidateQueries({ queryKey: ["unifiedDashboard"], cancelRefetch: false }).catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ["projectsPortfolio"], cancelRefetch: false }).catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ["projects"], cancelRefetch: false }).catch(() => {});
+    queryClient.removeQueries({ queryKey: ["systemWorkspace"] });
+    queryClient.removeQueries({ queryKey: ["systemFrameworks"] });
   }
 }
 

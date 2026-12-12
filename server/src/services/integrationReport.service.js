@@ -5,6 +5,7 @@ import { extractValidEndpoints } from './apiEndpointParser.service.js';
 import { extractTestRequests } from './testSourceParser.service.js';
 import { isMatchSuite, buildIntegrationWorkspace, summarizeFailureMessage } from './integrationWorkspace.service.js';
 import { getEndpointCaseCoverage } from '../../../shared/integrationCaseCoverage.js';
+import { computeFourMetricAveragePct } from '../../../shared/coverageAverage.js';
 import { stripAnsi } from '../utils/pathSanitizer.js';
 
 export const computeIntegrationCoverageRank = ({
@@ -214,6 +215,12 @@ export const capturePeakIntegrationReportIfHigher = async (
             linesPct,
             branchesPct: liveCodeCov.branch ?? coverageTotal?.branches?.pct ?? 0,
             funcsPct: liveCodeCov.function ?? coverageTotal?.functions?.pct ?? 0,
+            avgPct: computeFourMetricAveragePct({
+                statements: stmtsPct,
+                lines: linesPct,
+                branches: liveCodeCov.branch ?? coverageTotal?.branches?.pct ?? 0,
+                functions: liveCodeCov.function ?? coverageTotal?.functions?.pct ?? 0,
+            }),
         } : null,
         fileCoverages: summary.fileCoverages || [],
         routeMatrix,
@@ -365,6 +372,7 @@ export const getIntegrationAnalytics = async (projectId) => {
             linesPct: latestCoverage.linesPct || latestCoverage.stmtsPct || 0,
             branchesPct: latestCoverage.branchesPct || 0,
             funcsPct: latestCoverage.funcsPct || 0,
+            avgPct: computeFourMetricAveragePct(latestCoverage),
             warning: "Reflects the latest coverage parser execution for this snapshot."
         };
     }

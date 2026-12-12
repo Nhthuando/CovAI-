@@ -1,5 +1,6 @@
 import { useProjectAccess } from "../../hooks/useProjectAccess";
 import { useChatTestContext } from "../../hooks/useChatTestContext";
+import { computeFourMetricAveragePct } from "../../../../shared/coverageAverage.js";
 import {
   getIntegrationScenarioApi,
   mutateIntegrationScenarioApi,
@@ -2531,9 +2532,15 @@ export default function IntegrationWorkspace({
     })
     .filter(Boolean);
   const averageCoverage = apiFileCoverage.length
-    ? apiFileCoverage.reduce((sum, file) => sum + (file.line ?? 0), 0) /
-      apiFileCoverage.length
-    : null;
+    ? apiFileCoverage.reduce(
+        (sum, file) =>
+          sum + (computeFourMetricAveragePct(file) ?? file.line ?? 0),
+        0,
+      ) / apiFileCoverage.length
+    : computeFourMetricAveragePct(summary?.codeCoverage);
+  const codeCovMetrics = summary?.codeCoverage || null;
+  const headlineCoverageAvg =
+    computeFourMetricAveragePct(codeCovMetrics) ?? averageCoverage;
   const coveredApiFilesCount = apiFileCoverage.filter(
     (file) => file.line > 0,
   ).length;
@@ -2724,27 +2731,31 @@ export default function IntegrationWorkspace({
             className="px-5 py-3 border-t border-[var(--color-border)] bg-[var(--color-bg)]/60"
           >
             <div className="rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--color-border)] overflow-hidden">
-              {/* Primary Anchor: Endpoint Coverage */}
+              {/* Primary Anchor: Integration Code Coverage (B·L·F·S Avg) / Endpoint Coverage */}
               <div className="lg:col-span-5 px-4 py-3 flex flex-col justify-between gap-2">
                 <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)]">
-                  <span>Endpoint coverage</span>
-                  <span className="font-mono tabular-nums text-[var(--color-text-muted)]">
-                    {overallStats.testedApis}/{overallStats.totalApis}{" "}
-                    {overallStats.totalApis === 1 ? "route" : "routes"}
-                    {averageCoverage != null && (
-                      <span className="ml-2 text-[var(--color-text-secondary)]">
-                        · {averageCoverage.toFixed(1)}% line cov
-                      </span>
-                    )}
+                  <span>
+                    {headlineCoverageAvg != null
+                      ? "Integration code coverage"
+                      : "Endpoint coverage"}
+                  </span>
+                  <span className="font-mono tabular-nums text-[var(--color-text-muted)] text-[11px]">
+                    {codeCovMetrics
+                      ? `B ${Number(codeCovMetrics.branch ?? 0).toFixed(0)}% · L ${Number(codeCovMetrics.line ?? 0).toFixed(0)}% · F ${Number(codeCovMetrics.function ?? 0).toFixed(0)}% · S ${Number(codeCovMetrics.statement ?? 0).toFixed(0)}%`
+                      : `${overallStats.testedApis}/${overallStats.totalApis} ${overallStats.totalApis === 1 ? "route" : "routes"}`}
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between gap-3">
                   <div className="flex items-baseline gap-2 font-mono tabular-nums">
                     <span className="text-2xl font-bold tracking-tight text-[var(--color-text)]">
-                      {overallStats.apiCoverageRate}%
+                      {headlineCoverageAvg != null
+                        ? `${Number(headlineCoverageAvg).toFixed(1)}%`
+                        : `${overallStats.apiCoverageRate}%`}
                     </span>
                     <span className="text-xs text-[var(--color-text-muted)]">
-                      verified
+                      {headlineCoverageAvg != null
+                        ? `avg (B·L·F·S) · ${overallStats.testedApis}/${overallStats.totalApis} routes (${overallStats.apiCoverageRate}%)`
+                        : "verified"}
                     </span>
                   </div>
                   <div
@@ -2752,9 +2763,13 @@ export default function IntegrationWorkspace({
                   >
                     <div
                       className={calmProgressFillClass(
-                        overallStats.apiCoverageRate,
+                        headlineCoverageAvg != null
+                          ? headlineCoverageAvg
+                          : overallStats.apiCoverageRate,
                       )}
-                      style={{ width: `${overallStats.apiCoverageRate}%` }}
+                      style={{
+                        width: `${Math.min(100, Math.max(0, Number(headlineCoverageAvg ?? overallStats.apiCoverageRate ?? 0)))}%`,
+                      }}
                     />
                   </div>
                 </div>

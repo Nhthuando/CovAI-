@@ -26,6 +26,7 @@ import {
   formatScenariosForPrisma,
   buildPrismaTestRunData,
 } from "./testResultParser.service.js";
+import { extractUnitTestBlocks } from "../utils/testBlockExtractor.js";
 
 /**
  * Filters discovered Jest and Vitest unit test files according to an explicit
@@ -1021,7 +1022,8 @@ export const detectAndRunPrismaGenerate = async (
     const targetCheckedAt = preparedPrismaCache.get(resolvedTarget);
     const nmCheckedAt = realNmKey ? preparedPrismaCache.get(realNmKey) : null;
     if (
-      (targetCheckedAt && Date.now() - targetCheckedAt < PREPARED_STEP_TTL_MS) ||
+      (targetCheckedAt &&
+        Date.now() - targetCheckedAt < PREPARED_STEP_TTL_MS) ||
       (nmCheckedAt && Date.now() - nmCheckedAt < PREPARED_STEP_TTL_MS)
     ) {
       continue;
@@ -1061,7 +1063,10 @@ export const detectAndRunPrismaGenerate = async (
           return true;
         }
       } catch (mtimeErr) {
-        console.warn("[PRISMA] Up-to-date check skipped:", mtimeErr?.message || mtimeErr);
+        console.warn(
+          "[PRISMA] Up-to-date check skipped:",
+          mtimeErr?.message || mtimeErr,
+        );
       }
     }
 
@@ -1439,13 +1444,13 @@ export const findUnitFiles = (rootDir) => {
           ((IGNORED_DIRS.has(lowerName) &&
             (!isInsideTestDir ||
               !["integration", "system", "e2e"].includes(lowerName))) ||
-          /(?:^|\/)(?:client|frontend|ui|web|cypress|playwright)(?:\/|$)/i.test(
-            lowerRel,
-          ) ||
-          (!isInsideTestDir &&
-            /(?:^|\/)(?:e2e|system|integration)(?:tests?|[-_][-_a-z0-9]*)?(?:\/|$)/i.test(
+            /(?:^|\/)(?:client|frontend|ui|web|cypress|playwright)(?:\/|$)/i.test(
               lowerRel,
-            )));
+            ) ||
+            (!isInsideTestDir &&
+              /(?:^|\/)(?:e2e|system|integration)(?:tests?|[-_][-_a-z0-9]*)?(?:\/|$)/i.test(
+                lowerRel,
+              )));
         if (isIgnoredDir) {
           continue;
         }
@@ -2192,7 +2197,10 @@ export const runNpmInstall = async (jobId, rootDir) => {
         "[SCRUM-139] Dependencies prepared (installed or restored from cache).",
       ).catch(() => {});
     } catch (error) {
-      if (fs.existsSync(nodeModulesDir) && fs.readdirSync(nodeModulesDir).length > 2) {
+      if (
+        fs.existsSync(nodeModulesDir) &&
+        fs.readdirSync(nodeModulesDir).length > 2
+      ) {
         await addJobLog(
           jobId,
           "WARN",
@@ -3049,7 +3057,9 @@ export const resolveRootJestConfigPath = (rootDir, configPath) => {
  */
 export const countedCoverageFiles = (rootDir, packageDir = rootDir) =>
   findLogicSourceFiles(rootDir)
-    .map((file) => path.relative(packageDir, file.absolutePath).replace(/\\/g, "/"))
+    .map((file) =>
+      path.relative(packageDir, file.absolutePath).replace(/\\/g, "/"),
+    )
     .filter((file) => file && !file.startsWith("../") && !path.isAbsolute(file))
     .map((file) => file.replace(/[[\](){}!*?+@|]/g, "?"));
 
@@ -3153,11 +3163,7 @@ export const runJestCoverage = async (
     const rootJestCommand = runsParallel
       ? withoutWorkerFlags(customJestCommand)
       : customJestCommand;
-    const rootJestBin = resolveJestBin(
-      rootDir,
-      isEsmProject,
-      rootJestCommand,
-    );
+    const rootJestBin = resolveJestBin(rootDir, isEsmProject, rootJestCommand);
     const rootWorkerFlags = runsParallel
       ? `--maxWorkers=${options.maxWorkers}`
       : getOptimalWorkerFlags(rootFiles.length, customJestCommand);
@@ -3190,14 +3196,18 @@ export const runJestCoverage = async (
     if (
       shouldRunRoot &&
       !defaultModuleNameMapper["^node:test$"] &&
-      usesNodeTestRunner(rootDir, packageGroups.size === 0 ? filesToRun : rootFiles)
+      usesNodeTestRunner(
+        rootDir,
+        packageGroups.size === 0 ? filesToRun : rootFiles,
+      )
     ) {
       const nodeTestShimName = "covai-jest-node-test-shim.cjs";
       const nodeTestShimPath = path.join(rootDir, nodeTestShimName);
       try {
         fs.writeFileSync(nodeTestShimPath, buildNodeTestShimContent(), "utf8");
         createdHarnessFiles.add(nodeTestShimPath);
-        defaultModuleNameMapper["^node:test$"] = `<rootDir>/${nodeTestShimName}`;
+        defaultModuleNameMapper["^node:test$"] =
+          `<rootDir>/${nodeTestShimName}`;
       } catch (shimErr) {
         console.warn(
           `[runTestsJob] Unable to write node:test shim: ${shimErr.message}`,
@@ -3661,10 +3671,13 @@ export const runJestCoverage = async (
     const virtualMockedBarePackages = new Set();
     let virtualStubPath = "";
     if (useHermeticMock && Array.isArray(filesToRun) && filesToRun.length > 0) {
-      const mockPkgRe = /jest\.(?:unstable_)?mock(?:Module)?\s*\(\s*['"]([^./'"\s][^'"]*)['"]/g;
+      const mockPkgRe =
+        /jest\.(?:unstable_)?mock(?:Module)?\s*\(\s*['"]([^./'"\s][^'"]*)['"]/g;
       for (const relTf of filesToRun) {
         try {
-          const absTf = path.isAbsolute(relTf) ? relTf : path.join(rootDir, relTf);
+          const absTf = path.isAbsolute(relTf)
+            ? relTf
+            : path.join(rootDir, relTf);
           if (!fs.existsSync(absTf)) continue;
           const tfContent = fs.readFileSync(absTf, "utf8");
           for (const m of tfContent.matchAll(mockPkgRe)) {
@@ -3712,7 +3725,9 @@ export const runJestCoverage = async (
       }
     }
     const virtualStubPathLiteral = virtualStubPath.replace(/\\/g, "/");
-    const virtualMockedPkgsJson = JSON.stringify(Array.from(virtualMockedBarePackages));
+    const virtualMockedPkgsJson = JSON.stringify(
+      Array.from(virtualMockedBarePackages),
+    );
 
     const tempResolverName = "covai-jest-resolver.cjs";
     const tempResolverPath = path.join(rootDir, tempResolverName);
@@ -5535,10 +5550,23 @@ export const mergeCoverageSummaries = (sum1 = {}, sum2 = {}, options = {}) => {
     ? extractProjectCoverageExclusions(options.rootDir)
     : [];
 
-  // Ensure all business logic files in the repository are represented in merged coverage
+  const strictLogicFromRepo =
+    rootDir && fs.existsSync(rootDir) ? findLogicSourceFiles(rootDir) : [];
+  const hasStrictMerged = Object.keys(merged).some(
+    (k) => k !== "total" && isBusinessLogicSourceFile(k, configExclusions),
+  );
+  const useBroadUnitFallback =
+    !hasStrictMerged && strictLogicFromRepo.length === 0;
+  const isEligibleUnitFile = useBroadUnitFallback
+    ? isUnitScanSourceFile
+    : isBusinessLogicSourceFile;
+
+  // Ensure all business logic files (or JS/TS app files for small repos without service/utils dirs) are represented in merged coverage
   if (rootDir && fs.existsSync(rootDir)) {
     try {
-      const logicFiles = findLogicSourceFiles(rootDir);
+      const logicFiles = useBroadUnitFallback
+        ? findLogicSourceFiles(rootDir, { includeAllAppDirs: true })
+        : strictLogicFromRepo;
       for (const lf of logicFiles) {
         const can =
           canonicalizeFilePath(lf.relativePath, rootDir) || lf.relativePath;
@@ -5546,10 +5574,7 @@ export const mergeCoverageSummaries = (sum1 = {}, sum2 = {}, options = {}) => {
         const isThresholdException = Array.from(thresholdExceptions).some(
           (exc) => normCan.endsWith(exc),
         );
-        if (
-          isThresholdException ||
-          !isBusinessLogicSourceFile(can, configExclusions)
-        )
+        if (isThresholdException || !isEligibleUnitFile(can, configExclusions))
           continue;
 
         if (!merged[can]) {
@@ -5576,8 +5601,8 @@ export const mergeCoverageSummaries = (sum1 = {}, sum2 = {}, options = {}) => {
     if (key === "total" || !item || typeof item !== "object") continue;
     const normKey = key.replace(/\\/g, "/").toLowerCase();
 
-    // Strictly verify that the file belongs to targeted business logic layers
-    if (!isBusinessLogicSourceFile(key, configExclusions)) {
+    // Verify that the file belongs to unit-testable source layers
+    if (!isEligibleUnitFile(key, configExclusions)) {
       continue;
     }
 
@@ -5706,6 +5731,7 @@ export function materializeDraftTestsForRun(rootDir, draftTests = []) {
   }
 
   const resolvedRoot = path.resolve(rootDir);
+  const backedUpPaths = new Set();
   for (const draft of draftTests) {
     if (
       !draft ||
@@ -5741,9 +5767,63 @@ export function materializeDraftTestsForRun(rootDir, draftTests = []) {
     }
 
     const existed = fs.existsSync(absTest);
-    const prevContent = existed ? fs.readFileSync(absTest, "utf8") : null;
-    tempDraftBackups.push({ absPath: absTest, existed, prevContent });
-    let preparedCode = draft.code;
+    const currentContent = existed ? fs.readFileSync(absTest, "utf8") : "";
+    if (!backedUpPaths.has(absTest)) {
+      tempDraftBackups.push({
+        absPath: absTest,
+        existed,
+        prevContent: existed ? currentContent : null,
+      });
+      backedUpPaths.add(absTest);
+    }
+
+    let rawCode = draft.code;
+    if (draft.mode === "update" && existed && currentContent) {
+      const blocks = extractUnitTestBlocks(currentContent);
+      const targetName = String(draft.originalTestName || draft.testName || "")
+        .trim()
+        .toLowerCase();
+      const targetBlock =
+        blocks.find((b) => b.title.trim().toLowerCase() === targetName) || null;
+      if (
+        targetBlock &&
+        !/\b(?:import|require\s*\(|describe\s*\()\b/.test(rawCode.slice(0, 140))
+      ) {
+        rawCode =
+          currentContent.slice(0, targetBlock.start) +
+          rawCode.trim() +
+          currentContent.slice(targetBlock.end);
+      }
+    } else if (draft.mode === "add" && existed && currentContent) {
+      const blocks = extractUnitTestBlocks(currentContent);
+      const describeBlocks = blocks.describeBlocks || [];
+      const lastBlock = blocks[blocks.length - 1];
+      const indented = rawCode
+        .trim()
+        .split("\n")
+        .map((l) => (l ? `  ${l}` : ""))
+        .join("\n");
+      if (lastBlock && describeBlocks.length > 0) {
+        rawCode =
+          currentContent.slice(0, lastBlock.end) +
+          "\n\n" +
+          indented +
+          currentContent.slice(lastBlock.end);
+      } else if (
+        describeBlocks.length > 0 &&
+        describeBlocks[describeBlocks.length - 1].bodyEnd != null
+      ) {
+        const insertAt = describeBlocks[describeBlocks.length - 1].bodyEnd - 1;
+        rawCode =
+          currentContent.slice(0, insertAt) +
+          `\n${indented}\n` +
+          currentContent.slice(insertAt);
+      } else {
+        rawCode = currentContent.trimEnd() + "\n\n" + rawCode.trim() + "\n";
+      }
+    }
+
+    let preparedCode = rawCode;
     const requestsJsdom = /@jest-environment\s+jsdom/.test(preparedCode);
     if (
       requestsJsdom &&
@@ -6162,10 +6242,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
   const draftSourceFiles = draftTestsForRun
     .map((draft) =>
       typeof draft?.sourceFile === "string"
-        ? draft.sourceFile
-            .replace(/\\/g, "/")
-            .replace(/^\/+/, "")
-            .trim()
+        ? draft.sourceFile.replace(/\\/g, "/").replace(/^\/+/, "").trim()
         : "",
     )
     .filter(Boolean);
@@ -6177,7 +6254,8 @@ export const processRunTestsJob = async (jobId, options = {}) => {
   // to the draft's source file.
   const isTargetedUnitRun =
     effectiveTargetFiles.length > 0 ||
-    (Array.isArray(payload?.targetTestNames) && payload.targetTestNames.length > 0);
+    (Array.isArray(payload?.targetTestNames) &&
+      payload.targetTestNames.length > 0);
   const scopedWorkCoverageDir = isTargetedUnitRun
     ? path.join(rootDir, ".covai-temp", `scoped-unit-${jobId}`)
     : null;
@@ -6192,9 +6270,12 @@ export const processRunTestsJob = async (jobId, options = {}) => {
   const targetTestNames = Array.isArray(payload?.targetTestNames)
     ? payload.targetTestNames.map((t) => String(t || "").trim()).filter(Boolean)
     : [];
-  const selectionMode = payload?.selectionMode === "selected" ? "selected" : "full";
+  const selectionMode =
+    payload?.selectionMode === "selected" ? "selected" : "full";
   const selectedScenarioIds = Array.isArray(payload?.selectedScenarioIds)
-    ? payload.selectedScenarioIds.map((id) => String(id || "").trim()).filter(Boolean)
+    ? payload.selectedScenarioIds
+        .map((id) => String(id || "").trim())
+        .filter(Boolean)
     : [];
   if (
     selectionMode === "selected" &&
@@ -6491,15 +6572,17 @@ export const processRunTestsJob = async (jobId, options = {}) => {
     if (draftRunState?.draftTestFiles?.size > 0) {
       const discoveredDraftFiles = new Set(
         [...jestFiles, ...vitestFiles].map((file) =>
-          String(file || "").replace(/\\/g, "/").toLowerCase(),
+          String(file || "")
+            .replace(/\\/g, "/")
+            .toLowerCase(),
         ),
       );
       const materializedDraftFiles = [...draftRunState.draftTestFiles];
       const missingDraftFiles = materializedDraftFiles.filter(
         (file) => !discoveredDraftFiles.has(file),
       );
-      draftRunState.discoveredDraftFiles = materializedDraftFiles.filter((file) =>
-        discoveredDraftFiles.has(file),
+      draftRunState.discoveredDraftFiles = materializedDraftFiles.filter(
+        (file) => discoveredDraftFiles.has(file),
       );
       await addJobLog(
         jobId,
@@ -6521,7 +6604,11 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       ).catch(() => {});
     }
 
-    const allLogicFiles = findLogicSourceFiles(rootDir);
+    const strictAllLogicFiles = findLogicSourceFiles(rootDir);
+    const allLogicFiles =
+      strictAllLogicFiles.length > 0
+        ? strictAllLogicFiles
+        : findLogicSourceFiles(rootDir, { includeAllAppDirs: true });
     const matchesRequestedTarget = (relPath) => {
       if (!isTargetedUnitRun) return false;
       const normPath = canonicalizeFilePath(relPath, rootDir)
@@ -6960,7 +7047,10 @@ export const processRunTestsJob = async (jobId, options = {}) => {
 
         const runnerElapsedMs = runnerResult?.elapsedMs || 0;
         const testResults =
-          parseVitestResults(activeUnitCoverageDir, { rootDir, runnerElapsedMs }) ||
+          parseVitestResults(activeUnitCoverageDir, {
+            rootDir,
+            runnerElapsedMs,
+          }) ||
           parseVitestResults(activeCoverageDir, { rootDir, runnerElapsedMs });
         if (testResults) {
           reportedScenarios.push(...(testResults.scenarios || []));
@@ -7012,7 +7102,10 @@ export const processRunTestsJob = async (jobId, options = {}) => {
 
         const runnerElapsedMs = runnerResult?.elapsedMs || 0;
         const testResults =
-          parseJestResults(activeUnitCoverageDir, { rootDir, runnerElapsedMs }) ||
+          parseJestResults(activeUnitCoverageDir, {
+            rootDir,
+            runnerElapsedMs,
+          }) ||
           parseJestResults(activeCoverageDir, { rootDir, runnerElapsedMs });
         if (testResults) {
           reportedScenarios.push(...(testResults.scenarios || []));
@@ -7812,7 +7905,9 @@ export const processRunTestsJob = async (jobId, options = {}) => {
                 for (const sj of latestSugJobs) {
                   let parsedRes = null;
                   try {
-                    parsedRes = sj.resultJson ? JSON.parse(sj.resultJson) : null;
+                    parsedRes = sj.resultJson
+                      ? JSON.parse(sj.resultJson)
+                      : null;
                   } catch {
                     parsedRes = null;
                   }
@@ -8115,9 +8210,10 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       ).catch(() => {});
     }
 
-    // Re-compute and normalize coverage-summary.json totals to exclude API and frontend files
-    // and ensure ALL project logic files are represented in coverage-summary.json and coverage-final.json
-    const logicFiles = findLogicSourceFiles(rootDir);
+    // Re-compute and normalize coverage-summary.json totals to exclude API and frontend files when dedicated business logic layers exist,
+    // falling back to all scanned JS/TS source files for small full-stack/entry-only apps.
+    const strictLogicFiles = findLogicSourceFiles(rootDir);
+    const configExclusions = extractProjectCoverageExclusions(rootDir);
     const finalCovPath = path.join(activeCoverageDir, "coverage-final.json");
     const finalCovCandidates = isTargetedUnitRun
       ? [
@@ -8164,13 +8260,37 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       }
     }
 
-    // Canonicalize, filter for genuine business logic, and deduplicate keys in summary and final data
+    // Canonicalize, filter for eligible unit source files, and deduplicate keys in summary and final data
+    const hasStrictRawKeys =
+      strictLogicFiles.length > 0 ||
+      Object.keys(rawCurrentSum).some(
+        (k) =>
+          k !== "total" &&
+          isBusinessLogicSourceFile(
+            canonicalizeFilePath(k, rootDir),
+            configExclusions,
+          ),
+      ) ||
+      Object.keys(rawFinalCov).some((k) =>
+        isBusinessLogicSourceFile(
+          canonicalizeFilePath(k, rootDir),
+          configExclusions,
+        ),
+      );
+    const useBroadUnitFiles = !hasStrictRawKeys;
+    const logicFiles = useBroadUnitFiles
+      ? findLogicSourceFiles(rootDir, { includeAllAppDirs: true })
+      : strictLogicFiles;
+    const isEligibleUnitCoverageFile = (filePath) =>
+      useBroadUnitFiles
+        ? isUnitScanSourceFile(filePath, configExclusions)
+        : isBusinessLogicSourceFile(filePath, configExclusions);
+
     const currentSum = {};
-    const configExclusions = extractProjectCoverageExclusions(rootDir);
     for (const [k, v] of Object.entries(rawCurrentSum)) {
       if (k === "total" || !v || typeof v !== "object") continue;
       const canonK = canonicalizeFilePath(k, rootDir);
-      if (!isBusinessLogicSourceFile(canonK, configExclusions)) continue;
+      if (!isEligibleUnitCoverageFile(canonK)) continue;
       if (!currentSum[canonK]) {
         currentSum[canonK] = v;
       } else {
@@ -8203,7 +8323,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
     for (const [k, v] of Object.entries(rawFinalCov)) {
       if (!v || typeof v !== "object") continue;
       const canonK = canonicalizeFilePath(k, rootDir);
-      if (!isBusinessLogicSourceFile(canonK, configExclusions)) continue;
+      if (!isEligibleUnitCoverageFile(canonK)) continue;
       if (!finalCovData[canonK]) {
         finalCovData[canonK] = { ...v, path: canonK };
       } else {
@@ -8239,7 +8359,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
         if (prevKey === "total" || !prevVal || typeof prevVal !== "object")
           continue;
         const canonPrev = canonicalizeFilePath(prevKey, rootDir);
-        if (!isBusinessLogicSourceFile(canonPrev, configExclusions)) continue;
+        if (!isEligibleUnitCoverageFile(canonPrev)) continue;
         if (touchedTargetKeys.has(canonPrev)) continue;
         const curEntry = currentSum[canonPrev];
         const curHasHit =
@@ -8254,7 +8374,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       for (const [prevKey, prevVal] of Object.entries(previousUnitFinal)) {
         if (!prevVal || typeof prevVal !== "object") continue;
         const canonPrev = canonicalizeFilePath(prevKey, rootDir);
-        if (!isBusinessLogicSourceFile(canonPrev, configExclusions)) continue;
+        if (!isEligibleUnitCoverageFile(canonPrev)) continue;
         if (touchedTargetKeys.has(canonPrev)) continue;
         const curFinal = finalCovData[canonPrev];
         if (!curFinal || curFinal._syntheticBaseline) {
@@ -8265,7 +8385,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
 
     for (const file of logicFiles) {
       const canonKey = canonicalizeFilePath(file.relativePath, rootDir);
-      if (!isBusinessLogicSourceFile(canonKey, configExclusions)) continue;
+      if (!isEligibleUnitCoverageFile(canonKey)) continue;
 
       if (!currentSum[canonKey] || !finalCovData[canonKey]) {
         const {
@@ -8610,49 +8730,31 @@ export const processRunTestsJob = async (jobId, options = {}) => {
         };
       }
       if (pendingTestRuns.length > 0) {
+        const runCoverageTotals =
+          isTargetedUnitRun && scopedCoverageReport?.total
+            ? scopedCoverageReport.total
+            : summaryResult?.total;
         try {
           await stagePreparedPublication(async (tx) => {
-            const canBatchScenarios = typeof tx.testScenario?.createMany === "function";
+            const canBatchScenarios =
+              typeof tx.testScenario?.createMany === "function";
             for (const runPayload of pendingTestRuns) {
-              const nestedScenarios = Array.isArray(runPayload?.scenarios?.create)
-                ? runPayload.scenarios.create
-                : null;
-              const { scenarios: _omitScenarios, ...runBase } = runPayload;
-              const coverageFields = summaryResult?.total
-                ? {
-                    coverageLinesPct: summaryResult.total.lines?.pct ?? 0,
-                    coverageBranchesPct:
-                      summaryResult.total.branches?.pct ?? 0,
-                    coverageFunctionsPct:
-                      summaryResult.total.functions?.pct ?? 0,
-                    coverageStatementsPct:
-                      summaryResult.total.statements?.pct ?? 0,
-                  }
-                : {};
-              if (canBatchScenarios && nestedScenarios && nestedScenarios.length > 0) {
-                const createdRun = await tx.testRun.create({
-                  data: {
-                    ...runBase,
-                    ...coverageFields,
-                  },
-                  select: { id: true },
-                });
-                if (createdRun?.id) {
-                  await tx.testScenario.createMany({
-                    data: nestedScenarios.map((row) => ({
-                      ...row,
-                      testRunId: createdRun.id,
-                    })),
-                  });
-                }
-              } else {
-                await tx.testRun.create({
-                  data: {
-                    ...runPayload,
-                    ...coverageFields,
-                  },
-                });
-              }
+              await tx.testRun.create({
+                data: {
+                  ...runPayload,
+                  ...(runCoverageTotals
+                    ? {
+                        coverageLinesPct: runCoverageTotals.lines?.pct ?? 0,
+                        coverageBranchesPct:
+                          runCoverageTotals.branches?.pct ?? 0,
+                        coverageFunctionsPct:
+                          runCoverageTotals.functions?.pct ?? 0,
+                        coverageStatementsPct:
+                          runCoverageTotals.statements?.pct ?? 0,
+                      }
+                    : {}),
+                },
+              });
             }
           });
           hasPersistedTestRun = true;
@@ -8787,42 +8889,33 @@ export const processRunTestsJob = async (jobId, options = {}) => {
     // It re-reads prior runs from the database (~30 s remotely) and is not part of the job
     // result, so it runs after the results are committed instead of holding the job open.
     const capturePeakUnitReport = async () => {
-    try {
-      const { capturePeakUnitReportIfHigher } =
-        await import("./unitReport.service.js");
-      const fileCoveragesForPeak = Object.entries(cleanedSum || {})
-        .filter(([k, v]) => k !== "total" && v && typeof v === "object")
-        .map(([filePath, v]) => ({
-          filePath,
-          linesPct: Number(v.lines?.pct ?? 0),
-          branchesPct: Number(v.branches?.pct ?? 0),
-          funcsPct: Number(v.functions?.pct ?? 0),
-          stmtsPct: Number(v.statements?.pct ?? 0),
-        }));
-      // Merge current run scenarios over prior unit TestRuns so Peak Executive Report reflects
-      // cumulative verified coverage & test status across all analyzed business logic files.
-      const priorRuns =
-        typeof prisma?.testRun?.findMany === "function"
-          ? await prisma.testRun
-              .findMany({
-                where: { snapshotId, type: { in: ["JEST", "VITEST"] } },
-                include: { scenarios: true },
-                orderBy: { createdAt: "desc" },
-                take: 30,
-              })
-              .catch(() => [])
-          : [];
-      const mergedScenarioMap = new Map();
-      for (const sc of reportedScenarios || []) {
-        const key = `${String(cleanStoragePath(sc.testFile || "") || "").toLowerCase()}::${String(
-          sc.title || "",
-        )
-          .trim()
-          .toLowerCase()}`;
-        if (!mergedScenarioMap.has(key)) mergedScenarioMap.set(key, sc);
-      }
-      for (const run of priorRuns || []) {
-        for (const sc of run.scenarios || []) {
+      try {
+        const { capturePeakUnitReportIfHigher } =
+          await import("./unitReport.service.js");
+        const fileCoveragesForPeak = Object.entries(cleanedSum || {})
+          .filter(([k, v]) => k !== "total" && v && typeof v === "object")
+          .map(([filePath, v]) => ({
+            filePath,
+            linesPct: Number(v.lines?.pct ?? 0),
+            branchesPct: Number(v.branches?.pct ?? 0),
+            funcsPct: Number(v.functions?.pct ?? 0),
+            stmtsPct: Number(v.statements?.pct ?? 0),
+          }));
+        // Merge current run scenarios over prior unit TestRuns so Peak Executive Report reflects
+        // cumulative verified coverage & test status across all analyzed business logic files.
+        const priorRuns =
+          typeof prisma?.testRun?.findMany === "function"
+            ? await prisma.testRun
+                .findMany({
+                  where: { snapshotId, type: { in: ["JEST", "VITEST"] } },
+                  include: { scenarios: true },
+                  orderBy: { createdAt: "desc" },
+                  take: 30,
+                })
+                .catch(() => [])
+            : [];
+        const mergedScenarioMap = new Map();
+        for (const sc of reportedScenarios || []) {
           const key = `${String(cleanStoragePath(sc.testFile || "") || "").toLowerCase()}::${String(
             sc.title || "",
           )
@@ -8830,59 +8923,73 @@ export const processRunTestsJob = async (jobId, options = {}) => {
             .toLowerCase()}`;
           if (!mergedScenarioMap.has(key)) mergedScenarioMap.set(key, sc);
         }
+        for (const run of priorRuns || []) {
+          for (const sc of run.scenarios || []) {
+            const key = `${String(cleanStoragePath(sc.testFile || "") || "").toLowerCase()}::${String(
+              sc.title || "",
+            )
+              .trim()
+              .toLowerCase()}`;
+            if (!mergedScenarioMap.has(key)) mergedScenarioMap.set(key, sc);
+          }
+        }
+        const mergedScenariosForPeak = Array.from(mergedScenarioMap.values());
+        const aggStats = pendingTestRuns.reduce(
+          (acc, r) => {
+            acc.total += Number(r.totalTests || 0);
+            acc.passed += Number(r.passedTests || 0);
+            acc.failed += Number(r.failedTests || 0);
+            acc.durationMs += Number(r.durationMs || 0);
+            return acc;
+          },
+          { total: 0, passed: 0, failed: 0, durationMs: 0 },
+        );
+        if (mergedScenariosForPeak.length > aggStats.total) {
+          aggStats.total = mergedScenariosForPeak.length;
+          aggStats.passed = mergedScenariosForPeak.filter((s) =>
+            ["passed", "pass"].includes(String(s?.status || "").toLowerCase()),
+          ).length;
+          aggStats.failed = mergedScenariosForPeak.filter((s) =>
+            ["failed", "fail"].includes(String(s?.status || "").toLowerCase()),
+          ).length;
+        }
+        const failingForPeak = mergedScenariosForPeak
+          .filter((s) =>
+            ["failed", "fail"].includes(String(s?.status || "").toLowerCase()),
+          )
+          .map((s) => ({
+            id: s.id || `${s.testFile || ""}::${s.title || ""}`,
+            title: s.title,
+            testFile: cleanStoragePath(s.testFile || "") || "",
+            failureMessages: s.failureMessages || [],
+            failureSummary: s.failureSummary || "",
+            status: "failed",
+          }));
+        await capturePeakUnitReportIfHigher(snapshotId, {
+          summaryTotal: summaryResult?.total || cleanedSum?.total || null,
+          fileCoverages: fileCoveragesForPeak,
+          testStats: aggStats,
+          failingTests: failingForPeak,
+          isTargetedRun: isTargetedUnitRun,
+        });
+      } catch (peakErr) {
+        console.warn(
+          `[RunTestsJob ${jobId}] Non-fatal peak unit report capture warning:`,
+          peakErr?.message,
+        );
       }
-      const mergedScenariosForPeak = Array.from(mergedScenarioMap.values());
-      const aggStats = pendingTestRuns.reduce(
-        (acc, r) => {
-          acc.total += Number(r.totalTests || 0);
-          acc.passed += Number(r.passedTests || 0);
-          acc.failed += Number(r.failedTests || 0);
-          acc.durationMs += Number(r.durationMs || 0);
-          return acc;
-        },
-        { total: 0, passed: 0, failed: 0, durationMs: 0 },
-      );
-      if (mergedScenariosForPeak.length > aggStats.total) {
-        aggStats.total = mergedScenariosForPeak.length;
-        aggStats.passed = mergedScenariosForPeak.filter((s) =>
-          ["passed", "pass"].includes(String(s?.status || "").toLowerCase()),
-        ).length;
-        aggStats.failed = mergedScenariosForPeak.filter((s) =>
-          ["failed", "fail"].includes(String(s?.status || "").toLowerCase()),
-        ).length;
-      }
-      const failingForPeak = mergedScenariosForPeak
-        .filter((s) =>
-          ["failed", "fail"].includes(String(s?.status || "").toLowerCase()),
-        )
-        .map((s) => ({
-          id: s.id || `${s.testFile || ""}::${s.title || ""}`,
-          title: s.title,
-          testFile: cleanStoragePath(s.testFile || "") || "",
-          failureMessages: s.failureMessages || [],
-          failureSummary: s.failureSummary || "",
-          status: "failed",
-        }));
-      await capturePeakUnitReportIfHigher(snapshotId, {
-        summaryTotal: summaryResult?.total || cleanedSum?.total || null,
-        fileCoverages: fileCoveragesForPeak,
-        testStats: aggStats,
-        failingTests: failingForPeak,
-        isTargetedRun: isTargetedUnitRun,
-      });
-    } catch (peakErr) {
-      console.warn(
-        `[RunTestsJob ${jobId}] Non-fatal peak unit report capture warning:`,
-        peakErr?.message,
-      );
-    }
     };
     const schedulePeakUnitReport = () =>
       runDetachedFromOperation(() => {
         capturePeakUnitReport().catch((peakErr) =>
-          console.warn(`[RunTestsJob ${jobId}] Non-fatal peak unit report capture warning:`, peakErr?.message));
+          console.warn(
+            `[RunTestsJob ${jobId}] Non-fatal peak unit report capture warning:`,
+            peakErr?.message,
+          ),
+        );
       });
-    if (currentProjectOperation()?.preparedPublications) deferPreparedCommit(schedulePeakUnitReport);
+    if (currentProjectOperation()?.preparedPublications)
+      deferPreparedCommit(schedulePeakUnitReport);
     else schedulePeakUnitReport();
 
     // ── SCRUM-143: Transition to SUCCESS ──────────────────────────────────

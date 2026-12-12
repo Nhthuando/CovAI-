@@ -350,9 +350,9 @@ module.exports = {
 };
 
 /**
- * Temporarily prepare Express entry files for isolated Supertest runs when
- * a project creates `const app = express()` and calls `app.listen(...)`
- * without exporting `app` or guarding `.listen()` under Jest.
+ * Temporarily prepare Express or native Node HTTP entry files for isolated Supertest runs when
+ * a project creates `const app = express()` or `const server = http.createServer(...)`
+ * and calls `.listen(...)` without exporting the app/server or guarding `.listen()` under Jest.
  * Returns a `restore()` callback to revert any temporary edits in `finally`.
  */
 export const prepareExpressEntriesForSupertest = async (rootDir) => {
@@ -435,6 +435,7 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
     if (!Array.isArray(body) || body.length === 0) continue;
 
     let expressAppName = null;
+    let httpServerName = null;
     let hasDefaultExport = false;
     let hasNamedAppExport = false;
     let hasCjsExport = false;
@@ -482,11 +483,19 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
         for (const decl of node.declarations || []) {
           if (
             decl.id?.type === "Identifier" &&
-            decl.init?.type === "CallExpression" &&
-            decl.init.callee?.type === "Identifier" &&
-            decl.init.callee.name === "express"
+            decl.init?.type === "CallExpression"
           ) {
-            expressAppName = decl.id.name;
+            const callee = decl.init.callee;
+            if (callee?.type === "Identifier" && callee.name === "express") {
+              expressAppName = decl.id.name;
+            } else if (
+              (callee?.type === "Identifier" && callee.name === "createServer") ||
+              (callee?.type === "MemberExpression" &&
+                callee.property?.type === "Identifier" &&
+                callee.property.name === "createServer")
+            ) {
+              httpServerName = decl.id.name;
+            }
           }
         }
       } else if (node.type === "ExpressionStatement") {
@@ -522,11 +531,12 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
       }
     }
 
+    const entryExportName = expressAppName || httpServerName;
     const needsAppExport =
-      Boolean(expressAppName) &&
+      Boolean(entryExportName) &&
       (hasEsm ? !hasDefaultExport && !hasNamedAppExport : !hasCjsExport);
 
-    if (!expressAppName || (!needsAppExport && guardIndices.length === 0)) {
+    if (!entryExportName || (!needsAppExport && guardIndices.length === 0)) {
       continue;
     }
 
@@ -549,17 +559,17 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
         if (!hasDefaultExport) {
           body.push({
             type: "ExportDefaultDeclaration",
-            declaration: { type: "Identifier", name: expressAppName },
+            declaration: { type: "Identifier", name: entryExportName },
           });
         }
-        if (!hasNamedAppExport && expressAppName === "app") {
+        if (!hasNamedAppExport && entryExportName === "app") {
           body.push({
             type: "ExportNamedDeclaration",
             declaration: null,
             specifiers: [
               {
                 type: "ExportSpecifier",
-                local: { type: "Identifier", name: expressAppName },
+                local: { type: "Identifier", name: entryExportName },
                 exported: { type: "Identifier", name: "app" },
               },
             ],
@@ -578,7 +588,7 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
               property: { type: "Identifier", name: "exports" },
               computed: false,
             },
-            right: { type: "Identifier", name: expressAppName },
+            right: { type: "Identifier", name: entryExportName },
           },
         });
       }

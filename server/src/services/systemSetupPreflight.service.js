@@ -147,6 +147,25 @@ const inspectExternalServices = (source, environment, rootDir, config) => {
         const guidance = status === 'HARDCODED'
             ? `Move the key in ${finding.sourceFile}:${finding.line} to process.env.${finding.envName}, then add a test key here.`
             : service.testKeyHint;
+        const catalogProvider = providers.get(service.id);
+        if (service.variables.length === 0 && catalogProvider?.primaryEnv) {
+            const pkgSource = [...sourceFiles].find(f => f === 'package.json' || f.endsWith('/package.json'));
+            const directory = config?.backend?.directory
+                ?? (pkgSource ? (pkgSource === 'package.json' ? '.' : pkgSource.slice(0, -'/package.json'.length)) : source.packages[0]?.directory);
+            if (directory) {
+                const envFile = directory === '.' ? '.env.test' : directory + '/.env.test';
+                const env = readAssessmentTestEnvironmentFile(containedPath(rootDir, directory));
+                const memory = new Set(listSystemTestSecretNames(containedPath(rootDir, directory)).names);
+                const storage = memory.has(catalogProvider.primaryEnv) ? 'MEMORY' : env[catalogProvider.primaryEnv]?.trim() ? 'FILE' : undefined;
+                service.variables.push({
+                    name: catalogProvider.primaryEnv,
+                    envFile,
+                    required: false,
+                    status: storage ? 'PRESENT' : 'MAY_BE_NEEDED',
+                    ...(storage && { storage }),
+                });
+            }
+        }
         return {...service,status,features:[...features.values()],sourceFiles:[...sourceFiles].sort(),guidance};
     }).sort((a,b)=>rank[a.status]-rank[b.status] || a.label.localeCompare(b.label));
 };
@@ -165,7 +184,7 @@ const checkDocker = async required => {
 };
 
 export const inspectSystemSetup = async ({rootDir,workspaceRevision=0,dependencies={}}) => {
-    const source=inspectSystemSetupSource(rootDir);
+    const source=inspectSystemSetupSource(rootDir, { budgetBytes: 600000 });
     const issues=[];
     let configured=null;
     if (fs.existsSync(containedPath(rootDir,setupFile))) {
@@ -216,8 +235,15 @@ const withTestEnvironment = async ({snapshotId,userId,input,db=prisma,dependenci
         const rootDir=projectEditableWorkspaceRoot(snapshot);
         const report=await inspectSystemSetup({rootDir,dependencies:{...dependencies,checkDocker:async()=>({status:'NOT_CHECKED'})}});
         const rows=report.environment.filter(row=>row.status!=='MANAGED');
+        const seenRows = new Set(rows.map(row => `${row.envFile}:${row.name}`));
         for (const service of report.externalServices) {
-            if (service.status==='HARDCODED') rows.push(...service.variables.map(variable=>({...variable,service:service.label})));
+            for (const variable of service.variables || []) {
+                const key = `${variable.envFile}:${variable.name}`;
+                if (!seenRows.has(key)) {
+                    seenRows.add(key);
+                    rows.push({ ...variable, service: service.label });
+                }
+            }
         }
         return action(rootDir,rows,report);
     });

@@ -220,15 +220,19 @@ export function getEndpointRequiredCases(ep) {
   ) {
     requiredCases.push({ ...CASE_DEFINITIONS.NOT_FOUND });
   }
+  // Avoid treating plain array/collection `.length` reads (e.g. `total: items.length`)
+  // as boundary/500 validation conditions unless `.length` is actually compared/checked.
   const hasExplicitNon5xxCatch =
     statusCodes.length > 0 &&
     !statusCodes.some((s) => s >= 500) &&
-    !/500|5\d\d|next\s*\(|limit|length|boundary/.test(snippet);
+    !/(?:500|5\d\d|next\s*\(|\blimit\b|\bboundary\b|maxlength|minlength|\.length\s*(?:<|>|<=|>=|===?|!==?))/.test(
+      snippet,
+    );
 
   if (
     !hasExplicitNon5xxCatch &&
     (hasTryCatch ||
-      /catch|500|5\d\d|throw|next\s*\(|limit|length|boundary|error|exception|async\s+|await\s+|prisma|mongoose|sequelize|knex|typeorm/.test(
+      /(?:\bcatch\b|500|5\d\d|\bthrow\b|next\s*\(|\blimit\b|\bboundary\b|maxlength|minlength|\.length\s*(?:<|>|<=|>=|===?|!==?)|error|exception|\basync\s+|\bawait\s+|prisma|mongoose|sequelize|knex|typeorm)/.test(
         snippet,
       ))
   ) {

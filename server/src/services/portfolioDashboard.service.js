@@ -17,6 +17,7 @@ import {
   computeProjectTimeAndRoiMetrics,
   aggregatePortfolioTimeAndRoi,
 } from "./portfolioTimeRoi.calculator.js";
+import { computeFourMetricAveragePct } from "../../../shared/coverageAverage.js";
 import {
   PORTFOLIO_QUALITY_GATE,
   PORTFOLIO_RISK_QUADRANT_CUTOFFS,
@@ -141,6 +142,16 @@ export function invalidatePortfolioCache(userId = null) {
 
 export const clearPortfolioCache = invalidatePortfolioCache;
 
+const extractPositiveInt = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+};
+
+const buildWarmIntegrationSig = (snapshotIds = []) =>
+  snapshotIds
+    .map((sid) => `${sid}:${getCachedIntegrationSummary(sid)?.cachedAt || 0}`)
+    .join("|");
+
 async function loadDiscoveredApisBatch(snapshotIds = [], db = prisma) {
   const discoveredBySnapshot = new Map();
   if (!snapshotIds.length) return discoveredBySnapshot;
@@ -149,7 +160,11 @@ async function loadDiscoveredApisBatch(snapshotIds = [], db = prisma) {
     try {
       const rows = await db.$queryRaw`
         SELECT "snapshotId",
-               COALESCE(jsonb_array_length((("resultJson"::jsonb)->'integrationScan'->'discoveredEndpoints')), 0)::int AS "discoveredCount"
+               GREATEST(
+                 COALESCE(jsonb_array_length((("resultJson"::jsonb)->'integrationScan'->'discoveredEndpoints')), 0),
+                 COALESCE(NULLIF(("resultJson"::jsonb)->'peakIntegrationReport'->'apiCoverage'->>'discoveredApis', '')::int, 0),
+                 COALESCE(NULLIF(("resultJson"::jsonb)->'peakIntegrationReport'->'peakMeta'->>'totalEndpoints', '')::int, 0)
+               )::int AS "discoveredCount"
         FROM "ProjectStructureAnalysis"
         WHERE "snapshotId" = ANY(${snapshotIds}::text[])
       `;
@@ -182,8 +197,17 @@ async function loadDiscoveredApisBatch(snapshotIds = [], db = prisma) {
         if (!row?.snapshotId || !row?.resultJson) continue;
         const parsed = safeParseMetaJson(row.resultJson);
         const eps = parsed?.integrationScan?.discoveredEndpoints;
-        if (Array.isArray(eps)) {
-          discoveredBySnapshot.set(row.snapshotId, eps.length);
+        const count = Math.max(
+          Array.isArray(eps) ? eps.length : 0,
+          extractPositiveInt(
+            parsed?.peakIntegrationReport?.apiCoverage?.discoveredApis,
+          ),
+          extractPositiveInt(
+            parsed?.peakIntegrationReport?.peakMeta?.totalEndpoints,
+          ),
+        );
+        if (count > 0) {
+          discoveredBySnapshot.set(row.snapshotId, count);
         }
       }
     } catch (err) {
@@ -290,7 +314,15 @@ export async function buildPortfolioOverview({
     const cached = portfolioCache.get(userId);
     if (cached && Date.now() - cached.timestamp < PORTFOLIO_CACHE_TTL_MS) {
       verifiedFp = await getPortfolioFingerprint(userId, db);
-      if (verifiedFp && cached.fingerprint === verifiedFp) {
+      const cachedSids = Array.isArray(cached.snapshotIds)
+        ? cached.snapshotIds
+        : [];
+      const currentWarmSig = buildWarmIntegrationSig(cachedSids);
+      if (
+        verifiedFp &&
+        cached.fingerprint === verifiedFp &&
+        cached.warmIntegrationSig === currentWarmSig
+      ) {
         return cached.data;
       }
     }
@@ -642,7 +674,12 @@ async function executeBuildPortfolioOverview({
     typeof db.testScenario?.findMany === "function"
       ? db.testScenario.findMany({
           where: { testRunId: { in: coldLatestIntRunIds } },
-          select: { testRunId: true, status: true, targetEndpoint: true },
+          select: {
+            testRunId: true,
+            title: true,
+            status: true,
+            targetEndpoint: true,
+          },
         })
       : Promise.resolve([]),
 
@@ -879,20 +916,36 @@ async function executeBuildPortfolioOverview({
 
       const distinctTargetEndpoints = new Set();
       const passedDistinctEndpoints = new Set();
+      const failedDistinctEndpoints = new Set();
+      const endpointBracketRegex =
+        /\[(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+([^\]\s]+)\]/i;
       for (const sc of scenariosForRun) {
-        const ep = sc?.targetEndpoint ? String(sc.targetEndpoint).trim() : "";
+        let ep = sc?.targetEndpoint ? String(sc.targetEndpoint).trim() : "";
+        if (!ep && typeof sc?.title === "string") {
+          const m = sc.title.match(endpointBracketRegex);
+          if (m) {
+            ep = `${m[1].toUpperCase()} ${m[2].split("?")[0].replace(/\/+$/, "") || "/"}`;
+          }
+        }
         if (!ep) continue;
         distinctTargetEndpoints.add(ep);
-        if (String(sc.status || "").toLowerCase() === "passed") {
+        const st = String(sc.status || "").toLowerCase();
+        if (st === "passed") {
           passedDistinctEndpoints.add(ep);
+        } else if (st === "failed" || st === "error" || st === "script error") {
+          failedDistinctEndpoints.add(ep);
         }
       }
+
+      const fullyPassedDistinctEndpoints = Array.from(
+        passedDistinctEndpoints,
+      ).filter((ep) => !failedDistinctEndpoints.has(ep)).length;
 
       totalApis = Math.max(discoveredCount, distinctTargetEndpoints.size);
       if (intTotal > 0 && totalApis > 0) {
         const rawCovered =
           passedDistinctEndpoints.size > 0
-            ? passedDistinctEndpoints.size
+            ? fullyPassedDistinctEndpoints
             : Math.min(totalApis, intPassed);
         coveredApis = Math.min(totalApis, rawCovered);
         intCov = roundMetric((coveredApis / totalApis) * 100, 1);
@@ -919,9 +972,25 @@ async function executeBuildPortfolioOverview({
     if (sysTotal > 0 && sysMeasurement) {
       try {
         const sysCovSummary = coverageSummaryFor(sysMeasurement);
-        const feLinesPct = sysCovSummary?.frontend?.counters?.lines?.pct;
-        if (feLinesPct !== undefined && feLinesPct !== null) {
-          sysCov = roundMetric(feLinesPct, 1);
+        const avgSysPct =
+          sysCovSummary?.linesPct != null &&
+          (sysCovSummary?.branchesPct != null ||
+            sysCovSummary?.functionsPct != null ||
+            sysCovSummary?.statementsPct != null)
+            ? computeFourMetricAveragePct({
+                branches: sysCovSummary.branchesPct ?? 0,
+                lines: sysCovSummary.linesPct,
+                functions: sysCovSummary.functionsPct ?? 0,
+                statements: sysCovSummary.statementsPct ?? 0,
+              })
+            : null;
+        const resolvedSysPct =
+          avgSysPct ??
+          sysCovSummary?.linesPct ??
+          sysCovSummary?.tiers?.frontend?.counters?.lines?.pct ??
+          sysCovSummary?.frontend?.counters?.lines?.pct;
+        if (resolvedSysPct !== undefined && resolvedSysPct !== null) {
+          sysCov = roundMetric(resolvedSysPct, 1);
         }
       } catch (err) {
         console.warn(
@@ -1405,6 +1474,8 @@ async function executeBuildPortfolioOverview({
       data: payload,
       timestamp: Date.now(),
       fingerprint,
+      snapshotIds,
+      warmIntegrationSig: buildWarmIntegrationSig(snapshotIds),
     });
   }
 

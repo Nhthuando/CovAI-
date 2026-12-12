@@ -354,6 +354,7 @@ export const createSystemTestAnalysisJob = ({
   selectedTitles = [],
   draftId = null,
   expectedCandidateHash = null,
+  draftTests = [],
   headed = false,
   watch,
 }) => {
@@ -380,6 +381,7 @@ export const createSystemTestAnalysisJob = ({
       ...(Array.isArray(selectedTitles) && selectedTitles.length > 0 ? { selectedTitles } : {}),
       ...(draftId ? { draftId: String(draftId) } : {}),
       ...(expectedCandidateHash ? { expectedCandidateHash: String(expectedCandidateHash) } : {}),
+      ...(Array.isArray(draftTests) && draftTests.length > 0 ? { draftTests } : {}),
       ...(headed ? { headed: true } : {}),
       ...(watch !== undefined ? { watch } : {}),
     },

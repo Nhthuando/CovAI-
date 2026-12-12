@@ -109,6 +109,11 @@ export function isUnitTestFailed(tc) {
   return status === "FAIL" || status === "FAILED";
 }
 
+export function isUnitTestPending(tc) {
+  const status = String(tc?.status || "").toUpperCase();
+  return status === "PENDING" || status === "SKIP" || status === "SKIPPED" || status === "TODO";
+}
+
 export const UNIT_TECHNIQUE_DEFINITIONS = {
   HAPPY: {
     key: "HAPPY",

@@ -60,6 +60,7 @@ import {
   hideProjectTestEntries,
 } from "../../../lib/stagedScenarioOps.js";
 import ProjectFrameworkBadge from "../shared/ProjectFrameworkBadge.jsx";
+import { computeFourMetricAveragePct } from "../../../../../shared/coverageAverage.js";
 import {
   cancelJobApi,
   getJobDetailApi,
@@ -740,14 +741,16 @@ export default function UnitTestWorkspace({
             }
             if (resultData?.scopedCoverage?.files?.length > 0) {
               setLastScopedAnalysis(resultData.scopedCoverage);
-              const lPct = resultData.scopedCoverage.total?.lines?.pct ?? 0;
+              const avgPct =
+                computeFourMetricAveragePct(resultData.scopedCoverage.total) ??
+                Number(resultData.scopedCoverage.total?.lines?.pct ?? 0);
               const draftNotice =
                 draftExecution &&
                 Number(draftExecution.executedScenarios || 0) > 0
                   ? ` ${draftExecution.executedScenarios} draft scenario(s) executed.`
                   : "";
               setNotice(
-                `Scoped coverage analysis completed for ${resultData.scopedCoverage.files.length} selected business logic file(s): ${lPct}% lines coverage.${draftNotice}`,
+                `Scoped coverage analysis completed for ${resultData.scopedCoverage.files.length} selected file(s): ${avgPct.toFixed(1)}% avg (B·L·F·S).${draftNotice}`,
               );
             } else {
               setLastScopedAnalysis(null);
@@ -1020,7 +1023,23 @@ export default function UnitTestWorkspace({
         cleanDisplayPath(p),
       );
 
-    const entries = (rawFiles || [])
+    const rawFilePathSet = new Set(
+      (rawFiles || []).map((f) => cleanDisplayPath(f.filePath || "")).filter(Boolean),
+    );
+    const fnOnlyFiles = [];
+    for (const fp of fnMap.keys()) {
+      if (!fp || rawFilePathSet.has(fp) || isArtifactPath(fp)) continue;
+      fnOnlyFiles.push({
+        id: `fn_file_${fp}`,
+        filePath: fp,
+        linesPct: 0,
+        branchesPct: 0,
+        funcsPct: 0,
+        stmtsPct: 0,
+      });
+    }
+
+    const entries = [...(rawFiles || []), ...fnOnlyFiles]
       .filter((f) => !isArtifactPath(f.filePath))
       .map((f) => {
         const cleanPath = cleanDisplayPath(f.filePath || "");
@@ -1372,7 +1391,13 @@ export default function UnitTestWorkspace({
   );
 
   const buildDraftTestsForRun = useCallback(
-    (targetFiles = []) => {
+    (
+      targetFiles = [],
+      {
+        pendingOps = pendingUnitOps,
+        suggestions = inlineSuggestions,
+      } = {},
+    ) => {
       const normalizedTargets = Array.isArray(targetFiles)
         ? targetFiles
             .map((t) =>
@@ -1397,7 +1422,8 @@ export default function UnitTestWorkspace({
         ),
       );
       const byTestFile = new Map();
-      for (const item of Object.values(inlineSuggestions || {})) {
+      const extraDraftOps = [];
+      for (const item of Object.values(suggestions || {})) {
         const list = Array.isArray(item) ? item : [item];
         for (const sug of list) {
           const isApplied =
@@ -1470,7 +1496,7 @@ export default function UnitTestWorkspace({
       }
 
       // Include staged UI additions/updates (before permanent Apply) when running from workspace
-      for (const addOp of pendingUnitOps?.adds || []) {
+      for (const addOp of pendingOps?.adds || []) {
         const testFile = cleanDisplayPath(addOp?.testFile || "");
         const sourceFile = cleanDisplayPath(addOp?.sourceFile || "");
         const addCode = String(addOp?.code || "").trim();
@@ -1493,46 +1519,77 @@ export default function UnitTestWorkspace({
         if (existing) {
           existing.code = `${existing.code.trimEnd()}\n\n${addCode}\n`;
         } else {
-          byTestFile.set(normTest, {
+          extraDraftOps.push({
             sourceFile,
             testFile,
             framework:
               activeFramework === "vitest" || activeFramework === "jest"
                 ? activeFramework
                 : null,
+            mode: "add",
+            testName: addOp.testName || addOp.title || "",
             code: addCode,
           });
         }
       }
 
-      // Apply staged edits to any draft test file already queued for isolated run
-      for (const updOp of pendingUnitOps?.updates || []) {
+      // Apply staged edits to any AI draft or disk test file queued for isolated run
+      for (const updOp of pendingOps?.updates || []) {
         const testFile = cleanDisplayPath(updOp?.testFile || "");
+        const sourceFile = cleanDisplayPath(updOp?.sourceFile || "");
         const normTest = testFile.toLowerCase();
+        const normSrc = sourceFile.toLowerCase();
+        if (normalizedTargets.length > 0 && normTest) {
+          const matched = normalizedTargets.some(
+            (t) =>
+              normSrc === t ||
+              normTest === t ||
+              normSrc.endsWith("/" + t) ||
+              normTest.endsWith("/" + t) ||
+              t.endsWith("/" + normSrc) ||
+              t.endsWith("/" + normTest),
+          );
+          if (!matched) continue;
+        }
         const existing = normTest ? byTestFile.get(normTest) : null;
         const updCode = String(updOp?.code || "").trim();
-        if (!existing || !updCode) continue;
+        if (!testFile || !updCode) continue;
         const oldNorm = String(updOp?.originalTestName || updOp?.testName || "")
           .trim()
           .toLowerCase();
-        if (!oldNorm) continue;
-        const blocks = extractTestCasesFromCode(existing.code);
-        const targetBlock = blocks.find(
-          (b) =>
-            String(b.title || "")
-              .trim()
-              .toLowerCase() === oldNorm,
-        );
-        if (targetBlock) {
-          existing.code =
-            existing.code.slice(0, targetBlock.startIndex) +
-            updCode +
-            "\n" +
-            existing.code.slice(targetBlock.endIndex);
+        if (existing) {
+          if (!oldNorm) continue;
+          const blocks = extractTestCasesFromCode(existing.code);
+          const targetBlock = blocks.find(
+            (b) =>
+              String(b.title || "")
+                .trim()
+                .toLowerCase() === oldNorm,
+          );
+          if (targetBlock) {
+            existing.code =
+              existing.code.slice(0, targetBlock.startIndex) +
+              updCode +
+              "\n" +
+              existing.code.slice(targetBlock.endIndex);
+          }
+        } else {
+          extraDraftOps.push({
+            sourceFile,
+            testFile,
+            framework:
+              activeFramework === "vitest" || activeFramework === "jest"
+                ? activeFramework
+                : null,
+            mode: "update",
+            originalTestName: updOp.originalTestName || updOp.testName || "",
+            testName: updOp.testName || updOp.title || "",
+            code: updCode,
+          });
         }
       }
 
-      return Array.from(byTestFile.values());
+      return [...Array.from(byTestFile.values()), ...extraDraftOps];
     },
     [inlineSuggestions, pendingUnitOps, hiddenUnitTests, activeFramework],
   );
@@ -1561,7 +1618,9 @@ export default function UnitTestWorkspace({
     selectedScenarioIds = undefined,
     selectionMode = undefined,
     targetKey = null,
-    includeDrafts = false,
+    includeDrafts = true,
+    pendingOpsOverride = null,
+    suggestionsOverride = null,
   } = {}) => {
     if (!snapshotId || isJobActive) return;
     const isGlobalFullRun =
@@ -1576,7 +1635,10 @@ export default function UnitTestWorkspace({
     setRunningTargetKey(targetKey);
     try {
       const draftTests = includeDrafts
-        ? buildDraftTestsForRun(targetFiles)
+        ? buildDraftTestsForRun(targetFiles, {
+            pendingOps: pendingOpsOverride || pendingUnitOps,
+            suggestions: suggestionsOverride || inlineSuggestions,
+          })
         : [];
       setDraftPreviewFiles(
         new Set(
@@ -2375,29 +2437,56 @@ export default function UnitTestWorkspace({
   // Header telemetry ALWAYS shows real project-wide Unit Coverage across ALL business logic files
   // (never inflated by a targeted subset), matching Integration Test's header behavior.
   const isCumulativeReportStrip = activeTab === "report" && usePeakUnitReport;
+  const isScopedHeaderActive = Boolean(
+    !isCumulativeReportStrip && lastScopedAnalysis?.files?.length > 0,
+  );
   const reportCoveredFilesCount = reportFileEntries.filter(
     (f) => Number(f.linesPct ?? 0) > 0,
   ).length;
 
   const displayHasExecuted = isCumulativeReportStrip
     ? hasExecuted || usePeakUnitReport
-    : hasExecuted;
+    : hasExecuted || isScopedHeaderActive;
   const displayLinesPct = isCumulativeReportStrip
     ? reportCoverageSummary.lines
-    : linesPct;
+    : isScopedHeaderActive
+      ? Number(lastScopedAnalysis.total?.lines?.pct ?? linesPct)
+      : linesPct;
   const displayBranchesPct = isCumulativeReportStrip
     ? reportCoverageSummary.branches
-    : branchesPct;
+    : isScopedHeaderActive
+      ? Number(lastScopedAnalysis.total?.branches?.pct ?? branchesPct)
+      : branchesPct;
   const displayFuncsPct = isCumulativeReportStrip
     ? reportCoverageSummary.functions
-    : funcsPct;
+    : isScopedHeaderActive
+      ? Number(lastScopedAnalysis.total?.functions?.pct ?? funcsPct)
+      : funcsPct;
   const displayStmtsPct = isCumulativeReportStrip
     ? reportCoverageSummary.statements
-    : stmtsPct;
+    : isScopedHeaderActive
+      ? Number(lastScopedAnalysis.total?.statements?.pct ?? stmtsPct)
+      : stmtsPct;
+  const displayAvgCoveragePct =
+    computeFourMetricAveragePct({
+      branches: displayBranchesPct,
+      lines: displayLinesPct,
+      functions: displayFuncsPct,
+      statements: displayStmtsPct,
+    }) ?? 0;
   const displayCoveredFilesCount = isCumulativeReportStrip
     ? reportCoveredFilesCount
-    : coveredFilesCount;
-  const displayTotalFilesCount = totalFilesCount;
+    : isScopedHeaderActive
+      ? Number(
+          lastScopedAnalysis.coveredFilesCount ??
+            lastScopedAnalysis.files.filter(
+              (sf) => Number(sf.linesPct || 0) > 0 || Number(sf.stmtsPct || 0) > 0,
+            ).length,
+        )
+      : coveredFilesCount;
+  const displayTotalFilesCount = isScopedHeaderActive
+    ? lastScopedAnalysis.files.length
+    : totalFilesCount;
   const displayFunctionsCount = functionsList.length;
   const displaySuitesCount = testSuites.length;
   const baseDisplayTestTotals = isCumulativeReportStrip
@@ -2552,29 +2641,40 @@ export default function UnitTestWorkspace({
               <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)] gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span>Unit code coverage</span>
+                  {isScopedHeaderActive && (
+                    <button
+                      type="button"
+                      onClick={() => setLastScopedAnalysis(null)}
+                      title="Showing coverage for selected file(s) only. Click to return to full-project coverage."
+                      className="px-1.5 py-0.5 rounded bg-[var(--color-primary)]/15 border border-[var(--color-primary)]/30 text-[10px] font-mono text-[var(--color-primary)] hover:bg-[var(--color-primary)]/25 cursor-pointer shrink-0"
+                    >
+                      Scoped ({lastScopedAnalysis.files.length}) ×
+                    </button>
+                  )}
                 </div>
                 <span className="font-mono tabular-nums text-[var(--color-text-muted)] text-[11px] shrink-0">
-                  S {displayStmtsPct.toFixed(0)}% · B{" "}
-                  {displayBranchesPct.toFixed(0)}% · F{" "}
-                  {displayFuncsPct.toFixed(0)}%
+                  B {displayBranchesPct.toFixed(0)}% · L{" "}
+                  {displayLinesPct.toFixed(0)}% · F{" "}
+                  {displayFuncsPct.toFixed(0)}% · S{" "}
+                  {displayStmtsPct.toFixed(0)}%
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-3">
                 <div className="flex items-baseline gap-2 font-mono tabular-nums">
                   <span className="text-2xl font-bold tracking-tight text-[var(--color-text)]">
-                    {displayLinesPct.toFixed(1)}%
+                    {displayAvgCoveragePct.toFixed(1)}%
                   </span>
                   <span className="text-xs text-[var(--color-text-muted)]">
-                    lines
+                    avg (B·L·F·S)
                   </span>
                 </div>
                 <div
                   className={`flex-1 max-w-[160px] ${TEST_UI.progressTrack}`}
                 >
                   <div
-                    className={calmProgressFillClass(displayLinesPct)}
+                    className={calmProgressFillClass(displayAvgCoveragePct)}
                     style={{
-                      width: `${Math.min(100, Math.max(0, displayLinesPct))}%`,
+                      width: `${Math.min(100, Math.max(0, displayAvgCoveragePct))}%`,
                     }}
                   />
                 </div>
@@ -2954,22 +3054,23 @@ export default function UnitTestWorkspace({
                   </div>
                   <div className="flex items-center gap-4 font-mono tabular-nums text-xs">
                     <span>
-                      Lines:{" "}
+                      Avg (B·L·F·S):{" "}
                       <strong className="text-[var(--color-text)]">
-                        {Number(
-                          lastScopedAnalysis.total?.lines?.pct ?? 0,
+                        {(
+                          computeFourMetricAveragePct(lastScopedAnalysis.total) ??
+                          0
                         ).toFixed(1)}
                         %
                       </strong>
-                      <span className="text-[var(--color-text-muted)] ml-1">
-                        ({lastScopedAnalysis.total?.lines?.covered ?? 0}/
-                        {lastScopedAnalysis.total?.lines?.total ?? 0})
-                      </span>
                     </span>
                     <span className="text-[var(--color-text-secondary)]">
                       B{" "}
                       {Number(
                         lastScopedAnalysis.total?.branches?.pct ?? 0,
+                      ).toFixed(1)}
+                      % · L{" "}
+                      {Number(
+                        lastScopedAnalysis.total?.lines?.pct ?? 0,
                       ).toFixed(1)}
                       % · F{" "}
                       {Number(
@@ -3225,13 +3326,15 @@ export default function UnitTestWorkspace({
                   codeStr.slice(targetBlock.endIndex)
                 );
               };
-              setInlineSuggestions((prev) => {
+              const nextSuggestions = (() => {
                 const key = cleanDisplayPath(
                   data.sourceFile || editorModalState.sourceFile || "",
                 );
-                const list = Array.isArray(prev[key]) ? prev[key] : [];
+                const list = Array.isArray(inlineSuggestions[key])
+                  ? inlineSuggestions[key]
+                  : [];
                 return {
-                  ...prev,
+                  ...inlineSuggestions,
                   [key]: list.map((s) => {
                     const nextFull = replaceSingleBlockInCode(
                       s.fullUpdatedContent ||
@@ -3263,41 +3366,60 @@ export default function UnitTestWorkspace({
                     };
                   }),
                 };
-              });
-              setNotice(
-                `Updated AI draft "${resolvedTitle}" in UI (Temp). Click Apply to write to source.`,
-              );
+              })();
+              setInlineSuggestions(nextSuggestions);
+              if (meta?.andRun) {
+                await handleRunCoverage({
+                  targetFiles: [
+                    data.testFile || editorModalState.sourceFile,
+                  ].filter(Boolean),
+                  targetTestNames: resolvedTitle ? [resolvedTitle] : [],
+                  includeDrafts: true,
+                  suggestionsOverride: nextSuggestions,
+                });
+              } else {
+                setNotice(
+                  `Updated AI draft "${resolvedTitle}" in UI (Temp). Run to verify coverage or click Apply to write to source.`,
+                );
+              }
               return;
             }
-            if (data.mode === "add") {
-              setPendingUnitOps((prev) =>
-                stageAddOp(prev, {
-                  sourceFile: data.sourceFile || editorModalState.sourceFile,
-                  testFile: data.testFile,
-                  testName: resolvedTitle,
-                  title: resolvedTitle,
-                  code: data.code,
-                  framework: data.framework,
-                }),
-              );
+            const nextOps =
+              data.mode === "add"
+                ? stageAddOp(pendingUnitOps, {
+                    sourceFile: data.sourceFile || editorModalState.sourceFile,
+                    testFile: data.testFile,
+                    testName: resolvedTitle,
+                    title: resolvedTitle,
+                    code: data.code,
+                    framework: data.framework,
+                  })
+                : stageUpdateOp(pendingUnitOps, {
+                    key: editorModalState.testCase?.id,
+                    id: editorModalState.testCase?.id,
+                    sourceFile: data.sourceFile || editorModalState.sourceFile,
+                    testFile: data.testFile,
+                    originalTestName:
+                      data.originalTestName || editorModalState.testCase?.title,
+                    testName: resolvedTitle,
+                    title: resolvedTitle,
+                    code: data.code,
+                  });
+            setPendingUnitOps(nextOps);
+            if (meta?.andRun) {
+              await handleRunCoverage({
+                targetFiles: [
+                  data.testFile || editorModalState.sourceFile,
+                ].filter(Boolean),
+                targetTestNames: resolvedTitle ? [resolvedTitle] : [],
+                includeDrafts: true,
+                pendingOpsOverride: nextOps,
+              });
             } else {
-              setPendingUnitOps((prev) =>
-                stageUpdateOp(prev, {
-                  key: editorModalState.testCase?.id,
-                  id: editorModalState.testCase?.id,
-                  sourceFile: data.sourceFile || editorModalState.sourceFile,
-                  testFile: data.testFile,
-                  originalTestName:
-                    data.originalTestName || editorModalState.testCase?.title,
-                  testName: resolvedTitle,
-                  title: resolvedTitle,
-                  code: data.code,
-                }),
+              setNotice(
+                `Saved "${resolvedTitle}" in UI (Temp). Run to verify coverage or click Apply Changes to write to source.`,
               );
             }
-            setNotice(
-              `Saved "${resolvedTitle}" in UI (Temp). Click Apply Changes to write to source.`,
-            );
             return;
           }
           loadUnitTestVersions();
