@@ -1215,29 +1215,29 @@ export default function SystemTestWorkspace({
     }
 
     // 5. Merge pending generated AI tests (treated cleanly as AI origin, auto-applied on Run)
-    const draftActive =
-      latestDraft &&
-      !latestDraft.applied &&
-      !latestDraft.appliedAt &&
-      ["GENERATED", "REVIEWED", "PENDING", "DRAFT"].includes(
-        String(
-          latestDraft.state || latestDraft.status || "DRAFT",
-        ).toUpperCase(),
-      );
+    // const draftActive =
+    //   latestDraft &&
+    //   !latestDraft.applied &&
+    //   !latestDraft.appliedAt &&
+    //   ["GENERATED", "REVIEWED", "PENDING", "DRAFT"].includes(
+    //     String(
+    //       latestDraft.state || latestDraft.status || "DRAFT",
+    //     ).toUpperCase(),
+    //   );
 
-    const draftFiles = draftActive
-      ? Array.isArray(latestDraft.files) && latestDraft.files.length > 0
-        ? latestDraft.files
-        : latestDraft.filePath
-          ? [
-              {
-                filePath: latestDraft.filePath,
-                content: latestDraft.code || "",
-                scenarios: latestDraft.scenarios || [],
-              },
-            ]
-          : []
-      : [];
+    // const draftFiles = draftActive
+    //   ? Array.isArray(latestDraft.files) && latestDraft.files.length > 0
+    //     ? latestDraft.files
+    //     : latestDraft.filePath
+    //       ? [
+    //           {
+    //             filePath: latestDraft.filePath,
+    //             content: latestDraft.code || "",
+    //             scenarios: latestDraft.scenarios || [],
+    //           },
+    //         ]
+    //       : []
+    //   : [];
 
     for (const df of draftFiles) {
       const hadExisting = byFile.has(normalizeSpecPath(df.filePath));
