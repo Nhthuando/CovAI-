@@ -15,11 +15,6 @@ import {
   stagePreparedPublication,
 } from "./projectOperationWorkspace.service.js";
 import { upsertCoverageFileRows } from "./coverageFilePersistence.service.js";
-import {
-  operationSnapshot,
-  currentProjectOperation,
-  stagePreparedPublication,
-} from "./projectOperationWorkspace.service.js";
 
 const assertStringField = (value, fieldName) => {
   if (!value || typeof value !== "string" || value.trim().length === 0) {
