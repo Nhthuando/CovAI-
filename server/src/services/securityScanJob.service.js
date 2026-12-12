@@ -1,115 +1,31 @@
-import fs from "fs";
-import path from "path";
 import prisma from "../config/prisma.js";
-import { resolveSnapshotRootDir } from "../utils/snapshotWorkspace.js";
 import { getJobById, addJobLog } from "./job.service.js";
 import { updateJobStatus } from "./jobUpdate.service.js";
+import * as jobCancellation from "./jobCancellation.service.js";
 import { scanLocalVulnerabilities, scanAiVulnerabilities } from "./securityScanner.service.js";
 import { operationSnapshot, stagePreparedPublication } from "./projectOperationWorkspace.service.js";
+import {
+  MAX_SCAN_FILES,
+  loadSourceFilesForSecurityScan,
+  loadSourceFilesWithStats,
+} from "./securityScan/fileLoader.service.js";
+import {
+  buildFindingFingerprint,
+  computeSecurityScore,
+} from "./securityScan/scoring.service.js";
 
-const IGNORED_DIRS = new Set([
-  "node_modules",
-  ".git",
-  "dist",
-  "build",
-  "coverage",
-  ".covai-temp",
-  ".next",
-  ".nuxt",
-  "__pycache__",
-]);
-
-const SCANNABLE_EXTENSIONS = new Set([
-  ".js",
-  ".mjs",
-  ".cjs",
-  ".ts",
-  ".jsx",
-  ".tsx",
-  ".py",
-  ".java",
-  ".go",
-]);
-
-const MAX_SCAN_FILES = 200;
-const MAX_FILE_BYTES = 512 * 1024;
-
-const toPosixRelative = (baseDir, targetPath) =>
-  path.relative(baseDir, targetPath).replace(/\\/g, "/");
-
-const isWithinRoot = (baseReal, candidateReal) => {
-  const rel = path.relative(baseReal, candidateReal);
-  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-};
-
-// Read scannable source files and package manifests from a snapshot directory.
-export const loadSourceFilesForSecurityScan = (rawRootDir) => {
-  const resolvedRoot = resolveSnapshotRootDir(rawRootDir) || rawRootDir;
-  if (!resolvedRoot || !fs.existsSync(resolvedRoot)) return [];
-
-  let baseReal;
-  try {
-    baseReal = fs.realpathSync(resolvedRoot);
-  } catch {
-    baseReal = path.resolve(resolvedRoot);
-  }
-
-  const results = [];
-  const walkSync = (dir) => {
-    if (results.length >= MAX_SCAN_FILES) return;
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-
-    for (const entry of entries) {
-      if (results.length >= MAX_SCAN_FILES) break;
-      if (IGNORED_DIRS.has(entry.name)) continue;
-
-      const fullPath = path.join(dir, entry.name);
-      let candidateReal;
-      try {
-        candidateReal = fs.realpathSync(fullPath);
-      } catch {
-        continue;
-      }
-      if (!isWithinRoot(baseReal, candidateReal)) continue;
-
-      if (entry.isDirectory()) {
-        walkSync(candidateReal);
-        continue;
-      }
-
-      if (!entry.isFile()) continue;
-
-      const ext = path.extname(entry.name).toLowerCase();
-      const isManifest = entry.name === "package.json";
-      if (!isManifest && !SCANNABLE_EXTENSIONS.has(ext)) continue;
-
-      try {
-        const stat = fs.statSync(candidateReal);
-        if (stat.size > MAX_FILE_BYTES) continue;
-        const content = fs.readFileSync(candidateReal, "utf-8");
-        results.push({
-          path: toPosixRelative(baseReal, candidateReal),
-          content,
-        });
-      } catch {
-        // Skip unreadable files
-      }
-    }
-  };
-
-  walkSync(baseReal);
-  return results;
-};
+export { loadSourceFilesForSecurityScan };
 
 const parseJobPayload = (payloadJson) => {
-  if (!payloadJson || typeof payloadJson !== "string") return {};
+  if (!payloadJson) return {};
+  if (typeof payloadJson === "object") return payloadJson;
+  if (typeof payloadJson !== "string") return {};
   try {
-    return JSON.parse(payloadJson) || {};
+    let parsed = JSON.parse(payloadJson);
+    if (typeof parsed === "string") {
+      parsed = JSON.parse(parsed);
+    }
+    return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
     return {};
   }
@@ -141,16 +57,27 @@ export const processSecurityAnalysisJob = async (jobId) => {
         select: { id: true, rootDir: true },
       }),
     );
-    const sourceFiles = loadSourceFilesForSecurityScan(snapshot?.rootDir);
+    const {
+      files: sourceFiles,
+      totalEligibleFiles,
+      truncated: filesTruncated,
+    } = loadSourceFilesWithStats(snapshot?.rootDir);
 
     await addJobLog(
       jobId,
       "INFO",
-      `Loaded ${sourceFiles.length} file(s) for security scanning (limit ${MAX_SCAN_FILES}).`,
+      filesTruncated
+        ? `Loaded ${sourceFiles.length} of ${totalEligibleFiles} eligible file(s) (priority-capped at ${MAX_SCAN_FILES}).`
+        : `Loaded ${sourceFiles.length} file(s) for security scanning (limit ${MAX_SCAN_FILES}).`,
     );
     await updateJobStatus({ jobId, progress: 30 });
 
-    // 1. Local static rule scan
+    if (jobCancellation.isJobCanceled?.(jobId)) {
+      await addJobLog(jobId, "WARN", "Security scan canceled before static analysis.");
+      return;
+    }
+
+    // 1. Local static rule scan (1-arg call preserved for staticAnalysisPublication contract)
     await addJobLog(jobId, "INFO", "Scanning Secrets and Dangerous APIs (Static Rules)...");
     const localFindings = scanLocalVulnerabilities(sourceFiles);
     await addJobLog(
@@ -161,26 +88,93 @@ export const processSecurityAnalysisJob = async (jobId) => {
 
     await updateJobStatus({ jobId, progress: 50 });
 
+    if (jobCancellation.isJobCanceled?.(jobId)) {
+      await addJobLog(jobId, "WARN", "Security scan canceled before AI review.");
+      return;
+    }
+
     // 2. Optional AI security scan
     let aiFindings = [];
+    let aiMeta = {
+      status: includeAi ? "COMPLETED" : "SKIPPED",
+      error: null,
+      filesReviewed: 0,
+      detailedFindings: [],
+    };
+
     if (includeAi) {
       await addJobLog(jobId, "INFO", "Analyzing logic vulnerabilities with AI...");
-      aiFindings = await scanAiVulnerabilities(sourceFiles, {
+      const aiResult = await scanAiVulnerabilities(sourceFiles, {
         userId: job.userId || null,
+        onResultMeta: (meta) => {
+          if (meta && typeof meta === "object") {
+            aiMeta = { ...aiMeta, ...meta };
+          }
+        },
       });
-      await addJobLog(
-        jobId,
-        "INFO",
-        `AI security review completed with ${aiFindings.length} finding(s).`,
-      );
+      aiFindings = Array.isArray(aiResult) ? aiResult : [];
+      if (aiMeta.status === "QUOTA_EXCEEDED" || aiMeta.status === "FAILED") {
+        await addJobLog(
+          jobId,
+          "WARN",
+          `AI security review ${aiMeta.status.toLowerCase()}: ${aiMeta.error || "unavailable"}. Continuing with static findings.`,
+        );
+      } else {
+        await addJobLog(
+          jobId,
+          "INFO",
+          `AI security review completed with ${aiFindings.length} finding(s).`,
+        );
+      }
     } else {
       await addJobLog(jobId, "INFO", "AI security review skipped (static-only mode).");
     }
 
     await updateJobStatus({ jobId, progress: 80 });
 
-    // 3. Merge, deduplicate & atomically publish inside operation guard
+    if (jobCancellation.isJobCanceled?.(jobId)) {
+      await addJobLog(jobId, "WARN", "Security scan canceled prior to publishing results.");
+      return;
+    }
+
+    // 3. Merge, enrich metadata & atomically publish inside operation guard
     const allFindings = deduplicateFindings([...localFindings, ...aiFindings]);
+    const findingMeta = {};
+
+    for (const f of aiFindings) {
+      const fp = buildFindingFingerprint(f);
+      findingMeta[fp] = { source: "AI" };
+    }
+    for (const detailed of aiMeta.detailedFindings || []) {
+      const fp = buildFindingFingerprint(detailed);
+      findingMeta[fp] = {
+        ...(findingMeta[fp] || {}),
+        source: "AI",
+        ...(detailed.cwe ? { cwe: detailed.cwe } : {}),
+        ...(detailed.owasp ? { owasp: detailed.owasp } : {}),
+        ...(detailed.remediation ? { remediation: detailed.remediation } : {}),
+      };
+    }
+
+    const metrics = computeSecurityScore(allFindings);
+    const resultJson = JSON.stringify({
+      filesScanned: sourceFiles.length,
+      totalEligibleFiles,
+      filesTruncated,
+      localCount: localFindings.length,
+      aiCount: aiFindings.length,
+      totalFindings: allFindings.length,
+      score: metrics.score,
+      grade: metrics.grade,
+      bySeverity: metrics.bySeverity,
+      aiReview: {
+        enabled: includeAi,
+        status: aiMeta.status,
+        error: aiMeta.error || null,
+        filesReviewed: aiMeta.filesReviewed || 0,
+      },
+      findingMeta,
+    });
 
     await stagePreparedPublication(async (tx) => {
       await tx.vulnerability.deleteMany({ where: { snapshotId: job.snapshotId } });
@@ -204,7 +198,7 @@ export const processSecurityAnalysisJob = async (jobId) => {
       await addJobLog(jobId, "INFO", "No security vulnerabilities detected.");
     }
 
-    await updateJobStatus({ jobId, status: "SUCCESS", progress: 100 });
+    await updateJobStatus({ jobId, status: "SUCCESS", progress: 100, resultJson });
   } catch (error) {
     console.error(`[SecurityScanJob ${jobId}] Failed:`, error);
     await addJobLog(jobId, "ERROR", `Scan process failed: ${error.message}`).catch(() => {});

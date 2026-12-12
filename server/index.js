@@ -65,6 +65,7 @@ import webhookRoute from "./src/routes/webhook.route.js";
 import reportRoute from "./src/routes/report.route.js";
 import gitRoute from "./src/routes/git.route.js";
 import snapshotVcsRoute from "./src/routes/snapshotVcs.route.js";
+import securityScanRoute from "./src/routes/securityScan.route.js";
 import portfolioRoute from "./src/routes/portfolio.route.js";
 import aiQuotaSettingsRoute from "./src/routes/aiQuotaSettings.route.js";
 import { globalLimiter } from "./src/middlewares/rateLimit.middleware.js";
@@ -165,6 +166,7 @@ app.get('/api/health', async (_req, res) => {
 app.use('/api/projects/:projectId/ai-evaluations', aiEvaluationRoutes);
 app.use('/api/projects/:projectId/snapshot-vcs', snapshotVcsRoute);
 app.use('/api/projects/:projectId/vcs/snapshots', snapshotVcsRoute);
+app.use('/api/projects/:projectId/security-scan', securityScanRoute);
 app.use("/api/projects", projectRoutes);
 if (process.env.AI_EVALUATION_ENABLED !== 'false') {
   let recoveringEvaluation = false;
