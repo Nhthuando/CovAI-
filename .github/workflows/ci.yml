@@ -173,6 +173,9 @@ jobs:
             src/tests/dockerRunner.service.test.js \
             src/tests/analytics.route.test.js \
             src/tests/securityScanner.service.test.js \
+            src/tests/securityScan/rulesAndScanner.test.js \
+            src/tests/securityScan/fileLoaderAndAiReview.test.js \
+            src/tests/securityScan/serviceControllerPolicy.test.js \
             src/tests/geminiTokenQuotaSettings.test.js
 
       - name: Run Portfolio Node unit tests
@@ -206,8 +209,8 @@ jobs:
       - name: Run client unit tests
         run: npm test
 
-      - name: Run Portfolio & Lifecycle client unit tests
-        run: node --test src/services/portfolioDashboard/*.test.js src/components/dashboard/settings/*.test.js
+      - name: Run Portfolio, Lifecycle & Security Scan client unit tests
+        run: node --test src/services/portfolioDashboard/*.test.js src/components/dashboard/settings/*.test.js src/components/dashboard/security/*.test.js
 
       - name: Lint Portfolio & Lifecycle Settings client modules
         run: |
@@ -250,7 +253,11 @@ jobs:
             src/components/dashboard/import/GitHubImport.jsx \
             src/components/dashboard/vcs/shared/*.jsx \
             src/components/dashboard/vcs/git/*.jsx \
-            src/components/dashboard/vcs/snapshot/*.jsx
+            src/components/dashboard/vcs/snapshot/*.jsx \
+            src/services/securityScan.service.js \
+            src/services/securityScan.service.test.js \
+            src/components/dashboard/security/*.js \
+            src/components/dashboard/security/*.jsx
 
       - name: Build client production bundle
         run: npm run build

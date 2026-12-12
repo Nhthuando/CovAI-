@@ -143,7 +143,20 @@ export const projectEndpointRule = (family, method, path, input = {}) => {
             capability = read ? "project.read" : "files.write";
         }
     }
-    else if (family === "file-manager") {
+    else if (family === "security-scan") {
+        const subRoutes = new Set(["run", "history", "rules", "export", "jobs"]);
+        const mountedWithParam = Boolean(cleanId(input.projectId)) && (!parts.length || subRoutes.has(parts[0]));
+        const routeParts = mountedWithParam ? parts : parts.slice(1);
+        if (!mountedWithParam && parts.length && !subRoutes.has(parts[0])) {
+            projectId = cleanId(parts[0]) || projectId;
+        }
+        snapshotId = cleanId(input.snapshotId);
+        if (read) {
+            capability = routeParts[0] === "export" ? "project.export" : "project.read";
+        } else {
+            capability = "tests.run";
+        }
+    } else if (family === "file-manager") {
         if (input.rootDir || input.filePath) throw new ServiceError("Use a project-relative path with projectId and snapshotId.", 400);
         capability = read || parts[0] === "read" ? "project.read" : "files.write";
     } else throw new ServiceError("Unknown project route family", 500);
@@ -212,7 +225,10 @@ export const enforceProjectEndpointPolicy = (family, dependencies = {}) => async
                     if (rows.some(row => row.revision !== row.checkpointRevision)) throw new ServiceError('Save shared changes before changing the workspace or Git state.',409,'EDITOR_DRAFT_CONFLICT');
                 }
             }
-            if (['tests.run', 'ai.use'].includes(rule.capability) && /run|analysis|generate|suggest|optimize|improvements|mutations|assessments|calculate|refresh|cfg\/build/i.test(req.path)) {
+            const isSecurityScanRun =
+                family === 'security-scan' &&
+                ['/', '/run'].includes(cleanReqPath);
+            if (['tests.run', 'ai.use'].includes(rule.capability) && (isSecurityScanRun || /run|analysis|generate|suggest|optimize|improvements|mutations|assessments|calculate|refresh|cfg\/build/i.test(req.path))) {
                 const snapshotId = req.projectAccess.snapshot?.id || (await db.projectSnapshot.findFirst({where:{projectId},orderBy:{createdAt:'desc'},select:{id:true}}))?.id;
                 if (snapshotId) {
                     const state = await editorSnapshotStatus({projectId,snapshotId,userId:req.user.id,db});
