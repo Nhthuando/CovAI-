@@ -33,7 +33,7 @@ export default function BenchmarkEditor({
             <select aria-label="Test set version" className={`${inputClass} w-auto font-medium`} value={versionId || ''}
               onChange={event => navigateView('questions', { profileVersionId: event.target.value })}>
               {versions.map(({ profile, item }) => (
-                <option key={item.id} value={item.id}>{profile.name} · v{item.version}</option>
+                <option key={item.id} value={item.id}>{profile.name} · v{item.version} · {item.status === 'APPROVED' ? 'Approved' : 'Draft'}</option>
               ))}
             </select>
           ) : (

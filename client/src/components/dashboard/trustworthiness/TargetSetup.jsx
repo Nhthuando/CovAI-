@@ -6,6 +6,7 @@ import { Panel, Field, JsonEditor, SecretInput, CopyCommand } from './ui';
 import { buttonClass, inputClass, interactive } from './evaluationTheme';
 import ErrorNotice from './ErrorNotice';
 import { explainError } from './errorExplain';
+import { connectionState } from './runSelection';
 
 const keyHint =
   "Your chatbot needs this to answer. It's used only during the test and never saved.";
@@ -61,6 +62,12 @@ function initialConfig(audit, external) {
     targetVersion: 'v1',
   };
 }
+
+const CONNECTION_BADGE = {
+  TESTED: { variant: 'success', label: 'Tested' },
+  FAILED: { variant: 'danger', label: 'Last test failed' },
+  UNTESTED: { variant: 'warning', label: 'Not tested yet' },
+};
 
 export default function TargetSetup({ data, api, act, busy, external, navigateView }) {
   const target = data.targets.find(item => !item.archivedAt && item.versions?.[0]);
@@ -148,7 +155,8 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
       return result;
     } catch (failure) {
       setProbe({ targetId, error: explainError({ message: failure?.message, code: failure?.code }, { fallbackTitle: "Couldn't connect to your chatbot", fallbackHint: 'Check the chatbot URL and test credentials.' }) });
-      throw failure;
+      // Shown next to the button. Not rethrown, so the saved test result is reloaded and the page shows one error, not two.
+      return null;
     } finally {
       setLlmApiKey('');
       setAuthToken('');
@@ -161,8 +169,8 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
           <div className="flex flex-wrap items-start gap-4">
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-medium ">{target.name}</h3>
-                <Badge variant="outline" className="font-mono tabular-nums">v{version.version}</Badge>
+                <h3 className="text-base font-medium " title={`Saved version ${version.version}`}>{target.name}</h3>
+                <Badge variant={CONNECTION_BADGE[connectionState(version)].variant}>{CONNECTION_BADGE[connectionState(version)].label}</Badge>
               </div>
               <p className="flex items-center gap-1.5 text-sm text-[var(--color-text-muted)]">
                 {version.config.executionMode === 'EXTERNAL_URL'
@@ -227,7 +235,7 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
           setEndpoint('');
           setProbe(null);
           return result;
-        }, 'Target version saved.');
+        }, 'Saved. Test the connection next.');
       }}>
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm font-medium">Choose how to connect</legend>

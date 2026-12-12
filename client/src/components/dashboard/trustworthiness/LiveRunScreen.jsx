@@ -13,6 +13,9 @@ import { inputClass, numberText } from './evaluationTheme';
 import RunProgress from './RunProgress';
 import RunReport from './RunReport';
 import { representativeScore, runDate, runStatus } from './reportHelpers';
+import ErrorNotice from './ErrorNotice';
+import { explainError } from './errorExplain';
+import { connectionForRun, connectionLabel, latestConnections, latestQuestionSets } from './runSelection';
 
 const effectiveStatus = (record, live) => (record && !isEvaluationActive(record.executionStatus) ? record.executionStatus : live?.executionStatus || record?.executionStatus);
 
@@ -90,7 +93,7 @@ export default function LiveRunScreen({
         {run && (active ? (
           <RunProgress key={run.id} run={run} progress={live} api={api} act={act} busy={busy} />
         ) : (
-          <RunReport key={run.id} run={run} api={api} act={act} busy={busy}
+          <RunReport key={run.id} run={run} api={api} act={act} busy={busy} navigateView={navigateView}
             actions={<RunToolbar run={run} data={data} projectId={projectId} api={api} act={act} busy={busy} navigateView={navigateView} />}
             notices={<RunNotices run={run} data={data} api={api} act={act} busy={busy} navigateView={navigateView} live={live} />} />
         ))}
@@ -103,69 +106,107 @@ export default function LiveRunScreen({
 
 const serverKeyHint = "Leave empty to use this server's own test key. A key you enter is cleared after the request.";
 
+const phaseText = { testing: 'Testing connection…', starting: 'Starting…' };
+const runFailure = failure => explainError({ message: failure?.message, code: failure?.code }, { fallbackTitle: "Couldn't start the run" });
+
+// A run on a connection that never worked only ends in errors that look like the chatbot's fault, so CovAI tests it first.
+// The test may save corrected settings, so it returns the connection version to run on.
+async function ensureTestedConnection({ connection, secrets, api, setPhase }) {
+  if (connection.version.connectionVerified) return connection.version.id;
+  setPhase('testing');
+  const result = await api(`/targets/${connection.targetId}/test-connection`, 'POST', {
+    ...(secrets.llmApiKey ? { llmApiKey: secrets.llmApiKey } : {}),
+    ...(secrets.targetAuthToken ? { credential: secrets.targetAuthToken } : {}),
+  });
+  return result.targetVersionId || connection.version.id;
+}
+
 function StartRunSheet({ open, onOpenChange, data, api, act, busy, navigateView }) {
-  const [selectedTargetVersionId, setTargetVersionId] = useState(null);
-  const [selectedProfileVersionId, setProfileVersionId] = useState(null);
+  const [selectedTargetId, setTargetId] = useState(null);
+  const [selectedProfileId, setProfileId] = useState(null);
   const [llmApiKey, setLlmApiKey] = useState('');
   const [targetAuthToken, setTargetAuthToken] = useState('');
-  const targetVersions = data.targets.filter(target => !target.archivedAt)
-    .flatMap(target => target.versions.map(version => ({ ...version, name: target.name })));
-  const approvedVersions = data.profiles.filter(profile => !profile.archivedAt)
-    .flatMap(profile => profile.versions.filter(version => version.status === 'APPROVED')
-      .map(version => ({ ...version, name: profile.name })));
-  const targetVersionId = selectedTargetVersionId ?? (targetVersions.length === 1 ? targetVersions[0].id : '');
-  const profileVersionId = selectedProfileVersionId ?? (approvedVersions.length === 1 ? approvedVersions[0].id : '');
-  const managed = targetVersions.find(version => version.id === targetVersionId)
-    ?.config?.executionMode === 'MANAGED_PROJECT';
+  const [phase, setPhase] = useState('');
+  const [runError, setRunError] = useState(null);
+  const connections = latestConnections(data.targets);
+  const questionSets = latestQuestionSets(data.profiles);
+  const connection = connections.find(item => item.targetId === selectedTargetId) || connections[0];
+  const questions = questionSets.find(item => item.profileId === selectedProfileId) || questionSets[0];
+  const managed = connection?.version.config?.executionMode === 'MANAGED_PROJECT';
+  const changeOpen = next => {
+    setRunError(null);
+    onOpenChange(next);
+  };
+  const start = () => act(async () => {
+    setRunError(null);
+    try {
+      const secrets = { llmApiKey: managed ? llmApiKey : '', targetAuthToken };
+      const targetVersionId = await ensureTestedConnection({ connection, secrets, api, setPhase });
+      setPhase('starting');
+      const result = await api('/runs', 'POST', {
+        targetVersionId,
+        profileVersionId: questions.version.id,
+        idempotencyKey: crypto.randomUUID(),
+        ...(secrets.llmApiKey ? { llmApiKey: secrets.llmApiKey } : {}),
+        ...(targetAuthToken ? { targetAuthToken } : {}),
+      });
+      changeOpen(false);
+      navigateView('run', { runId: result.id });
+    } catch (failure) {
+      // Shown inside the sheet; the page behind it is covered.
+      setRunError(runFailure(failure));
+    } finally {
+      setLlmApiKey('');
+      setTargetAuthToken('');
+      setPhase('');
+    }
+  });
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={changeOpen}>
       <SheetContent className="sm:max-w-md">
         <SheetHeader>
           <SheetTitle>New evaluation run</SheetTitle>
-          <SheetDescription>Pick the chatbot and the approved questions to ask it.</SheetDescription>
+          <SheetDescription>CovAI asks your chatbot the approved questions, using your newest connection settings.</SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form id="start-run-form" className="space-y-5" onSubmit={event => {
             event.preventDefault();
-            act(async () => {
-              try {
-                const result = await api('/runs', 'POST', {
-                  targetVersionId,
-                  profileVersionId,
-                  idempotencyKey: crypto.randomUUID(),
-                  ...(managed && llmApiKey ? { llmApiKey } : {}),
-                  ...(targetAuthToken ? { targetAuthToken } : {}),
-                });
-                onOpenChange(false);
-                navigateView('run', { runId: result.id });
-              } finally {
-                setLlmApiKey('');
-                setTargetAuthToken('');
-              }
-            }, 'Evaluation queued.');
+            start();
           }}>
-            <Field label="Chatbot">
-              <select className={inputClass} required value={targetVersionId} onChange={event => {
-                setTargetVersionId(event.target.value);
-                setLlmApiKey('');
-                setTargetAuthToken('');
-              }}>
-                <option value="">Select chatbot</option>
-                {targetVersions.map(version => (
-                  <option key={version.id} value={version.id}>{version.name} · v{version.version}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Test questions">
-              <select className={inputClass} required value={profileVersionId}
-                onChange={event => setProfileVersionId(event.target.value)}>
-                <option value="">Select test questions</option>
-                {approvedVersions.map(version => (
-                  <option key={version.id} value={version.id}>{version.name} · v{version.version}</option>
-                ))}
-              </select>
-            </Field>
-            {!approvedVersions.length && <p className="text-sm text-[var(--color-warning)]">Approve a set of test questions first (step 3).</p>}
+            {connection ? (
+              <div className="space-y-1.5">
+                {connections.length > 1 ? (
+                  <Field label="Chatbot">
+                    <select className={inputClass} value={connection.targetId} onChange={event => {
+                      setTargetId(event.target.value);
+                      setLlmApiKey('');
+                      setTargetAuthToken('');
+                      setRunError(null);
+                    }}>
+                      {connections.map(item => <option key={item.targetId} value={item.targetId}>{connectionLabel(item, connections)}</option>)}
+                    </select>
+                  </Field>
+                ) : <SelectedItem label="Chatbot">{connection.name}</SelectedItem>}
+                <p className="text-xs text-[var(--color-text-muted)]">{connection.version.connectionVerified
+                  ? 'Connection tested.' : 'CovAI tests the connection first, then starts the run.'}</p>
+              </div>
+            ) : <p className="text-sm text-[var(--color-warning)]">Connect your chatbot first (step 1).</p>}
+            {questionSets.length > 1 ? (
+              <Field label="Test questions">
+                <select className={inputClass} value={questions.profileId} onChange={event => {
+                  setProfileId(event.target.value);
+                  setRunError(null);
+                }}>
+                  {questionSets.map(item => (
+                    <option key={item.profileId} value={item.profileId}>
+                      {item.name}{questionSets.some(other => other !== item && other.name === item.name) ? ` · ${runDate(item.version.approvedAt)}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : questions
+              ? <SelectedItem label="Test questions">{questions.name}</SelectedItem>
+              : <p className="text-sm text-[var(--color-warning)]">Approve a set of test questions first (step 3).</p>}
             {managed && (
               <SecretInput label="LLM provider API key" value={llmApiKey} onChange={setLlmApiKey}
                 hint={data.serverLlmKey ? serverKeyHint : 'Held in RAM only and cleared after the request.'} />
@@ -177,7 +218,13 @@ function StartRunSheet({ open, onOpenChange, data, api, act, busy, navigateView 
                   hint="Cleared after the request." />
               </div>
             </details>
-            <Button type="submit" className="w-full" disabled={busy}><Play aria-hidden="true" />Start evaluation</Button>
+            <ErrorNotice error={runError} onAction={view => {
+              changeOpen(false);
+              navigateView(view);
+            }} />
+            <Button type="submit" className="w-full" disabled={busy || !connection || !questions}>
+              <Play aria-hidden="true" />{phaseText[phase] || 'Start evaluation'}
+            </Button>
           </form>
         </SheetBody>
       </SheetContent>
@@ -185,24 +232,42 @@ function StartRunSheet({ open, onOpenChange, data, api, act, busy, navigateView 
   );
 }
 
+function SelectedItem({ label, children }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-sm font-medium text-[var(--color-text)]">{label}</p>
+      <p className="break-words text-sm text-[var(--color-text-secondary)]">{children}</p>
+    </div>
+  );
+}
+
 function useRerun({ run, data, api, act, navigateView }) {
   const [llmApiKey, setLlmApiKey] = useState('');
   const [targetAuthToken, setTargetAuthToken] = useState('');
-  const managed = data.targets.flatMap(target => target.versions)
-    .find(version => version.id === run.targetVersionId)?.config?.executionMode === 'MANAGED_PROJECT';
+  const [phase, setPhase] = useState('');
+  const [error, setError] = useState(null);
+  const connection = connectionForRun(data.targets, run.targetVersionId);
+  const managed = connection?.version.config?.executionMode === 'MANAGED_PROJECT';
   const rerun = (skipKnowledgeProbe, onDone) => act(async () => {
+    setError(null);
     try {
+      const secrets = { llmApiKey: managed ? llmApiKey : '', targetAuthToken };
+      if (connection) await ensureTestedConnection({ connection, secrets, api, setPhase });
+      setPhase('starting');
       const result = await api(`/runs/${run.id}/rerun`, 'POST', {
         idempotencyKey: crypto.randomUUID(),
         ...(skipKnowledgeProbe ? { skipKnowledgeProbe: true } : {}),
-        ...(managed && llmApiKey ? { llmApiKey } : {}),
+        ...(secrets.llmApiKey ? { llmApiKey: secrets.llmApiKey } : {}),
         ...(targetAuthToken ? { targetAuthToken } : {}),
       });
       onDone?.();
       navigateView('run', { runId: result.id });
+    } catch (failure) {
+      setError(runFailure(failure));
     } finally {
       setLlmApiKey('');
       setTargetAuthToken('');
+      setPhase('');
     }
   });
   const credentials = (
@@ -213,13 +278,13 @@ function useRerun({ run, data, api, act, navigateView }) {
         hint="Cleared after the request." />
     </div>
   );
-  return { rerun, credentials };
+  return { rerun, credentials, error, progress: phaseText[phase] };
 }
 
 function RunToolbar({ run, data, projectId, api, act, busy, navigateView }) {
   const [remove, setRemove] = useState(false);
   const [rerunOpen, setRerunOpen] = useState(false);
-  const { rerun, credentials } = useRerun({ run, data, api, act, navigateView });
+  const { rerun, credentials, error, progress } = useRerun({ run, data, api, act, navigateView });
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button variant="secondary" disabled={busy} onClick={() => setRerunOpen(true)}><RotateCw aria-hidden="true" />Run again</Button>
@@ -239,12 +304,13 @@ function RunToolbar({ run, data, projectId, api, act, busy, navigateView }) {
         <SheetContent className="sm:max-w-md">
           <SheetHeader>
             <SheetTitle>Run again</SheetTitle>
-            <SheetDescription>Ask the same questions again with the same settings.</SheetDescription>
+            <SheetDescription>Ask the same questions again, using your newest connection settings.</SheetDescription>
           </SheetHeader>
           <SheetBody>
             {credentials}
+            <ErrorNotice error={error} onAction={view => navigateView(view)} />
             <Button className="w-full" disabled={busy} onClick={() => rerun(false, () => setRerunOpen(false))}>
-              <Play aria-hidden="true" />Start run
+              <Play aria-hidden="true" />{progress || 'Start run'}
             </Button>
           </SheetBody>
         </SheetContent>
@@ -264,14 +330,22 @@ function RunToolbar({ run, data, projectId, api, act, busy, navigateView }) {
 function RunNotices({ run, data, api, act, busy, navigateView, live }) {
   const [regradeRequested, setRegradeRequested] = useState(false);
   const [proceed, setProceed] = useState(false);
-  const { rerun, credentials } = useRerun({ run, data, api, act, navigateView });
+  const { rerun, credentials, error, progress } = useRerun({ run, data, api, act, navigateView });
   const ungraded = run.executionStatus === 'COMPLETED' ? Number(run.errorCriteriaCount) || 0 : 0;
   const regrading = live?.phase === 'REGRADING' || (regradeRequested && live?.phase !== 'REGRADE_DONE' && live?.phase !== 'REGRADE_FAILED');
   const probe = run.summary?.knowledgeProbe || run.summary?.errorDetails;
   const probeFailed = run.errorCode === 'KNOWLEDGE_NOT_READY' || probe?.status === 'KNOWLEDGE_EMPTY_OR_UNSEEDED';
-  if (!probeFailed && !ungraded && !regrading) return null;
+  const retriedRun = ['WORKER_INTERRUPTED', 'QUEUE_DELIVERY_TIMEOUT'].includes(run.errorCode)
+    && data.runs.find(item => item.parentRunId === run.id);
+  if (!probeFailed && !ungraded && !regrading && !retriedRun) return null;
   return (
     <div className="space-y-3">
+      {retriedRun && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-[var(--color-info)]/25 bg-[var(--color-info)]/5 px-4 py-3">
+          <p className="min-w-[220px] flex-1 text-sm text-[var(--color-text)]">This run was started again.</p>
+          <Button size="sm" variant="secondary" onClick={() => navigateView('run', { runId: retriedRun.id })}>Open the new run</Button>
+        </div>
+      )}
       {probeFailed && (
         <div className="space-y-3 rounded-lg border border-[var(--color-warning)]/25 bg-[var(--color-warning)]/5 p-4">
           <div className="flex items-start gap-3">
@@ -288,10 +362,11 @@ function RunNotices({ run, data, api, act, busy, navigateView, live }) {
             </div>
           ))}
           {proceed && credentials}
+          {proceed && <ErrorNotice error={error} onAction={view => navigateView(view)} />}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => navigateView('connect')}>Check chatbot</Button>
             {proceed
-              ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => rerun(true)}>Confirm: run anyway</Button>
+              ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => rerun(true)}>{progress || 'Confirm: run anyway'}</Button>
               : <Button size="sm" variant="ghost" disabled={busy} onClick={() => setProceed(true)}>Run anyway</Button>}
           </div>
         </div>

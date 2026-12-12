@@ -196,12 +196,17 @@ function ProfileVersionEditor({
   const onlyChatbotProfiles = !missingDocuments && definition.sourceIds.every(id =>
     data.sources.find(source => source.id === id)?.provenance?.type === 'CHATBOT_PROFILE',
   );
+  const changeJudge = changes => setDefinition(current => ({ ...current, judge: { ...current.judge, ...changes } }));
+  const gradingOff = draft && !(definition.judge.enabled && definition.judge.judgingConsent)
+    && cases.some(item => (item.criteria || []).some(rule => rule.method === 'semantic' && rule.enabled !== false));
+  const unusedSources = draft
+    ? data.sources.filter(source => source.status === 'READY' && !definition.sourceIds.includes(source.id)) : [];
   const renderGenerate = (variant, centered = false) => (
     <div className={`flex flex-col gap-2 ${centered ? 'items-center text-center' : 'items-start'}`}>
     <div className="flex flex-wrap items-center gap-2">
     <Button variant={variant}
       disabled={busy || sameModel || missingDocuments || !definition.judge.generationConsent}
-      title={!definition.judge.generationConsent ? 'Allow sending documents to AI in Settings → Privacy' : undefined}
+      title={!definition.judge.generationConsent ? 'Let AI read the documents first' : undefined}
       onClick={() => act(async () => {
         await save();
         const result = await api(`/profile-versions/${version.id}/propose`, 'POST', {});
@@ -218,15 +223,23 @@ function ProfileVersionEditor({
         onClick={() => downloadQuestionTemplate()}><Download aria-hidden="true" /></Button>
     </>}
     </div>
-    {(missingDocuments || !definition.judge.generationConsent) && (
+    {!missingDocuments && !definition.judge.generationConsent && (
+      <div className="max-w-xl text-left">
+        <CheckboxRow checked={false} disabled={busy}
+          onChange={() => changeJudge({ generationConsent: true, enabled: true, judgingConsent: true })}>
+          Let AI read the selected documents and the chatbot's answers, to write questions and grade the answers.
+        </CheckboxRow>
+      </div>
+    )}
+    {missingDocuments && (
       <p className="text-xs text-[var(--color-text-secondary)]">
-        {missingDocuments ? 'Pick at least one document or chatbot profile in Settings → Documents.' : 'Allow AI to read your documents first.'}{' '}
+        Pick at least one document or chatbot profile in Settings → Documents.{' '}
         <button type="button" className="cursor-pointer text-[var(--color-primary)] underline underline-offset-2"
           onClick={() => {
-            setSettingsTab(missingDocuments ? 'documents' : 'privacy');
+            setSettingsTab('documents');
             setSettingsOpen(true);
           }}>
-          {missingDocuments ? 'Open documents' : 'Open privacy settings'}
+          Open documents
         </button>
       </p>
     )}
@@ -261,6 +274,19 @@ function ProfileVersionEditor({
           </Button>
         </div>
       </div>
+
+      {!!unusedSources.length && definition.sourceIds.length + unusedSources.length <= 30 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm">
+          <p className="min-w-0 flex-1 break-words text-[var(--color-text-secondary)]">
+            <span className="font-mono tabular-nums">{unusedSources.length}</span> {unusedSources.length === 1 ? 'document is' : 'documents are'} not used in this test set:{' '}
+            {unusedSources.slice(0, 3).map(source => source.name).join(', ')}{unusedSources.length > 3 && '…'}
+          </p>
+          <Button size="sm" variant="secondary" disabled={busy}
+            onClick={() => setDefinition({ ...definition, sourceIds: [...definition.sourceIds, ...unusedSources.map(source => source.id)] })}>
+            Use {unusedSources.length === 1 ? 'it' : 'them'}
+          </Button>
+        </div>
+      )}
 
       {!cases.length && !generating && (
         <EmptyState icon={List} title="No questions yet"
@@ -353,6 +379,15 @@ function ProfileVersionEditor({
 
       {draft && !!cases.length && (
         <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-raised)] px-4 py-3">
+          {gradingOff && (
+            <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-[var(--color-warning)]/25 bg-[var(--color-warning)]/5 px-3 py-2">
+              <div className="min-w-[220px] flex-1">
+                <p className="text-sm font-medium text-[var(--color-text)]">AI grading is off, so most answers won't get a result.</p>
+                <p className="text-xs text-[var(--color-text-muted)]">Turning it on sends the chatbot's answers and the related documents to AI.</p>
+              </div>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => changeJudge({ enabled: true, judgingConsent: true })}>Turn on AI grading</Button>
+            </div>
+          )}
           <p className="flex items-center gap-2 text-sm">
             <span className="font-mono tabular-nums font-medium">{cases.length}</span> questions
             {unverifiedCount > 0 && <Badge variant="warning"><TriangleAlert aria-hidden="true" /><span className="font-mono tabular-nums">{unverifiedCount}</span> need a source check</Badge>}
@@ -362,7 +397,8 @@ function ProfileVersionEditor({
               onChange={event => setDefinition({ ...definition, scoring: { ...definition.scoring, confirmed: event.target.checked } })} />
             I've checked the questions
           </label>
-          <Button disabled={busy || sameModel} onClick={() => setConfirmApproval(true)}>
+          <Button disabled={busy || sameModel || !definition.scoring.confirmed} onClick={() => setConfirmApproval(true)}
+            title={definition.scoring.confirmed ? undefined : "Tick “I've checked the questions” first"}>
             <CheckCheck aria-hidden="true" />Approve
           </Button>
           {approveError && <p role="alert" className="text-sm text-[var(--color-danger)]">{approveError}</p>}

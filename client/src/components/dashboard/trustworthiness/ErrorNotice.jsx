@@ -1,5 +1,7 @@
 import { ChevronRight, CircleAlert } from 'lucide-react';
+import { Button } from '../../ui/button';
 import { cn } from '../../../lib/utils';
+import { OWNER_LABELS } from './errorExplain';
 
 export function TechnicalDetails({ text, className }) {
   if (!text) return null;
@@ -13,14 +15,18 @@ export function TechnicalDetails({ text, className }) {
   );
 }
 
-export default function ErrorNotice({ error, compact = false, className }) {
+export default function ErrorNotice({ error, compact = false, className, onAction }) {
   if (!error) return null;
   return (
     <div role="alert" className={cn('flex gap-3 rounded-lg border border-[var(--color-danger)]/25 bg-[var(--color-danger)]/[0.06]', compact ? 'px-3 py-2.5' : 'p-4', className)}>
       <CircleAlert className="mt-0.5 size-4 shrink-0 text-[var(--color-danger)]" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1">
+        {OWNER_LABELS[error.owner] && <p className="text-xs text-[var(--color-text-muted)]">{OWNER_LABELS[error.owner]}</p>}
         <p className="text-sm font-medium text-[var(--color-text)]">{error.title}</p>
         {error.hint && <p className="text-sm leading-relaxed text-[var(--color-text-secondary)]">{error.hint}</p>}
+        {error.action && onAction && (
+          <Button type="button" size="sm" variant="secondary" className="mt-2" onClick={() => onAction(error.action.view)}>{error.action.label}</Button>
+        )}
         <TechnicalDetails text={error.detail} className="pt-1" />
       </div>
     </div>

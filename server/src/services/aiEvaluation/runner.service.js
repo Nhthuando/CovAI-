@@ -4,12 +4,12 @@ import prisma from '../../config/prisma.js';
 import { executeTurn } from './httpJson.adapter.js';
 import { createManagedAuthSession, withAuthSession } from './targetAuthSession.service.js';
 import { classifyTargetFailure, createTargetPacer } from './targetRateLimit.js';
-import { targetCredential, runFor } from './management.service.js';
+import { assertProjectEvaluationEnabled, rerunEvaluation, targetCredential, runFor } from './management.service.js';
 import { closeGateway } from './gateway.service.js';
 import { evaluateCase, evaluateRule, aggregationInputs, deriveCaseRepetitionVerdicts } from './evaluator.service.js';
 import { aggregateTrustProfile } from './scoring.service.js';
 import { hash, redact, serial, safeError, TERMINAL, requireEnabled, fail, lastLogLines, isBehaviorOnly } from './common.js';
-import { extractKnowledge } from './knowledge.service.js';
+import { addSourceToEmptyDrafts, extractKnowledge, supersedeOlderSources } from './knowledge.service.js';
 import { generateChatbotScenarios, providerJson } from './judge.service.js';
 import { parse, caseSchema } from './contracts.js';
 import { storeEvidencePayload } from './artifactStore.service.js';
@@ -996,6 +996,13 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
             if (!source) throw new Error('Source unavailable');
             const extracted = await extractKnowledge(Buffer.from(source.content, 'base64'), source.name);
             await db.aiEvaluationKnowledgeSource.update({ where: { id: source.id }, data: { ...extracted, status: 'READY' } });
+            try {
+                await supersedeOlderSources(db, job.projectId, source);
+            } catch (error) {
+                // The new version is already usable; readers pick the newest READY version of a document anyway.
+                console.warn('[Evaluation] Could not archive older versions of a document:', error?.message || error);
+            }
+            await addSourceToEmptyDrafts(db, job.projectId, source.id);
             result = { sourceId: source.id };
         } else {
             const version = await db.aiEvaluationProfileVersion.findFirst({ where: { id: payload.profileVersionId, profile: { projectId: job.projectId } } });
@@ -1124,6 +1131,39 @@ export async function processEvaluationPrepare(jobId, { db = prisma, provider } 
     }
 }
 
+const AUTO_RETRY_PREFIX = 'auto-retry-';
+const AUTO_RETRY_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * CovAI interrupted this run (restart or stuck queue), so it starts the same run again, once.
+ * Best effort: without the original API key or token the user has to start it.
+ */
+async function retryInterruptedRun(db, runId) {
+    try {
+        const run = await db.aiEvaluationRun.findUnique({
+            where: { id: runId },
+            select: { id: true, projectId: true, jobId: true, idempotencyKey: true, createdAt: true, manifest: true },
+        });
+        if (!run || run.idempotencyKey?.startsWith(AUTO_RETRY_PREFIX)) return;
+        if (Date.now() - new Date(run.createdAt).getTime() > AUTO_RETRY_WINDOW_MS) return;
+        const newer = await db.aiEvaluationRun.findFirst({
+            where: { projectId: run.projectId, createdAt: { gt: run.createdAt } },
+            select: { id: true },
+        });
+        if (newer) return;
+        const job = await db.job.findUnique({ where: { id: run.jobId }, select: { userId: true } });
+        if (!job?.userId) return;
+        await assertProjectEvaluationEnabled(db, run.projectId);
+        await rerunEvaluation(db, run.projectId, job.userId, run.id, {
+            idempotencyKey: `${AUTO_RETRY_PREFIX}${run.id}`,
+            skipKnowledgeProbe: Boolean(run.manifest?.skipKnowledgeProbe),
+        }, { useLatestConnection: false });
+        console.info(`[Evaluation] Run ${run.id} was interrupted by CovAI and started again.`);
+    } catch (error) {
+        console.info(`[Evaluation] Run ${runId} was not started again: ${error?.code || error?.message || error}`);
+    }
+}
+
 export async function reconcileEvaluations(db = prisma, { startup = false } = {}) {
     const reapAllUnownedRunning = Boolean(startup && process.env.COVAI_WORKER_ENABLED !== 'false');
     const runningFilter = reapAllUnownedRunning
@@ -1155,6 +1195,9 @@ export async function reconcileEvaluations(db = prisma, { startup = false } = {}
         );
         if (run.executionStatus === 'RUNNING' && finalized?.executionStatus === 'INDETERMINATE' && run.summary?._activeRuntime) {
             await cleanupOrphanedChatbotRuntime(run.summary._activeRuntime);
+        }
+        if (['WORKER_INTERRUPTED', 'QUEUE_DELIVERY_TIMEOUT'].includes(finalized?.errorCode) && !['PASSED', 'FAILED'].includes(finalized.verdict)) {
+            await retryInterruptedRun(db, run.id);
         }
     }
     const prepared = await db.job.findMany({

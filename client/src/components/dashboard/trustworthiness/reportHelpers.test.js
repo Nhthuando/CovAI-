@@ -30,4 +30,17 @@ describe('reportVerdict', () => {
     ];
     expect(reportVerdict({ summary: { verdict: 'FAILED' }, cases }).body).toContain('1 question failed.');
   });
+  it('blames CovAI, not the chatbot or a busy AI, when CovAI interrupted the run', () => {
+    const result = reportVerdict({ executionStatus: 'INDETERMINATE', errorCode: 'WORKER_INTERRUPTED', summary: {}, cases: [] });
+    expect(result.owner).toBe('COVAI');
+    expect(result.body).not.toContain('less busy');
+  });
+  it('keeps a verdict that was reached before the interruption', () => {
+    expect(reportVerdict({ executionStatus: 'INDETERMINATE', errorCode: 'WORKER_INTERRUPTED', summary: { verdict: 'PASSED' }, cases: [] }).title).toBe('Your chatbot passed');
+  });
+  it('says when AI grading was turned off', () => {
+    const result = reportVerdict({ executionStatus: 'COMPLETED', manifest: { judge: { enabled: false } }, summary: {}, cases: [{ criteria: [check('a', 'NOT_EVALUATED')] }] });
+    expect(result.title).toBe('AI grading was turned off');
+    expect(result.action.view).toBe('questions');
+  });
 });

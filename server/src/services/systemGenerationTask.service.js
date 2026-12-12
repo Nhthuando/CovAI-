@@ -29,7 +29,7 @@ const parseJobResult = (resultJson) => {
 };
 
 const generationFramework = mode => String(mode || '').toUpperCase() === 'CYPRESS' ? 'cypress' : 'playwright';
-const fastScenarioGenerationEnabled = () => String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? 'true').toLowerCase() !== 'false';
+const fastScenarioGenerationEnabled = () => String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? 'false').toLowerCase() === 'true';
 const generationTimeoutMs = payload => {
     const isFastFrontend = payload?.fastGeneration !== false && String(payload?.executionMode || 'frontend').toLowerCase() !== 'full';
     const fallback = isFastFrontend ? 6 * 60 * 1000 : 20 * 60 * 1000;
@@ -52,7 +52,9 @@ const persistedTaskView = job => {
                 ? 'CANCELED'
                 : job.status;
     const message = state === 'SUCCEEDED'
-        ? 'Draft generated. Review the tests before applying.'
+        ? (result.applied
+            ? 'System tests generated and applied. Ready to run.'
+            : 'Draft generated. Review the tests before applying.')
         : state === 'FAILED'
             ? (job.errorMessage || 'Test generation failed. Try again.')
             : latestLog?.message || (state === 'QUEUED' ? 'Queued for generation' : 'Preparing your project');
@@ -77,6 +79,8 @@ const persistedTaskView = job => {
         startedAt: job.startedAt ? new Date(job.startedAt).toISOString() : null,
         finishedAt: job.finishedAt ? new Date(job.finishedAt).toISOString() : null,
         draftId: result.draftId || null,
+        applied: Boolean(result.applied),
+        filePath: result.filePath || null,
         scenarioCount: result.scenarioCount ?? null,
         verificationStatus: result.verificationStatus || null,
         error,
@@ -113,6 +117,13 @@ export async function getPersistedSystemGenerationTask(snapshotId) {
     const view = jobs.map(persistedTaskView).find(Boolean) || null;
     if (!view) return null;
     if (view.state === 'SUCCEEDED' && view.draftId && typeof prisma.aiTest?.findFirst === 'function') {
+        if (view.applied) {
+            const finishedMs = view.finishedAt ? Date.parse(view.finishedAt) : 0;
+            if (!Number.isFinite(finishedMs) || Date.now() - finishedMs > 2 * 60 * 1000) {
+                return null;
+            }
+            return view;
+        }
         const activeDraft = await prisma.aiTest.findFirst({
             where: { id: view.draftId, snapshotId, status: 'DRAFT' },
             select: { id: true },
@@ -173,11 +184,13 @@ export async function processSystemGenerationJob(jobId) {
         if (job.status === 'QUEUED') await markJobRunning(jobId);
 
         const payload = parseJobPayload(job.payloadJson);
-        const { createSystemGenerationDraft } = await import('./systemGenerationProposal.service.js');
+        const { createSystemGenerationDraft, applySystemGenerationDraft } = await import('./systemGenerationProposal.service.js');
         await addJobLog(jobId, 'INFO', 'Preparing your project for System Test generation');
-        const isFastFrontend = payload.fastGeneration !== false && String(payload.executionMode || 'frontend').toLowerCase() !== 'full';
+        const isFastFrontend = payload.fastGeneration === true && String(payload.executionMode || 'frontend').toLowerCase() !== 'full';
         if (isFastFrontend) {
-            await addJobLog(jobId, 'INFO', 'Fast browser draft enabled: max 45s per AI request, 2 provider slots, 6 AI requests');
+            await addJobLog(jobId, 'INFO', 'Full-plan System Test generation enabled (auto-filling missing scenarios & auto-applying)');
+        } else {
+            await addJobLog(jobId, 'INFO', 'Verified System Test generation enabled: live page inspection + real Playwright verification & auto-repair');
         }
         const signal = AbortSignal.any([cancellation.signal, AbortSignal.timeout(generationTimeoutMs(payload))]);
         const draft = await createSystemGenerationDraft({
@@ -188,7 +201,7 @@ export async function processSystemGenerationJob(jobId) {
             targetRoutes: Array.isArray(payload.targetRoutes) ? payload.targetRoutes : [],
             executionMode: payload.executionMode || 'frontend',
             model: payload.model || null,
-            fastGeneration: payload.fastGeneration !== false,
+            fastGeneration: payload.fastGeneration === true,
             signal,
             onProgress: async ({ stage, message, percent, attempt }) => {
                 if (signal.aborted || isJobCanceled(jobId)) return;
@@ -199,9 +212,49 @@ export async function processSystemGenerationJob(jobId) {
         });
 
         if (signal.aborted || isJobCanceled(jobId)) return { success: false, canceled: true };
+
+        let applied = false;
+        let versionId = null;
+        if (draft?.aiTestId && draft?.candidateHash) {
+            try {
+                await updateJobProgress(jobId, 96);
+                await addJobLog(jobId, 'INFO', 'Applying generated System Tests to workspace...');
+                const appliedRes = await applySystemGenerationDraft({
+                    snapshotId: job.snapshotId,
+                    draftId: draft.aiTestId,
+                    userId: job.userId,
+                    input: {
+                        expectedCandidateHash: draft.candidateHash,
+                        reviewed: true,
+                        approveSharedSetup: true,
+                        autoApply: true,
+                    },
+                });
+                applied = Boolean(appliedRes?.applied || appliedRes?.reused);
+                versionId = appliedRes?.versionId || null;
+                if (applied && Number.isSafeInteger(appliedRes?.workspaceRevision)) {
+                    const { advanceCurrentOperationWorkspaceRevision } = await import('./projectOperationWorkspace.service.js');
+                    advanceCurrentOperationWorkspaceRevision(appliedRes.workspaceRevision);
+                }
+            } catch (applyError) {
+                console.warn(
+                    `[systemGenerationJob ${jobId}] Auto-apply skipped, keeping draft for manual review:`,
+                    applyError?.message || applyError,
+                );
+                await addJobLog(
+                    jobId,
+                    'WARN',
+                    `Auto-apply skipped (${applyError?.message || 'conflict'}); draft kept for review.`,
+                );
+            }
+        }
+
         const result = {
             success: true,
             draftId: draft.aiTestId || null,
+            applied,
+            versionId,
+            filePath: draft.filePath || null,
             scenarioCount: draft.scenarioCount ?? null,
             verificationStatus: draft.verificationStatus || null,
         };

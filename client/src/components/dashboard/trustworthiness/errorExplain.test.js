@@ -54,3 +54,38 @@ test('missing errors use the supplied fallback', () => {
   assert.equal(error.hint, 'Check the chatbot URL and test credentials.');
   assert.equal(error.detail, null);
 });
+
+const owned = (code, message = '') => {
+  const { kind, owner } = explainError({ code, message });
+  return `${kind}/${owner}`;
+};
+
+test("CovAI's own failures are never blamed on the chatbot", () => {
+  assert.equal(owned('QUEUE_DELIVERY_TIMEOUT', 'QUEUE_DELIVERY_TIMEOUT'), 'QUEUE/COVAI');
+  assert.equal(owned('WORKER_INTERRUPTED', 'WORKER_INTERRUPTED'), 'INTERRUPTED/COVAI');
+  assert.equal(owned('INSUFFICIENT_AI_QUOTA', 'Insufficient daily AI quota to start evaluation'), 'COVAI_QUOTA/COVAI');
+  assert.equal(owned('DATABASE_BUSY', 'The database is temporarily busy'), 'INTERNAL/COVAI');
+});
+
+test('a chatbot login error is not reported as a wrong AI key', () => {
+  assert.equal(owned('TARGET_HTTP_ERROR', 'Your chatbot returned HTTP 401: {"message":"Please login"}'), 'LOGIN/SETUP');
+  assert.equal(owned('TARGET_HTTP_ERROR', 'Your chatbot returned HTTP 401: gemini PERMISSION_DENIED'), 'KEY/SETUP');
+  assert.equal(owned('TARGET_HTTP_ERROR', 'Your chatbot returned HTTP 500: boom. Chatbot log: GET /me HTTP 401'), 'UNAVAILABLE/CHATBOT');
+});
+
+test('a wrong route or request format points back to the connection settings', () => {
+  assert.equal(owned('TARGET_HTTP_ERROR', 'Your chatbot returned HTTP 400: question is required'), 'REJECTED/SETUP');
+  const route = explainError({ code: 'TARGET_HTTP_ERROR', message: 'Your chatbot returned HTTP 404: Not Found' });
+  assert.equal(route.kind, 'ROUTE');
+  assert.equal(route.action.view, 'connect');
+});
+
+test('a project that did not start is not blamed on anyone', () => {
+  assert.equal(owned('CHATBOT_START_FAILED', 'The chatbot timed out while starting'), 'START/UNKNOWN');
+});
+
+test('every CovAI validation error names an owner', () => {
+  assert.equal(owned('MANAGED_STARTUP_UNSUPPORTED', 'No AI SDK or Chatbot endpoint was detected in this repository snapshot.'), 'NOT_DETECTED/UNKNOWN');
+  assert.equal(owned('RUN_LIMIT', 'At most two evaluation runs can be active per project'), 'RUN_LIMIT/COVAI');
+  assert.equal(owned('PROFILE_NOT_APPROVED', 'Approve the benchmark before running'), 'OTHER/SETUP');
+});

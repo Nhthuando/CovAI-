@@ -1,4 +1,5 @@
 ﻿import { ScoreBar } from './ui';
+import { Button } from '../../ui/button';
 import { Hint } from '../../ui/tooltip';
 import { cn } from '../../../lib/utils';
 import RunDiagnostics from './RunDiagnostics';
@@ -8,6 +9,7 @@ import { questionGroup, questionResult, reportVerdict, representativeScore, seco
 import { ReportMetric } from './reportUi';
 import { groupIcon } from './questionIcons';
 import { TechnicalDetails } from './ErrorNotice';
+import { OWNER_LABELS } from './errorExplain';
 
 const pct = value => `${numberText(value * 100)}%`;
 const VERDICT_DOT = {
@@ -46,7 +48,7 @@ function RateList({ rows, passMark }) {
   );
 }
 
-export default function RunReport({ run, api, act, busy, actions, notices }) {
+export default function RunReport({ run, api, act, busy, actions, notices, navigateView }) {
   const summary = run.summary || {};
   const latency = summary.latency;
   const verdict = reportVerdict(run);
@@ -87,8 +89,12 @@ export default function RunReport({ run, api, act, busy, actions, notices }) {
               <p className="font-mono leading-none tabular-nums"><span className="text-5xl font-medium">{score != null ? numberText(score, 0) : '—'}</span><span className="text-base text-[var(--color-text-muted)]">/100</span></p>
             </div>
             <div className="min-w-0 space-y-1 pb-1">
+              {OWNER_LABELS[verdict.owner] && <p className="text-xs text-[var(--color-text-muted)]">{OWNER_LABELS[verdict.owner]}</p>}
               <h2 className="flex items-center gap-2 text-lg font-medium"><span aria-hidden="true" className={cn('size-2 shrink-0 rounded-sm', VERDICT_DOT[verdict.tone] || 'bg-[var(--color-text-muted)]')} />{verdict.title}</h2>
               <p className="max-w-2xl break-words text-sm text-[var(--color-text-muted)]">{verdict.body}</p>
+              {verdict.action && navigateView && (
+                <Button size="sm" variant="secondary" className="mt-2" onClick={() => navigateView(verdict.action.view)}>{verdict.action.label}</Button>
+              )}
             </div>
           </div>
           <div className="max-w-2xl space-y-2">

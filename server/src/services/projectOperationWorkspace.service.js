@@ -115,6 +115,13 @@ export const operationSnapshot = snapshot => {
     };
 };
 
+export const advanceCurrentOperationWorkspaceRevision = (nextRevision) => {
+    const context = contexts.getStore();
+    if (context && Number.isSafeInteger(nextRevision) && nextRevision > context.workspaceRevision) {
+        context.workspaceRevision = nextRevision;
+    }
+};
+
 export const assertProjectOperationActive = async (context = contexts.getStore(),db = prisma) => {
     if (!context) return;
     const {project} = await resolveProjectAccess({projectId:context.projectId,userId:context.userId,capability:context.capability,db});

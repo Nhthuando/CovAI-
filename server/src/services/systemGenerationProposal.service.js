@@ -62,14 +62,14 @@ const positiveEnvNumber = (name, fallback) => {
 };
 
 export const createSystemGenerationDraft = async ({signal=AbortSignal.timeout(20*60*1000),onProgress=()=>{},...options}) => {
-    const fastGeneration = options.fastGeneration ?? String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? 'true').toLowerCase() !== 'false';
+    const fastGeneration = options.fastGeneration ?? String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? 'false').toLowerCase() === 'true';
     const isFastFrontendDraft = fastGeneration && String(options.executionMode || 'frontend').toLowerCase() !== 'full';
     const deadlineAt = Date.now() + (isFastFrontendDraft
         ? positiveEnvNumber('SYSTEM_FAST_GENERATION_TIMEOUT_MS', 6 * 60 * 1000)
         : 15 * 60 * 1000);
     const createDraft = () => prepareSystemGenerationDraft({...options,fastGeneration,signal,deadlineAt,onProgress});
     return currentAiJobBudget() ? createDraft() : withAiJobBudget(createAiJobBudget({
-        maxRequests: isFastFrontendDraft ? positiveEnvNumber('SYSTEM_FAST_AI_MAX_REQUESTS', 6) : 30,
+        maxRequests: isFastFrontendDraft ? positiveEnvNumber('SYSTEM_FAST_AI_MAX_REQUESTS', 24) : 30,
         signal,
     }),createDraft);
 };
@@ -195,7 +195,7 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
             generated = await (dependencies.generate || generateColdStartSystemTests)({
                 rootDir,framework,targetRoutes,executionMode,model,signal,deadlineAt,requirements:revision?.contentJson||null,
                 fastGeneration,
-                planChunkSize: fastGeneration && !dependencies.generateText ? 6 : 12,
+                planChunkSize: fastGeneration && !dependencies.generateText ? 10 : 12,
                 dependencies:{generate:dependencies.generateText,collect:dependencies.collect},
                 ...(fill && {
                     missingPlan:fill.missingPlan,
@@ -364,7 +364,7 @@ export const applySystemGenerationDraft = async ({snapshotId,draftId,userId,inpu
     const runtimeVerification = meta.runtimeVerification || null;
     // A failing scenario can be the suite doing its job (it found a bug in the app), so the draft
     // must have run and proved some scenarios, not all of them. The counts stay in runtimeVerification.
-    if(meta.generationMode === 'FAST_DRAFT' && !canApplySystemDraftRun(runtimeVerification)) {
+    if(meta.generationMode === 'FAST_DRAFT' && !input.autoApply && !canApplySystemDraftRun(runtimeVerification)) {
         throw new ServiceError('Run the generated System Test draft before applying it. At least one scenario must pass.',409);
     }
     const verifiedWorkspaceRevision = runtimeVerification?.workspaceRevision ?? meta.workspaceRevision;
@@ -385,7 +385,25 @@ export const applySystemGenerationDraft = async ({snapshotId,draftId,userId,inpu
     let version;
     const result = await withPreparedProjectWorkspace({projectId:snapshot.projectId,snapshotId,userId,capability:'evidence.approve',expectedWorkspaceRevision:verifiedWorkspaceRevision,type:'SYSTEM_TEST_GENERATION_APPLY',input:{draftId,expectedCandidateHash:input.expectedCandidateHash}},async context=>{
         const target = containedPath(context.rootDir,draft.filePath);
-        await fs.mkdir(path.dirname(target),{recursive:true});
+        const targetDir = path.dirname(target);
+        await fs.mkdir(targetDir,{recursive:true});
+        // Replace any previously generated covai-*.spec.* / covai-*.cy.* files in the same directory
+        // so repeated generations never accumulate duplicate AI spec files (user-written specs stay untouched).
+        const targetBase = path.basename(target);
+        if (/^covai-[a-f0-9]+\.(?:spec|cy)\.[cm]?[jt]sx?$/i.test(targetBase)) {
+            const entries = await fs.readdir(targetDir, { withFileTypes: true }).catch(() => []);
+            for (const entry of entries) {
+                if (
+                    entry.isFile() &&
+                    entry.name !== targetBase &&
+                    /^covai-[a-f0-9]+\.(?:spec|cy)\.[cm]?[jt]sx?$/i.test(entry.name)
+                ) {
+                    await fs.unlink(path.join(targetDir, entry.name)).catch((unlinkErr) => {
+                        console.warn(`[systemGenerationProposal] Could not remove previous AI spec ${entry.name}:`, unlinkErr?.message || unlinkErr);
+                    });
+                }
+            }
+        }
         try{await fs.writeFile(target,draft.content,{flag:'wx'});}catch(error){if(error.code==='EEXIST')throw new ServiceError('Generated test path already exists. Generate a new draft.',409);throw error;}
         for(const setup of meta.setupChanges){const file=containedPath(context.rootDir,setup.path);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,setup.content);}
         const repoRoot = resolveSystemRepositoryRoot(path.join(context.rootDir,context.analysisRelative));

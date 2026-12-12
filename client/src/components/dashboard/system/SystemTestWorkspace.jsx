@@ -259,6 +259,7 @@ export default function SystemTestWorkspace({
   const matrixRef = useRef(null);
   const frameworkDiscoveryRef = useRef(null);
   const runRequestRef = useRef(false);
+  const handleRunTestsRef = useRef(null);
   const pendingRunRef = useRef(null);
   const cancelGenerationRef = useRef(null);
   const applyJobUpdateRef = useRef(null);
@@ -337,8 +338,17 @@ export default function SystemTestWorkspace({
               : "System test generation complete.",
           );
           if (projectId) invalidateProjectTree(projectId, snapshotId);
-          refreshData();
           window.dispatchEvent(new CustomEvent("covai:ai-usage-updated"));
+          if (task.applied) {
+            setDismissedGenerationId(task.id);
+            setLatestDraft(null);
+            setNotice(
+              `Generated and applied ${task.scenarioCount || ""} system tests. Select tests and click Run when ready.`,
+            );
+            refreshData();
+          } else {
+            refreshData();
+          }
         }
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -1017,6 +1027,7 @@ export default function SystemTestWorkspace({
       }
     }
 
+<<<<<<< Updated upstream
     // 2. Seed pending generated AI tests BEFORE reconciling executed results
     // so executed draft scenarios (Pass/Fail) keep their run outcomes before Apply.
     const draftActive =
@@ -1215,6 +1226,10 @@ export default function SystemTestWorkspace({
     }
 
     // 5. Merge pending generated AI tests (treated cleanly as AI origin, auto-applied on Run)
+=======
+    // 2. Merge pending generated AI tests BEFORE reconciling executed results
+    // so executed pass/fail statuses attach cleanly to draft scenarios as well.
+>>>>>>> Stashed changes
     const draftActive =
       latestDraft &&
       !latestDraft.applied &&
@@ -1276,6 +1291,87 @@ export default function SystemTestWorkspace({
           ...(scenario.planItemId !== undefined && {
             planItemId: scenario.planItemId,
           }),
+        });
+      }
+    }
+
+    // 3. Reconcile executed scenarios into disk & draft groups (updates status/duration in place, zero duplicates, never drops failing runs)
+    for (const tf of executedTestFiles || []) {
+      const normGroupPath = normalizeSpecPath(tf.filePath);
+      for (const sc of tf.scenarios || []) {
+        const title = sc.title || sc.testName || "Unnamed scenario";
+        const keyTitle = title.trim().toLowerCase();
+        const normTestFile = normalizeSpecPath(sc.testFile || normGroupPath);
+        let targetGroup =
+          normTestFile && normTestFile !== "unknown" && byFile.has(normTestFile)
+            ? byFile.get(normTestFile)
+            : null;
+        if (
+          !targetGroup &&
+          normGroupPath &&
+          normGroupPath !== "unknown" &&
+          byFile.has(normGroupPath)
+        ) {
+          targetGroup = byFile.get(normGroupPath);
+        }
+        if (!targetGroup) {
+          for (const candidate of byFile.values()) {
+            if (candidate.scenarioByKey.has(keyTitle)) {
+              targetGroup = candidate;
+              break;
+            }
+          }
+        }
+        if (
+          !targetGroup &&
+          normTestFile &&
+          normTestFile !== "unknown"
+        ) {
+          targetGroup = ensureGroup(normTestFile);
+        }
+        if (!targetGroup && normGroupPath && normGroupPath !== "unknown") {
+          targetGroup = ensureGroup(normGroupPath);
+        }
+        if (!targetGroup) continue;
+        upsertScenario(
+          targetGroup,
+          {
+            ...sc,
+            testFile: targetGroup.filePath,
+            title,
+            origin: normalizeSystemOrigin(sc.origin, targetGroup.filePath),
+          },
+          { preferIncoming: true },
+        );
+      }
+    }
+
+    // 4. Merge catalog scenarios not yet seeded
+    for (const cs of catalogData?.scenarios || []) {
+      const g = ensureGroup(cs.filePath || cs.testFile, {
+        featureName: cs.featureName || cs.feature || "",
+        routes: cs.route ? [cs.route] : [],
+        fullStackCompatible: cs.fullStackCompatible,
+      });
+      if (!g) continue;
+      const title = cs.title || cs.name || cs.testName;
+      if (!title) continue;
+      upsertScenario(g, {
+        id: cs.id || `${g.filePath}::${title}`,
+        title,
+        testFile: g.filePath,
+        status: "NOT_RUN",
+        origin: normalizeSystemOrigin(cs.origin, g.filePath),
+        featureName: cs.featureName || "",
+      });
+    }
+
+    // 5. Attach feature metadata if available
+    for (const feat of featuresData?.features || []) {
+      for (const f of feat.files || feat.testFiles || []) {
+        ensureGroup(f, {
+          featureName: feat.name || feat.title || "",
+          routes: feat.routes || [],
         });
       }
     }
@@ -1566,23 +1662,20 @@ export default function SystemTestWorkspace({
     const countedFlaky = allScenarios.filter(
       (s) => String(s.status || "").toUpperCase() === "FLAKY",
     ).length;
-    const isPartialRun =
-      allScenarios.length > 0 &&
-      typeof summaryData?.totalTests === "number" &&
-      summaryData.totalTests > 0 &&
-      summaryData.totalTests < allScenarios.length;
-    const totalScenarios = isPartialRun
-      ? allScenarios.length
-      : (summaryData?.totalTests ?? allScenarios.length);
-    const passedScenarios = isPartialRun
-      ? countedPassed
-      : (summaryData?.passedTests ?? countedPassed);
-    const failedScenarios = isPartialRun
-      ? countedFailed
-      : (summaryData?.failedTests ?? countedFailed);
-    const flakyScenarios = isPartialRun
-      ? countedFlaky
-      : (summaryData?.flakyTests ?? countedFlaky);
+    const hasSummaryCounts =
+      Boolean(summaryData?.hasRun) && typeof summaryData?.totalTests === "number";
+    const totalScenarios = hasSummaryCounts
+      ? summaryData.totalTests
+      : allScenarios.length;
+    const passedScenarios = hasSummaryCounts
+      ? (summaryData.passedTests ?? countedPassed)
+      : countedPassed;
+    const failedScenarios = hasSummaryCounts
+      ? (summaryData.failedTests ?? countedFailed)
+      : countedFailed;
+    const flakyScenarios = hasSummaryCounts
+      ? (summaryData.flakyTests ?? countedFlaky)
+      : countedFlaky;
     const passRate =
       totalScenarios > 0
         ? Math.round((passedScenarios / totalScenarios) * 100)
@@ -1846,6 +1939,7 @@ export default function SystemTestWorkspace({
           ? requestedFiles.map(normalizeSpecPath).filter(Boolean)
           : allSuiteFiles;
 
+<<<<<<< Updated upstream
         // Generated AI drafts and UI-staged additions/edits stay non-destructive:
         // package them as draftTests so the worker runs them in isolation before Apply.
         const effectiveFileSetForDrafts = new Set(
@@ -1924,6 +2018,46 @@ export default function SystemTestWorkspace({
           matchedDraftOnly ||
           draftTestsForRun.length > 0;
 
+=======
+        // Auto-apply any pending generated System draft before running so Playwright
+        // runs via /assessments and collects full Istanbul code coverage immediately.
+        const needsDraftRun = effectiveSelectedFiles.some((f) =>
+          draftOnlyFiles.has(normalizeSpecPath(f)),
+        );
+        const draftId = latestDraft?.aiTestId || latestDraft?.id;
+        let runnableDraftId = needsDraftRun && draftId ? draftId : null;
+        let runnableDraftHash = runnableDraftId
+          ? latestDraft?.candidateHash || null
+          : null;
+
+        if (runnableDraftId && runnableDraftHash) {
+          try {
+            await systemEvidenceRequest(
+              snapshotId,
+              `generation-drafts/${runnableDraftId}/apply`,
+              {
+                method: "POST",
+                data: {
+                  expectedCandidateHash: runnableDraftHash,
+                  reviewed: true,
+                  approveSharedSetup: true,
+                  autoApply: true,
+                },
+              },
+            );
+            setLatestDraft(null);
+            if (projectId) invalidateProjectTree(projectId, snapshotId);
+            runnableDraftId = null;
+            runnableDraftHash = null;
+          } catch (autoApplyErr) {
+            console.warn(
+              "[SystemTest] Could not auto-apply draft before run; falling back to draft runner:",
+              autoApplyErr?.response?.data?.message || autoApplyErr?.message || autoApplyErr,
+            );
+          }
+        }
+
+>>>>>>> Stashed changes
         if (effectiveSelectedFiles.length === 0) {
           setError(NO_RUNNABLE_TESTS);
           return;
@@ -2144,6 +2278,7 @@ export default function SystemTestWorkspace({
       refreshData,
     ],
   );
+  handleRunTestsRef.current = handleRunTests;
 
   // Sync spec catalog & scan distinct Screens for E2E (restores workspace-hidden project tests)
   const handleSyncCatalog = async () => {
@@ -3138,6 +3273,7 @@ export default function SystemTestWorkspace({
             snapshotId={snapshotId}
             assessment={workspace.assessment}
             specGroups={specGroups}
+            executedTestFiles={executedTestFiles}
             summary={summaryData}
             telemetry={telemetry}
             hasRun={telemetry.hasRun}

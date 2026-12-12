@@ -24,11 +24,16 @@ export function normalizePlanRoute(route) {
 }
 
 export function buildSystemTestPlan(input = {}) {
-  const { routes, liveSnapshots, validationChecklist, backendEndpoints, components = [], maxItems } = input ?? {};
+  const { routes, allRoutes, liveSnapshots, validationChecklist, backendEndpoints, components = [], maxItems } = input ?? {};
   const uniqueRoutes = new Set(['/']);
   for (const route of Array.isArray(routes) ? routes : []) {
     const normalized = normalizePlanRoute(route);
     if (normalized) uniqueRoutes.add(normalized);
+  }
+  const knownRoutes = new Set(uniqueRoutes);
+  for (const route of Array.isArray(allRoutes) ? allRoutes : []) {
+    const normalized = normalizePlanRoute(route);
+    if (normalized) knownRoutes.add(normalized);
   }
 
   const inputsByRoute = new Map();
@@ -51,15 +56,34 @@ export function buildSystemTestPlan(input = {}) {
   const componentError = [];
   const componentEdge = [];
 
+  const nonRootRoutes = [...knownRoutes].filter(
+    r => r !== '/' && !r.includes(':') && !r.includes('['),
+  );
+  const inferComponentRoute = (component) => {
+    const explicit = normalizePlanRoute(component?.route);
+    if (explicit) return explicit;
+    const fp = String(component?.filePath || '').replaceAll('\\', '/').toLowerCase();
+    if (!fp || !nonRootRoutes.length) return null;
+    const pathSegments = fp.replace(/\.[^.]+$/, '').split('/').filter(Boolean);
+    for (const route of nonRootRoutes) {
+      const routeSegs = route.toLowerCase().split('/').filter(Boolean);
+      if (routeSegs.length > 0 && routeSegs.every(seg => pathSegments.some(ps => ps === seg || ps.includes(seg)))) {
+        return route;
+      }
+    }
+    return null;
+  };
+
   for (const component of Array.isArray(components) ? components : []) {
     const name = component?.name;
     if (typeof name !== 'string' || !name.trim()) continue;
     const { filePath, controls, handlers, actions, hasForm, mutationApi } = component;
+    const componentRoute = inferComponentRoute(component);
     const labels = Array.isArray(controls) ? controls.slice(0, 3).join(', ') : '';
     const evidence = [filePath, ...(Array.isArray(handlers) ? handlers.map(handler => `handler:${handler}`) : [])];
     const item = (caseKey, title, itemEvidence = evidence) => ({
       id: `ui:${name}#${caseKey}`,
-      route: null,
+      route: componentRoute,
       component: name,
       filePath,
       caseKey,
@@ -236,7 +260,7 @@ export function formatSystemPlanForPrompt(plan) {
   }
   for (const { id, caseKey, route, component, filePath, action, title, evidence } of plan.items) {
     const target = component
-      ? `component ${component} (${filePath})${action ? `, action ${action}` : ''}`
+      ? `component ${component} (${filePath})${route ? ` at route ${route}` : ''}${action ? `, action ${action}` : ''}`
       : route ?? 'any reachable form';
     lines.push(`- id: ${id} ${caseKey} on ${target}: ${title}. Evidence: ${evidence.join(', ') || 'none'}`);
   }

@@ -18,8 +18,8 @@ import {
 import { DEFAULT_EVALUATION_CONFIG, enabled, fail, hash, serial, VERSIONS, TERMINAL, redact, lastLogLines, same, isBehaviorOnly } from './common.js';
 import { validateEndpoint, executeTurn, targetErrorSnippet } from './httpJson.adapter.js';
 import { discoverWorkingConfig, isTerminalFailure, connectionReplyError } from './connectionDiscovery.js';
-import { saveKnowledge, snapshotKnowledge } from './knowledge.service.js';
-import { getChatbotDesignAudit } from './designAudit.service.js';
+import { currentSources, saveKnowledge, snapshotKnowledge } from './knowledge.service.js';
+import { getChatbotDesignAudit, resolveProjectSnapshot } from './designAudit.service.js';
 import { isCriterionApplicableToTask } from './evaluator.service.js';
 import { verifySourceQuoteAgainstSources, UNVERIFIED_REFERENCE_JUDGE_INSTRUCTION, readEvaluatorFallbackConfig, refreshStandardCriteria } from './judge.service.js';
 import { findUsableServerLlmKey, serverLlmKeyEnabled } from './serverLlmKey.js';
@@ -225,6 +225,11 @@ export async function versionWithPreparation(db, projectId, id) {
     const version = await versionFor(db, projectId, id);
     const response = { ...version, latestPreparation: null };
     if (version.status !== 'DRAFT') return response;
+    const replaced = await replacedSourceIds(db, projectId, version.definition?.sourceIds);
+    if (replaced.size) {
+        response.definition = { ...version.definition, sourceIds: applySourceIds(version.definition.sourceIds, replaced) };
+        response.cases = version.cases.map(item => ({ ...item, definition: applySourcesToCase(item.definition, replaced) }));
+    }
 
     const job = await db.job.findFirst({
         where: {
@@ -261,8 +266,61 @@ export function cleanTarget(target) {
     };
 }
 
+const CONNECTION_TEST_LIMIT = 50;
+
+/** Results of connection tests, kept per saved connection version in the project settings. */
+async function readConnectionTests(db, projectId) {
+    if (!db.aiEvaluationProjectSettings?.findUnique) return {};
+    try {
+        const record = await db.aiEvaluationProjectSettings.findUnique({ where: { projectId }, select: { settings: true } });
+        return record?.settings?.connectionTests || {};
+    } catch (error) {
+        console.warn('[aiEvaluation] Could not read connection tests:', error?.message || error);
+        return {};
+    }
+}
+
+/** Best effort: a connection test that worked must not fail because its result could not be saved. */
+async function recordConnectionTest(db, projectId, version, { status, errorCode, snapshotId }) {
+    try {
+        const testedSnapshotId = version.config.executionMode === 'MANAGED_PROJECT'
+            ? (await resolveProjectSnapshot(db, projectId, snapshotId || null))?.id || null
+            : null;
+        const entry = { status, testedAt: new Date().toISOString(), snapshotId: testedSnapshotId, ...(errorCode ? { errorCode } : {}) };
+        await serial(db, async tx => {
+            await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR UPDATE`;
+            const record = await tx.aiEvaluationProjectSettings.findUnique({ where: { projectId }, select: { settings: true } });
+            const settings = record?.settings && typeof record.settings === 'object' && !Array.isArray(record.settings) ? record.settings : {};
+            const connectionTests = Object.fromEntries(Object.entries({ ...settings.connectionTests, [version.id]: entry })
+                .sort(([, a], [, b]) => Date.parse(b.testedAt) - Date.parse(a.testedAt))
+                .slice(0, CONNECTION_TEST_LIMIT));
+            await tx.aiEvaluationProjectSettings.upsert({
+                where: { projectId },
+                create: { projectId, settings: { ...settings, connectionTests } },
+                update: { revision: { increment: 1 }, settings: { ...settings, connectionTests } },
+                select: { projectId: true },
+            });
+        });
+    } catch (error) {
+        console.warn('[aiEvaluation] Could not save the connection test result:', error?.message || error);
+    }
+}
+
+const CONNECTION_FAILURES = new Set(['INVALID_ANSWER_MAPPING', 'INVALID_TARGET_JSON', 'INVALID_TARGET_SSE', 'SESSION_UNAVAILABLE', 'CHATBOT_START_FAILED']);
+const isConnectionFailure = code => typeof code === 'string' && (code.startsWith('TARGET_') || CONNECTION_FAILURES.has(code));
+
+/** A connection works when its last test passed on the current source code, or a later run got graded answers from it. */
+export function isConnectionVerified({ version, test = null, runs = [], activeSnapshotId = null }) {
+    if (test?.status === 'OK' && (version.config?.executionMode === 'EXTERNAL_URL'
+        || !test.snapshotId || !activeSnapshotId || test.snapshotId === activeSnapshotId)) return true;
+    return runs.some(run => run.targetVersionId === version.id
+        && run.executionStatus === 'COMPLETED'
+        && ['PASSED', 'FAILED'].includes(run.verdict)
+        && (!test || new Date(run.createdAt) > new Date(test.testedAt)));
+}
+
 export async function workspace(db, projectId, userId = null) {
-    const [targets, profiles, sources, runs, quota, designAudit] = await Promise.all([
+    const [targets, profiles, sources, runs, quota, designAudit, connectionTests] = await Promise.all([
         db.aiEvaluationTarget.findMany({
             where: { projectId },
             orderBy: { createdAt: 'desc' },
@@ -296,15 +354,27 @@ export async function workspace(db, projectId, userId = null) {
                 },
             },
         }),
-        db.aiEvaluationKnowledgeSource.findMany({ where: { projectId, status: { not: 'ARCHIVED' } }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, name: true, format: true, version: true, status: true, contentHash: true, provenance: true, createdAt: true } }),
-        db.aiEvaluationRun.findMany({ where: { projectId }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, targetVersionId: true, profileVersionId: true, executionStatus: true, verdict: true, summary: true, jobId: true, errorCode: true, createdAt: true, finishedAt: true } }),
+        db.aiEvaluationKnowledgeSource.findMany({ where: { projectId, status: { not: 'ARCHIVED' } }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, name: true, sourceKey: true, format: true, version: true, status: true, contentHash: true, provenance: true, createdAt: true } }),
+        db.aiEvaluationRun.findMany({ where: { projectId }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, targetVersionId: true, profileVersionId: true, parentRunId: true, executionStatus: true, verdict: true, summary: true, jobId: true, errorCode: true, createdAt: true, finishedAt: true } }),
         getRemainingAiQuota(db, userId),
         getChatbotDesignAudit(db, projectId, { autoScan: true }),
+        readConnectionTests(db, projectId),
     ]);
+    const withConnectionState = target => ({
+        ...target,
+        versions: target.versions?.map(version => {
+            const test = connectionTests[version.id] || null;
+            return {
+                ...version,
+                connectionTest: test,
+                connectionVerified: isConnectionVerified({ version, test, runs, activeSnapshotId: designAudit?.snapshotId || null }),
+            };
+        }),
+    });
     return {
-        targets: targets.map(cleanTarget),
+        targets: targets.map(cleanTarget).map(withConnectionState),
         profiles,
-        sources,
+        sources: currentSources(sources),
         runs,
         quota,
         defaults: DEFAULT_EVALUATION_CONFIG,
@@ -353,7 +423,7 @@ export async function saveTarget(db, projectId, input, targetId, expectedVersion
         const latest = await tx.aiEvaluationTargetVersion.findFirst({
             where: { targetId: target.id },
             orderBy: { version: 'desc' },
-            select: { id: true, version: true, credentialId: true },
+            select: { id: true, version: true, credentialId: true, configHash: true },
         });
         if (expectedVersionId !== undefined && latest?.id !== expectedVersionId) return null;
         let credentialId = latest?.credentialId || null;
@@ -372,13 +442,19 @@ export async function saveTarget(db, projectId, input, targetId, expectedVersion
             credentialId = null;
         }
         await tx.aiEvaluationTarget.update({ where: { id: target.id }, data: { name: input.name.trim() }, select: { id: true } });
+        const configHash = hash(config);
+        const nextCredentialId = config.auth.type === 'none' ? null : credentialId;
+        // Saving the same settings again is not a new connection; extra versions only make runs harder to set up.
+        if (latest && credential === undefined && latest.configHash === configHash && (latest.credentialId || null) === nextCredentialId) {
+            return { targetId: target.id, versionId: latest.id, unchanged: true };
+        }
         const version = await tx.aiEvaluationTargetVersion.create({
             data: {
                 targetId: target.id,
                 version: (latest?.version || 0) + 1,
                 config,
-                configHash: hash(config),
-                credentialId: config.auth.type === 'none' ? null : credentialId,
+                configHash,
+                credentialId: nextCredentialId,
             },
             select: { id: true },
         });
@@ -602,7 +678,10 @@ export async function testConnection(db, projectId, id, options = {}) {
             error.message = redact(error.message, [credential, inlineLlmKey, ...(authSession?.secrets || [])].filter(Boolean));
             throw error;
         }
+        const testedVersionId = adapted?.versionId || version.id;
+        await recordConnectionTest(db, projectId, { ...version, id: testedVersionId }, { status: 'OK', snapshotId });
         return {
+            targetVersionId: testedVersionId,
             answer: redact(result.answer, [credential, inlineLlmKey, ...(authSession?.secrets || [])].filter(Boolean)).slice(0, 2000),
             latencyMs: result.latencyMs,
             evidenceAvailability: result.evidenceAvailability,
@@ -610,6 +689,11 @@ export async function testConnection(db, projectId, id, options = {}) {
             adapted,
             ...(multiTurn === undefined ? {} : { multiTurn }),
         };
+    } catch (error) {
+        if (isConnectionFailure(error?.code)) {
+            await recordConnectionTest(db, projectId, version, { status: 'FAILED', errorCode: error.code, snapshotId });
+        }
+        throw error;
     } finally {
         await runtime?.stop().catch(() => {});
         if (llmKeyRef) destroyEphemeralSecret(llmKeyRef);
@@ -709,15 +793,52 @@ export async function createKnowledgeSourceFromInput(db, projectId, body) {
     });
 }
 
+/**
+ * Documents a draft refers to may have been replaced by a newer version or removed since.
+ * Returns only the ids that changed: old id -> current id, or null when the document is gone.
+ */
+export async function replacedSourceIds(db, projectId, ids = []) {
+    const replaced = new Map();
+    if (!ids?.length) return replaced;
+    const rows = (await db.aiEvaluationKnowledgeSource.findMany({
+        where: { id: { in: ids }, projectId },
+        select: { id: true, sourceKey: true, status: true, version: true },
+    }) || []).filter(row => row.sourceKey);
+    if (!rows.length) return replaced;
+    const ready = await db.aiEvaluationKnowledgeSource.findMany({
+        where: { projectId, sourceKey: { in: [...new Set(rows.map(row => row.sourceKey))] }, status: 'READY' },
+        orderBy: { version: 'desc' },
+        select: { id: true, sourceKey: true, version: true },
+    }) || [];
+    for (const row of rows) {
+        if (!['READY', 'ARCHIVED'].includes(row.status)) continue;
+        const current = ready.find(item => item.sourceKey === row.sourceKey)?.id || null;
+        if (current !== row.id && (current || row.status === 'ARCHIVED')) replaced.set(row.id, current);
+    }
+    return replaced;
+}
+
+export const applySourceIds = (ids = [], replaced) =>
+    [...new Set(ids.map(id => (replaced.has(id) ? replaced.get(id) : id)).filter(Boolean))];
+
+export function applySourcesToCase(caseDef, replaced) {
+    if (!replaced.size || !Array.isArray(caseDef?.criteria)) return caseDef;
+    return {
+        ...caseDef,
+        criteria: caseDef.criteria.map(criterion => (Array.isArray(criterion.sourceIds)
+            ? { ...criterion, sourceIds: applySourceIds(criterion.sourceIds, replaced) }
+            : criterion)),
+    };
+}
+
 export async function createProfile(db, projectId, name) {
     if (typeof name !== 'string' || !name.trim() || name.length > 150) fail('INVALID_NAME', 'Enter a benchmark name (1-150 characters)');
     const sources = await db.aiEvaluationKnowledgeSource.findMany({
         where: { projectId, status: 'READY' },
-        select: { id: true },
+        select: { id: true, sourceKey: true, version: true, status: true },
         orderBy: { createdAt: 'asc' },
-        take: 30,
     });
-    const sourceIds = sources.map(source => source.id);
+    const sourceIds = currentSources(sources).slice(0, 30).map(source => source.id);
     return db.aiEvaluationProfile.create({
         data: { projectId, name: name.trim(), versions: { create: { version: 1, definition: parse(definitionSchema, { sourceIds, scoring: { threshold: 70 } }) } } },
         select: { ...PROFILE_SELECT, versions: { select: PROFILE_VERSION_SELECT } },
@@ -763,12 +884,19 @@ export async function cloneProfile(db, projectId, id) {
         });
         const definition = structuredClone(latest.definition);
         definition.scoring.confirmed = false;
+        const replaced = await replacedSourceIds(tx, projectId, definition.sourceIds);
+        if (replaced.size) definition.sourceIds = applySourceIds(definition.sourceIds, replaced);
+        const cases = latest.cases.map(item => {
+            if (!replaced.size) return item;
+            const caseDefinition = applySourcesToCase(item.definition, replaced);
+            return { ...item, definition: caseDefinition, definitionHash: hash(caseDefinition) };
+        });
         return tx.aiEvaluationProfileVersion.create({
             data: {
                 profileId: id,
                 version: latest.version + 1,
                 definition,
-                cases: { create: latest.cases.map(c => ({ caseKey: c.caseKey, taskType: c.taskType, definition: c.definition, definitionHash: c.definitionHash })) },
+                cases: { create: cases.map(c => ({ caseKey: c.caseKey, taskType: c.taskType, definition: c.definition, definitionHash: c.definitionHash })) },
             },
             select: { ...PROFILE_VERSION_SELECT, cases: { select: TEST_CASE_SELECT } },
         });
@@ -854,6 +982,11 @@ export async function saveProfile(db, projectId, id, input) {
     return serial(db, async tx => {
         const current = await versionFor(tx, projectId, id);
         if (current.status !== 'DRAFT') fail('IMMUTABLE_VERSION', 'Approved benchmark versions cannot be edited', 409);
+        const replaced = await replacedSourceIds(tx, projectId, value.definition.sourceIds);
+        if (replaced.size) {
+            value.definition.sourceIds = applySourceIds(value.definition.sourceIds, replaced);
+            value.cases = value.cases.map(item => applySourcesToCase(item, replaced));
+        }
         const changed = await tx.aiEvaluationProfileVersion.updateMany({ where: { id, status: 'DRAFT', revision: value.revision }, data: { definition: value.definition, revision: { increment: 1 } } });
         if (!changed.count) fail('STALE_REVISION', 'Benchmark changed. Reload before saving.', 409);
         if (new Set(value.cases.map(c => c.caseKey)).size !== value.cases.length) fail('DUPLICATE_CASE', 'Case keys must be unique');
@@ -885,6 +1018,9 @@ export async function approveProfile(db, projectId, id, revision, userId) {
         const version = await versionFor(tx, projectId, id);
         if (version.status !== 'DRAFT' || version.revision !== revision) fail('STALE_REVISION', 'Reload the current draft before approval', 409);
         const definition = parse(definitionSchema, version.definition);
+        // A document replaced or removed since the draft was saved must not block approval.
+        const replaced = await replacedSourceIds(tx, projectId, definition.sourceIds);
+        if (replaced.size) definition.sourceIds = applySourceIds(definition.sourceIds, replaced);
         const sources = await tx.aiEvaluationKnowledgeSource.findMany({
             where: { id: { in: definition.sourceIds }, projectId, status: 'READY' },
             select: { id: true, name: true, version: true, contentHash: true, content: true, provenance: true },
@@ -894,7 +1030,7 @@ export async function approveProfile(db, projectId, id, revision, userId) {
         const reconciledDefinitions = [];
         const proposalFlags = await proposalReferenceFlags(tx, projectId, id);
         for (const row of version.cases) {
-            const reconciledDef = reconcileCaseQuoteVerification(row.definition, sources, row, proposalFlags.get(row.caseKey));
+            const reconciledDef = reconcileCaseQuoteVerification(applySourcesToCase(row.definition, replaced), sources, row, proposalFlags.get(row.caseKey));
             const nextHash = hash(reconciledDef);
             if (nextHash !== row.definitionHash) {
                 await tx.aiEvaluationTestCase.update({
@@ -914,6 +1050,7 @@ export async function approveProfile(db, projectId, id, revision, userId) {
             where: { id, status: 'DRAFT', revision },
             data: {
                 status: 'APPROVED',
+                ...(replaced.size ? { definition } : {}),
                 revision: { increment: 1 },
                 definitionHash: hash({ definition, cases: reconciledCaseHashes, sources: manifest.map(s => s.contentHash) }),
                 sourceManifest: manifest,
@@ -1217,15 +1354,23 @@ export async function createRun(db, projectId, userId, input, { enqueue = enqueu
     }
 }
 
-export async function rerunEvaluation(db, projectId, userId, runId, body, { enqueue = enqueueStrict } = {}) {
+export async function rerunEvaluation(db, projectId, userId, runId, body, { enqueue = enqueueStrict, useLatestConnection = true } = {}) {
     const run = await runFor(db, projectId, runId);
     if (!TERMINAL.includes(run.executionStatus)) fail('RUN_ACTIVE', 'Wait for the original run or cancel it before rerunning');
+    // The user may have fixed the connection since this run, so ask the same questions over the newest one.
+    const latestConnection = useLatestConnection
+        ? await db.aiEvaluationTargetVersion.findFirst({
+            where: { target: { projectId, versions: { some: { id: run.targetVersionId } } } },
+            orderBy: { version: 'desc' },
+            select: { id: true },
+        })
+        : null;
     return createRun(
         db,
         projectId,
         userId,
         {
-            targetVersionId: run.targetVersionId,
+            targetVersionId: latestConnection?.id || run.targetVersionId,
             profileVersionId: run.profileVersionId,
             snapshotId: run.snapshotId,
             idempotencyKey: body?.idempotencyKey || crypto.randomUUID(),

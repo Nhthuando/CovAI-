@@ -2,7 +2,7 @@ import { systemSuiteError } from '../services/systemSuiteAvailability.service.js
 import { z } from 'zod';
 import { parseRequest } from '../validators/systemAssessment.validator.js';
 import { applySystemGenerationDraft, latestSystemGenerationDraft, listSystemTestPlans, removeSystemDraftScenarios, startFillMissingSystemDraft } from '../services/systemGenerationProposal.service.js';
-const applyRequest = z.object({expectedCandidateHash:z.string().regex(/^[a-f0-9]{64}$/),reviewed:z.literal(true),approveSharedSetup:z.boolean().default(false)}).strict();
+const applyRequest = z.object({expectedCandidateHash:z.string().regex(/^[a-f0-9]{64}$/),reviewed:z.literal(true),approveSharedSetup:z.boolean().default(false),autoApply:z.boolean().optional()}).strict();
 const removeDraftScenariosRequest = z.object({ titles: z.array(z.string().min(1)).min(1) }).strict();
 export const latestGeneratedSystemDraft = async (req,res)=>{
     try{res.json({success:true,data:await latestSystemGenerationDraft({snapshotId:req.params.snapshotId,userId:req.user.id})});}

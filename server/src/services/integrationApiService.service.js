@@ -1196,21 +1196,21 @@ export const runIntegrationGenerationPipeline = async ({
       restoreEntries =
         await prepareExpressEntriesForSupertest(resolvedSnapshotRoot);
       const configuredPasses = Number.parseInt(
-        process.env.COVAI_INTEGRATION_GENERATION_VERIFY_PASSES || "2",
+        process.env.COVAI_INTEGRATION_GENERATION_VERIFY_PASSES || "3",
         10,
       );
       const maxVerifyPasses = Number.isFinite(configuredPasses)
-        ? Math.max(1, Math.min(3, configuredPasses))
-        : 2;
-      // A repair costs another AI call plus another run, so only start one while
-      // the whole job can still finish in about a minute.
+        ? Math.max(1, Math.min(4, configuredPasses))
+        : 3;
+      // A repair costs another AI call plus another run; allow enough budget
+      // so missing required contract cases and failing tests can be completed.
       const configuredRepairBudget = Number.parseInt(
-        process.env.COVAI_INTEGRATION_REPAIR_START_BUDGET_MS || "32000",
+        process.env.COVAI_INTEGRATION_REPAIR_START_BUDGET_MS || "90000",
         10,
       );
       const repairStartBudgetMs = Number.isFinite(configuredRepairBudget)
         ? Math.max(0, configuredRepairBudget)
-        : 32000;
+        : 90000;
       const configuredRunnerTimeout = Number.parseInt(
         process.env.COVAI_INTEGRATION_GENERATION_RUNNER_TIMEOUT_MS || "45000",
         10,
@@ -1361,14 +1361,18 @@ export const runIntegrationGenerationPipeline = async ({
           break;
         }
 
+        const hasMissingRequiredCases = completeness.missingCases.length > 0;
         const hasRepairableFailure =
-          failedTests > 0 || totalTests === 0 || runResult.exitCode !== 0;
+          failedTests > 0 ||
+          totalTests === 0 ||
+          runResult.exitCode !== 0 ||
+          hasMissingRequiredCases;
         // Writing the whole file again takes half of the time of the job. When most scenarios pass, the few that fail
-        // are corrected one by one in the coverage round below.
+        // are corrected one by one in the coverage round below (only when all required cases are already present).
         const isMostlyPassing =
           totalTests > 0 &&
           passedTests >= totalTests * 0.7 &&
-          completeness.missingCases.length === 0;
+          !hasMissingRequiredCases;
         if (
           pass === maxVerifyPasses ||
           !hasRepairableFailure ||

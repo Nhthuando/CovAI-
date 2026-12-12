@@ -61,6 +61,7 @@ export default function SystemReportEmbed({
   snapshotId,
   assessment = null,
   specGroups = [],
+  executedTestFiles = [],
   summary = null,
   telemetry = null,
   hasRun = false,
@@ -239,15 +240,40 @@ export default function SystemReportEmbed({
 
   const failingScenarios = useMemo(() => {
     const items = [];
+    const seen = new Set();
+    const makeKey = (file, title) =>
+      `${String(file || "").replace(/\\/g, "/").trim().toLowerCase()}::${String(title || "").trim().toLowerCase()}`;
+
     for (const group of specGroups) {
       for (const sc of group.scenarios || []) {
         if (isFailingStatus(sc.status)) {
-          items.push({ group, sc });
+          const key = makeKey(sc.testFile || group.filePath, sc.title || sc.testName || sc.id);
+          if (!seen.has(key)) {
+            seen.add(key);
+            items.push({ group, sc });
+          }
         }
       }
     }
+
+    // Fallback: include any failing/flaky scenarios from executedTestFiles that
+    // were not matched into specGroups so Executive Report never shows 0 failed
+    // when summary reports failures.
+    for (const tf of executedTestFiles || []) {
+      const group = { filePath: tf.filePath || "unknown", scenarios: tf.scenarios || [] };
+      for (const sc of tf.scenarios || []) {
+        if (isFailingStatus(sc.status)) {
+          const key = makeKey(sc.testFile || tf.filePath, sc.title || sc.testName || sc.id);
+          if (!seen.has(key)) {
+            seen.add(key);
+            items.push({ group, sc });
+          }
+        }
+      }
+    }
+
     return items;
-  }, [specGroups]);
+  }, [specGroups, executedTestFiles]);
 
   const handleDownloadPdf = async () => {
     if (!assessment?.id || !snapshotId) return;
@@ -588,7 +614,9 @@ export default function SystemReportEmbed({
         {failingScenarios.length === 0 ? (
           <div className="p-6 text-center text-xs text-[var(--color-text-muted)]">
             {hasRun
-              ? "All scenarios passed"
+              ? stats.failed > 0 || stats.flaky > 0
+                ? `${stats.failed + stats.flaky} scenario(s) failed or were flaky in the latest run, but detailed scenario records were unavailable. Rerun the suite to capture full diagnostics.`
+                : "All scenarios passed"
               : "No failures yet. Run the suite to see root causes"}
           </div>
         ) : (

@@ -109,8 +109,9 @@ const splitPlanItems = (items, chunkSize = PLAN_CHUNK_SIZE) => {
 const repairPlaywrightMistakenTestCalls = (code) => {
   if (!code || typeof code !== "string") return code;
   // LLMs occasionally write `test.goto(...)`, `@test/playwright`, `Action: TOKEN: ...`,
-  // or place `// covers: <id>` on the first line inside `test(...)` instead of directly above it.
-  return code
+  // Tailwind opacity slashes in CSS selectors (`.bg-cyan-500/20`), extra `Action:` steps
+  // in a single test, or place `// covers: <id>` on the first line inside `test(...)`.
+  let repaired = code
     .replace(/(from\s+)(['"])[^'"]*playwright[^'"]*\2/gi, "$1'@playwright/test'")
     .replace(/(require\s*\(\s*)(['"])[^'"]*playwright[^'"]*\2(\s*\))/gi, "$1'@playwright/test'$3")
     .replace(
@@ -124,7 +125,36 @@ const repairPlaywrightMistakenTestCalls = (code) => {
     .replace(
       /\btest\.(goto|locator|getByRole|getByText|getByLabel|getByPlaceholder|getByTestId|getByAltText|getByTitle|waitForURL|waitForSelector|waitForLoadState|reload|screenshot|url|title|fill|click)\s*\(/g,
       "page.$1(",
+    )
+    // Escape unescaped Tailwind opacity slashes inside CSS class selectors (e.g. `button.bg-cyan-500/20`)
+    .replace(
+      /(\.(?:locator|waitForSelector)\s*\(\s*(['"`])[^'"`]*?)\.([a-zA-Z0-9_-]+\/[0-9]+)/g,
+      (_full, prefix, quote, cls) =>
+        `${prefix}[class*=${quote === '"' ? `'${cls}'` : `"${cls}"`}]`,
     );
+
+  // If a single `test(...)` block accidentally declares multiple `test.step('Action: ...')` phases,
+  // normalize follow-up Action steps to `Assert: verify ...` so valid multi-step UI checks are not discarded.
+  const blocks = extractSystemTestBlocks(repaired);
+  if (blocks.length > 0) {
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const block = blocks[i];
+      const snippet = repaired.slice(block.start, block.end);
+      let actionCount = 0;
+      const fixedSnippet = snippet.replace(
+        /(test\.step\s*\(\s*['"`])Action:\s*(?:CREATE|DELETE|UPDATE|TOGGLE|CANCEL|VALIDATION|READ|NAVIGATION|OTHER)\s*-\s*/g,
+        (full, prefix) => {
+          actionCount++;
+          return actionCount === 1 ? full : `${prefix}Assert: verify `;
+        },
+      );
+      if (fixedSnippet !== snippet) {
+        repaired = repaired.slice(0, block.start) + fixedSnippet + repaired.slice(block.end);
+      }
+    }
+  }
+
+  return repaired;
 };
 
 const normalizeUiText = (value) => String(value).replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
@@ -176,9 +206,9 @@ export const applySystemTestRepair = (response, code) => {
   if (
     !Array.isArray(patch.replacements) ||
     !patch.replacements.length ||
-    patch.replacements.length > 4
+    patch.replacements.length > 12
   )
-    throw new ServiceError("Repair must return 1–4 precise replacements.", 422);
+    throw new ServiceError("Repair must return 1–12 precise replacements.", 422);
   let result = code;
   for (const replacement of patch.replacements) {
     const { old: previous, new: next, all } = replacement;
@@ -1117,11 +1147,16 @@ export const generateColdStartSystemTests = async ({
     "Harvesting application routes, components, and API endpoints",
   );
   const context = { ...collect(rootDir), requirements };
+  const snapshotTargetRoutes = selectSnapshotRoutes(context.routes || [], [
+    ...(Array.isArray(targetRoutes) ? targetRoutes : []),
+    ...(Array.isArray(context.routes) ? context.routes : []),
+  ]);
   const liveSnapshots = captureLiveSnapshots && normFramework === "playwright"
-    ? await captureLiveSnapshots(selectSnapshotRoutes(context.routes || [], targetRoutes))
+    ? await captureLiveSnapshots(snapshotTargetRoutes)
     : [];
   const testPlan = missingPlan ?? buildSystemTestPlan({
     routes: targetRoutes.length ? targetRoutes : (context.routes || []),
+    allRoutes: context.routes || [],
     components: context.interactiveComponents || [],
     liveSnapshots,
     validationChecklist: context.testDesign || [],
@@ -1778,7 +1813,8 @@ Previous candidate (untrusted code): ${code}`;
   const checklist = context.testDesign || [];
   let planCoverage = effectiveCoverage(code);
   let round = 0;
-  while (!fastGeneration && planCoverage.missing.length > 0 && round < 2) {
+  const maxFollowUpRounds = fastGeneration ? 2 : 3;
+  while (planCoverage.missing.length > 0 && round < maxFollowUpRounds) {
     round++;
     const missingItems = testPlan.items.filter((item) =>
       planCoverage.missing.includes(item.id) && chunkFailures.get(item.id) !== QUOTA_MISSING_REASON);
@@ -2318,8 +2354,11 @@ export const verifyAndRepairSystemDraft = async ({
 
       try {
         const titles = validateSystemTestIntent(testedCode, intentOptions);
-        const prompt = `Fix selector/action mechanics only in tests listed under EXECUTION FAILURES using the real DOM implied by the errors and the source. Return ONLY JSON {"replacements":[{"old":"exact candidate fragment","new":"corrected fragment"}]}, at most 4 replacements. Do not change test titles, imports or expect assertions; never skip tests or relax expected behaviour. If the error shows a real application bug, leave that test unchanged.
+        const prompt = `Fix selector/action/route mechanics in tests listed under EXECUTION FAILURES using the real DOM implied by the errors and the source. Return ONLY JSON {"replacements":[{"old":"exact candidate fragment","new":"corrected fragment"}]}, at most 12 replacements. Do not change test titles, imports or expect assertions; never skip tests or relax expected behaviour. If the error shows a real application bug, leave that test unchanged.
 For a strict-mode locator failure inside an assertion, replace only its locator expression, not the enclosing expect(), matcher, or expected value. Scope the locator to the actual dialog/row or use exact text matching where source supports it. For example, replace itemRow.getByText(expectedSubtotal) with itemRow.getByText(expectedSubtotal, { exact: true }); preserve the visibility assertion and expectedSubtotal.
+When a locator is not found on '/' (for example a component living under a sub-route like '/sandbox'), check the page route that actually renders that component and change page.goto('/') to the correct route (e.g. page.goto('/sandbox')).
+Never use CSS class selectors containing Tailwind opacity slashes like 'button.bg-cyan-500/20' (invalid CSS syntax in Playwright); replace them with getByRole, getByTestId, or [class*="bg-cyan-500"].
+When a list/table test fails because the clean test database is empty (e.g. "No sessions found" or 0 rows), seed a valid record via the app's real backend API (using page.request.post(...)) before navigating or reloading so the list renders real rows.
 When the same failing locator or action appears in several failing tests, return ONE replacement with "all": true instead of separate ones.
 If a click/fill times out on an element that is visible but continuously animated (for example a framer-motion element with animate + transition repeat: Infinity, or a CSS animate-* / infinite animation in the source), Playwright's stability check never passes: keep the same locator and pass { force: true } to that action, right after the existing visibility assertion.
 CANDIDATE:
