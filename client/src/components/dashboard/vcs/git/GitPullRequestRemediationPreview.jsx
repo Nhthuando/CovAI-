@@ -12,6 +12,7 @@ import Button from "../../../common/Button";
 import ConfirmDialog from "../../../common/ConfirmDialog";
 import { gitService } from "../../../../services/git.service";
 import { createProjectFileApi } from "../../../../services/project.service";
+import { buildPrRemediationGuidance } from "../../../../services/vcsUiHelpers";
 
 const ROW_STYLES = {
   add: "bg-[var(--color-success)]/15 text-[var(--color-success)]",
@@ -67,6 +68,8 @@ function DiffView({ rows }) {
 export default function GitPullRequestRemediationPreview({
   projectId,
   pr,
+  currentBranch = null,
+  isReadOnlyRemote = false,
   canApply = false,
   applyDisabledReason = "",
   onClose,
@@ -103,6 +106,17 @@ export default function GitPullRequestRemediationPreview({
   }, [projectId, pr.number, onNotice]);
 
   const { data } = state;
+  const guidance = useMemo(
+    () =>
+      buildPrRemediationGuidance({
+        currentBranch,
+        prHeadRef: pr?.headRef,
+        prNumber: pr?.number,
+        isReadOnlyRemote,
+        applied,
+      }),
+    [currentBranch, pr?.headRef, pr?.number, isReadOnlyRemote, applied],
+  );
   const selected = useMemo(() => {
     if (!data) return null;
     if (selectedKey.startsWith("proposal:")) {
@@ -139,12 +153,12 @@ export default function GitPullRequestRemediationPreview({
         failures.length ? "error" : "success",
         failures.length
           ? `Applied ${written} file(s) to the workspace; ${failures.length} failed: ${failures[0]}`
-          : `Applied ${written} test file(s) to the workspace. Nothing was pushed to GitHub.`,
+          : guidance.appliedNotice,
       );
     } else {
       onNotice?.("error", `Could not apply proposal: ${failures[0] || "unknown error"}`);
     }
-  }, [data, projectId, pr.number, onLog, onNotice]);
+  }, [data, projectId, pr.number, onLog, onNotice, guidance.appliedNotice]);
 
   const proposals = data?.proposals || [];
   const changedFiles = data?.changedFiles || [];
@@ -178,12 +192,15 @@ export default function GitPullRequestRemediationPreview({
 
         <div className="flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-5 py-2 text-xs text-[var(--color-text-secondary)]">
           <ShieldCheck size={13} className="shrink-0 text-[var(--color-success)]" />
-          <span>
-            {applied
-              ? "Proposed tests were written to your workspace. Nothing has been pushed to GitHub; push stays a manual Git action."
-              : "Preview only: nothing has been applied to your workspace or pushed to GitHub. Review the proposal, then apply or discard it."}
-          </span>
+          <span>{guidance.statusMessage}</span>
         </div>
+
+        {guidance.branchMismatch && (
+          <div className="flex items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-5 py-2 text-xs text-amber-400">
+            <AlertTriangle size={13} className="shrink-0" />
+            <span>{guidance.mismatchMessage}</span>
+          </div>
+        )}
 
         {state.loading ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 text-xs text-[var(--color-text-muted)]">
@@ -287,7 +304,7 @@ export default function GitPullRequestRemediationPreview({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-3">
           <span className="text-[11px] text-[var(--color-text-muted)]">
-            {`Up to ${data?.maxFiles ?? 3} source files are analysed per preview. Applying writes to the workspace only; push manually from Git.`}
+            {`Up to ${data?.maxFiles ?? 3} source files are analysed per preview. ${guidance.footerMessage}`}
           </span>
           <div className="flex items-center gap-2">
             <Button size="sm" variant="secondary" onClick={onClose} disabled={applying}>
@@ -316,6 +333,11 @@ export default function GitPullRequestRemediationPreview({
         message={`This writes ${proposals.length} new test file(s) into your project workspace. Nothing is committed or pushed to GitHub.`}
         confirmText="Apply to workspace"
       >
+        {guidance.branchMismatch && (
+          <div className="mb-2 rounded-md border border-amber-500/20 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-400">
+            {guidance.mismatchMessage}
+          </div>
+        )}
         <ul className="mt-2 space-y-0.5 font-mono text-[11px] text-[var(--color-text-secondary)]">
           {proposals.map((p) => (
             <li key={p.path}>{p.path}</li>

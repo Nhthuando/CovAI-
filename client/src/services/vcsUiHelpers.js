@@ -214,6 +214,7 @@ export function buildVcsSummary(vcMode, rawStatus) {
       fileStatusMap,
       folderHasChanges,
       activeSnapshotId: rawStatus.activeSnapshotId || null,
+      remoteAccess: rawStatus.remoteAccess || null,
       clean: dirtyCount === 0,
       rawStatus,
     };
@@ -700,7 +701,7 @@ export function applyOptimisticUnstage(vcMode, rawStatus, { files, folder } = {}
 /**
  * Builds VS Code-grade behind/diverged banner metadata for Git & GitHub Workbench.
  */
-export function buildRemoteSyncBannerState(status) {
+export function buildRemoteSyncBannerState(status, { canPush = true } = {}) {
   if (!status?.hasGit || status.detached || status.isUnborn) return null;
   const behind = Number(status.behind || 0);
   if (behind <= 0) return null;
@@ -727,6 +728,23 @@ export function buildRemoteSyncBannerState(status) {
     });
 
   if (divergence.diverged) {
+    if (canPush === false) {
+      return {
+        kind: "diverged",
+        branch,
+        remoteRef,
+        ahead: divergence.ahead,
+        behind: divergence.behind,
+        canFastForward: false,
+        title: `Branch '${branch}' diverged from '${remoteRef}' (${divergence.ahead} ahead, ${divergence.behind} behind)`,
+        subtitle: `Remote is read-only for your account. Pull ${divergence.behind} newer ${commitWord} or publish to your own GitHub repository to push local commits.`,
+        cliHint,
+        primaryAction: "pull",
+        primaryLabel: `Pull (↓${divergence.behind})`,
+        secondaryAction: null,
+        secondaryLabel: null,
+      };
+    }
     return {
       kind: "diverged",
       branch,
@@ -762,6 +780,52 @@ export function buildRemoteSyncBannerState(status) {
 }
 
 /**
+ * Derives UI-ready GitHub remote push/accessibility flags and disabled reasons
+ * from cached/fetched `getRemoteAccess` state combined with CovAI project RBAC.
+ */
+export function deriveGitRemoteAccessState(remoteAccess, perms) {
+  const isRemoteInaccessible = Boolean(
+    remoteAccess?.linked &&
+      remoteAccess?.accessible === false &&
+      remoteAccess?.reason === "REPO_NOT_FOUND_OR_PRIVATE",
+  );
+  const isTokenRevoked = Boolean(
+    remoteAccess?.reason === "GITHUB_TOKEN_REVOKED",
+  );
+  const isReadOnlyRemote = Boolean(
+    remoteAccess?.linked && remoteAccess?.isReadOnly && !isTokenRevoked,
+  );
+  const canPushToRemote = Boolean(
+    perms?.canRemoteWrite &&
+      !isReadOnlyRemote &&
+      !isRemoteInaccessible &&
+      !isTokenRevoked,
+  );
+
+  let pushDisabledReason = "";
+  if (!perms?.canRemoteWrite) {
+    pushDisabledReason = perms?.disabledReason?.("remote") || "Owner role required.";
+  } else if (isTokenRevoked) {
+    pushDisabledReason =
+      "GitHub token expired or revoked. Reconnect GitHub to push.";
+  } else if (isRemoteInaccessible) {
+    pushDisabledReason =
+      "Remote repository is no longer accessible on GitHub. Publish to a new repository or change remote.";
+  } else if (isReadOnlyRemote) {
+    pushDisabledReason =
+      "Read-only remote: your GitHub account lacks write access. Publish to your own repository or change remote to push.";
+  }
+
+  return {
+    isRemoteInaccessible,
+    isTokenRevoked,
+    isReadOnlyRemote,
+    canPushToRemote,
+    pushDisabledReason,
+  };
+}
+
+/**
  * Formats an ISO timestamp into a compact relative age ("just now", "2m ago", etc.).
  */
 export function formatRemoteCheckedAgo(isoTimestamp, nowMs = Date.now()) {
@@ -776,4 +840,69 @@ export function formatRemoteCheckedAgo(isoTimestamp, nowMs = Date.now()) {
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return `${diffHr}h ago`;
   return `${Math.floor(diffHr / 24)}d ago`;
+}
+
+/**
+ * Computes the default Compare (head) ref for creating a GitHub Pull Request,
+ * preferring `owner:branch` for cross-fork PRs on read-only remotes.
+ */
+export function buildPrHeadSuggestion({
+  isReadOnlyRemote = false,
+  githubLogin = null,
+  currentBranch = "main",
+  remoteBranches = [],
+} = {}) {
+  const safeCurrent = String(currentBranch || "").trim() || "main";
+  const remoteList = Array.isArray(remoteBranches)
+    ? remoteBranches.filter(Boolean)
+    : [];
+
+  if (isReadOnlyRemote && githubLogin) {
+    return `${githubLogin}:${safeCurrent}`;
+  }
+  if (remoteList.includes(safeCurrent)) {
+    return safeCurrent;
+  }
+  return remoteList[0] || safeCurrent;
+}
+
+/**
+ * Produces branch-mismatch warnings and read-only copy for PR Remediation Preview.
+ */
+export function buildPrRemediationGuidance({
+  currentBranch = null,
+  prHeadRef = null,
+  prNumber = null,
+  isReadOnlyRemote = false,
+  applied = false,
+} = {}) {
+  const cleanCurrent = typeof currentBranch === "string" ? currentBranch.trim() : "";
+  const cleanPrHead = typeof prHeadRef === "string" ? prHeadRef.trim() : "";
+  const branchMismatch = Boolean(cleanCurrent && cleanPrHead && cleanCurrent !== cleanPrHead);
+
+  const mismatchMessage = branchMismatch
+    ? `Local workspace is currently on '${cleanCurrent}', while PR #${prNumber ?? ""} targets '${cleanPrHead}'. Applying writes proposed test files into '${cleanCurrent}'.`
+    : "";
+
+  const statusMessage = applied
+    ? isReadOnlyRemote
+      ? "Proposed tests were written to your local workspace. Remote is read-only — publish to your own GitHub repository or change remote to push."
+      : "Proposed tests were written to your workspace. Nothing has been pushed to GitHub; push stays a manual Git action."
+    : "Preview only: nothing has been applied to your workspace or pushed to GitHub. Review the proposal, then apply or discard it.";
+
+  const footerMessage = isReadOnlyRemote
+    ? "Read-only remote: proposed tests will be written to your local workspace only. Publish to your own GitHub repository or change remote to push."
+    : "Applying writes to the workspace only; push manually from Git.";
+
+  const appliedNotice = isReadOnlyRemote
+    ? "Applied proposed test file(s) to your local workspace. Remote is read-only — publish to your own repository to push."
+    : "Applied proposed test file(s) to the workspace. Nothing was pushed to GitHub.";
+
+  return {
+    branchMismatch,
+    mismatchMessage,
+    statusMessage,
+    footerMessage,
+    appliedNotice,
+  };
 }

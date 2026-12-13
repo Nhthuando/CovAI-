@@ -54,22 +54,41 @@ import {
 import {
   computeBranchDivergence,
   formatGitTrackingMessage,
+  GIT_ERROR_CODES,
   GIT_LIMITS,
+  GIT_REMOTE_ACCESS_REASONS,
   GIT_REPO_OPERATION_STATE,
   GIT_SOCKET_EVENTS,
   validateGitBranchName,
   validateGitTagName,
 } from "../../../shared/gitProtocol.js";
 import {
+  detectProjectVcsMode,
   isVcsIgnoredRelativePath,
   isVcsSecretFileName,
+  VC_MODES,
+  VCS_MODE_CONFLICT_CODE,
 } from "../../../shared/versionControlMode.js";
 
 const ensuredGitReposCache = new Map();
 const remoteCheckMetaCache = new Map();
 const remoteCheckInFlight = new Map();
+const repoPermissionsCache = new Map();
+const REPO_PERMISSIONS_TTL_MS = 60_000;
 const REMOTE_CHECK_COOLDOWN_MS = 45_000;
 const CHECKOUT_REMOTE_CHECK_COOLDOWN_MS = 15_000;
+
+export function clearGitRepoPermissionsCache(matchSubstr = null) {
+  if (!matchSubstr) {
+    repoPermissionsCache.clear();
+    return;
+  }
+  for (const key of repoPermissionsCache.keys()) {
+    if (key.includes(matchSubstr)) {
+      repoPermissionsCache.delete(key);
+    }
+  }
+}
 
 export function clearGitRemoteCheckCache(projectId = null) {
   if (!projectId) {
@@ -355,6 +374,74 @@ export class GitService {
     };
   }
 
+  /**
+   * Maps raw Git CLI remote errors (403 read-only, 404 deleted/private, 401 token,
+   * non-fast-forward) into structured ServiceError codes instead of generic 500s.
+   */
+  static _classifyRemoteGitError(error) {
+    if (
+      error instanceof ServiceError &&
+      (Object.values(GIT_ERROR_CODES).includes(error.code) ||
+        ["GITHUB_TOKEN_REVOKED", "GITHUB_REPO_SCOPE_REQUIRED"].includes(error.code))
+    ) {
+      return error;
+    }
+
+    const combined = [
+      error?.message,
+      error?.details?.stderr,
+      error?.details?.stdout,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    if (/non-fast-forward|fetch first|stale info/i.test(combined)) {
+      return new ServiceError(
+        "Push rejected because remote contains newer commits. Pull or Sync before pushing.",
+        409,
+        GIT_ERROR_CODES.GIT_PUSH_REJECTED,
+      );
+    }
+
+    if (
+      /Permission to .+ denied|Write access to repository not granted|requested URL returned error:\s*403|\b403\b.*forbidden|protected branch hook declined/i.test(
+        combined,
+      )
+    ) {
+      return new ServiceError(
+        "Your GitHub account does not have write (push) permission on this repository. Publish to your own GitHub repository or change remote to push.",
+        403,
+        GIT_ERROR_CODES.GIT_REPO_READ_ONLY,
+      );
+    }
+
+    if (
+      /Repository not found|remote:\s*Repository not found|requested URL returned error:\s*404|\bnot found\b/i.test(
+        combined,
+      )
+    ) {
+      return new ServiceError(
+        "Remote repository could not be accessed — it may have been deleted or made private on GitHub.",
+        404,
+        GIT_ERROR_CODES.GIT_REMOTE_INACCESSIBLE,
+      );
+    }
+
+    if (
+      /Authentication failed|Invalid username or token|could not read Username|terminal prompts disabled|requested URL returned error:\s*401/i.test(
+        combined,
+      )
+    ) {
+      return new ServiceError(
+        "GitHub authentication failed or your token was revoked. Please reconnect your GitHub account.",
+        401,
+        GIT_ERROR_CODES.GIT_AUTH_FAILED,
+      );
+    }
+
+    return error;
+  }
+
   static async _computeUpdatedFiles(rootDir, active, headOid, statusData) {
     if (!active?.workingTreeChanging) return [];
     const changed = new Set(
@@ -505,10 +592,36 @@ export class GitService {
   }
 
   /**
+   * Ensures a project managed by Snapshots & Checkpoints (Email CAS) is not mutated
+   * or initialized as a Git repository.
+   */
+  static _assertGitVcsModeCompatible(project, snapshot, rootDir) {
+    const hasGitDir = Boolean(rootDir && fs.existsSync(path.join(rootDir, ".git")));
+    const projectVcMode = detectProjectVcsMode({
+      repoUrl: project?.repoUrl,
+      hasGitDir,
+      activeVcsBranchId: project?.activeVcsBranchId,
+      casMaterialized: Boolean(snapshot?.casMaterialized),
+    });
+    if (projectVcMode === VC_MODES.SNAPSHOT_VCS) {
+      throw new ServiceError(
+        "This project is managed by Snapshots & Checkpoints (Email VCS). Sign in with Email to manage its checkpoints.",
+        409,
+        VCS_MODE_CONFLICT_CODE,
+        {
+          projectVcMode: VC_MODES.SNAPSHOT_VCS,
+          sessionVcMode: VC_MODES.GIT_GITHUB,
+        },
+      );
+    }
+  }
+
+  /**
    * Ensures a `.git` repository exists on disk with clean config and CovAI excludes.
    */
   static async ensureGitRepo(projectId, userId, options = {}) {
     const { rootDir, project, snapshot } = await this.getRepoPath(projectId, userId);
+    this._assertGitVcsModeCompatible(project, snapshot, rootDir);
     const gitDir = path.join(rootDir, ".git");
     const cacheKey = path.resolve(rootDir);
     const gitExists = fs.existsSync(gitDir);
@@ -763,6 +876,9 @@ export class GitService {
       await stagePreparedPublication(persistPublish);
     }
 
+    clearGitRepoPermissionsCache(userId);
+    clearGitRemoteCheckCache(projectId);
+
     const status = await this.getStatus(projectId, userId);
     await this._recordSnapshotHeadSync(rootDir, projectId, snapshot.id, status);
 
@@ -817,6 +933,7 @@ export class GitService {
     }
 
     const { rootDir, project, snapshot, isGitHubProject } = repoInfo;
+    this._assertGitVcsModeCompatible(project, snapshot, rootDir);
     const gitDir = path.join(rootDir, ".git");
 
     if (!fs.existsSync(gitDir) && isGitHubProject && !preparedGit.getStore()) {
@@ -991,6 +1108,18 @@ export class GitService {
       isUnborn: parsed.isUnborn,
     });
     const remoteMeta = remoteCheckMetaCache.get(projectId) || null;
+    let cachedRemoteAccess = null;
+    if (activeRepoUrl && activeRepoUrl.includes("github.com") && userId) {
+      try {
+        const { cleanUrl } = normalizeCleanGithubUrl(activeRepoUrl);
+        const cachedPerm = repoPermissionsCache.get(`${userId}:${cleanUrl}`);
+        if (cachedPerm && Date.now() - cachedPerm.at < REPO_PERMISSIONS_TTL_MS) {
+          cachedRemoteAccess = cachedPerm.data;
+        }
+      } catch (normErr) {
+        console.warn("[GitService.getStatus] Remote URL normalization skipped:", normErr?.message || normErr);
+      }
+    }
 
     return {
       isGitHubProject: Boolean(isGitHubProject || activeRepoUrl),
@@ -1011,6 +1140,8 @@ export class GitService {
       trackingMessage,
       remoteCheckedAt: remoteMeta?.checkedAt || null,
       remoteCheckError: remoteMeta?.error || null,
+      remoteCheckErrorCode: remoteMeta?.errorCode || null,
+      remoteAccess: cachedRemoteAccess,
       operationState: detectRepoOperationState(rootDir),
       staged: parsed.staged,
       unstaged: parsed.unstaged,
@@ -1347,18 +1478,36 @@ export class GitService {
     );
 
     let pushResult = null;
-    if (opts.syncAfter) {
-      return this.sync(projectId, userId);
-    }
-    if (opts.pushAfter) {
-      pushResult = await this.push(projectId, userId);
-      return {
-        success: true,
-        message: stdout,
-        commitSha: pushResult.status?.headOid || statusAfterCommit.headOid,
-        pushResult,
-        status: pushResult.status,
-      };
+    if (opts.syncAfter || opts.pushAfter) {
+      try {
+        if (opts.syncAfter) {
+          return await this.sync(projectId, userId);
+        }
+        pushResult = await this.push(projectId, userId);
+        return {
+          success: true,
+          message: stdout,
+          commitSha: pushResult.status?.headOid || statusAfterCommit.headOid,
+          pushResult,
+          status: pushResult.status,
+        };
+      } catch (remoteErr) {
+        const classified = this._classifyRemoteGitError(remoteErr);
+        const shortSha = (statusAfterCommit.headOid || "").slice(0, 7);
+        throw new ServiceError(
+          `Committed locally${shortSha ? ` (${shortSha})` : ""}, but remote ${opts.syncAfter ? "sync" : "push"} failed: ${classified.message}`,
+          classified.statusCode || 500,
+          classified.code || "GIT_COMMAND_FAILED",
+          {
+            ...(classified.details && typeof classified.details === "object"
+              ? classified.details
+              : {}),
+            committedLocally: true,
+            commitSha: statusAfterCommit.headOid || null,
+            status: statusAfterCommit,
+          },
+        );
+      }
     }
 
     return {
@@ -1445,12 +1594,21 @@ export class GitService {
     if (prune) args.push("--prune");
     if (tags) args.push("--tags");
 
-    const { stdout, stderr } = await this.runCommand(rootDir, args, execOptions);
+    let stdout = "";
+    let stderr = "";
+    try {
+      const res = await this.runCommand(rootDir, args, execOptions);
+      stdout = res.stdout;
+      stderr = res.stderr;
+    } catch (error) {
+      throw this._classifyRemoteGitError(error);
+    }
     remoteCheckMetaCache.set(projectId, {
       checkedAt: new Date().toISOString(),
       checkedAtMs: Date.now(),
       branch: null,
       error: null,
+      errorCode: null,
     });
     const status = await this.getStatus(projectId, userId);
     const prevMeta = remoteCheckMetaCache.get(projectId);
@@ -1558,19 +1716,22 @@ export class GitService {
           status,
         };
       } catch (err) {
-        const safeErr = redactGitOutput(err?.message || "Remote check failed");
-        if (!silent) throw err;
+        const classified = this._classifyRemoteGitError(err);
+        const safeErr = redactGitOutput(classified?.message || err?.message || "Remote check failed");
+        if (!silent) throw classified;
         remoteCheckMetaCache.set(projectId, {
           checkedAt: prevMeta?.checkedAt || null,
           checkedAtMs: Date.now(),
           branch: prevMeta?.branch || null,
           error: safeErr,
+          errorCode: classified?.code || null,
         });
         const status = await this.getStatus(projectId, userId);
         return {
           checked: false,
           throttled: false,
           error: safeErr,
+          errorCode: classified?.code || null,
           remoteCheckedAt: status.remoteCheckedAt || null,
           status,
         };
@@ -1585,6 +1746,121 @@ export class GitService {
         remoteCheckInFlight.delete(projectId);
       }
     }
+  }
+
+  /**
+   * Inspects the acting user's GitHub permissions on the project's linked remote repository.
+   * Uses a short-lived per-user+repo TTL cache and degrades gracefully on transient failures.
+   */
+  static async getRemoteAccess(projectId, userId, { force = false } = {}) {
+    const { rootDir, project } = await this.getRepoPath(projectId, userId);
+    let rawUrl = project?.repoUrl || "";
+    if (!rawUrl) {
+      try {
+        const { stdout } = await this.runCommand(rootDir, ["remote", "get-url", "origin"]);
+        rawUrl = String(stdout || "").trim();
+      } catch {
+        rawUrl = "";
+      }
+    }
+
+    const checkedAt = new Date().toISOString();
+    if (!rawUrl || isLocalFilesystemRemote(rawUrl) || !rawUrl.includes("github.com")) {
+      return {
+        linked: false,
+        accessible: true,
+        canPush: true,
+        isReadOnly: false,
+        reason: null,
+        permissions: null,
+        checkedAt,
+      };
+    }
+
+    const { cleanUrl, webUrl } = normalizeCleanGithubUrl(rawUrl);
+    const cacheKey = `${userId}:${cleanUrl}`;
+    if (!force && process.env.NODE_ENV !== "test") {
+      const cached = repoPermissionsCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < REPO_PERMISSIONS_TTL_MS) {
+        return cached.data;
+      }
+    }
+
+    let result;
+    let shouldCache = true;
+    try {
+      const data = await GitHubPlatformService.getRepositoryPermissions(userId, webUrl);
+      const canPush = Boolean(data?.permissions?.push);
+      result = {
+        linked: true,
+        accessible: true,
+        canPush,
+        isReadOnly: !canPush,
+        fullName: data.fullName,
+        private: Boolean(data.private),
+        defaultBranch: data.defaultBranch || "main",
+        permissions: data.permissions || { admin: false, push: false, pull: false },
+        reason: canPush ? null : GIT_REMOTE_ACCESS_REASONS.READ_ONLY_REPOSITORY,
+        checkedAt,
+      };
+    } catch (error) {
+      if (error?.statusCode === 404) {
+        result = {
+          linked: true,
+          accessible: false,
+          canPush: false,
+          isReadOnly: true,
+          reason: GIT_REMOTE_ACCESS_REASONS.REPO_NOT_FOUND_OR_PRIVATE,
+          permissions: null,
+          checkedAt,
+        };
+      } else if (error?.statusCode === 401 || error?.code === "GITHUB_TOKEN_REVOKED") {
+        result = {
+          linked: true,
+          accessible: false,
+          canPush: false,
+          isReadOnly: true,
+          reason: GIT_REMOTE_ACCESS_REASONS.GITHUB_TOKEN_REVOKED,
+          permissions: null,
+          checkedAt,
+        };
+      } else if (error?.statusCode === 403) {
+        result = {
+          linked: true,
+          accessible: false,
+          canPush: false,
+          isReadOnly: true,
+          reason: GIT_REMOTE_ACCESS_REASONS.GITHUB_ACCESS_FORBIDDEN,
+          permissions: null,
+          checkedAt,
+        };
+      } else {
+        shouldCache = false;
+        console.warn(
+          "[GitService.getRemoteAccess] Transient permission check error:",
+          redactGitOutput(error?.message || String(error)),
+        );
+        result = {
+          linked: true,
+          accessible: true,
+          canPush: null,
+          isReadOnly: false,
+          stale: true,
+          reason: GIT_REMOTE_ACCESS_REASONS.CHECK_UNAVAILABLE,
+          permissions: null,
+          checkedAt,
+        };
+      }
+    }
+
+    if (shouldCache) {
+      if (repoPermissionsCache.size > 500) {
+        repoPermissionsCache.clear();
+      }
+      repoPermissionsCache.set(cacheKey, { at: Date.now(), data: result });
+    }
+
+    return result;
   }
 
   /**
@@ -1617,6 +1893,21 @@ export class GitService {
     }
     branchName(targetBranch);
 
+    if (opts.forceWithLease) {
+      const protectedNames = new Set([
+        project.defaultBranch || "main",
+        "main",
+        "master",
+      ]);
+      if (protectedNames.has(targetBranch)) {
+        throw new ServiceError(
+          `Force push (--force-with-lease) is disabled on protected default branch '${targetBranch}'.`,
+          409,
+          GIT_ERROR_CODES.PROTECTED_BRANCH,
+        );
+      }
+    }
+
     emitGitTransport(projectId, GIT_SOCKET_EVENTS.OPERATION_PROGRESS, {
       projectId,
       operation: "push",
@@ -1637,6 +1928,7 @@ export class GitService {
         checkedAtMs: Date.now(),
         branch: targetBranch,
         error: null,
+        errorCode: null,
       });
       const status = await this.getStatus(projectId, userId);
       await this._recordSnapshotHeadSync(rootDir, projectId, snapshot.id, status);
@@ -1653,27 +1945,7 @@ export class GitService {
         status,
       };
     } catch (error) {
-      const msg = error.message || "";
-      if (
-        msg.includes("Authentication failed") ||
-        msg.includes("403") ||
-        msg.includes("could not read Username") ||
-        msg.includes("Permission to")
-      ) {
-        throw new ServiceError(
-          "GitHub authentication failed. Please verify your GitHub account has write access to this repository.",
-          403,
-          "GIT_AUTH_FAILED",
-        );
-      }
-      if (msg.includes("non-fast-forward") || msg.includes("fetch first")) {
-        throw new ServiceError(
-          "Push rejected because remote contains newer commits. Pull or Sync before pushing.",
-          409,
-          "GIT_PUSH_REJECTED",
-        );
-      }
-      throw error;
+      throw this._classifyRemoteGitError(error);
     }
   }
 
@@ -1742,18 +2014,18 @@ export class GitService {
         status,
       };
     } catch (error) {
-      const msg = error.message || "";
+      const classified = this._classifyRemoteGitError(error);
       if (
-        msg.includes("Authentication failed") ||
-        msg.includes("403") ||
-        msg.includes("could not read Username")
+        classified instanceof ServiceError &&
+        [
+          GIT_ERROR_CODES.GIT_REPO_READ_ONLY,
+          GIT_ERROR_CODES.GIT_REMOTE_INACCESSIBLE,
+          GIT_ERROR_CODES.GIT_AUTH_FAILED,
+        ].includes(classified.code)
       ) {
-        throw new ServiceError(
-          "GitHub authentication failed. Please verify your GitHub access to this repository.",
-          403,
-          "GIT_AUTH_FAILED",
-        );
+        throw classified;
       }
+      const msg = error.message || "";
 
       const conflictStatus = await this.getStatus(projectId, userId).catch(() => null);
       if (
@@ -2090,8 +2362,6 @@ export class GitService {
       );
     }
 
-    await this.runCommand(rootDir, ["branch", force ? "-D" : "-d", target]);
-
     if (deleteRemote) {
       const { execOptions } = await this._resolveRemoteExecution(
         rootDir,
@@ -2099,8 +2369,14 @@ export class GitService {
         userId,
         { requireRepoScope: true },
       );
-      await this.runCommand(rootDir, ["push", "origin", "--delete", target], execOptions);
+      try {
+        await this.runCommand(rootDir, ["push", "origin", "--delete", target], execOptions);
+      } catch (err) {
+        throw this._classifyRemoteGitError(err);
+      }
     }
+
+    await this.runCommand(rootDir, ["branch", force ? "-D" : "-d", target]);
 
     const [updated, status] = await Promise.all([
       this.getBranches(projectId, userId),
@@ -2620,6 +2896,8 @@ export class GitService {
 
     const { rootDir, snapshot } = await this.ensureGitRepo(projectId, userId);
     invalidateGitRepoCache(rootDir);
+    clearGitRepoPermissionsCache(userId);
+    clearGitRemoteCheckCache(projectId);
     await this.runCommand(rootDir, ["remote", "set-url", "origin", cleanUrl]).catch(
       async () => {
         await this.runCommand(rootDir, ["remote", "add", "origin", cleanUrl]);
@@ -3239,13 +3517,36 @@ export class GitService {
     await this.runCommand(rootDir, args, { author });
 
     if (pushAfter) {
-      const { execOptions } = await this._resolveRemoteExecution(
-        rootDir,
-        project,
-        userId,
-        { requireRepoScope: true },
-      );
-      await this.runCommand(rootDir, ["push", "origin", cleanTag], execOptions);
+      try {
+        const { execOptions } = await this._resolveRemoteExecution(
+          rootDir,
+          project,
+          userId,
+          { requireRepoScope: true },
+        );
+        await this.runCommand(rootDir, ["push", "origin", cleanTag], execOptions);
+      } catch (pushErr) {
+        const [tags, status] = await Promise.all([
+          this.listTags(projectId, userId),
+          this.getStatus(projectId, userId),
+        ]);
+        await this._recordSnapshotHeadSync(rootDir, projectId, snapshot.id, status);
+        const classified = this._classifyRemoteGitError(pushErr);
+        throw new ServiceError(
+          `Tag '${cleanTag}' was created locally, but pushing to remote failed: ${classified.message}`,
+          classified.statusCode || 500,
+          classified.code || "GIT_COMMAND_FAILED",
+          {
+            ...(classified.details && typeof classified.details === "object"
+              ? classified.details
+              : {}),
+            localTagCreated: true,
+            name: cleanTag,
+            tags,
+            status,
+          },
+        );
+      }
     }
 
     const [tags, status] = await Promise.all([
@@ -3265,14 +3566,17 @@ export class GitService {
       userId,
       { requireRepoScope: true },
     );
-    await this.runCommand(rootDir, ["push", "origin", cleanTag], execOptions);
+    try {
+      await this.runCommand(rootDir, ["push", "origin", cleanTag], execOptions);
+    } catch (err) {
+      throw this._classifyRemoteGitError(err);
+    }
     return { pushed: true, name: cleanTag };
   }
 
   static async deleteTag(projectId, userId, name, { deleteRemote = false } = {}) {
     const cleanTag = tagName(name)?.trim();
     const { rootDir, project, snapshot } = await this.ensureGitRepo(projectId, userId);
-    await this.runCommand(rootDir, ["tag", "-d", cleanTag]);
 
     if (deleteRemote) {
       const { execOptions } = await this._resolveRemoteExecution(
@@ -3281,12 +3585,18 @@ export class GitService {
         userId,
         { requireRepoScope: true },
       );
-      await this.runCommand(
-        rootDir,
-        ["push", "origin", `:refs/tags/${cleanTag}`],
-        execOptions,
-      );
+      try {
+        await this.runCommand(
+          rootDir,
+          ["push", "origin", `:refs/tags/${cleanTag}`],
+          execOptions,
+        );
+      } catch (err) {
+        throw this._classifyRemoteGitError(err);
+      }
     }
+
+    await this.runCommand(rootDir, ["tag", "-d", cleanTag]);
 
     const [tags, status] = await Promise.all([
       this.listTags(projectId, userId),

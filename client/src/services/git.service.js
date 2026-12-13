@@ -669,6 +669,17 @@ export const gitService = {
     });
     return handleResponse(res, "Failed to check remote updates");
   },
+
+  getRemoteAccess: async (projectId, { force = false } = {}) => {
+    const query = encodeQuery({
+      projectId,
+      ...(force ? { force: "true" } : {}),
+    });
+    const res = await gitFetch(`${BASE_URL}/git/remote-access?${query}`, {
+      headers: getAuthHeaders(),
+    });
+    return handleResponse(res, "Failed to inspect remote repository access");
+  },
 };
 
 export function checkGitRemoteUpdatesApi(projectId, options = {}) {

@@ -51,12 +51,16 @@ import {
   applyOptimisticUnstage,
   buildRemoteSyncBannerState,
   buildVcsPermissions,
+  deriveGitRemoteAccessState,
   extractVcsStatusFromResponse,
   formatAiCommitSubject,
   formatRelativeTime,
   formatRemoteCheckedAgo,
 } from "../../../../services/vcsUiHelpers";
-import { VC_MODES } from "../../../../../../shared/versionControlMode.js";
+import {
+  VC_MODES,
+  VCS_MODE_CONFLICT_CODE,
+} from "../../../../../../shared/versionControlMode.js";
 
 const CONVENTIONAL_PREFIXES = ["feat:", "fix:", "test:", "refactor:", "chore:"];
 
@@ -84,8 +88,9 @@ export default function GitWorkspace({
   const [checkingRemote, setCheckingRemote] = useState(false);
   const autoRemoteCheckedProjectRef = useRef(null);
 
-  // Capabilities
+  // Capabilities & Remote Permissions
   const [capabilities, setCapabilities] = useState(null);
+  const [remoteAccess, setRemoteAccess] = useState(null);
   const [reauthorizing, setReauthorizing] = useState(false);
 
   // Commit box
@@ -184,7 +189,14 @@ export default function GitWorkspace({
   const showNotice = useCallback((type, text, code = null) => {
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     setNotice({ type, text, code });
-    if (!["GIT_PUSH_REJECTED", "GIT_AUTH_FAILED"].includes(code)) {
+    if (
+      ![
+        "GIT_PUSH_REJECTED",
+        "GIT_AUTH_FAILED",
+        "GIT_REPO_READ_ONLY",
+        "GIT_REMOTE_INACCESSIBLE",
+      ].includes(code)
+    ) {
       noticeTimerRef.current = setTimeout(() => {
         setNotice(null);
       }, 5000);
@@ -286,6 +298,58 @@ export default function GitWorkspace({
   const hasGitRepo = Boolean(status?.hasGit);
   const statusRepoUrl = status?.repoUrl || null;
   const statusBranch = status?.branch || null;
+
+  const loadRemoteAccess = useCallback(
+    async ({ force = false } = {}) => {
+      if (!projectId || !hasGitRepo || !statusRepoUrl) {
+        setRemoteAccess(null);
+        return null;
+      }
+      try {
+        const res = await gitService.getRemoteAccess(projectId, { force });
+        const accessData = res?.data || null;
+        setRemoteAccess(accessData);
+        if (accessData) {
+          void vcsSummary.updateStatusOptimistic?.((prev) =>
+            prev ? { ...prev, remoteAccess: accessData } : prev,
+          );
+        }
+        return accessData;
+      } catch (err) {
+        appendLog(`remote access check skipped: ${err?.message || err}`);
+        return null;
+      }
+    },
+    [projectId, hasGitRepo, statusRepoUrl, vcsSummary, appendLog],
+  );
+
+  useEffect(() => {
+    if (!projectId || !hasGitRepo || !statusRepoUrl) {
+      return undefined;
+    }
+    let active = true;
+    gitService
+      .getRemoteAccess(projectId)
+      .then((res) => {
+        if (!active) return;
+        const accessData = res?.data || null;
+        setRemoteAccess(accessData);
+        if (accessData) {
+          void vcsSummary.updateStatusOptimistic?.((prev) =>
+            prev ? { ...prev, remoteAccess: accessData } : prev,
+          );
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          appendLog(`remote access check skipped: ${err?.message || err}`);
+        }
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, hasGitRepo, statusRepoUrl]);
 
   const handleCheckRemote = useCallback(
     async ({ force = false, silent = true } = {}) => {
@@ -536,7 +600,12 @@ export default function GitWorkspace({
   const runAction = async (
     label,
     fn,
-    { syncWorkspace = false, reason = "git_op", successText = "" } = {},
+    {
+      syncWorkspace = false,
+      reason = "git_op",
+      successText = "",
+      throwOnError = false,
+    } = {},
   ) => {
     setBusyAction(label);
     const endLocalMutation = vcsSummary.beginLocalMutation?.() || (() => {});
@@ -569,7 +638,8 @@ export default function GitWorkspace({
     } catch (err) {
       appendLog(`${label} -> ERROR: ${err?.message || err}`, { isError: true });
       showNotice("error", err?.message || `Failed to execute ${label}`, err?.code || null);
-      throw err;
+      if (throwOnError) throw err;
+      return null;
     } finally {
       endLocalMutation();
       setBusyAction("");
@@ -582,6 +652,7 @@ export default function GitWorkspace({
       () => gitService.pull(projectId),
       { syncWorkspace: true, reason: "git_pull" },
     );
+    if (!res) return null;
     if (res?.data?.conflicted) {
       showNotice("error", "Pull resulted in merge conflicts");
       await loadConflicts();
@@ -598,6 +669,7 @@ export default function GitWorkspace({
       () => gitService.sync(projectId),
       { syncWorkspace: true, reason: "git_sync" },
     );
+    if (!res) return null;
     if (res?.data?.conflicted) {
       showNotice(
         "error",
@@ -636,10 +708,11 @@ export default function GitWorkspace({
         syncWorkspace: true,
         reason: "git_publish",
         successText: `Published repository "${payload.name}" to GitHub!`,
+        throwOnError: true,
       },
     );
     setShowPublishModal(false);
-    await loadBranches();
+    await Promise.all([loadBranches(), loadRemoteAccess({ force: true })]);
   };
 
   const buildStageActionKeys = (prefix, files, folder) => {
@@ -766,52 +839,69 @@ export default function GitWorkspace({
       return;
     }
 
-    const res = await runAction(
-      pushAfter
-        ? "git commit & push"
-        : syncAfter
-          ? "git commit & sync"
-          : amend
-            ? "git commit --amend"
-            : "git commit",
-      () =>
-        gitService.commit(projectId, {
-          message: commitMessage.trim(),
-          description: commitDescription.trim() || undefined,
-          amend,
-          stageAll: (status?.staged?.length || 0) === 0,
-          pushAfter,
-          syncAfter,
-        }),
-      {
-        syncWorkspace: true,
-        reason: "git_commit",
-        successText: pushAfter
-          ? "Committed and pushed to GitHub"
+    try {
+      const res = await runAction(
+        pushAfter
+          ? "git commit & push"
           : syncAfter
-            ? ""
-            : "Changes committed",
-      },
-    );
-    if (res) {
-      setCommitMessage("");
-      setCommitDescription("");
-      setSelectedFile(null);
-      setDiffData(null);
-      if (syncAfter) {
-        if (res?.data?.conflicted) {
-          showNotice(
-            "error",
-            "Committed locally, but Sync hit merge conflicts — resolve them in Diff Editor",
-          );
-          await loadConflicts();
-          setSubTab("diff");
-        } else {
-          showNotice("success", "Committed and synced with GitHub");
+            ? "git commit & sync"
+            : amend
+              ? "git commit --amend"
+              : "git commit",
+        () =>
+          gitService.commit(projectId, {
+            message: commitMessage.trim(),
+            description: commitDescription.trim() || undefined,
+            amend,
+            stageAll: (status?.staged?.length || 0) === 0,
+            pushAfter,
+            syncAfter,
+          }),
+        {
+          syncWorkspace: true,
+          reason: "git_commit",
+          throwOnError: true,
+          successText: pushAfter
+            ? "Committed and pushed to GitHub"
+            : syncAfter
+              ? ""
+              : "Changes committed",
+        },
+      );
+      if (res) {
+        setCommitMessage("");
+        setCommitDescription("");
+        setSelectedFile(null);
+        setDiffData(null);
+        if (syncAfter) {
+          if (res?.data?.conflicted) {
+            showNotice(
+              "error",
+              "Committed locally, but Sync hit merge conflicts — resolve them in Diff Editor",
+            );
+            await loadConflicts();
+            setSubTab("diff");
+          } else {
+            showNotice("success", "Committed and synced with GitHub");
+          }
         }
+        if (subTab === "history") void loadHistory({ reset: true });
+        void loadBranches();
       }
-      if (subTab === "history") void loadHistory({ reset: true });
-      void loadBranches();
+    } catch (err) {
+      if (err?.details?.committedLocally) {
+        if (err.details.status) {
+          vcsSummary.applyStatusData(err.details.status);
+        } else {
+          vcsSummary.invalidateAll();
+        }
+        setCommitMessage("");
+        setCommitDescription("");
+        setSelectedFile(null);
+        setDiffData(null);
+        if (subTab === "history") void loadHistory({ reset: true });
+        void loadBranches();
+      }
     }
   };
 
@@ -824,6 +914,7 @@ export default function GitWorkspace({
         {
           syncWorkspace: true,
           reason: "git_undo_commit",
+          throwOnError: true,
           successText: "Last commit undone — changes returned to Staged",
         },
       );
@@ -864,6 +955,7 @@ export default function GitWorkspace({
       () => gitService.merge(projectId, sourceBranch, { mode: mergeMode }),
       { syncWorkspace: true, reason: "git_merge" },
     );
+    if (!res) return;
     if (res?.data?.conflicted) {
       showNotice(
         "error",
@@ -882,6 +974,7 @@ export default function GitWorkspace({
       () => gitService.rebase(projectId, targetBranch),
       { syncWorkspace: true, reason: "git_rebase" },
     );
+    if (!res) return;
     if (res?.data?.conflicted) {
       showNotice(
         "error",
@@ -952,7 +1045,21 @@ export default function GitWorkspace({
     }
   };
 
-  const remoteBanner = useMemo(() => buildRemoteSyncBannerState(status), [status]);
+  const effectiveRemoteAccess =
+    hasGitRepo && statusRepoUrl
+      ? remoteAccess || status?.remoteAccess || null
+      : null;
+  const remoteState = useMemo(
+    () => deriveGitRemoteAccessState(effectiveRemoteAccess, perms),
+    [effectiveRemoteAccess, perms],
+  );
+  const remoteBanner = useMemo(
+    () =>
+      buildRemoteSyncBannerState(status, {
+        canPush: !remoteState.isReadOnlyRemote && !remoteState.isRemoteInaccessible,
+      }),
+    [status, remoteState.isReadOnlyRemote, remoteState.isRemoteInaccessible],
+  );
   const remoteCheckedAgo = useMemo(
     () => formatRemoteCheckedAgo(status?.remoteCheckedAt),
     [status?.remoteCheckedAt],
@@ -1024,6 +1131,80 @@ export default function GitWorkspace({
         />
       )}
 
+      {/* Read-only / Inaccessible Remote Banner */}
+      {hasGitRepo && status?.repoUrl && remoteState.isRemoteInaccessible && (
+        <VcsInlineBanner
+          data-testid="git-remote-inaccessible-banner"
+          tone="danger"
+          icon={ShieldAlert}
+          title="Remote repository is inaccessible on GitHub"
+          detail="This repository may have been deleted, renamed, or made private on GitHub. Publish a copy to your own GitHub account or link a different remote URL."
+          actions={
+            perms.canRemoteWrite && (
+              <>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={UploadCloud}
+                  onClick={() => setShowPublishModal(true)}
+                >
+                  Publish to Your GitHub
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={Link2}
+                  onClick={() => {
+                    setRemoteUrlInput(status?.repoUrl || "");
+                    setShowRemoteModal(true);
+                  }}
+                >
+                  Change Remote
+                </Button>
+              </>
+            )
+          }
+        />
+      )}
+
+      {hasGitRepo &&
+        status?.repoUrl &&
+        !remoteState.isRemoteInaccessible &&
+        remoteState.isReadOnlyRemote && (
+          <VcsInlineBanner
+            data-testid="git-remote-readonly-banner"
+            tone="warning"
+            icon={ShieldAlert}
+            title="Read-only remote repository"
+            detail={`Your GitHub account lacks write access to ${status.repoUrl.replace("https://github.com/", "")}. You can edit, commit, branch, and pull locally — publish to your own GitHub repository or change remote to push.`}
+            actions={
+              perms.canRemoteWrite && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={UploadCloud}
+                    onClick={() => setShowPublishModal(true)}
+                  >
+                    Publish to Your GitHub
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={Link2}
+                    onClick={() => {
+                      setRemoteUrlInput(status?.repoUrl || "");
+                      setShowRemoteModal(true);
+                    }}
+                  >
+                    Change Remote
+                  </Button>
+                </>
+              )
+            }
+          />
+        )}
+
       {/* Transient Notice */}
       {notice && (
         <VcsInlineBanner
@@ -1038,7 +1219,14 @@ export default function GitWorkspace({
                     size="sm"
                     variant="secondary"
                     loading={busyAction === "git sync"}
-                    disabled={!perms.canRemoteWrite || Boolean(busyAction)}
+                    disabled={
+                      !remoteState.canPushToRemote || Boolean(busyAction)
+                    }
+                    title={
+                      !remoteState.canPushToRemote
+                        ? remoteState.pushDisabledReason
+                        : ""
+                    }
                     onClick={handleSyncRemote}
                   >
                     Sync (Pull &amp; Push)
@@ -1054,11 +1242,17 @@ export default function GitWorkspace({
                       <Button
                         size="sm"
                         variant="danger"
-                        disabled={!perms.canRemoteWrite || isProtectedBranch || Boolean(busyAction)}
+                        disabled={
+                          !remoteState.canPushToRemote ||
+                          isProtectedBranch ||
+                          Boolean(busyAction)
+                        }
                         title={
-                          isProtectedBranch
-                            ? `Force push is disabled on protected/default branch '${curBranch}'`
-                            : "Force push rewritten local history safely (--force-with-lease)"
+                          !remoteState.canPushToRemote
+                            ? remoteState.pushDisabledReason
+                            : isProtectedBranch
+                              ? `Force push is disabled on protected/default branch '${curBranch}'`
+                              : "Force push rewritten local history safely (--force-with-lease)"
                         }
                         onClick={() => setConfirmForcePush(true)}
                       >
@@ -1068,7 +1262,34 @@ export default function GitWorkspace({
                   })()}
                 </>
               )}
-              {notice.code === "GIT_AUTH_FAILED" && (
+              {(notice.code === "GIT_REPO_READ_ONLY" ||
+                notice.code === "GIT_REMOTE_INACCESSIBLE") &&
+                perms.canRemoteWrite && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={UploadCloud}
+                      onClick={() => setShowPublishModal(true)}
+                    >
+                      Publish to Your GitHub
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={Link2}
+                      onClick={() => {
+                        setRemoteUrlInput(status?.repoUrl || "");
+                        setShowRemoteModal(true);
+                      }}
+                    >
+                      Change Remote
+                    </Button>
+                  </>
+                )}
+              {(notice.code === "GIT_AUTH_FAILED" ||
+                notice.code === "GITHUB_TOKEN_REVOKED" ||
+                notice.code === "GITHUB_REPO_SCOPE_REQUIRED") && (
                 <Button
                   size="sm"
                   variant="primary"
@@ -1083,8 +1304,26 @@ export default function GitWorkspace({
         />
       )}
 
-      {/* Uninitialized Repository Empty State */}
-      {!vcsSummary.isLoading && status && !status.hasGit ? (
+      {/* Cross-VCS Mode Conflict Empty State */}
+      {vcsSummary.error?.code === VCS_MODE_CONFLICT_CODE ? (
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex items-center justify-center">
+          <div
+            data-testid="git-vcs-mode-conflict"
+            className="flex flex-col items-center justify-center p-10 text-center border border-dashed border-[var(--color-border-strong)] rounded-lg bg-[var(--color-surface)] max-w-2xl mx-auto my-6"
+          >
+            <div className="w-12 h-12 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mb-4">
+              <ShieldAlert size={24} />
+            </div>
+            <h3 className="text-base font-semibold text-[var(--color-text)]">
+              Project Managed by Snapshots &amp; Checkpoints
+            </h3>
+            <p className="text-xs text-[var(--color-text-secondary)] mt-1.5 max-w-md leading-relaxed">
+              {vcsSummary.error?.message ||
+                "This project uses Snapshots & Checkpoints (Email VCS). Sign in with Email to manage its checkpoints without mixing version control histories."}
+            </p>
+          </div>
+        </div>
+      ) : !vcsSummary.isLoading && status && !status.hasGit ? (
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex items-center justify-center">
         <div className="flex flex-col items-center justify-center p-10 text-center border border-dashed border-[var(--color-border-strong)] rounded-lg bg-[var(--color-surface)] max-w-2xl mx-auto my-6">
           <div className="w-12 h-12 rounded-lg bg-[var(--color-primary)]/10 border border-[var(--color-primary)]/25 flex items-center justify-center text-[var(--color-primary)] mb-4">
@@ -1205,17 +1444,55 @@ export default function GitWorkspace({
 
               {/* Remote badge or Publish/Link buttons */}
               {status?.repoUrl ? (
-                <a
-                  href={status.repoUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] hover:border-[var(--color-primary)] text-xs font-mono text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors duration-150"
-                >
-                  <span className="truncate max-w-[180px]">
-                    {status.repoUrl.replace("https://github.com/", "")}
-                  </span>
-                  <ExternalLink size={11} />
-                </a>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={status.repoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] hover:border-[var(--color-primary)] text-xs font-mono text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors duration-150"
+                  >
+                    <span className="truncate max-w-[180px]">
+                      {status.repoUrl.replace("https://github.com/", "")}
+                    </span>
+                    <ExternalLink size={11} />
+                  </a>
+                  {remoteState.isRemoteInaccessible ? (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                      Inaccessible
+                    </span>
+                  ) : remoteState.isReadOnlyRemote ? (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                      Read-only
+                    </span>
+                  ) : null}
+                  {perms.canRemoteWrite && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        icon={Link2}
+                        disabled={Boolean(busyAction)}
+                        title="Change origin remote GitHub URL"
+                        onClick={() => {
+                          setRemoteUrlInput(status.repoUrl || "");
+                          setShowRemoteModal(true);
+                        }}
+                      >
+                        Change Remote
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={UploadCloud}
+                        disabled={Boolean(busyAction)}
+                        title="Create a new GitHub repository under your account and push this workspace"
+                        onClick={() => setShowPublishModal(true)}
+                      >
+                        Publish Copy
+                      </Button>
+                    </>
+                  )}
+                </div>
               ) : (
                 <>
                   <Button
@@ -1257,19 +1534,29 @@ export default function GitWorkspace({
                 variant="secondary"
                 icon={RefreshCw}
                 loading={busyAction === "git fetch"}
-                disabled={!perms.canRemoteWrite || !status?.repoUrl || Boolean(busyAction)}
+                disabled={
+                  !perms.canRemoteWrite ||
+                  !status?.repoUrl ||
+                  remoteState.isRemoteInaccessible ||
+                  Boolean(busyAction)
+                }
                 title={
                   !perms.canRemoteWrite
                     ? perms.disabledReason("remote")
                     : !status?.repoUrl
                       ? "Link or publish a remote repository first"
-                      : "Fetch remote updates"
+                      : remoteState.isRemoteInaccessible
+                        ? remoteState.pushDisabledReason
+                        : "Fetch remote updates"
                 }
-                onClick={() =>
-                  runAction("git fetch", () => gitService.fetch(projectId), {
-                    successText: "Fetched remote references",
-                  }).then(() => loadBranches())
-                }
+                onClick={async () => {
+                  const res = await runAction(
+                    "git fetch",
+                    () => gitService.fetch(projectId),
+                    { successText: "Fetched remote references" },
+                  );
+                  if (res) void loadBranches();
+                }}
               >
                 Fetch
               </Button>
@@ -1278,11 +1565,18 @@ export default function GitWorkspace({
                 variant="secondary"
                 icon={ArrowDown}
                 loading={busyAction === "git pull"}
-                disabled={!perms.canRemoteWrite || !status?.repoUrl || Boolean(busyAction)}
+                disabled={
+                  !perms.canRemoteWrite ||
+                  !status?.repoUrl ||
+                  remoteState.isRemoteInaccessible ||
+                  Boolean(busyAction)
+                }
                 title={
                   !perms.canRemoteWrite
                     ? perms.disabledReason("remote")
-                    : "Pull remote changes"
+                    : remoteState.isRemoteInaccessible
+                      ? remoteState.pushDisabledReason
+                      : "Pull remote changes"
                 }
                 onClick={handlePullRemote}
               >
@@ -1293,17 +1587,24 @@ export default function GitWorkspace({
                 variant="secondary"
                 icon={ArrowUp}
                 loading={busyAction === "git push"}
-                disabled={!perms.canRemoteWrite || !status?.repoUrl || Boolean(busyAction)}
+                disabled={
+                  !remoteState.canPushToRemote ||
+                  !status?.repoUrl ||
+                  Boolean(busyAction)
+                }
                 title={
-                  !perms.canRemoteWrite
-                    ? perms.disabledReason("remote")
+                  !remoteState.canPushToRemote
+                    ? remoteState.pushDisabledReason
                     : "Push local commits to origin"
                 }
-                onClick={() =>
-                  runAction("git push", () => gitService.push(projectId), {
-                    successText: "Pushed commits to GitHub",
-                  }).then(() => loadBranches())
-                }
+                onClick={async () => {
+                  const res = await runAction(
+                    "git push",
+                    () => gitService.push(projectId),
+                    { successText: "Pushed commits to GitHub" },
+                  );
+                  if (res) void loadBranches();
+                }}
               >
                 Push
               </Button>
@@ -1312,10 +1613,14 @@ export default function GitWorkspace({
                 variant="primary"
                 icon={RefreshCw}
                 loading={busyAction === "git sync"}
-                disabled={!perms.canRemoteWrite || !status?.repoUrl || Boolean(busyAction)}
+                disabled={
+                  !remoteState.canPushToRemote ||
+                  !status?.repoUrl ||
+                  Boolean(busyAction)
+                }
                 title={
-                  !perms.canRemoteWrite
-                    ? perms.disabledReason("remote")
+                  !remoteState.canPushToRemote
+                    ? remoteState.pushDisabledReason
                     : "Fetch, Pull, and Push in one click"
                 }
                 onClick={handleSyncRemote}
@@ -1341,8 +1646,11 @@ export default function GitWorkspace({
                 onClick={() => {
                   vcsSummary.refetch();
                   void loadBranches();
-                  if (status?.hasGit && status?.repoUrl && perms.canRemoteWrite) {
-                    void handleCheckRemote({ force: true, silent: true });
+                  if (status?.hasGit && status?.repoUrl) {
+                    void loadRemoteAccess({ force: true });
+                    if (perms.canRemoteWrite) {
+                      void handleCheckRemote({ force: true, silent: true });
+                    }
                   }
                 }}
                 title="Refresh Git status & check remote updates"
@@ -1365,7 +1673,16 @@ export default function GitWorkspace({
                     variant="primary"
                     icon={RefreshCw}
                     loading={busyAction === "git sync"}
-                    disabled={!perms.canRemoteWrite || !status?.repoUrl || Boolean(busyAction)}
+                    disabled={
+                      !remoteState.canPushToRemote ||
+                      !status?.repoUrl ||
+                      Boolean(busyAction)
+                    }
+                    title={
+                      !remoteState.canPushToRemote
+                        ? remoteState.pushDisabledReason
+                        : ""
+                    }
                     onClick={handleSyncRemote}
                   >
                     <span className="font-mono tabular-nums">
@@ -1378,7 +1695,12 @@ export default function GitWorkspace({
                     variant="primary"
                     icon={ArrowDown}
                     loading={busyAction === "git pull"}
-                    disabled={!perms.canRemoteWrite || !status?.repoUrl || Boolean(busyAction)}
+                    disabled={
+                      !perms.canRemoteWrite ||
+                      !status?.repoUrl ||
+                      remoteState.isRemoteInaccessible ||
+                      Boolean(busyAction)
+                    }
                     onClick={handlePullRemote}
                   >
                     <span className="font-mono tabular-nums">
@@ -1575,10 +1897,14 @@ export default function GitWorkspace({
                     <div className="absolute right-0 top-full mt-1 z-40 w-56 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] shadow-xl p-1 text-xs">
                       <button
                         type="button"
-                        disabled={!perms.canRemoteWrite || !commitMessage.trim() || totalChanges === 0}
+                        disabled={
+                          !remoteState.canPushToRemote ||
+                          !commitMessage.trim() ||
+                          totalChanges === 0
+                        }
                         title={
-                          !perms.canRemoteWrite
-                            ? perms.disabledReason("remote")
+                          !remoteState.canPushToRemote
+                            ? remoteState.pushDisabledReason
                             : "Commit and Push immediately"
                         }
                         onClick={() => handleCommit({ pushAfter: true })}
@@ -1588,10 +1914,14 @@ export default function GitWorkspace({
                       </button>
                       <button
                         type="button"
-                        disabled={!perms.canRemoteWrite || !commitMessage.trim() || totalChanges === 0}
+                        disabled={
+                          !remoteState.canPushToRemote ||
+                          !commitMessage.trim() ||
+                          totalChanges === 0
+                        }
                         title={
-                          !perms.canRemoteWrite
-                            ? perms.disabledReason("remote")
+                          !remoteState.canPushToRemote
+                            ? remoteState.pushDisabledReason
                             : "Commit and Sync with GitHub"
                         }
                         onClick={() => handleCommit({ syncAfter: true })}
@@ -1623,7 +1953,7 @@ export default function GitWorkspace({
                 </div>
 
                 {status?.repoUrl &&
-                  perms.canRemoteWrite &&
+                  remoteState.canPushToRemote &&
                   totalChanges > 0 &&
                   commitMessage.trim().length > 0 && (
                     <Button
@@ -1639,23 +1969,29 @@ export default function GitWorkspace({
                     </Button>
                   )}
 
-                {status?.repoUrl && perms.canRemoteWrite && totalChanges === 0 && (status?.ahead || 0) > 0 && (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon={ArrowUp}
-                    loading={busyAction === "git push"}
-                    disabled={Boolean(busyAction)}
-                    onClick={() =>
-                      runAction("git push", () => gitService.push(projectId), {
-                        successText: "Pushed commits to GitHub",
-                      }).then(() => loadBranches())
-                    }
-                    className="w-full"
-                  >
-                    Push {status.ahead} Commit(s) to origin
-                  </Button>
-                )}
+                {status?.repoUrl &&
+                  remoteState.canPushToRemote &&
+                  totalChanges === 0 &&
+                  (status?.ahead || 0) > 0 && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={ArrowUp}
+                      loading={busyAction === "git push"}
+                      disabled={Boolean(busyAction)}
+                      onClick={async () => {
+                        const res = await runAction(
+                          "git push",
+                          () => gitService.push(projectId),
+                          { successText: "Pushed commits to GitHub" },
+                        );
+                        if (res) void loadBranches();
+                      }}
+                      className="w-full"
+                    >
+                      Push {status.ahead} Commit(s) to origin
+                    </Button>
+                  )}
               </div>
 
               {/* Changes Tree */}
@@ -1956,6 +2292,7 @@ export default function GitWorkspace({
                                   ),
                                 { syncWorkspace: true, reason: "git_revert" },
                               );
+                              if (!res) return;
                               if (res?.data?.conflicted) {
                                 await loadConflicts();
                                 setSubTab("diff");
@@ -1985,6 +2322,7 @@ export default function GitWorkspace({
                                   ),
                                 { syncWorkspace: true, reason: "git_cherry_pick" },
                               );
+                              if (!res) return;
                               if (res?.data?.conflicted) {
                                 await loadConflicts();
                                 setSubTab("diff");
@@ -2094,7 +2432,7 @@ export default function GitWorkspace({
                       title={!perms.canRemoteWrite ? perms.disabledReason("remote") : ""}
                       onClick={async () => {
                         const name = newBranchName.trim();
-                        await runAction(
+                        const res = await runAction(
                           `git checkout -b ${name}`,
                           () =>
                             gitService.checkout(projectId, {
@@ -2109,6 +2447,7 @@ export default function GitWorkspace({
                             successText: `Created & switched to '${name}'`,
                           },
                         );
+                        if (!res) return;
                         setNewBranchName("");
                         setNewBranchFrom("");
                         await loadBranches();
@@ -2196,7 +2535,7 @@ export default function GitWorkspace({
                               size="sm"
                               variant="primary"
                               onClick={async () => {
-                                await runAction(
+                                const res = await runAction(
                                   `rename ${b.name}`,
                                   () =>
                                     gitService.renameBranch(
@@ -2206,6 +2545,7 @@ export default function GitWorkspace({
                                     ),
                                   { successText: `Renamed '${b.name}' to '${renameValue.trim()}'` },
                                 );
+                                if (!res) return;
                                 setRenameTarget(null);
                                 await loadBranches();
                               }}
@@ -2320,7 +2660,7 @@ export default function GitWorkspace({
                       icon={Archive}
                       disabled={!perms.canLocalWrite || totalChanges === 0 || Boolean(busyAction)}
                       onClick={async () => {
-                        await runAction(
+                        const res = await runAction(
                           "git stash push",
                           () =>
                             gitService.createStash(projectId, {
@@ -2333,6 +2673,7 @@ export default function GitWorkspace({
                             successText: "Working tree changes stashed",
                           },
                         );
+                        if (!res) return;
                         setStashMessage("");
                         await loadStashes();
                       }}
@@ -2386,13 +2727,14 @@ export default function GitWorkspace({
                               size="sm"
                               variant="secondary"
                               disabled={!perms.canLocalWrite}
-                              onClick={() =>
-                                runAction(
+                              onClick={async () => {
+                                const res = await runAction(
                                   `git stash apply ${st.selector}`,
                                   () => gitService.applyStash(projectId, st.index),
                                   { syncWorkspace: true, reason: "git_stash_apply" },
-                                ).then(loadStashes)
-                              }
+                                );
+                                if (res) await loadStashes();
+                              }}
                             >
                               Apply
                             </Button>
@@ -2400,13 +2742,14 @@ export default function GitWorkspace({
                               size="sm"
                               variant="primary"
                               disabled={!perms.canLocalWrite}
-                              onClick={() =>
-                                runAction(
+                              onClick={async () => {
+                                const res = await runAction(
                                   `git stash pop ${st.selector}`,
                                   () => gitService.popStash(projectId, st.index),
                                   { syncWorkspace: true, reason: "git_stash_pop" },
-                                ).then(loadStashes)
-                              }
+                                );
+                                if (res) await loadStashes();
+                              }}
                             >
                               Pop
                             </Button>
@@ -2463,10 +2806,18 @@ export default function GitWorkspace({
                       disabled={!perms.canRemoteWrite}
                       className="flex-1 min-w-[180px] h-8 px-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] text-xs text-[var(--color-text)] outline-none"
                     />
-                    <label className="inline-flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)]">
+                    <label
+                      className={`inline-flex items-center gap-1.5 text-xs ${
+                        remoteState.canPushToRemote
+                          ? "text-[var(--color-text-secondary)]"
+                          : "text-[var(--color-text-muted)] opacity-60 cursor-not-allowed"
+                      }`}
+                      title={!remoteState.canPushToRemote ? remoteState.pushDisabledReason : ""}
+                    >
                       <input
                         type="checkbox"
-                        checked={tagPushAfter}
+                        disabled={!remoteState.canPushToRemote}
+                        checked={tagPushAfter && remoteState.canPushToRemote}
                         onChange={(e) => setTagPushAfter(e.target.checked)}
                       />
                       <span>Push to origin</span>
@@ -2479,19 +2830,37 @@ export default function GitWorkspace({
                       title={!perms.canRemoteWrite ? perms.disabledReason("remote") : ""}
                       onClick={async () => {
                         const name = tagNameInput.trim();
-                        await runAction(
-                          `git tag ${name}`,
-                          () =>
-                            gitService.createTag(projectId, {
-                              name,
-                              message: tagMessageInput.trim() || undefined,
-                              pushAfter: tagPushAfter,
-                            }),
-                          { successText: `Created tag '${name}'` },
-                        );
-                        setTagNameInput("");
-                        setTagMessageInput("");
-                        await loadTags();
+                        try {
+                          await runAction(
+                            `git tag ${name}`,
+                            () =>
+                              gitService.createTag(projectId, {
+                                name,
+                                message: tagMessageInput.trim() || undefined,
+                                pushAfter: tagPushAfter && remoteState.canPushToRemote,
+                              }),
+                            {
+                              successText: `Created tag '${name}'`,
+                              throwOnError: true,
+                            },
+                          );
+                          setTagNameInput("");
+                          setTagMessageInput("");
+                          await loadTags();
+                        } catch (err) {
+                          if (err?.details?.localTagCreated) {
+                            setTagNameInput("");
+                            setTagMessageInput("");
+                            if (Array.isArray(err.details.tags)) {
+                              setTags(err.details.tags);
+                            } else {
+                              await loadTags();
+                            }
+                            if (err.details.status) {
+                              vcsSummary.applyStatusData(err.details.status);
+                            }
+                          }
+                        }
                       }}
                     >
                       Create Tag
@@ -2527,9 +2896,14 @@ export default function GitWorkspace({
                             <Button
                               size="sm"
                               variant="secondary"
-                              disabled={!perms.canRemoteWrite || !status?.repoUrl}
+                              disabled={!remoteState.canPushToRemote || !status?.repoUrl}
+                              title={
+                                !remoteState.canPushToRemote
+                                  ? remoteState.pushDisabledReason
+                                  : "Push tag to origin"
+                              }
                               onClick={() =>
-                                runAction(
+                                void runAction(
                                   `git push origin ${tag.name}`,
                                   () => gitService.pushTag(projectId, tag.name),
                                   { successText: `Pushed tag '${tag.name}' to origin` },
@@ -2565,6 +2939,11 @@ export default function GitWorkspace({
                     currentBranch={status?.branch || branchesData.current}
                     defaultBranch={status?.defaultBranch || branchesData.defaultBranch}
                     branches={branchesData.local || []}
+                    remoteBranches={branchesData.remote || []}
+                    isReadOnlyRemote={
+                      remoteState.isReadOnlyRemote || remoteState.isRemoteInaccessible
+                    }
+                    githubLogin={capabilities?.login || null}
                     canRemoteWrite={perms.canRemoteWrite}
                     disabledReason={perms.disabledReason("remote")}
                     canAi={perms.canAi}
@@ -2606,16 +2985,20 @@ export default function GitWorkspace({
         <ConfirmDialog
           isOpen={showRemoteModal}
           onClose={() => setShowRemoteModal(false)}
-          onConfirm={() => {
-            void runAction(
+          onConfirm={async () => {
+            const res = await runAction(
               `git remote set-url ${remoteUrlInput.trim()}`,
               () => gitService.setRemoteUrl(projectId, remoteUrlInput.trim()),
               { successText: "Linked remote GitHub URL" },
-            ).then(() => setShowRemoteModal(false));
+            );
+            if (res) {
+              setShowRemoteModal(false);
+              await Promise.all([loadBranches(), loadRemoteAccess({ force: true })]);
+            }
           }}
-          title="Link GitHub Repository Remote"
-          message="Enter the HTTPS URL of your existing GitHub repository."
-          confirmText="Link Origin"
+          title={status?.repoUrl ? "Change GitHub Repository Remote" : "Link GitHub Repository Remote"}
+          message="Enter the HTTPS URL of a GitHub repository you have access to."
+          confirmText={status?.repoUrl ? "Update Origin" : "Link Origin"}
           variant="primary"
           loading={busyAction.startsWith("git remote")}
         >
@@ -2666,12 +3049,12 @@ export default function GitWorkspace({
         onClose={() => setConfirmForcePush(false)}
         onConfirm={async () => {
           setConfirmForcePush(false);
-          await runAction(
+          const res = await runAction(
             "git push --force-with-lease",
             () => gitService.push(projectId, { forceWithLease: true }),
             { successText: "Force-pushed branch with lease safely" },
           );
-          await loadBranches();
+          if (res) await loadBranches();
         }}
         title={`Force Push Branch "${status?.branch || branchesData.current || ""}"?`}
         message="This will rewrite remote branch history using --force-with-lease (refusing if others pushed newer commits). Proceed?"
@@ -2686,7 +3069,7 @@ export default function GitWorkspace({
         onConfirm={async () => {
           const r = pendingReset;
           setPendingReset(null);
-          await runAction(
+          const res = await runAction(
             `git reset --${r.mode} ${r.shortHash}`,
             () => gitService.reset(projectId, { targetRef: r.hash, mode: r.mode }),
             {
@@ -2695,7 +3078,7 @@ export default function GitWorkspace({
               successText: `Reset repository (${r.mode}) to ${r.shortHash}`,
             },
           );
-          await loadHistory({ reset: true });
+          if (res) await loadHistory({ reset: true });
         }}
         title={`Reset Repository to ${pendingReset?.shortHash || ""}`}
         message="Choose reset mode before resetting HEAD to this commit."
@@ -2723,26 +3106,34 @@ export default function GitWorkspace({
         onConfirm={async () => {
           const name = pendingDeleteBranch;
           setPendingDeleteBranch(null);
-          await runAction(
+          const res = await runAction(
             `delete branch ${name}`,
             () =>
               gitService.deleteBranch(projectId, name, {
                 force: true,
-                deleteRemote: deleteRemoteBranch,
+                deleteRemote: deleteRemoteBranch && remoteState.canPushToRemote,
               }),
             { successText: `Deleted branch '${name}'` },
           );
-          await loadBranches();
+          if (res) await loadBranches();
         }}
         title={`Delete Branch "${pendingDeleteBranch || ""}"?`}
         message="Local commits exclusive to this branch may become unreachable."
         confirmText="Delete Branch"
         variant="danger"
       >
-        <label className="inline-flex items-center gap-2 text-xs text-[var(--color-text-secondary)] cursor-pointer">
+        <label
+          className={`inline-flex items-center gap-2 text-xs ${
+            remoteState.canPushToRemote
+              ? "text-[var(--color-text-secondary)] cursor-pointer"
+              : "text-[var(--color-text-muted)] opacity-60 cursor-not-allowed"
+          }`}
+          title={!remoteState.canPushToRemote ? remoteState.pushDisabledReason : ""}
+        >
           <input
             type="checkbox"
-            checked={deleteRemoteBranch}
+            disabled={!remoteState.canPushToRemote}
+            checked={deleteRemoteBranch && remoteState.canPushToRemote}
             onChange={(e) => setDeleteRemoteBranch(e.target.checked)}
           />
           <span>Also delete remote branch on GitHub</span>
@@ -2755,10 +3146,10 @@ export default function GitWorkspace({
         onConfirm={async () => {
           const st = pendingDropStash;
           setPendingDropStash(null);
-          await runAction(`drop ${st.selector}`, () =>
+          const res = await runAction(`drop ${st.selector}`, () =>
             gitService.dropStash(projectId, st.index),
           );
-          await loadStashes();
+          if (res) await loadStashes();
         }}
         title={`Drop ${pendingDropStash?.selector || "Stash"}?`}
         message="This stashed patch will be permanently removed."
@@ -2772,20 +3163,30 @@ export default function GitWorkspace({
         onConfirm={async () => {
           const t = pendingDeleteTag;
           setPendingDeleteTag(null);
-          await runAction(`delete tag ${t}`, () =>
-            gitService.deleteTag(projectId, t, { deleteRemote: deleteRemoteTag }),
+          const res = await runAction(`delete tag ${t}`, () =>
+            gitService.deleteTag(projectId, t, {
+              deleteRemote: deleteRemoteTag && remoteState.canPushToRemote,
+            }),
           );
-          await loadTags();
+          if (res) await loadTags();
         }}
         title={`Delete Tag "${pendingDeleteTag || ""}"?`}
         message="This will remove the tag from your repository."
         confirmText="Delete Tag"
         variant="danger"
       >
-        <label className="inline-flex items-center gap-2 text-xs text-[var(--color-text-secondary)] cursor-pointer">
+        <label
+          className={`inline-flex items-center gap-2 text-xs ${
+            remoteState.canPushToRemote
+              ? "text-[var(--color-text-secondary)] cursor-pointer"
+              : "text-[var(--color-text-muted)] opacity-60 cursor-not-allowed"
+          }`}
+          title={!remoteState.canPushToRemote ? remoteState.pushDisabledReason : ""}
+        >
           <input
             type="checkbox"
-            checked={deleteRemoteTag}
+            disabled={!remoteState.canPushToRemote}
+            checked={deleteRemoteTag && remoteState.canPushToRemote}
             onChange={(e) => setDeleteRemoteTag(e.target.checked)}
           />
           <span>Also delete remote tag on GitHub</span>

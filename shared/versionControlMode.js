@@ -14,6 +14,27 @@ export const VC_MODES = Object.freeze({
   SNAPSHOT_VCS: "snapshot_vcs",
 });
 
+export const VCS_MODE_CONFLICT_CODE = "VCS_MODE_CONFLICT";
+
+/**
+ * Infers the effective Version Control system that already owns a project from
+ * persistent project/snapshot/disk state, returning null for fresh uninitialized projects.
+ */
+export function detectProjectVcsMode({
+  repoUrl = null,
+  hasGitDir = false,
+  activeVcsBranchId = null,
+  casMaterialized = false,
+} = {}) {
+  if (Boolean(repoUrl) || Boolean(hasGitDir)) {
+    return VC_MODES.GIT_GITHUB;
+  }
+  if (Boolean(activeVcsBranchId) || Boolean(casMaterialized)) {
+    return VC_MODES.SNAPSHOT_VCS;
+  }
+  return null;
+}
+
 export const VCS_IGNORED_DIRECTORIES = new Set([
   "node_modules",
   ".git",

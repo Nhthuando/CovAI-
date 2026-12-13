@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   AUTH_PROVIDERS,
   VC_MODES,
+  VCS_MODE_CONFLICT_CODE,
+  detectProjectVcsMode,
   isVcsSecretFileName,
   isVcsIgnoredRelativePath,
   normalizeAuthProvider,
@@ -74,6 +76,45 @@ test("normalizeAuthProvider & resolveVersionControlMode strictly separate GitHub
   assert.equal(resolveVersionControlMode(null), VC_MODES.SNAPSHOT_VCS);
   assert.equal(isGitHubAuthSession("github"), true);
   assert.equal(isGitHubAuthSession("email"), false);
+  assert.equal(VCS_MODE_CONFLICT_CODE, "VCS_MODE_CONFLICT");
+
+  assert.equal(
+    detectProjectVcsMode({
+      repoUrl: "https://github.com/owner/repo",
+      hasGitDir: false,
+      activeVcsBranchId: null,
+      casMaterialized: false,
+    }),
+    VC_MODES.GIT_GITHUB,
+  );
+  assert.equal(
+    detectProjectVcsMode({
+      repoUrl: null,
+      hasGitDir: true,
+      activeVcsBranchId: "br-1",
+      casMaterialized: true,
+    }),
+    VC_MODES.GIT_GITHUB,
+  );
+  assert.equal(
+    detectProjectVcsMode({
+      repoUrl: null,
+      hasGitDir: false,
+      activeVcsBranchId: "br-1",
+      casMaterialized: false,
+    }),
+    VC_MODES.SNAPSHOT_VCS,
+  );
+  assert.equal(
+    detectProjectVcsMode({
+      repoUrl: null,
+      hasGitDir: false,
+      activeVcsBranchId: null,
+      casMaterialized: true,
+    }),
+    VC_MODES.SNAPSHOT_VCS,
+  );
+  assert.equal(detectProjectVcsMode({}), null);
 });
 
 test("parseGithubScopes & hasGithubRepoWriteScope handle string and array forms", () => {

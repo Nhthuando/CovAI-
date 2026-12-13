@@ -16,6 +16,8 @@ import {
 import { useToast } from "../ToastContext";
 import { fetchGithubAuthorizeUrlApi } from "../../../services/auth.service";
 import { isValidGithubRepoUrl } from "../../../services/vcsUiHelpers";
+import { resolveImportProjectTarget } from "../../../services/githubImportHelpers";
+import { useAuth } from "../../../hooks/useAuth";
 
 function GithubIcon({ size = 16, className = "" }) {
   return (
@@ -45,6 +47,7 @@ export default function GitHubImport({
   const [forceConnectView, setForceConnectView] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const { showToast } = useToast();
+  const { user } = useAuth();
 
   const handleConnectGithub = async () => {
     if (connectingGithub) return;
@@ -80,40 +83,26 @@ export default function GitHubImport({
     try {
       const match = trimmedUrl.match(/github\.com\/([^/]+)\/([^/]+)/i);
       if (!match) throw new Error("Invalid GitHub repository URL.");
+      const owner = match[1];
       const repoName = match[2].replace(/\.git$/i, "");
 
-      try {
-        const projRes = await createProjectApi({
-          name: repoName,
-          repoUrl: trimmedUrl,
-        });
-        projectId = projRes.data.id;
-        createdNewProject = true;
-      } catch (createErr) {
-        if (
-          createErr.message?.includes("already exists") ||
-          createErr.message?.includes("Duplicate")
-        ) {
-          const { projects } = await getProjectsApi();
-          const existing = projects?.find((p) => p.name === repoName);
-          if (existing) {
-            projectId = existing.id;
-          } else {
-            throw new Error("Project already exists but could not be found.", {
-              cause: createErr,
-            });
-          }
-        } else {
-          throw createErr;
-        }
-      }
+      const target = await resolveImportProjectTarget({
+        createProject: createProjectApi,
+        getProjects: getProjectsApi,
+        currentUserId: user?.id || null,
+        owner,
+        repoName,
+        repoUrl: trimmedUrl,
+      });
+      projectId = target.projectId;
+      createdNewProject = target.createdNewProject;
 
       await importGithubUrlApi(projectId, trimmedUrl);
 
       showToast({
         type: "info",
         title: "Processing started",
-        message: `"${repoName}" is being imported. Track progress in Job Queue.`,
+        message: `"${target.resolvedName}" is being imported. Track progress in Job Queue.`,
       });
 
       if (onSuccess) onSuccess();
@@ -147,7 +136,7 @@ export default function GitHubImport({
           </label>
           <span className="text-[11px] text-[var(--ps-ink-muted)] ps-mono">
             {isGitHubSession
-              ? "Public or connected private"
+              ? "Public HTTPS URL · Private repos via list below"
               : "Public HTTPS · Creates initial Snapshot"}
           </span>
         </div>
