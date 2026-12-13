@@ -193,8 +193,8 @@ export const resolveRelativeProjectImports = (code, rootDir, filePath) => {
                 nextRel = `./${nextRel}`;
             }
             const hadExt = /\.(?:js|mjs|cjs)$/i.test(relSpec);
-            const isIndexFile = /\/index\.(?:js|mjs|cjs)$/i.test(nextRel);
-            if (!hadExt && !useEsm && !isIndexFile) {
+            const isDirectoryIndexTarget = /\/index\.(?:js|mjs|cjs)$/i.test(nextRel) && !/(?:^|\/)index$/i.test(relSpec);
+            if (!hadExt && !useEsm && !isDirectoryIndexTarget) {
                 nextRel = nextRel.replace(/\.(?:js|mjs|cjs)$/i, "");
             }
 
@@ -224,8 +224,12 @@ export const resolveAppImportPath = (code, rootDir, filePath) => {
         }
         const targetRelativeNoExt = targetRelative.replace(/\.js$/, "");
 
+        // First resolve any relative project imports/mocks against rootDir and server/backend/api subdirs
+        // so valid project modules (e.g. src/app.js exporting { createApp }) resolve to themselves before
+        // falling back to package.json "main" (e.g. src/server.js).
+        let modifiedCode = resolveRelativeProjectImports(code, rootDir, fullTestPath);
+
         // Match require or import of index, app, server, main, or entry points
-        let modifiedCode = code;
         const importRegex = /(['"])((?:\.\.?\/)+[^'"]*?(?:index|app|server|main)(?:\.js)?)(['"])/g;
         modifiedCode = modifiedCode.replace(importRegex, (match, quote1, relImport, quote2) => {
             const resolvedCandidate = path.resolve(testDir, relImport);
@@ -242,9 +246,6 @@ export const resolveAppImportPath = (code, rootDir, filePath) => {
             const useExt = relImport.endsWith(".js") ? ".js" : "";
             return `${quote1}${targetRelativeNoExt}${useExt}${quote2}`;
         });
-
-        // Also fix any remaining broken relative imports/mocks (e.g. ../../src/config/prisma.js)
-        modifiedCode = resolveRelativeProjectImports(modifiedCode, rootDir, fullTestPath);
 
         // Verification: verify that the resulting app import resolves to an existing file
         const appMatches = [...modifiedCode.matchAll(/(?:require\s*\(\s*|from\s+)(['"])((?:\.\.?\/)+[^'"]*?(?:index|app|server|main)(?:\.js)?)\1/g)];

@@ -65,7 +65,7 @@ export default function SystemTestSetupDialog({
   const [configText, setConfigText] = useState('');
   const [reviewed, setReviewed] = useState(false);
 
-  const load = useCallback(async ({ fromUserAction = false } = {}) => {
+  const load = useCallback(async () => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -81,8 +81,6 @@ export default function SystemTestSetupDialog({
       onStatus?.(data);
       const stillNeedsPrompt = shouldPromptSetupBeforeRun(data);
       if (!stillNeedsPrompt || (!pendingRunActive && data.ready)) {
-        readyCallback.current?.(data);
-      } else if (fromUserAction && data.ready && !stillNeedsPrompt) {
         readyCallback.current?.(data);
       }
       if (!edited.current) {
@@ -137,7 +135,7 @@ export default function SystemTestSetupDialog({
       edited.current = false;
       setEditorOpen(false);
       onChanged?.();
-      await load({ fromUserAction: true });
+      await load();
     } catch (err) {
       setError(failureMessage(err));
     } finally {
@@ -157,7 +155,7 @@ export default function SystemTestSetupDialog({
         },
       });
       onChanged?.();
-      await load({ fromUserAction: true });
+      await load();
     } catch (err) {
       setError(err.response?.data?.message || 'Could not remove test keys. Try again.');
     } finally {
@@ -165,13 +163,19 @@ export default function SystemTestSetupDialog({
     }
   };
 
-  const otherVariables = report?.environment.filter(row => row.status !== 'MANAGED' && !row.provider) ?? [];
-  const managed = report?.environment.filter(row => row.status === 'MANAGED') ?? [];
+  const listedKeys = new Set((report?.externalServices ?? []).flatMap(service =>
+    (service.variables ?? []).map(row => JSON.stringify([row.envFile || '.env', row.name]))));
+  const otherVariables = report?.environment?.filter(row => row.status !== 'MANAGED' &&
+    !listedKeys.has(JSON.stringify([row.envFile || '.env', row.name]))) ?? [];
+  const managed = report?.environment?.filter(row => row.status === 'MANAGED') ?? [];
   const missingEnvVars = getMissingSystemEnvVariables(report);
   const canEditStartup = Boolean(report && report.status !== 'UNSUPPORTED');
   const canEditKeys = access.can('evidence.approve');
   const needsKeys = report?.externalServices?.some(service => ['NEEDS_CONFIG', 'HARDCODED'].includes(service.status));
-  const hasRequiredEnvGap = !report?.ready || needsKeys || missingEnvVars.some((v) => v.required);
+  const hasRequiredServiceGap = report?.externalServices?.some(service =>
+    service.status === 'HARDCODED' ||
+    service.variables?.some(v => v.required && !['PRESENT', 'MANAGED'].includes(v.status)));
+  const hasRequiredEnvGap = !report?.ready || Boolean(hasRequiredServiceGap) || missingEnvVars.some((v) => v.required);
   const statusLabel = report?.status === 'UNSUPPORTED' ? 'Unsupported stack'
     : needsKeys ? 'Needs keys'
     : report?.ready ? 'Ready' : 'Action required';
@@ -240,7 +244,7 @@ export default function SystemTestSetupDialog({
           ) : (
             report && (
               <>
-                {pendingRunActive && missingEnvVars.length > 0 && (
+                {missingEnvVars.length > 0 && (
                   <div role="status" className="flex items-start gap-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)]">
                     <AlertCircle size={15} className="mt-0.5 shrink-0 text-[var(--color-primary)]" />
                     <div className="min-w-0 space-y-1">
@@ -248,7 +252,7 @@ export default function SystemTestSetupDialog({
                         Configure environment variables before running System Tests
                       </p>
                       <p className="font-mono text-[11px] text-[var(--color-text-muted)] break-all">
-                        Unconfigured ({missingEnvVars.length}): {missingEnvVars.map((v) => v.name).join(', ')}
+                        {missingEnvVars.map(v => `${v.name} (${v.required ? 'required' : 'optional'}, ${v.envFile})`).join(' · ')}
                       </p>
                     </div>
                   </div>
@@ -478,7 +482,7 @@ export default function SystemTestSetupDialog({
                   focusServiceId={focusServiceId}
                   canEdit={canEditKeys}
                   disabled={saving}
-                  onSaved={async () => { onChanged?.(); await load({ fromUserAction: true }); }}
+                  onSaved={async () => { onChanged?.(); await load(); }}
                   onForget={() => forgetKeys()}
                 />
                 {!!legacyFiles.length && (
@@ -504,7 +508,7 @@ export default function SystemTestSetupDialog({
             <Lock size={13} className="shrink-0" aria-hidden="true" /> Keys stay in memory for this session only. Never saved to disk.
           </p>
           <div className="ml-auto flex items-center gap-2">
-            <Button type="button" size="sm" variant="secondary" disabled={loading || saving} onClick={() => load({ fromUserAction: true })} className={buttonMotion}>
+            <Button type="button" size="sm" variant="secondary" disabled={loading || saving} onClick={() => load()} className={buttonMotion}>
               <RotateCcw /> Check again
             </Button>
             {pendingRunActive ? (
@@ -513,7 +517,7 @@ export default function SystemTestSetupDialog({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={loading || saving || hasRequiredEnvGap}
+                  disabled={loading || saving || Boolean(error) || hasRequiredEnvGap}
                   onClick={() => (onContinueRun || onReady)?.(report)}
                   className={buttonMotion}
                   title={hasRequiredEnvGap ? 'Complete required startup setup or required keys first' : 'Start running System Tests now'}

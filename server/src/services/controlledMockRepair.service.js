@@ -1,6 +1,8 @@
 import { validateAndNormalizeMocks, validateMockContracts } from "./mockValidation.service.js";
 import { generateUniversalMocks } from "./universalMockEngine.service.js";
 import { classifyTestFailure, FAILURE_CLASSIFICATIONS } from "./testFailureClassifier.service.js";
+import { isProjectEsm } from "./testSanitizer.service.js";
+import { convertJestMocksAndStaticImportsToEsm } from "./esmTestRepair.service.js";
 
 const REPAIRABLE_CLASSES = new Set([
     FAILURE_CLASSIFICATIONS.INVALID_MOCK_CONTRACT,
@@ -126,6 +128,19 @@ export function attemptControlledMockRepair({
         framework: universal.framework,
     });
     candidateCode = postNorm.code;
+
+    const usesNativeEsmJest =
+        universal.framework === "jest" &&
+        (Boolean(rootDir && isProjectEsm(rootDir, sourceFile)) ||
+            /\bunstable_mockModule\b/.test(testCode));
+    if (usesNativeEsmJest && /\bjest\.mock\s*\(/.test(candidateCode)) {
+        candidateCode = convertJestMocksAndStaticImportsToEsm(candidateCode, {
+            testFilePath: testFile,
+            sourceCode: sourceCode ? [{ path: sourceFile, content: sourceCode }] : [],
+            rootDir,
+            targetSourceFile: sourceFile,
+        });
+    }
 
     const postContract = validateMockContracts({
         code: candidateCode,

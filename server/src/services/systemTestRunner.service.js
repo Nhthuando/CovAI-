@@ -18,7 +18,6 @@ import {
 } from "./autLifecycle.service.js";
 
 const SYSTEM_TEST_TIMEOUT_MS = 10 * 60 * 1000;
-const installedBrowserClis = new Map();
 const RUNNER_IMAGES = Object.freeze({
   playwright:
     process.env.PLAYWRIGHT_DOCKER_IMAGE ||
@@ -181,7 +180,6 @@ export const preparePlaywrightBrowsers = async (
     : fileURLToPath(
         new URL("../../node_modules/playwright/cli.js", import.meta.url),
       );
-  if (installedBrowserClis.has(cli)) return installedBrowserClis.get(cli);
   const tempBrowsersDir =
     process.env.PLAYWRIGHT_BROWSERS_PATH ||
     fileURLToPath(
@@ -233,7 +231,6 @@ export const preparePlaywrightBrowsers = async (
       422,
     );
   }
-  installedBrowserClis.set(cli, env);
   return env;
 };
 

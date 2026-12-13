@@ -1,6 +1,6 @@
 import TestWorkspaceKpiSkeleton from "../shared/TestWorkspaceKpiSkeleton.jsx";
 import { TEST_UI, calmProgressFillClass } from "../shared/testingUiTokens.js";
-import { computeFourMetricAveragePct } from "../../../../../shared/coverageAverage.js";
+import { formatMetric } from "./systemMeasuredCoverage.js";
 
 const relativeTime = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
@@ -43,20 +43,11 @@ export default function SystemKpiCards({
     flakyScenarios = 0,
   } = telemetry || {};
 
-  const computedAvgPct =
-    codeAvgPct ??
-    computeFourMetricAveragePct({
-      branches: codeBranchesPct,
-      lines: codeLinesPct,
-      functions: codeFuncsPct,
-      statements: codeStmtsPct,
-    }) ??
-    0;
   const flowCasePct =
     totalCases > 0 ? Math.round((coveredCases / totalCases) * 100) : 0;
   const hasDisplayMetric = hasCodeCoverage || totalCases > 0 || hasRun;
   const percent = hasCodeCoverage
-    ? computedAvgPct
+    ? codeAvgPct
     : totalCases > 0
       ? flowCasePct
       : 0;
@@ -76,13 +67,13 @@ export default function SystemKpiCards({
             <span>
               {hasCodeCoverage
                 ? "System code coverage"
-                : "System test coverage"}
+                : "Test plan coverage"}
             </span>
           </div>
           <span className="font-mono tabular-nums text-[var(--color-text-muted)] text-[11px] shrink-0">
             {hasCodeCoverage
-              ? `B ${Number(codeBranchesPct).toFixed(0)}% · L ${Number(codeLinesPct).toFixed(0)}% · F ${Number(codeFuncsPct).toFixed(0)}% · S ${Number(codeStmtsPct).toFixed(0)}%`
-              : "B — · L — · F — · S —"}
+              ? `B ${formatMetric(codeBranchesPct)} · L ${formatMetric(codeLinesPct)} · F ${formatMetric(codeFuncsPct)} · S ${formatMetric(codeStmtsPct)}`
+              : "Code coverage unavailable"}
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-3">
@@ -98,7 +89,7 @@ export default function SystemKpiCards({
               {hasCodeCoverage
                 ? "avg (B·L·F·S)"
                 : totalCases > 0
-                  ? `flow cases (${coveredCases}/${totalCases})`
+                  ? `planned cases (${coveredCases}/${totalCases})`
                   : "avg (B·L·F·S)"}
             </span>
           </div>

@@ -97,7 +97,7 @@ describe('supertestCoverageJob.service', () => {
 
         expect(markJobFailed).not.toHaveBeenCalled();
         expect(markJobRunning).toHaveBeenCalledWith('job123');
-        expect(runSupertest).toHaveBeenCalledWith('job123', rootDir, null, [path.join(rootDir, 'api.test.js')]);
+        expect(runSupertest).toHaveBeenCalledWith('job123', rootDir, null, [path.join(rootDir, 'api.test.js')], { skipPrismaGenerate: true });
         expect(markJobSuccess).toHaveBeenCalledWith('job123', expect.objectContaining({
             coverage: expect.objectContaining({ lines: 80 }),
         }));
@@ -147,7 +147,7 @@ describe('supertestCoverageJob.service', () => {
             rootDir,
             null,
             [healthPath],
-            { testNamePattern: 'returns 200' },
+            { testNamePattern: 'returns 200', skipPrismaGenerate: true },
         );
         expect(parseCoverageSummary).toHaveBeenCalledWith(
             path.join(rootDir, 'coverage'),

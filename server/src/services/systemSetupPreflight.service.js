@@ -184,7 +184,7 @@ const checkDocker = async required => {
 };
 
 export const inspectSystemSetup = async ({rootDir,workspaceRevision=0,dependencies={}}) => {
-    const source=inspectSystemSetupSource(rootDir, { budgetBytes: 600000 });
+    const source=inspectSystemSetupSource(rootDir, { budgetBytes: 600000, workspaceRevision });
     const issues=[];
     let configured=null;
     if (fs.existsSync(containedPath(rootDir,setupFile))) {

@@ -163,6 +163,7 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                 projectId,
                 framework: payloadJsonObj.framework || "SUPERTEST",
                 targetEndpoints: payloadJsonObj.targetEndpoints || [],
+                force: Boolean(payloadJsonObj.force),
                 validationMode: payloadJsonObj.validationMode || "fast",
                 model:selectedAiModel,
                 abortSignal: abortController.signal

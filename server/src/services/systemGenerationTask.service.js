@@ -51,10 +51,20 @@ const persistedTaskView = job => {
             : job.status === 'CANCELED'
                 ? 'CANCELED'
                 : job.status;
+    const externalVars = Array.isArray(result.externalRequirements)
+        ? [...new Set(result.externalRequirements.flatMap(r => r?.variables || []).filter(Boolean))]
+        : [];
+    const envHint = externalVars.length
+        ? ` Configure ${externalVars.join(', ')} in Test setup before running.`
+        : (result.disabledControls ? ' A control was disabled — check service keys in Test setup.' : '');
     const message = state === 'SUCCEEDED'
         ? (result.applied
-            ? 'System tests generated and applied. Ready to run.'
-            : 'Draft generated. Review the tests before applying.')
+            ? (externalVars.length
+                ? `System tests generated and applied.${envHint}`
+                : 'System tests generated and applied. Ready to run.')
+            : result.incomplete
+                ? `Partial draft saved (${result.coveredCases ?? 0}/${result.totalCases ?? 0} planned cases covered).${envHint || ' Review or apply the verified tests.'}`
+                : `Draft generated.${envHint || ' Review the tests before applying.'}`)
         : state === 'FAILED'
             ? (job.errorMessage || 'Test generation failed. Try again.')
             : latestLog?.message || (state === 'QUEUED' ? 'Queued for generation' : 'Preparing your project');
@@ -84,6 +94,13 @@ const persistedTaskView = job => {
         scenarioCount: result.scenarioCount ?? null,
         verificationStatus: result.verificationStatus || null,
         error,
+        ...(result.incomplete ? { incomplete: true } : {}),
+        ...(result.disabledControls ? { disabledControls: true } : {}),
+        ...(Array.isArray(result.externalRequirements) && result.externalRequirements.length > 0
+            ? { externalRequirements: result.externalRequirements }
+            : {}),
+        ...(result.coveredCases != null ? { coveredCases: result.coveredCases } : {}),
+        ...(result.totalCases != null ? { totalCases: result.totalCases } : {}),
     };
 };
 
@@ -201,7 +218,7 @@ export async function processSystemGenerationJob(jobId) {
             targetRoutes: Array.isArray(payload.targetRoutes) ? payload.targetRoutes : [],
             executionMode: payload.executionMode || 'frontend',
             model: payload.model || null,
-            fastGeneration: payload.fastGeneration === true,
+            fastGeneration: isFastFrontend,
             signal,
             onProgress: async ({ stage, message, percent, attempt }) => {
                 if (signal.aborted || isJobCanceled(jobId)) return;
@@ -215,7 +232,38 @@ export async function processSystemGenerationJob(jobId) {
 
         let applied = false;
         let versionId = null;
-        if (draft?.aiTestId && draft?.candidateHash) {
+        const planItems = draft?.testPlan?.items || [];
+        const outstanding = planItems.filter(item => item.status !== 'COVERED');
+        const externalRequirements = Array.isArray(draft?.externalRequirements)
+            ? draft.externalRequirements
+            : [];
+        const externalVars = [...new Set(externalRequirements.flatMap(r => r?.variables || []).filter(Boolean))];
+        const disabledControls = externalRequirements.length > 0 || Boolean(draft?.droppedScenarios?.some(({ error }) =>
+            /element is not enabled|locator resolved to <[^>]*\bdisabled\b/i.test(error || '')));
+        if (externalVars.length > 0) {
+            await addJobLog(
+                jobId,
+                'WARN',
+                `External service keys required for ${externalRequirements.reduce((n, r) => n + (r?.scenarios?.length || 0), 0)} scenario(s): configure ${externalVars.join(', ')} in Test setup before running.`,
+            );
+        }
+        if (outstanding.length) {
+            const total = planItems.length;
+            const covered = total - outstanding.length;
+            const reason = outstanding.find(item => item.reason)?.reason || 'Check the draft for validation details.';
+            const hint = disabledControls ? 'A control was disabled. Check service keys in Test setup. ' : '';
+            if (Number(draft?.scenarioCount || 0) <= 0 && covered <= 0) {
+                throw new ServiceError(
+                    `Generation incomplete. 0/${total} planned cases covered. ${hint}${reason}`,
+                    422, 'SYSTEM_PLAN_INCOMPLETE',
+                );
+            }
+            await addJobLog(
+                jobId,
+                'WARN',
+                `Partial draft saved for review (${covered}/${total} planned cases covered). ${hint}${reason}`,
+            );
+        } else if (draft?.aiTestId && draft?.candidateHash) {
             try {
                 await updateJobProgress(jobId, 96);
                 await addJobLog(jobId, 'INFO', 'Applying generated System Tests to workspace...');
@@ -257,6 +305,13 @@ export async function processSystemGenerationJob(jobId) {
             filePath: draft.filePath || null,
             scenarioCount: draft.scenarioCount ?? null,
             verificationStatus: draft.verificationStatus || null,
+            ...(externalRequirements.length > 0 ? { externalRequirements, disabledControls: true } : {}),
+            ...(outstanding.length > 0 ? {
+                incomplete: true,
+                coveredCases: planItems.length - outstanding.length,
+                totalCases: planItems.length,
+                ...(disabledControls ? { disabledControls: true } : {}),
+            } : {}),
         };
         await markJobSuccess(jobId, result);
         return result;

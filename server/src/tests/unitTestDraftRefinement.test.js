@@ -5,7 +5,9 @@ import path from 'node:path';
 import {
     applyTestAnswers, describeCoverageGap, insertTests, isPlaceholderDraft, needsRefinement, refineUnitTestDrafts, refineWithinTime, splitGap, uniqueTestNames,
 } from '../services/unitTestDraftRefinement.service.js';
-import { withoutWorkerFlags } from '../services/runTestsJob.service.js';
+import { assembleUnitTestCandidate, isolateAppendedEsmMocksInProposal } from '../services/unitTestChangeSet.service.js';
+import { existingTestContractsPreserved } from '../services/unitTestVerification.service.js';
+import { withoutWorkerFlags, mergeCoverageSummaries } from '../services/runTestsJob.service.js';
 import { analyzeChatbotWorkspace } from '../services/aiEvaluation/designAudit.service.js';
 
 const at = line => ({ start: { line, column: 0 }, end: { line, column: 10 } });
@@ -67,6 +69,56 @@ describe('putting the answers into the draft', () => {
         const result = insertTests(code, ["test('new', () => { expect(x).toBe(1); });"]);
         expect(result.indexOf("test('new'")).toBeLessThan(result.lastIndexOf('});'));
         expect(result.indexOf("test('new'")).toBeGreaterThan(result.indexOf("test('t1'"));
+    });
+
+    test('inserts into the expanded resetModules describe block when an original partial suite precedes it', () => {
+        const multi = [
+            "describe('Original Partial', () => {",
+            "  test('orig', () => { expect(1).toBe(1); });",
+            "});",
+            "describe('Expanded Suite', () => {",
+            "  beforeAll(async () => { jest.resetModules(); });",
+            "  test('exp1', () => { expect(2).toBe(2); });",
+            "});",
+        ].join('\n');
+        const result = insertTests(multi, ["test('exp2', () => { expect(3).toBe(3); });"]);
+        expect(result.indexOf("test('exp2'")).toBeGreaterThan(result.indexOf("test('exp1'"));
+        expect(result.indexOf("test('exp2'")).toBeLessThan(result.lastIndexOf('});'));
+    });
+
+    test('isolates appended ESM unstable_mockModule overrides inside the appended suite beforeAll while preserving original contracts', () => {
+        const original = [
+            'import { jest, describe, it, expect } from "@jest/globals";',
+            'const mockFindMany = jest.fn();',
+            'await jest.unstable_mockModule("../src/db.js", () => ({ default: { item: { findMany: mockFindMany } } }));',
+            'const { default: itemService } = await import("../src/item.service.js");',
+            'describe("item.service partial", () => {',
+            '  it("lists items", async () => { mockFindMany.mockResolvedValue([]); expect(await itemService.list()).toEqual([]); });',
+            '});',
+            '',
+        ].join('\n');
+        const proposed = [
+            original,
+            'const mockUpdate = jest.fn();',
+            'await jest.unstable_mockModule("../src/db.js", () => ({ default: { item: { findMany: mockFindMany, update: mockUpdate } } }));',
+            'describe("item.service expanded", () => {',
+            '  it("updates item", async () => { mockUpdate.mockResolvedValue({ id: 1 }); expect(await itemService.save(1)).toEqual({ id: 1 }); });',
+            '});',
+            '',
+        ].join('\n');
+        const isolated = isolateAppendedEsmMocksInProposal({ original, proposed, testFile: 'tests/item.service.test.js' });
+        expect(existingTestContractsPreserved(original, isolated)).toBe(true);
+        expect(isolated).toContain('import { beforeAll } from "@jest/globals";');
+        expect(isolated).toContain('let itemService;');
+        expect(isolated).toContain('jest.resetModules();');
+        expect(isolated).toContain('({ default: itemService } = await import("../src/item.service.js"));');
+        const roundTrip = assembleUnitTestCandidate({
+            original,
+            proposed: isolated,
+            testFile: 'tests/item.service.test.js',
+            preserveReviewedLayout: true,
+        });
+        expect(roundTrip.content).toBe(isolated);
     });
 
     test('a repeated name gets a number, the same name in another block does not', () => {
@@ -168,4 +220,25 @@ test.each([
     [null, null],
 ])('worker flags of the project are taken out of %s', (command, expected) => {
     expect(withoutWorkerFlags(command)).toBe(expected);
+});
+
+test('mergeCoverageSummaries preserves 0/0 branch and function denominators without +100/+100 inflation', () => {
+    const sum1 = {
+        'src/services/a.service.js': {
+            lines: { total: 50, covered: 45, skipped: 0, pct: 90 },
+            statements: { total: 50, covered: 45, skipped: 0, pct: 90 },
+            functions: { total: 10, covered: 9, skipped: 0, pct: 90 },
+            branches: { total: 20, covered: 16, skipped: 0, pct: 80 },
+        },
+        'src/config/db.js': {
+            lines: { total: 5, covered: 5, skipped: 0, pct: 100 },
+            statements: { total: 5, covered: 5, skipped: 0, pct: 100 },
+            functions: { total: 0, covered: 0, skipped: 0, pct: 100 },
+            branches: { total: 0, covered: 0, skipped: 0, pct: 100 },
+        },
+    };
+    const merged = mergeCoverageSummaries({}, sum1, {});
+    expect(merged.total.branches).toEqual({ total: 20, covered: 16, skipped: 0, pct: 80 });
+    expect(merged.total.functions).toEqual({ total: 10, covered: 9, skipped: 0, pct: 90 });
+    expect(merged.total.lines).toEqual({ total: 55, covered: 50, skipped: 0, pct: 90.9 });
 });

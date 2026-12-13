@@ -43,6 +43,7 @@ describe('System Test disposable database workflow', () => {
             const assessment = await client.systemTestAssessment.create({ data: { snapshotId: snapshot.id, jobId: `fixture-${Date.now()}`, requirementRevisionId: revision.id, sourceHash: 'source', testHash: digest(content), scopeHash: 'scope', runner: 'playwright', executionMode: 'frontend', reportJson: {}, status: 'RUNNING' } });
             const publish = await createSystemEventPublisher({ client, assessmentId: assessment.id, snapshotId: snapshot.id, userId: user.id, io: null });
             await publish({ runIndex: 1, scenarioKey: imported.scenarioKey, type: 'SCENARIO_STARTED', payload: { title: 'login' } });
+            await publish.flush();
             expect((await replaySystemEvents({ client, assessmentId: assessment.id, after: 0 })).map(event => event.sequence)).toEqual([1]);
             const relativePath = '.covai-system-test/evidence/checkpoint.png';
             fs.mkdirSync(path.dirname(path.join(rootDir, relativePath)), { recursive: true });

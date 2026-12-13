@@ -6,7 +6,7 @@ import SystemTestDimensionsTable from "./SystemTestDimensionsTable.jsx";
 import SystemTestScenarioLibrary from "./SystemTestScenarioLibrary.jsx";
 import { formatReportDate } from "./systemReportModel.js";
 import SystemTestCoverageComparison from "./SystemTestCoverageComparison.jsx";
-import { computeFourMetricAveragePct } from "../../../../../shared/coverageAverage.js";
+import { measuredCoverage, coverageGoal } from "./systemMeasuredCoverage.js";
 
 export default function SystemTestReportView({
   assessment,
@@ -129,30 +129,7 @@ export default function SystemTestReportView({
         </p>
       ) : (
         (() => {
-          const tiers = ["frontend", "backend"]
-            .map((t) => report.coverage?.[t]?.counters)
-            .filter(Boolean);
-          const sumCounter = (m) => {
-            const covered = tiers.reduce(
-              (acc, c) => acc + Number(c?.[m]?.covered || 0),
-              0,
-            );
-            const total = tiers.reduce(
-              (acc, c) => acc + Number(c?.[m]?.total || 0),
-              0,
-            );
-            return total > 0
-              ? Number(((covered * 100) / total).toFixed(1))
-              : null;
-          };
-          const avgCodeCov = tiers.length
-            ? computeFourMetricAveragePct({
-                branches: sumCounter("branches") ?? 0,
-                lines: sumCounter("lines") ?? 0,
-                functions: sumCounter("functions") ?? 0,
-                statements: sumCounter("statements") ?? 0,
-              })
-            : null;
+          const { average: avgCodeCov } = measuredCoverage(report.coverage);
           return (
             <>
               <div className="grid sm:grid-cols-4 gap-px bg-[var(--color-border)] border border-[var(--color-border)] rounded-lg overflow-hidden">
@@ -164,7 +141,7 @@ export default function SystemTestReportView({
                   [
                     "Code cov (B·L·F·S)",
                     avgCodeCov != null
-                      ? `${avgCodeCov.toFixed(1)}%`
+                      ? `${avgCodeCov.toFixed(1)}% · ${coverageGoal(avgCodeCov)}`
                       : "Not measured",
                   ],
                   [

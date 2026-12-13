@@ -1,6 +1,11 @@
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
 import { detectSupertest } from "./supertestDetection.service.js";
-import { applyIntegrationFileCoverage } from "./integrationFileCoverage.service.js";
+import {
+  applyIntegrationFileCoverage,
+  extractMeasuredIntegrationCoverageGaps,
+  extractMeasuredIntegrationFileCoverages,
+  isBackendHttpIntegrationFile,
+} from "./integrationFileCoverage.service.js";
 import { scenarioArtifactVersion } from "./scenarioManager.service.js";
 import fs from "fs";
 import path from "path";
@@ -1446,9 +1451,17 @@ const executeBuildIntegrationWorkspace = async (
       ? Promise.resolve(preloadedData.structureAnalysis)
       : loadIntegrationStructureAnalysisRow(snapshotId),
   ]);
-  const coverageFiles = applyIntegrationFileCoverage(sharedCoverageFiles, jobs);
   const dbTime = Date.now() - startDb;
   const latestRun = (testRuns && testRuns[0]) || null;
+  const measuredIntegrationFiles = extractMeasuredIntegrationFileCoverages(jobs);
+  const coverageFiles =
+    measuredIntegrationFiles.length > 0
+      ? measuredIntegrationFiles
+      : latestRun
+        ? applyIntegrationFileCoverage(sharedCoverageFiles, jobs).filter((cf) =>
+            isBackendHttpIntegrationFile(cf.filePath),
+          )
+        : [];
   const resolvedSnapshotRoot = snapshot?.rootDir
     ? resolveProjectRoot(snapshot.rootDir) || snapshot.rootDir
     : null;
@@ -2011,16 +2024,26 @@ const executeBuildIntegrationWorkspace = async (
     try {
       const projectExistingTests =
         await discoverProjectIntegrationTests(resolvedSnapshotRoot);
-      const existingFilePaths = new Set(
-        integrationTests.map((t) =>
-          (t.filePath || "").replace(/\\/g, "/").toLowerCase(),
-        ),
-      );
+      const existingFilePaths = new Set();
+      for (const t of integrationTests) {
+        const norm = (t.filePath || "")
+          .replace(/\\/g, "/")
+          .replace(/^\/+/, "")
+          .toLowerCase();
+        if (!norm) continue;
+        existingFilePaths.add(norm);
+        existingFilePaths.add(norm.replace(/^(?:server|backend|api)\//, ""));
+      }
       for (const pt of projectExistingTests) {
-        const norm = (pt.filePath || "").replace(/\\/g, "/").toLowerCase();
-        if (!existingFilePaths.has(norm)) {
+        const norm = (pt.filePath || "")
+          .replace(/\\/g, "/")
+          .replace(/^\/+/, "")
+          .toLowerCase();
+        const stripped = norm.replace(/^(?:server|backend|api)\//, "");
+        if (!existingFilePaths.has(norm) && !existingFilePaths.has(stripped)) {
           integrationTests.push(pt);
           existingFilePaths.add(norm);
+          existingFilePaths.add(stripped);
         }
       }
     } catch (err) {
@@ -3399,14 +3422,53 @@ const executeBuildIntegrationWorkspace = async (
         };
       })(),
       endpointsTraceability: apiTraceResult?.endpointsTraceability || [],
-      codeCoverage: coverageSummary
-        ? {
+      codeCoverage: (() => {
+        if (latestSuccessSupertestJob?.resultJson) {
+          try {
+            const parsedRes =
+              typeof latestSuccessSupertestJob.resultJson === "string"
+                ? JSON.parse(latestSuccessSupertestJob.resultJson)
+                : latestSuccessSupertestJob.resultJson;
+            const jobCov = parsedRes?.coverage;
+            if (
+              jobCov &&
+              (jobCov.lines != null || jobCov.statements != null)
+            ) {
+              return {
+                statement: Number(jobCov.statements ?? jobCov.lines ?? 0),
+                branch: Number(jobCov.branches ?? 0),
+                function: Number(jobCov.functions ?? 0),
+                line: Number(jobCov.lines ?? jobCov.statements ?? 0),
+              };
+            }
+          } catch (_) {}
+        }
+        if (
+          latestRun &&
+          (latestRun.coverageLinesPct != null ||
+            latestRun.coverageStatementsPct != null)
+        ) {
+          return {
+            statement: Number(
+              latestRun.coverageStatementsPct ?? latestRun.coverageLinesPct ?? 0,
+            ),
+            branch: Number(latestRun.coverageBranchesPct ?? 0),
+            function: Number(latestRun.coverageFunctionsPct ?? 0),
+            line: Number(
+              latestRun.coverageLinesPct ?? latestRun.coverageStatementsPct ?? 0,
+            ),
+          };
+        }
+        if (latestRun && coverageSummary) {
+          return {
             statement: coverageSummary.stmtsPct,
             branch: coverageSummary.branchesPct,
             function: coverageSummary.funcsPct,
             line: coverageSummary.linesPct,
-          }
-        : null,
+          };
+        }
+        return null;
+      })(),
       fileCoverages: coverageFiles.map((cf) => ({
         filePath: cf.filePath,
         statement: cf.stmtsPct,
@@ -3414,6 +3476,12 @@ const executeBuildIntegrationWorkspace = async (
         function: cf.funcsPct,
         line: cf.linesPct,
       })),
+      coverageGaps: latestRun
+        ? extractMeasuredIntegrationCoverageGaps(jobs, {
+            rootDir: resolvedSnapshotRoot,
+            allowedFiles: coverageFiles,
+          })
+        : null,
       metricDefinitions: {
         runnerPassRate: {
           meaning:
@@ -3560,9 +3628,18 @@ const executeBuildIntegrationWorkspace = async (
                 .update(r.testName)
                 .digest("hex")
                 .substring(0, 8);
+              const matchedExec = enrichedScenarios.find(
+                (es) =>
+                  es &&
+                  es.title === r.testName &&
+                  es.status !== "pending" &&
+                  es.status !== "skipped",
+              );
               return {
                 ...r,
                 scenarioId: metaReq?.scenarioId || r.scenarioId || fallbackId,
+                status: matchedExec?.status || r.status || null,
+                durationMs: matchedExec?.durationMs ?? r.durationMs ?? null,
                 category: categorizeScenario(r.testName),
                 enabled: metaReq ? metaReq.enabled !== false : true,
                 userEdited: metaReq ? Boolean(metaReq.userEdited) : false,

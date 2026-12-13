@@ -1,9 +1,17 @@
 import fs from "fs";
 import path from "path";
+import { builtinModules } from "node:module";
 import traverseModule from "@babel/traverse";
 import { parseJavaScriptCode } from "./babelParser.service.js";
 
 const traverse = traverseModule.default || traverseModule;
+
+const NODE_BUILTIN_SET = new Set(
+    builtinModules.flatMap((mod) => {
+        const bare = mod.replace(/^node:/, "");
+        return [bare, `node:${bare}`];
+    }),
+);
 
 const EXTENSION_CANDIDATES = ["", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", "/index.js", "/index.mjs"];
 
@@ -345,6 +353,14 @@ export const buildEsmGoogleGenAiMockBlock = () => [
     "          }),",
     "        },",
     "      })),",
+    "      startChat: jest.fn(() => ({",
+    "        sendMessage: jest.fn(async () => ({",
+    "          response: {",
+    "            text: () => 'Mock AI assistant response.',",
+    "          },",
+    "        })),",
+    "      })),",
+    "      countTokens: jest.fn(async () => ({ totalTokens: 42 })),",
     "    })),",
     "  })),",
     "}));",
@@ -550,6 +566,9 @@ export const convertJestMocksAndStaticImportsToEsm = (code, { testFilePath = "te
             if (!hasExplicitAliasMapper(aliasPrefix)) return true;
             return false;
         }
+        if (NODE_BUILTIN_SET.has(specVal)) {
+            return false;
+        }
         // Check bare npm package specifiers: Jest ESM throws ERR_MODULE_NOT_FOUND when
         // calling jest.unstable_mockModule(pkg, ...) if the package is not installed on disk
         // (unlike CJS virtual mocks). If rootDir is known and the package cannot be resolved
@@ -577,6 +596,30 @@ export const convertJestMocksAndStaticImportsToEsm = (code, { testFilePath = "te
             }
         }
         return false;
+    };
+
+    const combinedSourceText = (() => {
+        const parts = (sourceCode || []).map((f) => f?.content || "").filter(Boolean);
+        if (rootDir && targetSourceFile) {
+            try {
+                const absSrc = path.resolve(rootDir, targetSourceFile);
+                if (fs.existsSync(absSrc) && fs.statSync(absSrc).isFile()) {
+                    parts.push(fs.readFileSync(absSrc, "utf8"));
+                }
+            } catch (_) {}
+        }
+        return parts.join("\n");
+    })();
+
+    const alignBuiltinSpecifierWithSource = (specVal) => {
+        if (!specVal || !NODE_BUILTIN_SET.has(specVal) || !combinedSourceText) return specVal;
+        const bare = specVal.replace(/^node:/, "");
+        const escapedBare = bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const usesNodePrefixed = new RegExp(`['"]node:${escapedBare}['"]`).test(combinedSourceText);
+        const usesBare = new RegExp(`['"]${escapedBare}['"]`).test(combinedSourceText);
+        if (usesNodePrefixed && !usesBare) return `node:${bare}`;
+        if (usesBare && !usesNodePrefixed) return bare;
+        return specVal;
     };
 
     // Strip trailing `{ virtual: true }` 3rd arg from jest.unstable_mockModule(a, b, { virtual: true })
@@ -616,6 +659,11 @@ export const convertJestMocksAndStaticImportsToEsm = (code, { testFilePath = "te
                         if (resolved !== specVal) {
                             edits0.push({ start: arg0.start, end: arg0.end, text: JSON.stringify(resolved) });
                         }
+                    } else if (arg0?.type === "StringLiteral" && NODE_BUILTIN_SET.has(specVal)) {
+                        const aligned = alignBuiltinSpecifierWithSource(specVal);
+                        if (aligned !== specVal) {
+                            edits0.push({ start: arg0.start, end: arg0.end, text: JSON.stringify(aligned) });
+                        }
                     }
                     if (arg1 && (arg1.type === "ArrowFunctionExpression" || arg1.type === "FunctionExpression")) {
                         const factorySrc = out.slice(arg1.start, arg1.end);
@@ -632,6 +680,11 @@ export const convertJestMocksAndStaticImportsToEsm = (code, { testFilePath = "te
                     if (resolved !== node.source.value) {
                         edits0.push({ start: node.source.start, end: node.source.end, text: JSON.stringify(resolved) });
                     }
+                } else if (node.source?.type === "StringLiteral" && NODE_BUILTIN_SET.has(node.source.value)) {
+                    const aligned = alignBuiltinSpecifierWithSource(node.source.value);
+                    if (aligned !== node.source.value) {
+                        edits0.push({ start: node.source.start, end: node.source.end, text: JSON.stringify(aligned) });
+                    }
                 }
             },
             ImportExpression({ node }) {
@@ -639,6 +692,11 @@ export const convertJestMocksAndStaticImportsToEsm = (code, { testFilePath = "te
                     const resolved = resolveRelativeSpecifier(node.source.value, testFilePath, sourceCode, rootDir);
                     if (resolved !== node.source.value) {
                         edits0.push({ start: node.source.start, end: node.source.end, text: JSON.stringify(resolved) });
+                    }
+                } else if (node.source?.type === "StringLiteral" && NODE_BUILTIN_SET.has(node.source.value)) {
+                    const aligned = alignBuiltinSpecifierWithSource(node.source.value);
+                    if (aligned !== node.source.value) {
+                        edits0.push({ start: node.source.start, end: node.source.end, text: JSON.stringify(aligned) });
                     }
                 }
             },

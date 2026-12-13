@@ -43,6 +43,7 @@ const mockExistsSync = jest.fn().mockReturnValue(true);
 const mockReadFileSync = jest.fn().mockReturnValue('{}');
 const mockRealpathSync = jest.fn().mockImplementation((p) => p);
 jest.unstable_mockModule('fs', () => ({
+    lstatSync: jest.fn(),
     default: {
         existsSync: mockExistsSync,
         readFileSync: mockReadFileSync,
@@ -61,7 +62,11 @@ const mockCreateSystemTestAnalysisJob = jest.fn().mockImplementation((args) =>
     Promise.resolve({ id: 'job-system-test-123', type: 'SYSTEM_TEST_ANALYSIS', ...args })
 );
 
+const mockCreateAiTestsJob = jest.fn(async payload => ({
+    id: 'generation-1', status: 'QUEUED', projectId: payload.projectId, payloadJson: JSON.stringify(payload),
+}));
 jest.unstable_mockModule('../services/job.service.js', () => ({
+    createAiTestsJob: mockCreateAiTestsJob,
     createSnapshotJob: jest.fn(),
     createInstallDepsJob: jest.fn(),
     createRunTestsJob: jest.fn(),
@@ -122,6 +127,7 @@ jest.unstable_mockModule('../services/fullSystemLifecycle.service.js', () => ({
 }));
 
 jest.unstable_mockModule('node:fs', () => ({
+    ...jest.requireActual('node:fs'),
     default: {
         existsSync: mockExistsSync,
         readFileSync: mockReadFileSync,
@@ -162,16 +168,20 @@ describe('System generation draft endpoint', () => {
         mockCreateGenerationDraft.mockReset();
         __resetSystemGenerationTasksForTest();
     });
-    it.each(['playwright','cypress'])('delegates %s generation to draft storage without direct file publication', async framework=>{
+    it.each(['playwright','cypress'])('queues %s generation without direct file publication', async framework=>{
         prismaMock.projectSnapshot.findFirst.mockResolvedValue({id:'snap-1',projectId:'project-1'});
-        const draft={aiTestId:'draft-1',applied:false,verificationStatus:'NOT_VERIFIED'};
-        mockCreateGenerationDraft.mockResolvedValue(draft);
         const res={status:jest.fn().mockReturnThis(),json:jest.fn()};
         await generateColdStartSystemTestsController({user:{id:'user-1'},params:{snapshotId:'snap-1'},body:{framework,projectId:'untrusted-client-project'}},res);
-        expect(mockCreateGenerationDraft).toHaveBeenCalledWith(expect.objectContaining({snapshotId:'snap-1',userId:'user-1',framework,executionMode:'frontend'}));
-        expect(mockCreateGenerationDraft.mock.calls[0][0]).not.toHaveProperty('projectId');
+        expect(mockCreateAiTestsJob).toHaveBeenCalledWith(expect.objectContaining({
+            snapshotId:'snap-1', projectId:'project-1', userId:'user-1', executionMode:'frontend',
+            mode:framework === 'cypress' ? 'CYPRESS' : 'PLAYWRIGHT_E2E', systemGenerationDraft:true,
+        }));
+        expect(mockAddJobToQueue).toHaveBeenCalledWith('AI_TESTS','generation-1', {
+            projectId:'project-1',snapshotId:'snap-1',userId:'user-1',
+        });
+        expect(mockCreateGenerationDraft).not.toHaveBeenCalled();
         expect(res.status).toHaveBeenCalledWith(202);
-        expect(res.json).toHaveBeenCalledWith({success:true,data:expect.objectContaining({state:'RUNNING',framework,draftId:null})});
+        expect(res.json).toHaveBeenCalledWith({success:true,data:expect.objectContaining({state:'QUEUED',framework,draftId:null})});
         expect(prismaMock.aiTest.create).not.toHaveBeenCalled();
     });
     it('propagates a scoped access denial without generation fallback',async()=>{
@@ -263,15 +273,16 @@ describe('System Test Phase 4 Endpoints', () => {
             await runSystemTestCoverage(req, res);
             expect(res.status).toHaveBeenCalledWith(400);
             expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
-                message: expect.stringContaining('Full Stack only'),
+                message: expect.stringMatching(/frontend.*full/),
             }));
         });
 
-        it('rejects a new Frontend run instead of silently changing its semantics',async()=>{
+        it('queues an explicit Frontend run without changing modes',async()=>{
             prismaMock.projectSnapshot.findUnique.mockResolvedValueOnce({id:'snap-1',projectId:'p-1',rootDir:'/repo',project:{ownerId:'user-1'}});
             const res={status:jest.fn().mockReturnThis(),json:jest.fn()};
             await runSystemTestCoverage({user:{id:'user-1'},params:{snapshotId:'snap-1'},body:{executionMode:'frontend'}},res);
-            expect(res.status).toHaveBeenCalledWith(400);expect(mockCreateSystemTestAnalysisJob).not.toHaveBeenCalled();
+            expect(res.status).toHaveBeenCalledWith(202);
+            expect(mockCreateSystemTestAnalysisJob).toHaveBeenCalledWith(expect.objectContaining({executionMode:'frontend'}));
         });
 
         it('rejects invalid existing Full Stack setup before creating a job', async () => {
@@ -303,7 +314,7 @@ describe('System Test Phase 4 Endpoints', () => {
             expect(mockAddJobToQueue).toHaveBeenCalled();
         });
 
-        it('queues job successfully with Playwright and full mode by default', async () => {
+        it('queues job successfully with Playwright and frontend mode by default', async () => {
             prismaMock.projectSnapshot.findUnique.mockResolvedValueOnce({
                 id: 'snap-1',
                 projectId: 'p-1',
@@ -323,8 +334,9 @@ describe('System Test Phase 4 Endpoints', () => {
                 projectId: 'p-1',
                 snapshotId: 'snap-1',
                 userId: 'user-1',
+                draftId: null, expectedCandidateHash: null, draftTests: [],
                 runner: 'playwright',
-                executionMode: 'full',
+                executionMode: 'frontend',
                 testFile: null,
                 headed: false,
                 selectedFiles: [],
@@ -333,7 +345,7 @@ describe('System Test Phase 4 Endpoints', () => {
             expect(mockAddJobToQueue).toHaveBeenCalledWith(
                 'SYSTEM_TEST_ANALYSIS',
                 'job-system-test-123',
-                expect.objectContaining({ snapshotId: 'snap-1', runner: 'playwright', executionMode: 'full' })
+                expect.objectContaining({ snapshotId: 'snap-1', runner: 'playwright', executionMode: 'frontend' })
             );
             expect(res.status).toHaveBeenCalledWith(202);
             expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
@@ -341,7 +353,7 @@ describe('System Test Phase 4 Endpoints', () => {
                 jobId: 'job-system-test-123',
                 data: expect.objectContaining({
                     runner: 'playwright',
-                    executionMode: 'full',
+                    executionMode: 'frontend',
                 }),
             }));
         });
@@ -370,6 +382,7 @@ describe('System Test Phase 4 Endpoints', () => {
                 projectId: 'p-1',
                 snapshotId: 'snap-1',
                 userId: 'user-1',
+                draftId: null, expectedCandidateHash: null, draftTests: [],
                 runner: 'cypress',
                 executionMode: 'full',
                 testFile: 'cypress/e2e/checkout.cy.js',

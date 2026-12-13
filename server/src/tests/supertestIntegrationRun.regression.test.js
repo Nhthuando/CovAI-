@@ -36,6 +36,7 @@ jest.unstable_mockModule("../services/queue.service.js", () => ({
   addSupertestCoveragePipeline: jest.fn(),
   addCoveragePipeline: jest.fn(),
   checkQueueHealth: jest.fn(async () => ({ ready: true })),
+  ensureQueuedJobDelivery: jest.fn(async () => true),
   getQueueRuntimeTelemetry: jest.fn(() => ({ ready: true })),
   isJobActivelyExecuting: jest.fn(() => false),
   getSystemEvidenceRedis: jest.fn(() => null),

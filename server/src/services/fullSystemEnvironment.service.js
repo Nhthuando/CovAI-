@@ -81,6 +81,7 @@ const targetBindings = target => Object.keys(target?.getBindingIdentifiers() ?? 
 
 export const environmentFeatureMap = files => {
     const modules = new Map();
+    const moduleImports = new Map();
     const analyses = [];
     const features = new Map();
     for (const file of files) {
@@ -88,7 +89,9 @@ export const environmentFeatureMap = files => {
         if (!parsed.success) continue;
         const importer = filePath(file.path);
         const names = new Set();
+        const localRequests = new Set();
         modules.set(importer, names);
+        moduleImports.set(importer, localRequests);
         const routes = new Map();
         const imports = [];
         const environmentByBinding = new Map();
@@ -98,7 +101,10 @@ export const environmentFeatureMap = files => {
             map.get(binding).add(value);
         };
         const addImport = (request, bindings) => {
-            if (request?.startsWith('.') && bindings.length) imports.push({request, bindings});
+            if (request?.startsWith('.')) {
+                localRequests.add(request);
+                if (bindings.length) imports.push({request, bindings});
+            }
         };
         function* containingHandlers(p) {
             for (let parent = p.parentPath; parent; parent = parent.parentPath) {
@@ -162,12 +168,28 @@ export const environmentFeatureMap = files => {
         });
         if (routes.size) analyses.push({importer, routes, imports, environmentByBinding, dependencies});
     }
+    const transitiveCache = new Map();
+    const collectTransitiveNames = (mod, stack = new Set()) => {
+        if (stack.size === 0 && transitiveCache.has(mod)) return transitiveCache.get(mod);
+        if (stack.has(mod) || stack.size >= 6) return modules.get(mod) ?? new Set();
+        const nextStack = new Set(stack);
+        nextStack.add(mod);
+        const combined = new Set(modules.get(mod) ?? []);
+        for (const req of moduleImports.get(mod) ?? []) {
+            const dep = resolveRelativeModule(modules, mod, req);
+            if (!dep) continue;
+            for (const envVar of collectTransitiveNames(dep, nextStack)) combined.add(envVar);
+        }
+        if (stack.size === 0) transitiveCache.set(mod, combined);
+        return combined;
+    };
     for (const {importer, routes, imports, environmentByBinding, dependencies} of analyses) {
         const importsByBinding = new Map();
         for (const {request, bindings} of imports) {
             const target = resolveRelativeModule(modules, importer, request);
             if (!target) continue;
-            for (const binding of bindings) importsByBinding.set(binding, modules.get(target));
+            const targetNames = collectTransitiveNames(target);
+            for (const binding of bindings) importsByBinding.set(binding, targetNames);
         }
         for (const {identifiers, names, feature} of routes.values()) {
             for (const binding of identifiers) {

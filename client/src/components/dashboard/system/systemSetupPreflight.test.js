@@ -54,3 +54,19 @@ test("detects unconfigured optional service keys and prompts before run", () => 
 test("prompts when report.ready is false even without externalServices", () => {
   assert.equal(shouldPromptSetupBeforeRun({ ready: false, externalServices: [], environment: [] }), true);
 });
+
+test("full runs wait for a valid preflight response", () => {
+  assert.equal(shouldPromptSetupBeforeRun(null), true);
+  assert.equal(shouldPromptSetupBeforeRun({}), true);
+  assert.equal(shouldPromptSetupBeforeRun(null, { executionMode: "frontend" }), false);
+});
+
+test("a required startup key overrides an optional service entry for the same file", () => {
+  const missing = getMissingSystemEnvVariables({
+    externalServices: [{ id: "provider", status: "OPTIONAL", variables: [{ name: "TEST_KEY", status: "MISSING" }] }],
+    environment: [{ name: "TEST_KEY", envFile: ".env", required: true, status: "MISSING" }],
+  });
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].required, true);
+  assert.equal(missing[0].serviceId, "provider");
+});

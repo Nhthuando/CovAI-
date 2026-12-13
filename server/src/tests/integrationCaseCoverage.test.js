@@ -406,4 +406,25 @@ describe("Integration Case Coverage Contract (Option A)", () => {
     });
     expect(metrics.status).toBe("Covered");
   });
+
+  it("matches wildcard catch-all Express routes ('*', '/*') safely without throwing Invalid regular expression", async () => {
+    const {
+      findMatchingIntegrationEndpoint,
+      integrationRoutePathRegex,
+    } = await import("../../../shared/integrationCaseCoverage.js");
+
+    expect(() => integrationRoutePathRegex("*")).not.toThrow();
+    expect(integrationRoutePathRegex("*").test("/any/client/route")).toBe(true);
+
+    const endpoints = [
+      { method: "GET", path: "*" },
+      { method: "GET", path: "/api/v1/products/:id" },
+    ];
+    expect(
+      findMatchingIntegrationEndpoint(endpoints, "GET", "/api/v1/products/42")?.path,
+    ).toBe("/api/v1/products/:id");
+    expect(
+      findMatchingIntegrationEndpoint(endpoints, "GET", "/unknown-spa-page")?.path,
+    ).toBe("*");
+  });
 });

@@ -52,6 +52,21 @@ app.post('/create-checkout-session', () => stripe.checkout.sessions.create({}));
         ]);
     });
 
+    test('maps environment references across 3-layer route -> controller -> service imports', () => {
+        const entries = [
+            {path:'src/services/sandbox.service.js',content:"export const pay = () => process.env.STRIPE_SECRET_KEY; export const ask = () => process.env.GEMINI_API_KEY;"},
+            {path:'src/controllers/sandbox.controller.js',content:"import * as sandboxService from '../services/sandbox.service.js'; export default { createCheckout: (req, res) => res.json(sandboxService.pay()), chat: (req, res) => res.json(sandboxService.ask()) };"},
+            {path:'src/routes/sandbox.routes.js',content:"import express from 'express'; import controller from '../controllers/sandbox.controller.js'; const router = express.Router(); router.post('/payments/checkout-session', controller.createCheckout); router.post('/ai/chat', controller.chat); export default router;"},
+        ];
+        const map = environmentFeatureMap(entries);
+        expect(map.get('STRIPE_SECRET_KEY')).toEqual(expect.arrayContaining([
+            expect.objectContaining({method:'POST',path:'/payments/checkout-session',sourceFile:'src/routes/sandbox.routes.js'}),
+        ]));
+        expect(map.get('GEMINI_API_KEY')).toEqual(expect.arrayContaining([
+            expect.objectContaining({method:'POST',path:'/ai/chat',sourceFile:'src/routes/sandbox.routes.js'}),
+        ]));
+    });
+
     test('maps an environment reference inside a handler only to its route', () => {
         const entry = {path:'app.js', content:`const app = require('express')();
 app.get('/health', (_req, res) => res.send('ok'));

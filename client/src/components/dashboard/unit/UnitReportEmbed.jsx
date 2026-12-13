@@ -16,6 +16,7 @@ import {
   summarizeUnitFailure,
 } from "./unitTestCaseCoverage.js";
 import { TEST_UI, calmProgressFillClass } from "../shared/testingUiTokens.js";
+import CoverageGapInsightsPanel from "../shared/CoverageGapInsightsPanel.jsx";
 import { computeFourMetricAveragePct } from "../../../../../shared/coverageAverage.js";
 
 function computeGrade(score) {
@@ -30,6 +31,7 @@ export default function UnitReportEmbed({
   coverageSummary,
   rawTotals,
   fileEntries = [],
+  coverageGaps = null,
   executedScenarios = [],
   testStats = { total: 0, passed: 0, failed: 0, durationMs: 0 },
   hasExecuted = false,
@@ -195,6 +197,15 @@ export default function UnitReportEmbed({
           ))}
         </div>
       </div>
+
+      {/* ── Uncovered Code & Why Coverage Is Below 100% ── */}
+      <CoverageGapInsightsPanel
+        pillarLabel="Unit Test"
+        hasExecuted={hasExecuted || testStats.total > 0}
+        avgCoveragePct={avgCoveragePct}
+        coverageGaps={coverageGaps}
+        fallbackFiles={fileEntries}
+      />
 
       {/* ── Failing Unit Tests & Clean Root Causes ── */}
       <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">

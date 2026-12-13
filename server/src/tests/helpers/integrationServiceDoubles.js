@@ -43,6 +43,8 @@ await jest.unstable_mockModule(service('projectAccess'),()=>({
 }));
 await jest.unstable_mockModule(service('projectOperationWorkspace'),()=>({
  currentProjectOperation:()=>operation,operationSnapshot:snapshot=>snapshot,
+ runDetachedFromOperation:fn=>fn(),runImmediateCheckpoint:stage,
+ advanceCurrentOperationWorkspaceRevision:()=>{},cleanupStaleOperationWorkspaces:async()=>0,
  stagePreparedValue:run=>stage(run),stagePreparedPublication:stage,stagePreparedFailure:stage,
  deferPreparedCommit:()=>{},withOperationPublishGuard:stage,
  beginPreparedPublications:()=>{},flushPreparedPublications:async()=>{},deliverPreparedCommits:async()=>{},

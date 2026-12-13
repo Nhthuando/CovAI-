@@ -6,7 +6,18 @@
 export function getMissingSystemEnvVariables(report) {
   if (!report || typeof report !== "object") return [];
   const missing = [];
-  const seen = new Set();
+  const seen = new Map();
+  function add(row) {
+    if (!row.name) return;
+    const key = JSON.stringify([row.envFile, row.name]);
+    const previous = seen.get(key);
+    if (previous) {
+      previous.required ||= row.required;
+      return;
+    }
+    seen.set(key, row);
+    missing.push(row);
+  }
 
   for (const service of Array.isArray(report.externalServices)
     ? report.externalServices
@@ -20,15 +31,12 @@ export function getMissingSystemEnvVariables(report) {
 
     for (const v of vars) {
       if (!v || v.status === "MANAGED" || v.status === "PRESENT") continue;
-      const key = `${v.envFile || ""}:${v.name || ""}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      missing.push({
+      add({
         name: v.name,
         envFile: v.envFile || ".env",
         serviceId: service.id || null,
         serviceLabel: service.label || "Service",
-        required: isRequired,
+        required: isRequired || Boolean(v.required) || v.status === "MISSING" && service.status !== "OPTIONAL",
       });
     }
   }
@@ -37,15 +45,12 @@ export function getMissingSystemEnvVariables(report) {
     ? report.environment
     : []) {
     if (!row || row.status === "MANAGED" || row.status === "PRESENT") continue;
-    const key = `${row.envFile || ""}:${row.name || ""}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    missing.push({
+    add({
       name: row.name,
       envFile: row.envFile || ".env",
-      serviceId: row.provider || null,
-      serviceLabel: row.provider || "Environment",
-      required: Boolean(row.required),
+      serviceId: row.provider?.id || (typeof row.provider === "string" ? row.provider : null),
+      serviceLabel: row.provider?.label || "Environment",
+      required: Boolean(row.required) || row.status === "MISSING",
     });
   }
 
@@ -53,10 +58,8 @@ export function getMissingSystemEnvVariables(report) {
 }
 
 export function shouldPromptSetupBeforeRun(report, { executionMode = "full" } = {}) {
-  if (executionMode !== "full" || !report || typeof report !== "object") {
-    return false;
-  }
-  if (report.ready === false) return true;
+  if (executionMode !== "full") return false;
+  if (report?.ready !== true) return true;
   const hasRequiredServiceGap =
     Array.isArray(report.externalServices) &&
     report.externalServices.some((s) =>

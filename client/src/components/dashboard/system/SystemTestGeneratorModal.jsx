@@ -1,4 +1,4 @@
-import { fillMissingSystemTests, systemEvidenceRequest } from "../../../services/systemTest.service.js";
+import { systemEvidenceRequest } from "../../../services/systemTest.service.js";
 import { useProjectAccess } from "../../../hooks/useProjectAccess";
 import { useEffect, useState } from "react";
 import {
@@ -15,7 +15,6 @@ import { DraftVerification } from "./ExternalTestKeyNotices.jsx";
 import { generateColdStartSystemTests } from "../../../services/systemTest.service.js";
 import { summarizeSystemTestPlan } from "../../../../../shared/systemTestPlan.js";
 
-const DEFAULT_ROUTES = ["/"];
 
 function extractCodeScenarioTitles(code = "") {
   const titles = [];
@@ -94,30 +93,59 @@ export default function SystemTestGeneratorModal({
 
   if (!isOpen) return null;
 
-  const handleGenerate = async (draftId) => {
+  const handleGenerate = async () => {
+    if (generating) return;
+    setGenerating(true);
     setError(null);
     // Close the modal immediately on submit and hand off progress to the workspace strip.
     onStarting?.({ framework: resolvedFramework, routes: selectedRoutes });
     onClose?.();
     try {
-      const task = draftId
-        ? await fillMissingSystemTests(snapshotId, draftId)
-        : await generateColdStartSystemTests(snapshotId, {
+      const task = await generateColdStartSystemTests(snapshotId, {
             framework: resolvedFramework,
             routes: selectedRoutes,
             executionMode,
           });
       onStarted?.(task);
     } catch (err) {
-      if (draftId && err.response?.data?.code === "GENERATION_IN_PROGRESS" && err.response.data.data) {
+      if (err.response?.data?.code === "GENERATION_IN_PROGRESS" && err.response.data.data) {
+        onStarted?.(err.response.data.data);
+        return;
+      }
+      onGenerationError?.(
+        err.response?.data?.message ||
+          err.message || "Failed to generate system tests.",
+      );
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleFillMissing = async (draftId) => {
+    if (generating || !draftId) return;
+    setGenerating(true);
+    setError(null);
+    onStarting?.({ framework: resolvedFramework, routes: selectedRoutes });
+    onClose?.();
+    try {
+      const task = await systemEvidenceRequest(
+        snapshotId,
+        `generation-drafts/${draftId}/fill-missing`,
+        { method: "POST" },
+      );
+      onStarted?.(task);
+    } catch (err) {
+      if (err.response?.data?.code === "GENERATION_IN_PROGRESS" && err.response.data.data) {
         onStarted?.(err.response.data.data);
         return;
       }
       onGenerationError?.(
         err.response?.data?.message ||
           err.message ||
-          (draftId ? "Failed to generate missing tests." : "Failed to generate system tests."),
+          "Failed to generate missing system tests.",
       );
+    } finally {
+      setGenerating(false);
     }
   };
 
@@ -163,7 +191,6 @@ export default function SystemTestGeneratorModal({
     return Array.from(byTitle.values());
   })();
   const testPlan = summarizeSystemTestPlan(result?.testPlan);
-  const canFillMissing = access.can("ai.use") && access.can("evidence.approve");
   const verified = ["VERIFIED", "PARTIAL"].includes(result?.verificationStatus);
   const needsTestKey = result?.verificationStatus === "NEEDS_EXTERNAL_CONFIG";
   const verificationLabel = verified ? "Verified on your app" : needsTestKey ? "Needs a test key" : "Not verified";
@@ -172,8 +199,15 @@ export default function SystemTestGeneratorModal({
     : needsTestKey
       ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"
       : "bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)]";
+  const canFillMissing =
+    !!result?.aiTestId &&
+    !result.stale &&
+    !generating &&
+    access.can("ai.use") &&
+    access.can("evidence.approve");
   const canApply =
     !!result &&
+    (!testPlan || testPlan.covered > 0 || displayScenarios.length > 0) &&
     !result.stale &&
     !generating &&
     reviewed &&
@@ -289,7 +323,8 @@ export default function SystemTestGeneratorModal({
                 <section className="space-y-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/25 p-3.5">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-text-secondary)]">
                     <h4 className="font-semibold text-[var(--color-text)]">Test plan</h4>
-                    <span>{testPlan.covered}/{testPlan.total} cases covered</span>
+                    <span className="font-mono tabular-nums">{testPlan.covered}/{testPlan.total} cases generated</span>
+                    <span>Run tests to measure code coverage.</span>
                     {testPlan.failed > 0 && <span>· {testPlan.failed} failed</span>}
                     {testPlan.missing > 0 && <span>· {testPlan.missing} not generated</span>}
                     {testPlan.omitted > 0 && <span>· {testPlan.omitted} beyond plan limit</span>}
@@ -303,15 +338,17 @@ export default function SystemTestGeneratorModal({
                     </div>
                   </div>
                   {testPlan.missing > 0 && canFillMissing && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={generating}
-                      disabled={applying || generating || result.stale}
-                      onClick={() => handleGenerate(result.aiTestId)}
-                    >
-                      Generate missing ({testPlan.missing})
-                    </Button>
+                    <div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={generating}
+                        disabled={applying || generating || result.stale}
+                        onClick={() => handleFillMissing(result.aiTestId)}
+                      >
+                        Generate missing ({testPlan.missing})
+                      </Button>
+                    </div>
                   )}
                   <div className="flex flex-wrap gap-2">
                     {testPlan.byCase.map(({ caseKey, covered, total }) => (
@@ -337,7 +374,7 @@ export default function SystemTestGeneratorModal({
                             <p className="break-words text-[var(--color-text-muted)]">
                               {covered && <span className="sr-only">Covered. </span>}
                               {failed && <span className="sr-only">Failed. </span>}
-                              {covered ? item.testTitle : failed ? item.reason : "Not generated"}
+                              {covered ? item.testTitle : item.reason || (failed ? "Failed verification" : "No validated test matched this case.")}
                             </p>
                           </div>
                         </li>

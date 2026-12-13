@@ -14,6 +14,7 @@ import {
   Printer,
 } from "lucide-react";
 import IntegrationGuidancePanel from "./IntegrationGuidancePanel.jsx";
+import CoverageGapInsightsPanel from "../shared/CoverageGapInsightsPanel.jsx";
 import {
   getEndpointCaseCoverage,
   summarizeIntegrationFailure,
@@ -84,6 +85,7 @@ export default function IntegrationReportEmbed({
 
   const usePeakReport = Boolean(
     report?.isPeakCoverageReport &&
+    report?.peakMeta?.schemaVersion === 2 &&
     Array.isArray(report?.routeMatrix) &&
     report.routeMatrix.length > 0,
   );
@@ -1081,6 +1083,26 @@ export default function IntegrationReportEmbed({
           </div>
         </div>
       </div>
+
+      {/* ── 2b. UNCOVERED CODE & COVERAGE GAP EXPLANATIONS ── */}
+      <CoverageGapInsightsPanel
+        pillarLabel="Integration Test"
+        hasExecuted={effectiveHasExecuted && avgCodeCovPct != null}
+        avgCoveragePct={avgCodeCovPct}
+        coverageGaps={
+          (usePeakReport && report?.coverageGaps) ||
+          workspace?.summary?.coverageGaps ||
+          report?.coverageGaps ||
+          null
+        }
+        fallbackFiles={
+          (usePeakReport && Array.isArray(report?.fileCoverages) && report.fileCoverages.length > 0
+            ? report.fileCoverages
+            : workspace?.summary?.fileCoverages) ||
+          report?.fileCoverages ||
+          []
+        }
+      />
 
       {/* ── 3. FAILURE LOCALIZATION (Prominent only when failures exist) ── */}
       {failureLogs.length > 0 ? (

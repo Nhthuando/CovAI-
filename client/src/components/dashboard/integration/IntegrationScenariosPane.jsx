@@ -5,6 +5,7 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import IntegrationScenarioEditorModal, { getScenarioMonacoMarkers } from "./IntegrationScenarioEditorModal.jsx";
 import ConfirmDialog from "../../common/ConfirmDialog";
 import { matchScenarioFuzzy } from "../../../utils/fuzzySearch";
+import { findMatchingIntegrationEndpoint } from "./integrationCaseCoverage.js";
 import {
   Plus,
   Trash2,
@@ -349,21 +350,8 @@ export default function IntegrationScenariosPane({
   };
 
   // Match executed request URL back to declared API endpoint
-  const findMatchingEndpoint = (method, reqPath) => {
-    if (!endpoints || endpoints.length === 0) return null;
-    const cleanReq = (reqPath || "").split("?")[0].replace(/\/+$/, "") || "/";
-    const reqMethod = (method || "").toUpperCase();
-
-    for (const ep of endpoints) {
-      if ((ep.method || "").toUpperCase() !== reqMethod) continue;
-      const cleanRoute = (ep.path || ep.route || ep.fullPath || "").replace(/\/+$/, "") || "/";
-      const regexStr = "^" + cleanRoute.replace(/\./g, "\\.").replace(/:[a-zA-Z0-9_]+/g, "[^/]+") + "$";
-      if (new RegExp(regexStr, "i").test(cleanReq)) {
-        return ep;
-      }
-    }
-    return null;
-  };
+  const findMatchingEndpoint = (method, reqPath) =>
+    findMatchingIntegrationEndpoint(endpoints, method, reqPath);
 
   // Group tests by endpoint & Sort scenarios inside each endpoint by priority matrix
   const scenariosByEndpoint = useMemo(() => {

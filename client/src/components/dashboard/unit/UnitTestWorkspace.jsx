@@ -2435,11 +2435,9 @@ export default function UnitTestWorkspace({
   const workspaceLoading = isFetching || !hasScannedUnit;
 
   // Header telemetry ALWAYS shows real project-wide Unit Coverage across ALL business logic files
-  // (never inflated by a targeted subset), matching Integration Test's header behavior.
-  const isCumulativeReportStrip = activeTab === "report" && usePeakUnitReport;
-  const isScopedHeaderActive = Boolean(
-    !isCumulativeReportStrip && lastScopedAnalysis?.files?.length > 0,
-  );
+  // consistently across both "Files & Tests Matrix" and "Executive Report" tabs.
+  const isScopedHeaderActive = Boolean(lastScopedAnalysis?.files?.length > 0);
+  const isCumulativeReportStrip = !isScopedHeaderActive && usePeakUnitReport;
   const reportCoveredFilesCount = reportFileEntries.filter(
     (f) => Number(f.linesPct ?? 0) > 0,
   ).length;
@@ -3226,6 +3224,11 @@ export default function UnitTestWorkspace({
             coverageSummary={reportCoverageSummary}
             rawTotals={reportRawTotals}
             fileEntries={reportFileEntries}
+            coverageGaps={
+              usePeakUnitReport
+                ? peakUnitReport?.coverageGaps || summary?.coverageGaps || null
+                : summary?.coverageGaps || peakUnitReport?.coverageGaps || null
+            }
             executedScenarios={allExecutedScenarios}
             testStats={reportTestStats}
             hasExecuted={hasExecuted || usePeakUnitReport}

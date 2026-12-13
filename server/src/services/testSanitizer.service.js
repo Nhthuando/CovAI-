@@ -6817,7 +6817,8 @@ export function ensureNodeDomFallback(code, { force = false } = {}) {
     `    globalThis.window = globalThis;\n` +
     `  }\n` +
     `  if (!globalThis.window.location) {\n` +
-    `    globalThis.window.location = { href: 'http://localhost/', hostname: 'localhost', pathname: '/', origin: 'http://localhost', assign: __covaiDomFn(), replace: __covaiDomFn(), reload: __covaiDomFn() };\n` +
+    `    let __covaiLoc = { href: 'http://localhost/', hostname: 'localhost', pathname: '/', search: '', hash: '', origin: 'http://localhost', assign: __covaiDomFn(), replace: __covaiDomFn(), reload: __covaiDomFn() };\n` +
+    `    try { Object.defineProperty(globalThis.window, 'location', { get() { return __covaiLoc; }, set(v) { __covaiLoc = typeof v === 'string' ? { ...__covaiLoc, href: v } : (v || __covaiLoc); }, configurable: true, enumerable: true }); } catch (_) { globalThis.window.location = __covaiLoc; }\n` +
     `  }\n` +
     `  if (typeof globalThis.location === 'undefined') globalThis.location = globalThis.window.location;\n` +
     `  if (typeof globalThis.window.addEventListener !== 'function') {\n` +

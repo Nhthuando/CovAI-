@@ -29,7 +29,11 @@ describe('managed System Test browser workflow', () => {
             expect(report.runs).toHaveLength(2);
             expect(report.runs.map(run => run.testRun.status)).toEqual(['PASSED', 'PASSED']);
             expect(report.requirements.verified).toBe(1);
-            expect(report.coverage.tiers.frontend.status).toBe('UNSUPPORTED');
+            // Static JS is supported, but this fixture serves plain HTML and executes no browser JS.
+            expect(report.coverage.tiers.frontend).toMatchObject({
+                status: 'NOT_MEASURED', counters: null,
+                reasonCodes: expect.arrayContaining(['NO_RUNTIME_COVERAGE']),
+            });
             expect(report.scenarioVerdicts[0]).toMatchObject({ executionStatus: 'PASS', qualityStatus: 'STRONG' });
             expect(liveEvents.some(event => event.type === 'SCENARIO_ENDED' && event.screenshotBody?.startsWith('iVBORw0KGgo'))).toBe(true);
         } finally { if (jestWorkerId) process.env.JEST_WORKER_ID = jestWorkerId; fs.rmSync(rootDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }

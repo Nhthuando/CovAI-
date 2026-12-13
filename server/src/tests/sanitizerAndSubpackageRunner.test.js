@@ -349,6 +349,7 @@ describe('Socket Config', () => {
     );
     expect(reordered).toContain("globalThis.history");
     expect(reordered).toContain("globalThis.fetch");
+    expect(reordered).toContain("Object.defineProperty(globalThis.window, 'location'");
 
     restoreDraftTestsForRun(state);
     expect(fs.existsSync(path.join(tmpDir, testRel))).toBe(false);

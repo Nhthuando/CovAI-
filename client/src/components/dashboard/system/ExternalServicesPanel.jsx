@@ -244,10 +244,11 @@ export default function ExternalServicesPanel({
     {orderedServices.length ? <div className="space-y-2">
       {orderedServices.map(service => <ServiceCard key={service.id} service={service} focused={focusServiceId === service.id}
         canEdit={canEdit} disabled={disabled || saving} renderField={renderField} />)}
-    </div> : <p className={'flex items-center gap-2 rounded-md px-3 py-2 text-xs ' + statuses.READY[2]}>
+    </div> : !otherVariables.length && <p className={'flex items-center gap-2 rounded-md px-3 py-2 text-xs ' + statuses.READY[2]}>
       <CheckCircle2 size={14} className="shrink-0" /> No keys needed. This app doesn't use external services.
     </p>}
-    {!!otherVariables.length && <details className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-xs">
+    {!!otherVariables.length && <details open={otherVariables.some(row => row.status === 'MISSING' || (row.required && row.status !== 'PRESENT'))}
+      className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-xs">
       <summary className="cursor-pointer font-medium">Other settings (<span className="font-mono tabular-nums">{otherVariables.length}</span>)</summary>
       <div className="mt-3 grid gap-3 md:grid-cols-2">{otherVariables.map(row => renderField(row))}</div>
     </details>}

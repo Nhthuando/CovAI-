@@ -416,6 +416,7 @@ async function withProviderFallback(generationConfig, send) {
     { after: SECOND_REQUEST_AFTER_MS, config: generationConfig },
   ];
   const canWaitForOtherProvider =
+    generationConfig.allowOpenAiFallback !== false &&
     (generationConfig.totalTimeoutMs ?? Infinity) >=
     OTHER_PROVIDER_AFTER_MS + OTHER_PROVIDER_NEEDS_MS;
   if (canWaitForOtherProvider && isOpenAiPrimaryActive()) {

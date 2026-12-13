@@ -2,7 +2,14 @@ import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { coveredStatements, extendIntegrationSuite, groupUncoveredFiles, readRunCoverage } from '../services/integrationCoverageRound.service.js';
+import {
+    coveredStatements,
+    coverageHitMetrics,
+    ensureEsmJestGlobalsImports,
+    extendIntegrationSuite,
+    groupUncoveredFiles,
+    readRunCoverage,
+} from '../services/integrationCoverageRound.service.js';
 
 let root;
 beforeEach(() => {
@@ -66,4 +73,34 @@ test('a new suite never takes the file of a suite that is already in the project
     fs.writeFileSync(path.join(root, file), '// applied earlier\n');
     expect(pickNonCollidingTargetFilePath(file, new Set(), root)).toBe('tests/integration/api-2.test.js');
     expect(pickNonCollidingTargetFilePath(file, new Set(['tests/integration/api-2.test.js']), root)).toBe('tests/integration/api-3.test.js');
+});
+
+test('ensures ESM @jest/globals imports include test/afterEach when coverage booster appends test(...) blocks', async () => {
+    const esmCode = "import { jest, describe, it, expect } from '@jest/globals';\ndescribe('ESM API', () => {\n  it('old', async () => { expect(1).toBe(1); });\n});\n";
+    const ask = jest.fn(async () => JSON.stringify({ tests: [{ code: "test('new branch', async () => { expect(2).toBe(2); });" }] }));
+    const result = await extendIntegrationSuite({ code: esmCode, coverage: coverage(), rootDir: root, endpoints: ['GET /api/a'], testFile: 'tests/api.test.js', ask });
+    expect(result).toContain("test('new branch'");
+    expect(result).toMatch(/import\s*\{[^}]*\btest\b[^}]*\}\s*from\s*'@jest\/globals'/);
+    expect(ensureEsmJestGlobalsImports("import { describe, it } from '@jest/globals';\nafterEach(() => {});")).toContain('afterEach');
+});
+
+test('coverageHitMetrics detects branch-only and function-only gains across backend HTTP files', () => {
+    const before = {
+        [path.join(root, 'src/a.js')]: {
+            s: { 0: 1 },
+            f: { 0: 1 },
+            b: { 0: [1, 0] },
+        },
+    };
+    const after = {
+        [path.join(root, 'src/a.js')]: {
+            s: { 0: 1 },
+            f: { 0: 1 },
+            b: { 0: [1, 1] },
+        },
+    };
+    const m1 = coverageHitMetrics(before, root);
+    const m2 = coverageHitMetrics(after, root);
+    expect(m2.totalCoveredUnits).toBeGreaterThan(m1.totalCoveredUnits);
+    expect(m2.avgPct).toBe(100);
 });

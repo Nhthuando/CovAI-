@@ -9,6 +9,10 @@ export {
   annotateEndpointScenarios,
   getEndpointCaseCoverage,
   summarizeIntegrationFailure,
+  integrationRoutePathPattern,
+  integrationRoutePathRegex,
+  isWildcardIntegrationRoute,
+  findMatchingIntegrationEndpoint,
 } from "../../../../../shared/integrationCaseCoverage.js";
 
 export const getEpIdentityKey = (ep) =>

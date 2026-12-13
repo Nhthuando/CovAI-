@@ -123,7 +123,7 @@ export const createAssessmentControllers = ({ client = prisma, queue = async () 
         readiness: handler(async (req, res) => { const snapshot = await owned(req); const testFiles = typeof req.query.testFiles === 'string' ? req.query.testFiles.split(',').filter(Boolean) : []; const scenarioIds = typeof req.query.scenarioIds === 'string' ? req.query.scenarioIds.split(',').filter(Boolean) : []; if (testFiles.length > 20 || testFiles.some(file => !/\.(spec|test)\.[cm]?[jt]s$/.test(file))) throw new ServiceError('Select supported Playwright JS/TS spec files', 400); if (scenarioIds.length > 100) throw new ServiceError('Select at most 100 scenarios', 400); const reviewMode = ['scenario','execution'].includes(req.query.reviewMode) ? req.query.reviewMode : 'legacy'; res.json({ success: true, data: await evaluateRunReadiness({ client, snapshotId: snapshot.id, rootDir: snapshot.rootDir, revisionId: req.query.revisionId, testFiles, reviewMode, scenarioIds, executionMode:'full' }) }); }),
         discovery: handler(async (req, res) => { const snapshot = await owned(req); if (!snapshot.rootDir) throw new ServiceError('Snapshot source is not ready', 409); const executionMode = requireFullStackMode(req.query.executionMode); res.json({ success: true, data: discoverSystemAssessment({ rootDir: snapshot.rootDir, executionMode }) }); }),
         latest: handler(async (req, res) => {
-            await owned(req);
+            const snapshot = await owned(req);
             const filters = {};
             for (const [field, allowed] of Object.entries({runner:['playwright','cypress'],executionMode:['frontend','full'],status:['COMPLETED','RUNNING','QUEUED','FAILED','CANCELED']})) {
                 if (req.query?.[field] !== undefined) {
@@ -132,7 +132,7 @@ export const createAssessmentControllers = ({ client = prisma, queue = async () 
                 }
             }
             const record = await client.systemTestAssessment.findFirst({ where: { snapshotId: req.params.snapshotId, ...filters }, orderBy: { createdAt: 'desc' } });
-            const projected = projectSystemAssessment(record);
+            const projected = projectSystemAssessment(record, { rootDir: snapshot?.rootDir || null });
             const liveFrame = record?.id ? getLatestSystemLiveFrame(record.id) : null;
             if (projected && liveFrame) {
                 projected.liveFrame = liveFrame.frame;
@@ -192,7 +192,7 @@ export const createAssessmentControllers = ({ client = prisma, queue = async () 
             if (!record) throw new ServiceError('Assessment not found', 404);
             const identity = snapshotIdentity(resolveSystemRepositoryRoot(snapshot.rootDir));
             const latestRevision = await client.systemRequirementRevision.findFirst({where:{snapshotId:snapshot.id,status:'CONFIRMED'},orderBy:{revisionNumber:'desc'}});
-            const projected = projectSystemAssessment(record,{artifacts:client.systemRunArtifact?await client.systemRunArtifact.findMany({where:{assessmentId:record.id},take:500}):[]});
+            const projected = projectSystemAssessment(record,{artifacts:client.systemRunArtifact?await client.systemRunArtifact.findMany({where:{assessmentId:record.id},take:500}):[], rootDir: snapshot?.rootDir || null});
             const liveFrame = getLatestSystemLiveFrame(record.id);
             if (projected && liveFrame) {
                 projected.liveFrame = liveFrame.frame;

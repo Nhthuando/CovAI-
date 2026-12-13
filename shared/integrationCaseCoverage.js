@@ -529,3 +529,56 @@ export function summarizeIntegrationFailure(rawInput, parsedFailure = null) {
   const firstUseful = meaningfulLines[0] || cleanText.split("\n")[0];
   return firstUseful.length > 200 ? `${firstUseful.slice(0, 197)}...` : firstUseful;
 }
+
+const escapeRouteLiteral = (value) =>
+  String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Safe regex pattern for an Express / Node HTTP route path (supports :id, :id?, :id(\d+), *, /*, /*splat).
+ * Never emits an unescaped leading "*" that would throw SyntaxError: Invalid regular expression.
+ */
+export function integrationRoutePathPattern(routePath) {
+  const clean = String(routePath || "/").replace(/\/+$/, "") || "/";
+  let pattern = "";
+  let last = 0;
+  const token =
+    /\/:[A-Za-z0-9_]+(?:\([^)]*\))?\?|:[A-Za-z0-9_]+(?:\([^)]*\))?|\*[A-Za-z0-9_]*/g;
+  for (const match of clean.matchAll(token)) {
+    pattern += escapeRouteLiteral(clean.slice(last, match.index));
+    if (match[0].startsWith("/")) pattern += "(?:/[^/]+)?";
+    else pattern += match[0].startsWith("*") ? ".*" : "[^/]+";
+    last = match.index + match[0].length;
+  }
+  return pattern + escapeRouteLiteral(clean.slice(last));
+}
+
+export function integrationRoutePathRegex(routePath, flags = "i") {
+  return new RegExp(`^${integrationRoutePathPattern(routePath)}$`, flags);
+}
+
+export function isWildcardIntegrationRoute(routePath) {
+  return String(routePath || "").includes("*");
+}
+
+/**
+ * Matches a concrete HTTP request (method + path) to a discovered endpoint list,
+ * preferring concrete/parameterized routes over wildcard catch-all ("*") routes.
+ */
+export function findMatchingIntegrationEndpoint(endpoints, method, reqPath) {
+  if (!Array.isArray(endpoints) || endpoints.length === 0) return null;
+  const cleanReq = String(reqPath || "").split("?")[0].replace(/\/+$/, "") || "/";
+  const reqMethod = String(method || "").toUpperCase();
+
+  const matches = (ep) => {
+    if (String(ep?.method || "").toUpperCase() !== reqMethod) return false;
+    const cleanRoute =
+      String(ep?.path || ep?.route || ep?.fullPath || "").replace(/\/+$/, "") || "/";
+    return integrationRoutePathRegex(cleanRoute, "i").test(cleanReq);
+  };
+
+  return (
+    endpoints.find((ep) => !isWildcardIntegrationRoute(ep?.path || ep?.route || ep?.fullPath) && matches(ep)) ||
+    endpoints.find((ep) => isWildcardIntegrationRoute(ep?.path || ep?.route || ep?.fullPath) && matches(ep)) ||
+    null
+  );
+}

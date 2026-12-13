@@ -10,11 +10,37 @@ import { parseExistingTestAst } from './unitTestContextEngineering.service.js';
 import { existingTestContractsPreserved } from './unitTestVerification.service.js';
 import { describeLocalDependencies, specifierFrom } from '../utils/localDependencyExcerpts.js';
 import { repairLocalSpecifiers } from '../utils/localSpecifierRepair.js';
+import { isProjectEsm, ensureNodeDomFallback } from './testSanitizer.service.js';
+import { convertJestMocksAndStaticImportsToEsm } from './esmTestRepair.service.js';
+import { createRequire } from 'node:module';
+
+const nodeRequire = createRequire(import.meta.url);
+
+function healMissingJsdomDirective(code, { rootDir, testFile, framework } = {}) {
+    if (!code || typeof code !== 'string' || framework !== 'jest') return code;
+    if (!/@jest-environment\s+jsdom/.test(code)) return code;
+    let hasJsdom = false;
+    if (rootDir) {
+        try {
+            const searchPaths = [
+                testFile ? path.dirname(path.resolve(rootDir, testFile)) : rootDir,
+                rootDir,
+            ];
+            nodeRequire.resolve('jest-environment-jsdom', { paths: searchPaths });
+            hasJsdom = true;
+        } catch {
+            hasJsdom = false;
+        }
+    }
+    if (hasJsdom) return code;
+    const replaced = code.replace(/@jest-environment\s+jsdom/g, '@jest-environment node');
+    return ensureNodeDomFallback(replaced, { force: true });
+}
 
 const SOURCE_CHARACTERS = 45000;
-const REFINEMENT_CONCURRENCY = 14;
-const ROUND_LIMIT_MS = 12000;
-const SECOND_ROUND_START_MS = 75000;
+const REFINEMENT_CONCURRENCY = 20;
+const ROUND_LIMIT_MS = 28000;
+const SECOND_ROUND_START_MS = 95000;
 // The keys are limited by requests per minute, so one longer answer is better than several short ones.
 const GAP_PER_REQUEST = 80;
 const MAX_PARTS = 2;
@@ -103,21 +129,34 @@ const RULES = runner => `Rules:
 - Keep mocks of external services, databases, timers and process.exit; never let a test reach the network or wait in real time. Use fake timers for delays and retries.
 - Do not replace or spy on methods of Node's core modules crypto, fs or path; use real values instead.
 - A file that starts asynchronous work when it is loaded has to be given time before the assertions: load it, then repeat \`await new Promise(resolve => setImmediate(resolve))\` about 20 times (keep setImmediate real when you use fake timers).
+- If the source has no export or module.exports, require()/import() returns {}: never destructure functions from it; load it for side effects after setting up global/DOM/API mocks and trigger its registered event/message/timer listeners.
 - Errors must not escape a describe body: create instances and load modules inside beforeEach or inside the test.
 - Use ${runner} APIs only. No .skip, .only, .todo, no snapshots, no comments that explain the fix.`;
 
-const rewritePrompt = ({ draft, gap, problem, source, dependencies, importPath }) => `A generated ${draft.framework} unit test file is unusable. Write a complete replacement that runs and covers as much of the source as possible.
+const zeroExportNotice = ({ draft, raw }) => {
+    if (!raw || /\b(?:export\s+(?:default\b|const\b|let\b|var\b|function\b|async\b|class\b|\{|\*)|module\.exports\b|exports\.[A-Za-z_$])/.test(raw)) {
+        return '';
+    }
+    const internalFns = [...new Set(
+        [...raw.matchAll(/(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g)].map(m => m[1]),
+    )];
+    return `\nCRITICAL ZERO-EXPORT SCRIPT RULE: ${draft.sourceFile} has NO export or module.exports (require/import returns {}). Internal functions${internalFns.length ? ` (${internalFns.join(', ')})` : ''} are private to the script closure and NOT in scope in ${draft.testFile} — NEVER call or destructure them directly by name! Exercise them ONLY via registered DOM/window/chrome/event listeners, callbacks, or fake timers.\n`;
+};
+
+const rewritePrompt = ({ draft, gap, problem, source, dependencies, importPath, esmJest = false, zeroExportRule = '' }) => `A generated ${draft.framework} unit test file is unusable. Write a complete replacement that runs and covers as much of the source as possible.
 
 ${RULES(draft.framework === 'vitest' ? 'Vitest (vi)' : 'Jest')}
-- Load the source under test from '${importPath}'. Keep the same module style (require or import) as the current file.
+- Load the source under test from '${importPath}'. ${esmJest
+    ? "This package uses native Node ES Modules (\"type\": \"module\") with Jest: import { describe, test, it, expect, jest, beforeEach, afterEach } from '@jest/globals', mock dependencies with jest.unstable_mockModule(...) before loading the source with await import(...), and never use CommonJS require()."
+    : 'Keep the same module style (require or import) as the current file.'}
 - Cover every exported function, every branch and every error path. If the source runs on load, load it inside the tests after its dependencies are mocked.
-
+${zeroExportRule}
 WHY THE CURRENT FILE FAILS:
 ${problem}
 ${gap ? `\nNOT COVERED: lines ${listed(gap.uncoveredLines)}\n` : ''}
 TEST FILE PATH: ${draft.testFile}
 CURRENT TEST FILE:
-${isPlaceholderDraft(draft) ? `(left out, do not imitate it; module style: ${/\brequire\(/.test(draft.code) ? 'CommonJS require' : 'ES module import'})` : draft.code}
+${isPlaceholderDraft(draft) ? `(left out, do not imitate it; module style: ${esmJest ? 'ES module import with @jest/globals and jest.unstable_mockModule' : (/\brequire\(/.test(draft.code) ? 'CommonJS require' : 'ES module import')})` : draft.code}
 
 SOURCE ${draft.sourceFile} (with line numbers):
 ${source}
@@ -127,14 +166,14 @@ ${JSON.stringify(dependencies)}
 
 Return JSON {"file": "<complete test file>"}.`;
 
-const additionPrompt = ({ draft, gap, failures, source, dependencies }) => `Improve a generated ${draft.framework} unit test file. Correct the failing tests and add tests for the code that no test reaches yet.
+const additionPrompt = ({ draft, gap, failures, source, dependencies, zeroExportRule = '' }) => `Improve a generated ${draft.framework} unit test file. Correct the failing tests and add tests for the code that no test reaches yet.
 
 ${RULES(draft.framework === 'vitest' ? 'Vitest (vi)' : 'Jest')}
 - Answer with individual test(...) or describe(...) statements only. Each one has to be complete, valid code.
 - To correct a failing test, set "replaces" to its exact name from the list; your code takes its place. If the test was pointless or its premise is wrong, leave it out.
-- To add tests, leave "replaces" empty. They are inserted at the end of the first top-level describe block, so they can use the variables, mocks and beforeEach of that block but not those of nested blocks.
+- To add tests, leave "replaces" empty. They are inserted at the end of the active top-level describe block, so they can use the variables, mocks and beforeEach of that block but not those of nested blocks.
 - Do not repeat tests that already pass. Reach every uncovered line, branch and function listed below; skip only what cannot be reached.
-
+${zeroExportRule}
 FAILING TESTS:
 ${failures.length ? JSON.stringify(failures) : 'none'}
 
@@ -175,14 +214,17 @@ const usableTests = code => {
     }
 };
 
-/** Put new tests at the end of the first top-level describe block, or at the end of the file when there is none. */
+/** Put new tests at the end of the active top-level describe block (preferring an expanded resetModules suite if present), or at the end of the file when there is none. */
 export const insertTests = (code, tests) => {
     if (!tests.length) return code;
-    const suite = parse(code, PARSER).program.body.find(statement => {
+    const suites = parse(code, PARSER).program.body.filter(statement => {
         const call = statement.type === 'ExpressionStatement' && statement.expression;
         return call?.type === 'CallExpression' && call.callee.type === 'Identifier' && call.callee.name === 'describe' &&
             call.arguments.at(-1)?.body?.type === 'BlockStatement';
     });
+    const suite = (suites.length > 1
+        ? [...suites].reverse().find(s => /\b(?:jest|vi)\.resetModules\s*\(/.test(code.slice(s.start, s.end)))
+        : null) || suites[0];
     const block = `\n${tests.map(test => test.trim()).join('\n\n')}\n`;
     if (!suite) return `${code.trimEnd()}\n${block}`;
     const end = suite.expression.arguments.at(-1).body.end - 1;
@@ -251,13 +293,28 @@ const refineOne = async ({ rootDir, draft: current, testResults, coverage, ask }
     const failed = assertions.filter(item => item.status === 'failed' && !existing.has(titleOf(item)));
     const passed = assertions.filter(item => item.status === 'passed').length;
     const gap = describeCoverageGap(coverage, draft.sourceFile);
-    const shared = { draft, gap, source: numbered(raw), dependencies: describeLocalDependencies(rootDir, draft.sourceFile, draft.testFile, raw) };
-    const accept = proposed => {
+    const esmJest = Boolean(draft.framework === 'jest' && rootDir && isProjectEsm(rootDir, draft.sourceFile));
+    const zeroExportRule = zeroExportNotice({ draft, raw });
+    const shared = { draft, gap, esmJest, zeroExportRule, source: numbered(raw), dependencies: describeLocalDependencies(rootDir, draft.sourceFile, draft.testFile, raw) };
+    const accept = (proposed, { allowEsmConversion = false } = {}) => {
         if (!proposed || !TEST_CALL.test(proposed)) {
             console.info(`[unitTestDraftRefinement] ${draft.testFile} not refined: the answer had no usable test.`);
             return null;
         }
-        const code = uniqueTestNames(repairLocalSpecifiers(proposed, { rootDir, testFile: draft.testFile }));
+        let repaired = repairLocalSpecifiers(proposed, { rootDir, testFile: draft.testFile });
+        if (!draft.original) {
+            repaired = healMissingJsdomDirective(repaired, { rootDir, testFile: draft.testFile, framework: draft.framework });
+        }
+        if (allowEsmConversion && esmJest) {
+            repaired = convertJestMocksAndStaticImportsToEsm(repaired, {
+                testFilePath: draft.testFile,
+                sourceCode: [{ path: draft.sourceFile, content: raw }],
+                rootDir,
+                targetSourceFile: draft.sourceFile,
+            });
+            repaired = repairLocalSpecifiers(repaired, { rootDir, testFile: draft.testFile });
+        }
+        const code = uniqueTestNames(repaired);
         const report = inspectUnitTestQuality({ rootDir, testFile: draft.testFile, sourceFile: draft.sourceFile, framework: draft.framework, code, original: draft.original || '' });
         if (draft.original && !existingTestContractsPreserved(draft.original, code)) return null;
         if (!report.findings.length) return { code, cases: report.cases };
@@ -272,7 +329,7 @@ const refineOne = async ({ rootDir, draft: current, testResults, coverage, ask }
             : String(suite?.message || 'No test in this file ran.').slice(0, 2500));
         const importPath = specifierFrom(draft.testFile, draft.sourceFile).replace(/\.(?:ts|tsx)$/, '');
         const answer = readAnswer(await ask(rewritePrompt({ ...shared, problem, importPath }), { ...REQUEST, responseSchema: REWRITE_SCHEMA }));
-        return accept(typeof answer?.file === 'string' ? `${answer.file.trim()}\n` : null);
+        return accept(typeof answer?.file === 'string' ? `${answer.file.trim()}\n` : null, { allowEsmConversion: true });
     }
     const failures = (placeholder ? [] : failed).slice(0, 15).map(item => ({ name: titleOf(item), error: String(item.failureMessages?.[0] || '').slice(0, 500) }));
     const parts = await Promise.allSettled(splitGap(gap).map(async (part, index) => {

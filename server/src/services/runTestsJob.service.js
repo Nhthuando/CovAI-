@@ -3855,6 +3855,7 @@ export const runJestCoverage = async (
       jestCmd += ' --coverageThreshold="{}"';
     }
 
+    let rootExecPromise = Promise.resolve();
     if (shouldRunRoot) {
       const safeIgnorePatterns = [
         "/node_modules/",
@@ -3983,7 +3984,9 @@ export const runJestCoverage = async (
           moduleNameMapper: defaultModuleNameMapper,
           ...(Object.keys(mergedTransform).length > 0
             ? { transform: mergedTransform }
-            : {}),
+            : isEsmProject && !(rootFiles || []).some((f) => /\.[jt]sx$|\.mts$|\.cts$|\.ts$/i.test(f))
+              ? { transform: {} }
+              : {}),
           moduleFileExtensions: resolvedModuleFileExtensions,
           globals: {
             ...(cleanProjectJestConfig?.globals || {}),
@@ -4147,82 +4150,85 @@ export const runJestCoverage = async (
         }
       } catch {}
 
-      let result;
-      try {
-        const nodeOptions = isEsmMode
-          ? "--unhandled-rejections=warn --experimental-vm-modules --input-type=module"
-          : "--unhandled-rejections=warn --experimental-vm-modules";
-        result = await dockerRunner.run({
-          snapshotPath: rootDir,
-          command: jestCmd,
-          timeoutMs: effectiveTimeout,
-          jobId,
-          env: {
-            NODE_OPTIONS: nodeOptions,
-            NODE_PATH:
-              "/app/node_modules:/usr/local/lib/node_modules:./node_modules",
-            ...hermeticMocks,
-            ...(options?.virtualDbEnv || {}),
-            ...(options?.env || {}),
-          },
-        });
-        if (result.stdout) overallStdout += "\n" + result.stdout;
-        if (result.stderr) overallStderr += "\n" + result.stderr;
-        if (result.exitCode !== 0 && result.exitCode !== null) {
-          overallExitCode = result.exitCode;
-        }
-        if (
-          !result.success ||
-          (result.exitCode !== 0 && result.exitCode !== null)
-        ) {
-          const outputText =
-            (result.stderr || "") + "\n" + (result.stdout || "");
-          const modResError = parseModuleResolutionError(outputText, rootDir);
-          if (modResError) {
-            await addJobLog(
-              jobId,
-              "ERROR",
-              `[MODULE_RESOLUTION] Test file: "${cleanStoragePath(modResError.testFile)}", missing module: "${modResError.missingModule}", resolved path: "${cleanStoragePath(modResError.expectedSourcePath || modResError.pathResolving)}", workingDirectory: "${cleanStoragePath(modResError.workingDirectory)}"`,
-            ).catch(() => {});
+      rootExecPromise = (async () => {
+        let result;
+        try {
+          const nodeOptions = isEsmMode
+            ? "--unhandled-rejections=warn --experimental-vm-modules --input-type=module"
+            : "--unhandled-rejections=warn --experimental-vm-modules";
+          result = await dockerRunner.run({
+            snapshotPath: rootDir,
+            command: jestCmd,
+            timeoutMs: effectiveTimeout,
+            jobId,
+            env: {
+              NODE_OPTIONS: nodeOptions,
+              NODE_PATH:
+                "/app/node_modules:/usr/local/lib/node_modules:./node_modules",
+              ...hermeticMocks,
+              ...(options?.virtualDbEnv || {}),
+              ...(options?.env || {}),
+            },
+          });
+          if (result.stdout) overallStdout += "\n" + result.stdout;
+          if (result.stderr) overallStderr += "\n" + result.stderr;
+          if (result.exitCode !== 0 && result.exitCode !== null) {
+            overallExitCode = result.exitCode;
+          }
+          if (
+            !result.success ||
+            (result.exitCode !== 0 && result.exitCode !== null)
+          ) {
+            const outputText =
+              (result.stderr || "") + "\n" + (result.stdout || "");
+            const modResError = parseModuleResolutionError(outputText, rootDir);
+            if (modResError) {
+              await addJobLog(
+                jobId,
+                "ERROR",
+                `[MODULE_RESOLUTION] Test file: "${cleanStoragePath(modResError.testFile)}", missing module: "${modResError.missingModule}", resolved path: "${cleanStoragePath(modResError.expectedSourcePath || modResError.pathResolving)}", workingDirectory: "${cleanStoragePath(modResError.workingDirectory)}"`,
+              ).catch(() => {});
+            }
+          }
+        } finally {
+          if (tempConfigCreated && fs.existsSync(tempConfigPath)) {
+            try {
+              fs.unlinkSync(tempConfigPath);
+            } catch {}
+          }
+          if (fs.existsSync(tempSetupPath)) {
+            try {
+              fs.unlinkSync(tempSetupPath);
+            } catch {}
+          }
+          if (fs.existsSync(tempSetupAfterEnvPath)) {
+            try {
+              fs.unlinkSync(tempSetupAfterEnvPath);
+            } catch {}
+          }
+          if (fs.existsSync(tempResolverPath)) {
+            try {
+              fs.unlinkSync(tempResolverPath);
+            } catch {}
           }
         }
-      } finally {
-        if (tempConfigCreated && fs.existsSync(tempConfigPath)) {
-          try {
-            fs.unlinkSync(tempConfigPath);
-          } catch {}
-        }
-        if (fs.existsSync(tempSetupPath)) {
-          try {
-            fs.unlinkSync(tempSetupPath);
-          } catch {}
-        }
-        if (fs.existsSync(tempSetupAfterEnvPath)) {
-          try {
-            fs.unlinkSync(tempSetupAfterEnvPath);
-          } catch {}
-        }
-        if (fs.existsSync(tempResolverPath)) {
-          try {
-            fs.unlinkSync(tempResolverPath);
-          } catch {}
-        }
-      }
 
-      // Ensure jest-results.json is copied or synced if generated in root
-      const rootTestResults = path.join(rootDir, "test-results.json");
-      const jestResultsPath = path.join(covDir, "jest-results.json");
-      if (fs.existsSync(rootTestResults) && !fs.existsSync(jestResultsPath)) {
-        try {
-          fs.copyFileSync(rootTestResults, jestResultsPath);
-        } catch {}
-      }
+        // Ensure jest-results.json is copied or synced if generated in root
+        const rootTestResults = path.join(rootDir, "test-results.json");
+        const jestResultsPath = path.join(covDir, "jest-results.json");
+        if (fs.existsSync(rootTestResults) && !fs.existsSync(jestResultsPath)) {
+          try {
+            fs.copyFileSync(rootTestResults, jestResultsPath);
+          } catch {}
+        }
+      })();
     }
 
-    // ── Execute subpackages ──────────────────────────────────────────────────
+    // ── Execute subpackages (concurrently with root and sibling subpackages) ──
     let hasPassingSubpackages = false;
     let anySubpackageAssertionFailed = false;
     let subpackagesRun = 0;
+    const subExecTasks = [];
 
     for (const [pkgDir, subFiles] of packageGroups.entries()) {
       if (!pkgDir || !Array.isArray(subFiles) || subFiles.length === 0)
@@ -4617,53 +4623,67 @@ export const runJestCoverage = async (
           .replace(/\s+/g, " ")
           .trim();
 
-      let subResult;
-      try {
-        subResult = await dockerRunner.run({
-          snapshotPath: rootDir,
-          command: subJestCmd,
-          timeoutMs: subTimeout,
-          jobId,
-          env: {
-            NODE_OPTIONS:
-              "--unhandled-rejections=warn --experimental-vm-modules",
-            NODE_PATH:
-              "/app/node_modules:/usr/local/lib/node_modules:./node_modules:../node_modules",
-            ...hermeticMocks,
-            ...(options?.virtualDbEnv || {}),
-            ...(options?.env || {}),
-          },
-        });
-      } catch (subErr) {
-        console.warn(
-          `[runJestCoverage] Error executing Jest for subpackage ${pkgDir}:`,
-          subErr.message,
-        );
-        overallStderr += `\n[${pkgDir}] ${subErr.message}`;
-        await addJobLog(
-          jobId,
-          "WARN",
-          `[SCRUM-140] Jest failed for subpackage ${pkgDir}: ${subErr.message}`,
-        ).catch(() => {});
-        subResult = { exitCode: 1, stdout: "", stderr: subErr.message };
-      } finally {
-        if (tempSubConfigCreated && fs.existsSync(tempSubConfigPath)) {
-          try {
-            fs.unlinkSync(tempSubConfigPath);
-          } catch {}
+      subExecTasks.push((async () => {
+        let subResult;
+        let subErrMessage = null;
+        try {
+          subResult = await dockerRunner.run({
+            snapshotPath: rootDir,
+            command: subJestCmd,
+            timeoutMs: subTimeout,
+            jobId,
+            env: {
+              NODE_OPTIONS:
+                "--unhandled-rejections=warn --experimental-vm-modules",
+              NODE_PATH:
+                "/app/node_modules:/usr/local/lib/node_modules:./node_modules:../node_modules",
+              ...hermeticMocks,
+              ...(options?.virtualDbEnv || {}),
+              ...(options?.env || {}),
+            },
+          });
+        } catch (subErr) {
+          console.warn(
+            `[runJestCoverage] Error executing Jest for subpackage ${pkgDir}:`,
+            subErr.message,
+          );
+          subErrMessage = subErr.message;
+          await addJobLog(
+            jobId,
+            "WARN",
+            `[SCRUM-140] Jest failed for subpackage ${pkgDir}: ${subErr.message}`,
+          ).catch(() => {});
+          subResult = { exitCode: 1, stdout: "", stderr: subErr.message };
+        } finally {
+          if (tempSubConfigCreated && fs.existsSync(tempSubConfigPath)) {
+            try {
+              fs.unlinkSync(tempSubConfigPath);
+            } catch {}
+          }
+          if (fs.existsSync(tempSubSetupPath)) {
+            try {
+              fs.unlinkSync(tempSubSetupPath);
+            } catch {}
+          }
+          if (fs.existsSync(tempSubSetupAfterEnvPath)) {
+            try {
+              fs.unlinkSync(tempSubSetupAfterEnvPath);
+            } catch {}
+          }
         }
-        if (fs.existsSync(tempSubSetupPath)) {
-          try {
-            fs.unlinkSync(tempSubSetupPath);
-          } catch {}
-        }
-        if (fs.existsSync(tempSubSetupAfterEnvPath)) {
-          try {
-            fs.unlinkSync(tempSubSetupAfterEnvPath);
-          } catch {}
-        }
-      }
+        return { pkgDir, subResultsPath, subCovDir, subResult, subErrMessage };
+      })());
+    }
 
+    const [, completedSubpackages] = await Promise.all([
+      rootExecPromise,
+      Promise.all(subExecTasks),
+    ]);
+
+    for (const { pkgDir, subResultsPath, subCovDir, subResult, subErrMessage } of completedSubpackages) {
+      if (subErrMessage) {
+        overallStderr += `\n[${pkgDir}] ${subErrMessage}`;
+      }
       if (subResult.stdout) overallStdout += "\n" + subResult.stdout;
       if (subResult.stderr) overallStderr += "\n" + subResult.stderr;
       if (subResult.exitCode !== 0 && subResult.exitCode !== null) {
@@ -5458,22 +5478,28 @@ export const mergeCoverageSummaries = (sum1 = {}, sum2 = {}, options = {}) => {
       const m1IsFallback = m1.total === 100 && syn1;
       const m2IsFallback = m2.total === 100 && syn2;
 
-      const m1Tot =
-        (m1.total || 0) > 0 ? m1.total : m1.pct !== undefined ? 100 : 0;
-      const m1Cov =
-        (m1.total || 0) > 0
-          ? m1.covered || 0
-          : m1.pct !== undefined
-            ? Math.round(m1.pct)
-            : 0;
-      const m2Tot =
-        (m2.total || 0) > 0 ? m2.total : m2.pct !== undefined ? 100 : 0;
-      const m2Cov =
-        (m2.total || 0) > 0
-          ? m2.covered || 0
-          : m2.pct !== undefined
-            ? Math.round(m2.pct)
-            : 0;
+      const m1HasNumericTotal = typeof m1.total === "number" && Number.isFinite(m1.total);
+      const m2HasNumericTotal = typeof m2.total === "number" && Number.isFinite(m2.total);
+      const m1Tot = m1HasNumericTotal
+        ? m1.total
+        : m1.pct !== undefined
+          ? 100
+          : 0;
+      const m1Cov = m1HasNumericTotal
+        ? m1.covered || 0
+        : m1.pct !== undefined
+          ? Math.round(m1.pct)
+          : 0;
+      const m2Tot = m2HasNumericTotal
+        ? m2.total
+        : m2.pct !== undefined
+          ? 100
+          : 0;
+      const m2Cov = m2HasNumericTotal
+        ? m2.covered || 0
+        : m2.pct !== undefined
+          ? Math.round(m2.pct)
+          : 0;
 
       let total;
       let covered;
@@ -5617,32 +5643,37 @@ export const mergeCoverageSummaries = (sum1 = {}, sum2 = {}, options = {}) => {
 
     for (const metric of ["lines", "statements", "functions", "branches"]) {
       if (item[metric]) {
-        const mTot =
-          (item[metric].total || 0) > 0
-            ? item[metric].total
-            : item[metric].pct !== undefined
-              ? 100
-              : 0;
-        const mCov =
-          (item[metric].total || 0) > 0
-            ? item[metric].covered || 0
-            : item[metric].pct !== undefined
-              ? Math.round(item[metric].pct)
-              : 0;
+        const hasNumericTotal =
+          typeof item[metric].total === "number" &&
+          Number.isFinite(item[metric].total);
+        const mTot = hasNumericTotal
+          ? item[metric].total
+          : item[metric].pct !== undefined
+            ? 100
+            : 0;
+        const mCov = hasNumericTotal
+          ? item[metric].covered || 0
+          : item[metric].pct !== undefined
+            ? Math.round(item[metric].pct)
+            : 0;
         total[metric].total += mTot;
         total[metric].covered += mCov;
         total[metric].skipped += item[metric].skipped || 0;
       }
     }
   }
+  const anyCodeExecuted =
+    total.lines.covered > 0 || total.statements.covered > 0;
   for (const metric of ["lines", "statements", "functions", "branches"]) {
     total[metric].pct =
       total[metric].total > 0
         ? Number(
             ((total[metric].covered / total[metric].total) * 100).toFixed(1),
           )
-        : total[metric].covered === 0
-          ? 0
+        : anyCodeExecuted && (metric === "branches" || metric === "functions")
+          ? 100
+          : total[metric].covered === 0
+            ? 0
           : 100;
   }
   merged.total = total;
@@ -8888,6 +8919,41 @@ export const processRunTestsJob = async (jobId, options = {}) => {
     // Capture highest unit coverage snapshot for Executive Report (mirrors Integration Peak Report).
     // It re-reads prior runs from the database (~30 s remotely) and is not part of the job
     // result, so it runs after the results are committed instead of holding the job open.
+    let unitCoverageGaps = null;
+    try {
+      const { explainIstanbulCoverageGaps } =
+        await import("./coverageGapExplainer.service.js");
+      const fileCoveragesList = Object.entries(cleanedSum || {})
+        .filter(([k, v]) => k !== "total" && v && typeof v === "object")
+        .map(([filePath, v]) => ({
+          filePath,
+          linesPct: Number(v.lines?.pct ?? 0),
+          branchesPct: Number(v.branches?.pct ?? 0),
+          funcsPct: Number(v.functions?.pct ?? 0),
+          stmtsPct: Number(v.statements?.pct ?? 0),
+        }));
+      if (
+        scopedOnlyFinalCovData &&
+        Object.keys(scopedOnlyFinalCovData).length > 0
+      ) {
+        unitCoverageGaps = explainIstanbulCoverageGaps({
+          coverageFinal: scopedOnlyFinalCovData,
+          rootDir: job?.snapshot?.rootDir || repoRoot,
+          pillar: "unit",
+          allowedFiles:
+            fileCoveragesList.length > 0 ? fileCoveragesList : null,
+        });
+        if (scopedCoverageReport && unitCoverageGaps) {
+          scopedCoverageReport.coverageGaps = unitCoverageGaps;
+        }
+      }
+    } catch (gapErr) {
+      console.warn(
+        `[RunTestsJob ${jobId}] Non-fatal unit coverage gap analysis warning:`,
+        gapErr?.message,
+      );
+    }
+
     const capturePeakUnitReport = async () => {
       try {
         const { capturePeakUnitReportIfHigher } =
@@ -8970,6 +9036,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
           fileCoverages: fileCoveragesForPeak,
           testStats: aggStats,
           failingTests: failingForPeak,
+          coverageGaps: unitCoverageGaps,
           isTargetedRun: isTargetedUnitRun,
         });
       } catch (peakErr) {

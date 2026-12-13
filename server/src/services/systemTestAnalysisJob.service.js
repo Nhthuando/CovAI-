@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import prisma from "../config/prisma.js";
+import { withholdUnreachedScenarios } from "./systemDraftRepair.service.js";
 import {
   currentProjectOperation,
   deferPreparedCommit,
@@ -40,6 +41,8 @@ import { createAssessmentWorkspace } from "./systemAssessmentWorkspace.service.j
 import { discoverSystemAssessment } from "./systemAssessmentDiscovery.service.js";
 import { withProjectDependencyCache } from "./projectDependencyCache.service.js";
 import { redactDeep } from "./systemTestSecrets.service.js";
+import { classifyExternalCalls, readEgressLog } from "./externalDependencyClassifier.service.js";
+import { inspectSystemSetup } from "./systemSetupPreflight.service.js";
 import { collectSystemGenerationContext } from "./systemGenerationContext.service.js";
 import crypto from "node:crypto";
 import {
@@ -1042,6 +1045,47 @@ export const processSystemTestAnalysisJob = async (jobId) => {
         );
       }
     }
+    if (execution.runner === "playwright" && reportPath && fs.existsSync(reportPath)) {
+      try {
+        const rawReport = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+        let detectedExternalServices = [];
+        try {
+          const setupReport = await inspectSystemSetup({
+            rootDir: job.snapshot.rootDir,
+            dependencies: { checkDocker: async () => ({ status: "NOT_CHECKED", required: false }) },
+          });
+          detectedExternalServices = setupReport?.externalServices || [];
+        } catch (_) {}
+        const { credentialFailures, callFailures } = classifyExternalCalls({
+          report: rawReport,
+          egressEvents: readEgressLog(executionResult.egressLogPath),
+          externalServices: detectedExternalServices,
+        });
+        for (const scenario of testRun.scenarios || []) {
+          if (!["FAIL", "FAILED", "ERROR", "TIMEDOUT"].includes(String(scenario.status || "").toUpperCase())) {
+            continue;
+          }
+          const key = scenario.testFile
+            ? `${scenario.testFile}::${scenario.title}`
+            : scenario.title;
+          const externalDependency = credentialFailures.get(key) || credentialFailures.get(scenario.title);
+          const externalCallFailure = callFailures.get(key) || callFailures.get(scenario.title);
+          if (externalDependency) {
+            scenario.executionDetails = {
+              ...(scenario.executionDetails || {}),
+              externalDependency,
+            };
+          } else if (externalCallFailure) {
+            scenario.executionDetails = {
+              ...(scenario.executionDetails || {}),
+              externalCallFailure,
+            };
+          }
+        }
+      } catch (classifyErr) {
+        console.warn(`[SystemTestAnalysisJob ${jobId}] External dependency classification skipped:`, classifyErr?.message || classifyErr);
+      }
+    }
     if (executionResult.exitCode !== 0 && testRun.status === "PASSED") {
       throw new ServiceError(
         `System test runner exited with code ${executionResult.exitCode} despite a passing report`,
@@ -1148,23 +1192,26 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       Array.isArray(systemCoverage.fileBreakdown) &&
       systemCoverage.fileBreakdown.length > 0
     ) {
-      for (const fileItem of systemCoverage.fileBreakdown) {
-        try {
-          await stagePreparedPublication((tx) =>
-            tx.systemTestFile.create({
-              data: {
-                testRunId: createdTestRun.id,
-                filePath: fileItem.filePath,
-                suiteCount: fileItem.suiteCount,
-                scenarioCount: fileItem.scenarioCount,
-                status: fileItem.status,
-                durationMs: fileItem.durationMs,
-                coverageLinesPct: fileItem.coverageLinesPct,
-              },
-            }),
-          );
-        } catch (_) {}
-      }
+      const fileRows = systemCoverage.fileBreakdown.map((fileItem) => ({
+        testRunId: createdTestRun.id,
+        filePath: fileItem.filePath,
+        suiteCount: fileItem.suiteCount,
+        scenarioCount: fileItem.scenarioCount,
+        status: fileItem.status,
+        durationMs: fileItem.durationMs,
+        coverageLinesPct: fileItem.coverageLinesPct,
+      }));
+      try {
+        await stagePreparedPublication(async (tx) => {
+          if (typeof tx.systemTestFile?.createMany === "function") {
+            return tx.systemTestFile.createMany({ data: fileRows });
+          }
+          for (const row of fileRows) {
+            await tx.systemTestFile.create({ data: row });
+          }
+          return null;
+        });
+      } catch (_) {}
     }
 
     await broadcastJobProgress(jobId, {

@@ -11,15 +11,14 @@ export default function SystemNoticeSlot({ generation, error, draft, external })
   const visibleTask =
     task &&
     task.state !== "CANCELED" &&
-    task.state !== "SUCCEEDED" &&
     task.id !== dismissedId;
 
-  if (visibleTask && task.state === "RUNNING") {
+  if (visibleTask && ["QUEUED", "RUNNING"].includes(task.state)) {
     return <GenerationProgressStrip key={task.id} task={task} onCancel={onCancel} />;
   }
   if (error.message) return <SystemTestErrorNotice {...error} />;
 
-  const { latest, applying, onApply, canUseAi, filling, onFillMissing } = draft;
+  const { latest, applying, onApply } = draft;
   const hasPendingDraft =
     latest &&
     !latest.applied &&
@@ -28,18 +27,16 @@ export default function SystemNoticeSlot({ generation, error, draft, external })
     ["GENERATED", "REVIEWED", "PENDING", "DRAFT"].includes(
       String(latest.state || latest.status || "DRAFT").toUpperCase(),
     );
+  const plan = summarizeSystemTestPlan(latest?.testPlan);
+  const hasGeneratedTests =
+    Number(latest?.scenarioCount ?? 0) > 0 || Boolean(latest?.code?.trim());
   const applyReady =
     hasPendingDraft &&
+    hasGeneratedTests &&
+    (!plan || plan.covered > 0) &&
     (String(latest.generationMode || "").toUpperCase() !== "FAST_DRAFT" ||
       canApplySystemDraftRun(latest.runtimeVerification));
   const applyDraft = applyReady ? () => onApply(latest) : undefined;
-  const missing = summarizeSystemTestPlan(latest?.testPlan)?.missing || 0;
-  const fillAction = hasPendingDraft && canUseAi && missing > 0 && (
-    <Button size="sm" variant="secondary" loading={filling} disabled={applying || filling} onClick={() => onFillMissing(latest)}>
-      Generate missing ({missing})
-    </Button>
-  );
-
   const showCompletedTask =
     visibleTask &&
     (task.state !== "SUCCEEDED" ||
@@ -47,16 +44,20 @@ export default function SystemNoticeSlot({ generation, error, draft, external })
 
   if (showCompletedTask) {
     return (
-      <GenerationProgressStrip
-        key={task.id}
-        task={task}
-        onReview={onReview}
-        onRetry={onRetry}
-        onDismiss={onDismiss}
-        onApply={task.state === "SUCCEEDED" ? applyDraft : undefined}
-        applying={applying || filling}
-        fillAction={task.state === "SUCCEEDED" && task.draftId === latest?.aiTestId ? fillAction : null}
-      />
+      <div className="space-y-2">
+        <GenerationProgressStrip
+          key={task.id}
+          task={task}
+          plan={plan}
+          onReview={onReview}
+          onRetry={onRetry}
+          onDismiss={onDismiss}
+          onOpenSetup={external?.onOpenSetup}
+          onApply={task.state === "SUCCEEDED" ? applyDraft : undefined}
+          applying={applying}
+        />
+        <ExternalServicesBanner {...external} />
+      </div>
     );
   }
   return <ExternalServicesBanner {...external} />;

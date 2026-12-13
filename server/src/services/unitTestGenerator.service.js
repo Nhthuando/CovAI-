@@ -34,6 +34,7 @@ import {
 } from "./unitTestContextEngineering.service.js";
 import {
   assembleUnitTestCandidate,
+  isolateAppendedEsmMocksInProposal,
   removeGeneratedNoCheckDirective,
   testContentHash,
 } from "./unitTestChangeSet.service.js";
@@ -71,7 +72,10 @@ import {
   rebaseGeneratedTestModulePaths,
   getGeneratedJestMockError,
   isProjectEsm,
+  ensureNodeDomFallback,
 } from "./testSanitizer.service.js";
+import { createRequire } from "node:module";
+const nodeRequire = createRequire(import.meta.url);
 import { convertJestMocksAndStaticImportsToEsm } from "./esmTestRepair.service.js";
 import { deduplicateAstDeclarations } from "./testHelperRegistry.service.js";
 import {
@@ -276,10 +280,20 @@ ${nativeHarnessExample}
           ),
         )
       : rawNames;
+  const isZeroExportScript = Boolean(
+    sourceCode &&
+      sourceCode.trim() &&
+      exportedSymbols.length === 0 &&
+      !/\b(?:export\s+(?:default\b|const\b|let\b|var\b|function\b|async\b|class\b|\{|\*)|module\.exports\b|exports\.[A-Za-z_$])/.test(
+        sourceCode,
+      ),
+  );
   const exportedSymbolsStr =
     exportedSymbols.length > 0
       ? exportedSymbols.join(", ")
-      : "All exported module members";
+      : isZeroExportScript
+        ? `NONE — '${cleanSource}' is a side-effect / event-driven script with ZERO exports (no export or module.exports). require('${cleanImportPath}') / import('${cleanImportPath}') returns {}! NEVER destructure or call internal functions directly from require()/import(); instead, set up global/DOM/event/API mocks first, load '${cleanImportPath}' via require('${cleanImportPath}') or await import('${cleanImportPath}') (using jest.resetModules() across scenarios when needed), and exercise all internal functions indirectly through their registered DOM/window/message/timer callbacks!`
+        : "All exported module members";
   const defaultRuntimeSym = runtimeSymbols.find((s) => s.isDefault);
   const namedRuntimeSyms = runtimeSymbols.filter((s) => !s.isDefault);
   const singletonInstanceMatch = String(sourceCode || "").match(
@@ -322,8 +336,12 @@ ${nativeHarnessExample}
     !isCjsSource &&
     (isEsm || /^\s*(?:import|export)\s+/m.test(sourceCode || "")),
   );
-  let importExample = `import { ... } from '${cleanImportPath}';`;
-  if (isCjsSource && !isVitest) {
+  let importExample = isZeroExportScript
+    ? isVitest || isEsmJest
+      ? `await import('${cleanImportPath}');`
+      : `require('${cleanImportPath}');`
+    : `import { ... } from '${cleanImportPath}';`;
+  if (!isZeroExportScript && isCjsSource && !isVitest) {
     if (defaultRuntimeSym && namedRuntimeSyms.length === 0) {
       importExample = `const ${safeDefaultAlias} = require('${cleanImportPath}');`;
     } else if (namedRuntimeSyms.length > 0) {
@@ -334,7 +352,7 @@ ${nativeHarnessExample}
     } else {
       importExample = `const targetModule = require('${cleanImportPath}');`;
     }
-  } else if (isEsmJest) {
+  } else if (!isZeroExportScript && isEsmJest) {
     if (defaultRuntimeSym && namedRuntimeSyms.length > 0) {
       importExample = `const { default: ${safeDefaultAlias}, ${namedRuntimeSyms
         .slice(0, 4)
@@ -350,7 +368,7 @@ ${nativeHarnessExample}
     } else {
       importExample = `const { default: targetModule } = await import('${cleanImportPath}');`;
     }
-  } else {
+  } else if (!isZeroExportScript) {
     if (defaultRuntimeSym && namedRuntimeSyms.length > 0) {
       importExample = `import ${safeDefaultAlias}, { ${namedRuntimeSyms
         .slice(0, 4)
@@ -398,7 +416,7 @@ ${nativeHarnessExample}
       : `// 2. Universal Prisma Proxy Mock (Universal In-Memory Prisma Client Mock for Jest, Prisma v7 Compatible)\njest.mock('@prisma/client', () => {\n  const defaultData = { id: 1, name: 'Sample', status: 'ACTIVE', email: 'sample@example.com', createdAt: new Date(), updatedAt: new Date() };\n  const _createModelMock = () => {\n    const baseModel = {\n      findUnique: jest.fn().mockResolvedValue(defaultData),\n      findFirst: jest.fn().mockResolvedValue(defaultData),\n      findMany: jest.fn().mockResolvedValue([defaultData]),\n      create: jest.fn().mockImplementation((args) => Promise.resolve({ id: 1, ...(args?.data || {}) })),\n      createMany: jest.fn().mockResolvedValue({ count: 1 }),\n      update: jest.fn().mockImplementation((args) => Promise.resolve({ id: 1, ...(args?.data || {}) })),\n      updateMany: jest.fn().mockResolvedValue({ count: 1 }),\n      upsert: jest.fn().mockImplementation((args) => Promise.resolve({ id: 1, ...(args?.create || args?.update || {}) })),\n      delete: jest.fn().mockResolvedValue({ id: 1 }),\n      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),\n      count: jest.fn().mockResolvedValue(1),\n      aggregate: jest.fn().mockResolvedValue({ _count: 1, _sum: {}, _avg: {}, _min: {}, _max: {} }),\n      groupBy: jest.fn().mockResolvedValue([])\n    };\n    return new Proxy(baseModel, {\n      get(target, prop) {\n        if (prop === 'then' || prop === 'catch' || typeof prop === 'symbol') return undefined;\n        if (prop in target) return target[prop];\n        if (typeof prop === 'string') {\n          if (prop.includes('OrThrow') || prop.startsWith('findUnique') || prop.startsWith('findFirst')) target[prop] = jest.fn().mockResolvedValue(defaultData);\n          else if (prop.startsWith('find') || prop.includes('Many') || prop.includes('Return')) target[prop] = jest.fn().mockResolvedValue([defaultData]);\n          else if (prop.startsWith('count')) target[prop] = jest.fn().mockResolvedValue(1);\n          else if (prop.startsWith('create') || prop.startsWith('update') || prop.startsWith('upsert') || prop.startsWith('delete')) target[prop] = jest.fn().mockImplementation((args) => Promise.resolve({ id: 1, ...(args?.data || args?.create || args?.update || {}) }));\n          else target[prop] = jest.fn().mockResolvedValue(defaultData);\n          return target[prop];\n        }\n        return undefined;\n      }\n    });\n  };\n  const _createPrismaProxyMock = () => {\n    const models = new Map();\n    let clientProxy;\n    clientProxy = new Proxy({\n      $connect: jest.fn().mockResolvedValue(undefined),\n      $disconnect: jest.fn().mockResolvedValue(undefined),\n      $transaction: jest.fn(async (args) => Array.isArray(args) ? Promise.all(args) : (typeof args === 'function' ? args(clientProxy) : Promise.resolve())),\n      $queryRaw: jest.fn().mockResolvedValue([]),\n      $queryRawUnsafe: jest.fn().mockResolvedValue([]),\n      $executeRaw: jest.fn().mockResolvedValue(1),\n      $executeRawUnsafe: jest.fn().mockResolvedValue(1),\n      $extends: jest.fn().mockReturnThis()\n    }, {\n      get(target, prop) {\n        if (prop === 'then' || prop === 'catch' || typeof prop === 'symbol') return undefined;\n        if (prop in target) return target[prop];\n        if (!models.has(prop)) models.set(prop, _createModelMock());\n        return models.get(prop);\n      }\n    });\n    return clientProxy;\n  };\n  const _createClientMock = _createPrismaProxyMock;\n  const sharedMock = (typeof globalThis !== 'undefined' && globalThis.__mockPrisma) || _createPrismaProxyMock();\n  if (typeof globalThis !== 'undefined') globalThis.__mockPrisma = sharedMock;\n  return { __esModule: true, PrismaClient: jest.fn(() => sharedMock), default: { PrismaClient: jest.fn(() => sharedMock) } };\n}, { virtual: true });\njest.mock('../config/prisma', () => {\n  const p = (typeof globalThis !== 'undefined' && globalThis.__mockPrisma) || new Proxy({}, { get: (t, prop) => (prop === 'then' || prop === 'catch' || typeof prop === 'symbol') ? undefined : (t[prop] || (t[prop] = jest.fn().mockResolvedValue({ id: 1, name: 'Sample' }))) });\n  return { __esModule: true, prisma: p, default: p };\n}, { virtual: true });`;
 
     const codeToEmbed = isEsmJest
-      ? `// [CovAI Native ESM Prisma Mock] Register BEFORE dynamically importing SUT:\nconst mockSharedPrisma = { $connect: jest.fn(), $disconnect: jest.fn(), $transaction: jest.fn(async (arg) => typeof arg === 'function' ? arg(mockSharedPrisma) : Promise.all(arg || [])) };\nawait jest.unstable_mockModule('@prisma/client', () => ({ __esModule: true, PrismaClient: jest.fn(() => mockSharedPrisma), default: { PrismaClient: jest.fn(() => mockSharedPrisma) } }));`
+      ? `// [CovAI Native ESM Prisma Proxy Mock] Register BEFORE dynamically importing SUT (preserve any existing mock* spies if extending an existing file):\nconst _mkPrismaModel = (overrides = {}) => new Proxy({ findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]), create: jest.fn(async (a) => ({ id: 1, ...(a?.data || {}) })), update: jest.fn(async (a) => ({ id: 1, ...(a?.data || {}) })), updateMany: jest.fn().mockResolvedValue({ count: 1 }), upsert: jest.fn(async (a) => ({ id: 1, ...(a?.create || a?.update || {}) })), delete: jest.fn().mockResolvedValue({ id: 1 }), deleteMany: jest.fn().mockResolvedValue({ count: 1 }), count: jest.fn().mockResolvedValue(0), aggregate: jest.fn().mockResolvedValue({}), groupBy: jest.fn().mockResolvedValue([]), ...overrides }, { get(t, p) { if (p === 'then' || p === 'catch' || typeof p === 'symbol') return undefined; if (!(p in t)) t[p] = jest.fn().mockResolvedValue(null); return t[p]; } });\nconst _prismaModels = new Map();\nconst mockSharedPrisma = new Proxy({ $connect: jest.fn().mockResolvedValue(undefined), $disconnect: jest.fn().mockResolvedValue(undefined), $transaction: jest.fn(async (arg) => typeof arg === 'function' ? arg(mockSharedPrisma) : Promise.all(arg || [])) }, { get(t, p) { if (p === 'then' || p === 'catch' || typeof p === 'symbol') return undefined; if (p in t) return t[p]; if (!_prismaModels.has(p)) _prismaModels.set(p, _mkPrismaModel()); return _prismaModels.get(p); } });\nawait jest.unstable_mockModule('@prisma/client', () => ({ __esModule: true, PrismaClient: jest.fn(() => mockSharedPrisma), default: { PrismaClient: jest.fn(() => mockSharedPrisma) } }));`
       : preambleCode && preambleCode.includes("PrismaClient")
         ? promptTemplate(preambleCode)
         : fallbackMock;
@@ -2058,11 +2076,13 @@ export const generateAiUnitTestSuite = async ({
       });
     }
     if (!parseJavaScriptCode(rebasedProposed, { filePath: testFile }).success) {
-      rebasedProposed = autoHealAstSyntax(rebasedProposed, {
+      const healedAst = autoHealAstSyntax(rebasedProposed, {
         framework,
         filePath: testFile,
         sourceCode,
       });
+      if (typeof healedAst === "string") rebasedProposed = healedAst;
+      else if (healedAst?.code) rebasedProposed = healedAst.code;
     }
     if (!testFileInfo.content) {
       rebasedProposed = completeGeneratedTestMocks(rebasedProposed, {
@@ -2073,19 +2093,57 @@ export const generateAiUnitTestSuite = async ({
         framework,
         isNativeEsm: projectUsesEsm,
       });
+      if (framework === "jest" && /@jest-environment\s+jsdom/.test(rebasedProposed)) {
+        let hasJsdom = false;
+        if (snapshot?.rootDir) {
+          try {
+            nodeRequire.resolve("jest-environment-jsdom", {
+              paths: [
+                path.dirname(path.resolve(snapshot.rootDir, testFile)),
+                snapshot.rootDir,
+              ],
+            });
+            hasJsdom = true;
+          } catch {
+            hasJsdom = false;
+          }
+        }
+        if (!hasJsdom) {
+          rebasedProposed = ensureNodeDomFallback(
+            rebasedProposed.replace(/@jest-environment\s+jsdom/g, "@jest-environment node"),
+            { force: true },
+          );
+        }
+      }
     }
-    const changeSet = assembleUnitTestCandidate({
+    let changeSet = assembleUnitTestCandidate({
       original: testFileInfo.content || "",
       proposed: rebasedProposed,
       testFile,
     });
-    const cappedFinalContent = capGeneratedUnitTestsToRequiredCases(
+    let cappedFinalContent = capGeneratedUnitTestsToRequiredCases(
       changeSet.content,
       requiredCases,
       testFileInfo.content || "",
       testFile,
     );
+    if (testFileInfo.content && projectUsesEsm && framework === "jest") {
+      const isolatedEsm = isolateAppendedEsmMocksInProposal({
+        original: testFileInfo.content,
+        proposed: cappedFinalContent,
+        testFile,
+      });
+      if (isolatedEsm !== cappedFinalContent) {
+        changeSet = assembleUnitTestCandidate({
+          original: testFileInfo.content,
+          proposed: isolatedEsm,
+          testFile,
+        });
+        cappedFinalContent = changeSet.content;
+      }
+    }
     changeSet.content = cappedFinalContent;
+    changeSet.candidateHash = testContentHash(cappedFinalContent);
     aiParsedResult.fullUpdatedContent = cappedFinalContent;
     aiParsedResult.suggestedTestCode = cappedFinalContent;
     aiParsedResult.changeSet = changeSet;

@@ -1,4 +1,5 @@
 import { collectExternalRequirements } from "./externalDependencyClassifier.service.js";
+import { explainSystemCoverageGaps } from "./coverageGapExplainer.service.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const key = (row) =>
@@ -279,7 +280,7 @@ export const buildSystemReportProjection = ({
 
 export const projectSystemAssessment = (
   assessment,
-  { artifacts = [] } = {},
+  { artifacts = [], rootDir = null } = {},
 ) => {
   if (!assessment) return null;
   let { reportJson } = assessment;
@@ -312,11 +313,31 @@ export const projectSystemAssessment = (
     }));
     reportJson = { ...reportJson, scenarioVerdicts };
   }
+  let projectedCoverage = presentation.coverage;
+  if (rootDir && projectedCoverage && !projectedCoverage.coverageGaps) {
+    try {
+      const systemGaps = explainSystemCoverageGaps({
+        measurement: {
+          tiers: {
+            frontend: projectedCoverage.frontend,
+            backend: projectedCoverage.backend,
+          },
+        },
+        rootDir,
+      });
+      if (systemGaps) {
+        projectedCoverage = { ...projectedCoverage, coverageGaps: systemGaps };
+      }
+    } catch (gapErr) {
+      console.warn("[projectSystemAssessment] Coverage gap enrichment warning:", gapErr?.message);
+    }
+  }
   return {
     ...assessment,
     reportJson,
     presentation: {
       ...presentation,
+      ...(projectedCoverage ? { coverage: projectedCoverage } : {}),
       scenarios,
       identity: {
         ...presentation.identity,

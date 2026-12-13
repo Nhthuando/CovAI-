@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { prepareFullSystemPackage, readAssessmentTestEnvironment } from './fullSystemRuntime.service.js';
 import { prepareProjectDependencies } from './projectDependencies.service.js';
@@ -99,10 +99,32 @@ export const startFullSystem = async (options) => {
   }
 };
 
+const computeEnvironmentFingerprint = (rootDir, environmentRoot) => {
+  try {
+    const baseRoot = environmentRoot || rootDir;
+    const dirs = ['.', 'server', 'backend', 'api', 'client', 'frontend', 'web'];
+    const entries = [];
+    for (const rel of dirs) {
+      const target = rel === '.' ? baseRoot : path.join(baseRoot, rel);
+      if (!fs.existsSync(target)) continue;
+      const env = readAssessmentTestEnvironment(target);
+      for (const [k, v] of Object.entries(env).sort(([a], [b]) => a.localeCompare(b))) {
+        entries.push(`${rel}:${k}=${v}`);
+      }
+    }
+    return createHash('sha256').update(entries.join('\n')).digest('hex').slice(0, 16);
+  } catch {
+    return 'no-env';
+  }
+};
+
 const startSystem = async ({rootDir,jobId,onProgress,measurementPreparation,signal,environmentRoot,warmPoolKey,emulateDatabase=false}) => {
+  const initialRootDir = rootDir;
   const allowWarmPool = Boolean(warmPoolKey) && process.env.NODE_ENV !== 'test' && !measurementPreparation;
-  // A pooled application serves the source it was started from, so edited source needs a new start.
-  const sourceFingerprint = allowWarmPool ? applicationSourceFingerprint(rootDir) : null;
+  // A pooled application serves the source and test secrets it was started with, so edited source or saved Setup keys need a fresh start.
+  const sourceFingerprint = allowWarmPool
+    ? `${applicationSourceFingerprint(rootDir)}:${computeEnvironmentFingerprint(rootDir, environmentRoot)}`
+    : null;
   if (allowWarmPool && WARM_AUT_POOL.has(warmPoolKey)) {
     const entry = WARM_AUT_POOL.get(warmPoolKey);
     if (!entry.inUse) {
@@ -165,7 +187,7 @@ const startSystem = async ({rootDir,jobId,onProgress,measurementPreparation,sign
   const config=setup.config;
   const staticFrontend=config.frontend.static===true;
   const unified=config.unified && !staticFrontend;
-  const original=environmentRoot || measurementPreparation?.workspace?.originalRoot;
+  const original=environmentRoot || measurementPreparation?.workspace?.originalRoot || initialRootDir;
   const environment=directory=>readAssessmentTestEnvironment(containedPath(original || rootDir,directory));
   const backendDir=containedPath(rootDir,config.backend.directory),frontendDir=containedPath(rootDir,config.frontend.directory);
   const inspectPackage=directory=>{
@@ -265,20 +287,43 @@ const startSystem = async ({rootDir,jobId,onProgress,measurementPreparation,sign
       handles.push(await startSystemStaticFrontend({directory:frontendDir,port:frontendPort,backendUrl}));
     } else if(!unified) {
       await ports[1].release();
-      // Temporarily rewrite CRA package.json "proxy" in isolated workspaces after dependency prep
-      // and restore immediately once the dev server has booted so runtimeHash stays identical across repeat runs.
+      // Temporarily rewrite CRA package.json "proxy" or Vite server.proxy loopback targets in isolated workspaces
+      // after dependency prep and restore immediately once the dev server has booted so runtimeHash stays identical.
       let originalFePkgRaw = null;
+      let originalViteConfig = null;
       const fePkgPath = path.join(frontendDir, 'package.json');
-      if (original && path.resolve(rootDir) !== path.resolve(original) && fs.existsSync(fePkgPath)) {
-        try {
-          const raw = fs.readFileSync(fePkgPath, 'utf8');
-          const fePkg = JSON.parse(raw);
-          if (typeof fePkg.proxy === 'string' && /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/?$/i.test(fePkg.proxy.trim())) {
-            originalFePkgRaw = raw;
-            fePkg.proxy = backendUrl;
-            fs.writeFileSync(fePkgPath, JSON.stringify(fePkg, null, 2));
+      if (original && path.resolve(rootDir) !== path.resolve(original)) {
+        if (fs.existsSync(fePkgPath)) {
+          try {
+            const raw = fs.readFileSync(fePkgPath, 'utf8');
+            const fePkg = JSON.parse(raw);
+            if (typeof fePkg.proxy === 'string' && /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/?$/i.test(fePkg.proxy.trim())) {
+              originalFePkgRaw = raw;
+              fePkg.proxy = backendUrl;
+              fs.writeFileSync(fePkgPath, JSON.stringify(fePkg, null, 2));
+            }
+          } catch (err) {
+            console.warn('[fullSystemLifecycle] Could not rewrite CRA proxy:', err?.message);
           }
-        } catch (_) {}
+        }
+        for (const viteName of ['vite.config.js', 'vite.config.ts', 'vite.config.mjs', 'vite.config.mts', 'vite.config.cjs']) {
+          const vitePath = path.join(frontendDir, viteName);
+          if (!fs.existsSync(vitePath)) continue;
+          try {
+            const raw = fs.readFileSync(vitePath, 'utf8');
+            const updated = raw.replace(
+              /(\btarget\s*:\s*)(['"`])https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/?\2/gi,
+              `$1${JSON.stringify(backendUrl)}`,
+            );
+            if (updated !== raw) {
+              originalViteConfig = { path: vitePath, raw };
+              fs.writeFileSync(vitePath, updated, 'utf8');
+            }
+          } catch (err) {
+            console.warn('[fullSystemLifecycle] Could not rewrite Vite proxy target:', err?.message);
+          }
+          break;
+        }
       }
       // Start backend and frontend dev servers concurrently — ports & URLs are already known.
       let backend, frontend;
@@ -294,7 +339,10 @@ const startSystem = async ({rootDir,jobId,onProgress,measurementPreparation,sign
         [backend, frontend] = started.map(result => result.value);
       } finally {
         if (originalFePkgRaw !== null) {
-          try { fs.writeFileSync(fePkgPath, originalFePkgRaw); } catch (_) {}
+          try { fs.writeFileSync(fePkgPath, originalFePkgRaw); } catch (err) { console.warn('[fullSystemLifecycle] Could not restore package.json:', err?.message); }
+        }
+        if (originalViteConfig !== null) {
+          try { fs.writeFileSync(originalViteConfig.path, originalViteConfig.raw, 'utf8'); } catch (err) { console.warn('[fullSystemLifecycle] Could not restore Vite config:', err?.message); }
         }
       }
       if(!backend.started)throw new ServiceError('No application start script or server entry file (server.js, app.js, index.js) was found.',422);

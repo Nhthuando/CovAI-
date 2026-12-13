@@ -93,6 +93,7 @@ import {
   getEndpointCaseCoverage,
   getEpIdentityKey,
   getScenarioIdentityKey,
+  findMatchingIntegrationEndpoint,
 } from "./integration/integrationCaseCoverage.js";
 import {
   hasDetectedRunnableIntegrationTests,
@@ -771,6 +772,9 @@ export default function IntegrationWorkspace({
             "API test suite execution finished. Coverage & diagnostics updated.",
         });
       } else if (completedType === "GENERATE") {
+        setTimeout(() => {
+          matrixRef.current?.selectAllEndpoints?.();
+        }, 50);
         showToast({
           type: "success",
           title: "100% API Test Suite Generated",
@@ -1082,7 +1086,8 @@ export default function IntegrationWorkspace({
       matrixRef.current.selectAllEndpoints();
     }
     const wsEndpoints = workspace?.endpoints || [];
-    if (snapshotId && wsEndpoints.length > 0) {
+    const wsAiTests = workspace?.aiTests || [];
+    if (snapshotId && (wsEndpoints.length > 0 || wsAiTests.length > 0)) {
       const parentSet = new Set();
       const childSet = new Set();
       for (const ep of wsEndpoints) {
@@ -1093,9 +1098,19 @@ export default function IntegrationWorkspace({
           if (scKey) childSet.add(scKey);
         }
       }
+      parentSet.add("__UNMAPPED_SUITE_SCENARIOS__");
+      for (const t of wsAiTests) {
+        for (const req of t?.requests || []) {
+          const scKey = getScenarioIdentityKey(
+            { ...req, aiTestId: req.aiTestId || t.id },
+            "__UNMAPPED_SUITE_SCENARIOS__",
+          );
+          if (scKey) childSet.add(scKey);
+        }
+      }
       saveMatrixSelection("integration", snapshotId, parentSet, childSet);
     }
-  }, [snapshotId, workspace?.endpoints]);
+  }, [snapshotId, workspace?.endpoints, workspace?.aiTests]);
 
   // Run All Approved Tests
   const handleRunApprovedTests = async () => {
@@ -1227,9 +1242,21 @@ export default function IntegrationWorkspace({
     )
       return;
 
+    const wsEndpoints = workspace?.endpoints || [];
+    if (wsEndpoints.length > 0 && selectedEps.length >= wsEndpoints.length) {
+      await handleRunApprovedTests();
+      return;
+    }
+
     const allScenarios = selectedEps.flatMap((ep) => ep.scenarios || []);
     const scenarioIds = allScenarios
-      .map((s) => s.id || `${s.testId}::${s.scenarioId || s.testName}`)
+      .map(
+        (s) =>
+          s.id ||
+          (s.aiTestId || s.testId
+            ? `${s.aiTestId || s.testId}::${s.scenarioId || s.title || s.testName}`
+            : s.scenarioId),
+      )
       .filter(Boolean);
     const targetTestNames = allScenarios
       .map((s) => s.title || s.testName)
@@ -1296,8 +1323,39 @@ export default function IntegrationWorkspace({
     )
       return;
 
+    // When all scenarios in the suite are selected, run a full coverage job so 100% of endpoint + additional suite scenarios execute together without partial -t filtering.
+    const uniqueSuiteScenarioTitles = new Set();
+    for (const ep of workspace?.endpoints || []) {
+      for (const sc of ep?.scenarios || []) {
+        if (sc?.enabled === false) continue;
+        const t = String(sc?.title || sc?.testName || sc?.name || "").trim();
+        if (t) uniqueSuiteScenarioTitles.add(t);
+      }
+    }
+    for (const tf of workspace?.aiTests || []) {
+      if (String(tf?.id || "").startsWith("existing_test_")) continue;
+      for (const req of tf?.requests || []) {
+        if (req?.enabled === false) continue;
+        const t = String(req?.title || req?.testName || req?.name || "").trim();
+        if (t) uniqueSuiteScenarioTitles.add(t);
+      }
+    }
+    if (
+      uniqueSuiteScenarioTitles.size > 0 &&
+      selectedScenarios.length >= uniqueSuiteScenarioTitles.size
+    ) {
+      await handleRunApprovedTests();
+      return;
+    }
+
     const scenarioIds = selectedScenarios
-      .map((s) => s.id || `${s.testId}::${s.scenarioId || s.testName}`)
+      .map(
+        (s) =>
+          s.id ||
+          (s.aiTestId || s.testId
+            ? `${s.aiTestId || s.testId}::${s.scenarioId || s.title || s.testName}`
+            : s.scenarioId),
+      )
       .filter(Boolean);
     const targetTestNames = selectedScenarios
       .map((s) => s.title || s.testName)
@@ -1324,6 +1382,15 @@ export default function IntegrationWorkspace({
       if (pendingOpsCount > 0) {
         const ok = await flushPendingOps({ reload: false });
         if (!ok) return;
+      }
+      if (
+        workspace?.aiTests &&
+        workspace.aiTests.length > 0 &&
+        scenarioIds.length > 0
+      ) {
+        await approveIntegrationTestsApi(snapshotId, scenarioIds).catch(
+          () => {},
+        );
       }
       const response = await runCoverageByType(
         snapshotId,
@@ -2245,25 +2312,8 @@ export default function IntegrationWorkspace({
       );
 
     // Match executed request URL back to declared API endpoint
-    const findMatchingEndpoint = (method, reqPath) => {
-      if (!endpoints || endpoints.length === 0) return null;
-      const cleanReq = (reqPath || "").split("?")[0].replace(/\/+$/, "") || "/";
-      const reqMethod = (method || "").toUpperCase();
-
-      for (const ep of endpoints) {
-        if ((ep.method || "").toUpperCase() !== reqMethod) continue;
-        const cleanRoute =
-          (ep.path || ep.route || ep.fullPath || "").replace(/\/+$/, "") || "/";
-        const regexStr =
-          "^" +
-          cleanRoute.replace(/\./g, "\\.").replace(/:[a-zA-Z0-9_]+/g, "[^/]+") +
-          "$";
-        if (new RegExp(regexStr, "i").test(cleanReq)) {
-          return ep;
-        }
-      }
-      return null;
-    };
+    const findMatchingEndpoint = (method, reqPath) =>
+      findMatchingIntegrationEndpoint(endpoints, method, reqPath);
 
     // Group and deduplicate scenarios across endpoints and workspace.aiTests
     const scenariosByEndpointMap = {};
@@ -2538,9 +2588,24 @@ export default function IntegrationWorkspace({
         0,
       ) / apiFileCoverage.length
     : computeFourMetricAveragePct(summary?.codeCoverage);
-  const codeCovMetrics = summary?.codeCoverage || null;
+  const peakCodeCov =
+    reportData?.isPeakCoverageReport &&
+    reportData?.peakMeta?.schemaVersion === 2 &&
+    reportData?.projectCodeCoverage?.stmtsPct != null
+      ? {
+          statement: reportData.projectCodeCoverage.stmtsPct,
+          branch: reportData.projectCodeCoverage.branchesPct ?? 0,
+          function: reportData.projectCodeCoverage.funcsPct ?? 0,
+          line:
+            reportData.projectCodeCoverage.linesPct ??
+            reportData.projectCodeCoverage.stmtsPct ??
+            0,
+        }
+      : null;
+  const codeCovMetrics = peakCodeCov || summary?.codeCoverage || null;
   const headlineCoverageAvg =
-    computeFourMetricAveragePct(codeCovMetrics) ?? averageCoverage;
+    computeFourMetricAveragePct(codeCovMetrics) ??
+    (summary?.codeCoverage ? averageCoverage : null);
   const coveredApiFilesCount = apiFileCoverage.filter(
     (file) => file.line > 0,
   ).length;

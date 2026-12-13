@@ -6,26 +6,41 @@ import { extractTestRequests } from './testSourceParser.service.js';
 import { isMatchSuite, buildIntegrationWorkspace, summarizeFailureMessage } from './integrationWorkspace.service.js';
 import { getEndpointCaseCoverage } from '../../../shared/integrationCaseCoverage.js';
 import { computeFourMetricAveragePct } from '../../../shared/coverageAverage.js';
+import { extractMeasuredIntegrationCoverageGaps } from './integrationFileCoverage.service.js';
 import { stripAnsi } from '../utils/pathSanitizer.js';
+
+export const PEAK_INTEGRATION_REPORT_SCHEMA_VERSION = 2;
 
 export const computeIntegrationCoverageRank = ({
     coveredEndpoints = 0,
     endpointCoveragePct = 0,
     linesPct = 0,
     stmtsPct = 0,
+    branchesPct = null,
+    funcsPct = null,
     passedTests = 0,
 } = {}) => {
+    const effLines = Number(linesPct || stmtsPct || 0);
+    const effStmts = Number(stmtsPct || linesPct || 0);
+    const avgCov = (branchesPct != null || funcsPct != null)
+        ? computeFourMetricAveragePct({
+            statements: effStmts,
+            lines: effLines,
+            branches: Number(branchesPct ?? effLines),
+            functions: Number(funcsPct ?? effLines),
+        })
+        : (effLines + effStmts) / 2;
     return (
-        Math.round(Number(coveredEndpoints || 0) * 100000) +
-        Math.round(Number(endpointCoveragePct || 0) * 100) +
-        Math.round(Number(linesPct || stmtsPct || 0) * 10) +
-        Number(passedTests || 0)
+        Math.round(Number(coveredEndpoints || 0) * 1000000) +
+        Math.round(Number(endpointCoveragePct || 0) * 1000) +
+        Math.round(Number(avgCov || 0) * 100) +
+        Math.min(99, Number(passedTests || 0))
     );
 };
 
 export const capturePeakIntegrationReportIfHigher = async (
     snapshotId,
-    { projectId = null, testRunId = null, coverageTotal = null } = {},
+    { projectId = null, testRunId = null, coverageTotal = null, coverageGaps = null } = {},
 ) => {
     if (!snapshotId || typeof prisma?.projectStructureAnalysis?.upsert !== 'function') {
         return null;
@@ -124,11 +139,15 @@ export const capturePeakIntegrationReportIfHigher = async (
 
     const linesPct = liveCodeCov?.line ?? coverageTotal?.lines?.pct ?? 0;
     const stmtsPct = liveCodeCov?.statement ?? coverageTotal?.statements?.pct ?? linesPct;
+    const branchesPct = liveCodeCov?.branch ?? coverageTotal?.branches?.pct ?? 0;
+    const funcsPct = liveCodeCov?.function ?? coverageTotal?.functions?.pct ?? 0;
     const score = computeIntegrationCoverageRank({
         coveredEndpoints: coveredCount,
         endpointCoveragePct: endpointCovPct,
         linesPct,
         stmtsPct,
+        branchesPct,
+        funcsPct,
         passedTests,
     });
 
@@ -148,9 +167,17 @@ export const capturePeakIntegrationReportIfHigher = async (
         }
     }
 
-    const existingScore = baseObj?.peakIntegrationReport?.peakMeta?.score ?? -1;
-    if (baseObj?.peakIntegrationReport && score < existingScore) {
-        return baseObj.peakIntegrationReport;
+    const existingPeak =
+        baseObj?.peakIntegrationReport?.peakMeta?.schemaVersion === PEAK_INTEGRATION_REPORT_SCHEMA_VERSION
+            ? baseObj.peakIntegrationReport
+            : null;
+    const existingScore = existingPeak?.peakMeta?.score ?? -1;
+    const effectiveGaps = coverageGaps || summary.coverageGaps || null;
+    if (existingPeak && score < existingScore) {
+        return existingPeak;
+    }
+    if (existingPeak && score === existingScore && existingPeak.coverageGaps && !effectiveGaps) {
+        return existingPeak;
     }
 
     const methodCounts = { GET: 0, POST: 0, PUT: 0, PATCH: 0, DELETE: 0, OTHER: 0 };
@@ -174,6 +201,7 @@ export const capturePeakIntegrationReportIfHigher = async (
     const peakReport = {
         isPeakCoverageReport: true,
         peakMeta: {
+            schemaVersion: PEAK_INTEGRATION_REPORT_SCHEMA_VERSION,
             score,
             coveredEndpoints: coveredCount,
             totalEndpoints: totalDiscovered,
@@ -223,6 +251,9 @@ export const capturePeakIntegrationReportIfHigher = async (
             }),
         } : null,
         fileCoverages: summary.fileCoverages || [],
+        ...(effectiveGaps || existingPeak?.coverageGaps
+            ? { coverageGaps: effectiveGaps || existingPeak?.coverageGaps }
+            : {}),
         routeMatrix,
         failureLogs,
         qualityHealth: {
@@ -280,7 +311,7 @@ export const getIntegrationAnalytics = async (projectId) => {
     const allSnapshots = await prisma.projectSnapshot.findMany({
         where: { projectId },
         orderBy: { createdAt: 'asc' },
-        select: { id: true, createdAt: true }
+        select: { id: true, createdAt: true, rootDir: true }
     });
 
     if (allSnapshots.length === 0) {
@@ -306,19 +337,31 @@ export const getIntegrationAnalytics = async (projectId) => {
         durationMs: tr.durationMs
     }));
 
-    // 2. History - Coverage
+    // 2. History - Coverage (prefer true Integration TestRun measurements; fall back to CoverageSummary only for legacy records without TestRun coverage columns)
     const coverages = await prisma.coverageSummary.findMany({
         where: { snapshotId: { in: snapshotIds } }
     });
-    
-    report.history.coverage = coverages.map(c => {
-        const snap = allSnapshots.find(s => s.id === c.snapshotId);
-        return {
-            snapshotId: c.snapshotId,
-            timestamp: snap ? snap.createdAt.toISOString() : c.createdAt.toISOString(),
-            stmtsPct: c.stmtsPct
-        };
-    }).sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+    const runsWithCoverage = testRuns.filter(
+        (tr) => tr.coverageStatementsPct != null || tr.coverageLinesPct != null,
+    );
+    report.history.coverage = (
+        runsWithCoverage.length > 0
+            ? runsWithCoverage.map((tr) => ({
+                  snapshotId: tr.snapshotId,
+                  timestamp: tr.createdAt.toISOString(),
+                  stmtsPct: tr.coverageStatementsPct ?? tr.coverageLinesPct ?? 0,
+              }))
+            : testRuns.length > 0
+              ? coverages.map((c) => {
+                    const snap = allSnapshots.find((s) => s.id === c.snapshotId);
+                    return {
+                        snapshotId: c.snapshotId,
+                        timestamp: snap ? snap.createdAt.toISOString() : c.createdAt.toISOString(),
+                        stmtsPct: c.stmtsPct,
+                    };
+                })
+              : []
+    ).sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
 
     // 3. History - Generations
     const jobs = await prisma.job.findMany({
@@ -363,9 +406,31 @@ export const getIntegrationAnalytics = async (projectId) => {
         };
     }
 
-    // Latest Project Code Coverage
+    // Latest Project Code Coverage (strictly isolated to Integration execution; legacy CoverageSummary fallback only when latestRun lacks coverage columns)
     const latestCoverage = coverages.find(c => c.snapshotId === snapshotId);
-    if (latestCoverage) {
+    if (
+        latestRun &&
+        (latestRun.coverageLinesPct != null || latestRun.coverageStatementsPct != null)
+    ) {
+        const stmtsPct = Number(latestRun.coverageStatementsPct ?? latestRun.coverageLinesPct ?? 0);
+        const linesPct = Number(latestRun.coverageLinesPct ?? latestRun.coverageStatementsPct ?? 0);
+        const branchesPct = Number(latestRun.coverageBranchesPct ?? 0);
+        const funcsPct = Number(latestRun.coverageFunctionsPct ?? 0);
+        report.projectCodeCoverage = {
+            timestamp: latestRun.createdAt.toISOString(),
+            stmtsPct,
+            linesPct,
+            branchesPct,
+            funcsPct,
+            avgPct: computeFourMetricAveragePct({
+                statements: stmtsPct,
+                lines: linesPct,
+                branches: branchesPct,
+                functions: funcsPct,
+            }),
+            warning: "Reflects backend HTTP code coverage measured by Integration Test execution.",
+        };
+    } else if (latestRun && latestCoverage) {
         report.projectCodeCoverage = {
             timestamp: latestSnapshot.createdAt.toISOString(),
             stmtsPct: latestCoverage.stmtsPct || 0,
@@ -485,6 +550,7 @@ export const getIntegrationAnalytics = async (projectId) => {
         };
     });
 
+    const hasScenarioRows = latestRunScenarios.length > 0;
     const routeMatrix = (discoveredEndpoints || []).map(ep => {
         const isRequestMatched = allParsedRequests.some(req => isMatch(req, ep));
         const matchedScenarios = latestRunScenarios.filter(s => {
@@ -494,26 +560,41 @@ export const getIntegrationAnalytics = async (projectId) => {
             return isMatchSuite(s.suiteName, s.title, ep);
         });
 
-        const hasFail = matchedScenarios.some(s => s.status === 'failed' || s.executionVerdict === 'FAIL');
-        const isTested = isRequestMatched || matchedScenarios.length > 0;
-        if (isTested) {
-            testedApis++;
+        const passedCount = matchedScenarios.filter(s => s.status === 'passed' || s.executionVerdict === 'PASS').length;
+        const failedCount = matchedScenarios.filter(s => s.status === 'failed' || s.executionVerdict === 'FAIL').length;
+        const hasFail = failedCount > 0;
+        const caseCov = getEndpointCaseCoverage(ep, matchedScenarios);
+
+        let status = 'UNCOVERED';
+        if (hasScenarioRows) {
+            if (hasFail) {
+                status = 'FAILED';
+            } else if (passedCount > 0 && caseCov.isFullyVerified) {
+                status = 'COVERED';
+                testedApis++;
+            } else if (passedCount > 0) {
+                status = 'PARTIAL';
+            }
+        } else if (isRequestMatched) {
+            const runFailed = Boolean(latestRun && (latestRun.failedTests || 0) > 0 && (latestRun.passedTests || 0) === 0);
+            status = runFailed ? 'FAILED' : 'COVERED';
+            if (!runFailed) testedApis++;
         }
-        const status = isTested ? (hasFail ? 'FAILED' : 'COVERED') : 'UNCOVERED';
 
         const durations = matchedScenarios.map(s => s.durationMs || 0);
         const avgDurationMs = durations.length > 0 ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : 0;
         const latencyStatus = avgDurationMs > 250 ? "SLOW" : avgDurationMs > 0 && avgDurationMs < 80 ? "FAST" : "NORMAL";
 
         return {
-            method: ep.method,
+            method: (ep.method || 'GET').toUpperCase(),
             path: ep.fullPath || ep.path,
             handler: ep.controllerMethod || 'Inline Handler',
             sourceFile: ep.sourceFile || 'routes/api.js',
             status,
+            caseCoverage: caseCov,
             scenarioCount: matchedScenarios.length,
-            passedCount: matchedScenarios.filter(s => s.status === 'passed').length,
-            failedCount: matchedScenarios.filter(s => s.status === 'failed').length,
+            passedCount,
+            failedCount,
             avgDurationMs,
             latencyStatus,
         };
@@ -533,7 +614,7 @@ export const getIntegrationAnalytics = async (projectId) => {
         discoveredApis: discoveredEndpoints.length,
         testedApis,
         uncoveredApis: Math.max(0, discoveredEndpoints.length - testedApis),
-        coveragePercentage: discoveredEndpoints.length > 0 ? (testedApis / discoveredEndpoints.length) * 100 : 0,
+        coveragePercentage: discoveredEndpoints.length > 0 ? Number(((testedApis / discoveredEndpoints.length) * 100).toFixed(1)) : 0,
         hasScannedEndpoints,
         hasExecutedCoverage,
         provenance: apiProvenance
@@ -728,11 +809,37 @@ export const getIntegrationAnalytics = async (projectId) => {
     report.performanceMetrics = performanceMetrics;
     report.auditMetadata = auditMetadata;
 
+    let liveCoverageGaps = null;
+    if (latestRun && typeof prisma?.job?.findMany === 'function') {
+        try {
+            const supertestJobs = await prisma.job.findMany({
+                where: {
+                    snapshotId,
+                    type: { in: ['SUPERTEST_COVERAGE', 'PLAYWRIGHT_API_COVERAGE'] },
+                    status: 'SUCCESS',
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 5,
+                select: { type: true, status: true, resultJson: true },
+            });
+            liveCoverageGaps = extractMeasuredIntegrationCoverageGaps(supertestJobs, {
+                rootDir: latestSnapshot.rootDir || null,
+            });
+        } catch (gapLookupErr) {
+            console.warn('[getIntegrationAnalytics] Coverage gaps lookup warning:', gapLookupErr?.message);
+        }
+    }
+    if (liveCoverageGaps) {
+        report.coverageGaps = liveCoverageGaps;
+    }
+
     const liveScore = computeIntegrationCoverageRank({
         coveredEndpoints: routeMatrix.filter((r) => r.status === 'COVERED' || r.status === 'PASS').length,
         endpointCoveragePct: report.apiCoverage?.coveragePercentage || 0,
         linesPct: report.projectCodeCoverage?.linesPct || 0,
         stmtsPct: report.projectCodeCoverage?.stmtsPct || 0,
+        branchesPct: report.projectCodeCoverage?.branchesPct ?? null,
+        funcsPct: report.projectCodeCoverage?.funcsPct ?? null,
         passedTests: passedTestsCount,
     });
 
@@ -746,11 +853,36 @@ export const getIntegrationAnalytics = async (projectId) => {
                 const parsed = typeof analysisRow.resultJson === 'string'
                     ? JSON.parse(analysisRow.resultJson)
                     : analysisRow.resultJson;
-                const savedPeak = parsed?.peakIntegrationReport;
+                let savedPeak =
+                    parsed?.peakIntegrationReport?.peakMeta?.schemaVersion === PEAK_INTEGRATION_REPORT_SCHEMA_VERSION
+                        ? parsed.peakIntegrationReport
+                        : null;
+                if (!savedPeak && latestRun && hasExecutedCoverage && typeof prisma?.projectStructureAnalysis?.upsert === 'function') {
+                    savedPeak = await capturePeakIntegrationReportIfHigher(snapshotId, {
+                        projectId,
+                        testRunId: latestRun.id,
+                    }).catch(() => null);
+                }
                 if (savedPeak && (savedPeak.peakMeta?.score ?? 0) >= liveScore) {
                     return {
                         ...report,
                         ...savedPeak,
+                        ...(savedPeak.coverageGaps || liveCoverageGaps
+                            ? { coverageGaps: savedPeak.coverageGaps || liveCoverageGaps }
+                            : {}),
+                        history: report.history,
+                        isPeakCoverageReport: true,
+                    };
+                }
+            } else if (latestRun && hasExecutedCoverage && typeof prisma?.projectStructureAnalysis?.upsert === 'function') {
+                const capturedPeak = await capturePeakIntegrationReportIfHigher(snapshotId, {
+                    projectId,
+                    testRunId: latestRun.id,
+                }).catch(() => null);
+                if (capturedPeak) {
+                    return {
+                        ...report,
+                        ...capturedPeak,
                         history: report.history,
                         isPeakCoverageReport: true,
                     };

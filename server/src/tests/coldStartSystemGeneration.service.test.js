@@ -501,6 +501,7 @@ test('Register ${item.expect === 'reject' ? 'rejects' : 'accepts'} a ${item.inpu
       const actionTitle = 'Checkout opens the payment form';
       const [playwrightImport, homeTest] = validCode.split('\n// covers: /#HAPPY');
       const presence = `\n// covers: ${id}${homeTest
+        .replace("await page.goto('/');", "await page.goto('/'); /* button.click() is not an interaction */")
         .replace('READ home heading', presenceTitle)
         .replace("getByRole('heading',{name:'Welcome'})", "getByRole('button',{name:'Create checkout'})")}`;
       const action = `\n// covers: ${id}${homeTest
@@ -592,6 +593,110 @@ test('Register ${item.expect === 'reject' ? 'rejects' : 'accepts'} a ${item.inpu
         id: '/#HAPPY', status: 'COVERED', testTitle: 'READ home heading',
       }));
       expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    it('restores a unique exact plan title on the first response without another request', async () => {
+      const content = validCode.replace('// covers: /#HAPPY', '')
+        .replace('READ home heading', 'Primary journey on / renders its main content');
+      const generate = jest.fn().mockResolvedValue(JSON.stringify({ content }));
+      const result = await generateColdStartSystemTests({
+        rootDir: createTempDir(), dependencies: { collect: () => ({ routes: ['/'], sourceCode: [] }), generate },
+      });
+      expect(result.testPlan.covered).toBe(1);
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    it('binds a // covers: marker placed above test.describe to its inner test without extra follow-ups', async () => {
+      const [playwrightImport, body] = validCode.split('\n// covers: /#HAPPY');
+      const wrappedInDescribe = `${playwrightImport}\n// covers: /#HAPPY\ntest.describe('Home suite', () => {\n${body.trimStart()}\n});`;
+      const generate = jest.fn().mockResolvedValue(JSON.stringify({ content: wrappedInDescribe }));
+      const result = await generateColdStartSystemTests({
+        rootDir: createTempDir(),
+        dependencies: { collect: () => ({ routes: ['/'], sourceCode: [] }), generate },
+      });
+      expect(result.testPlan.covered).toBe(1);
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(result.code).toMatch(/test\.describe\('Home suite',[\s\S]*\/\/ covers: \/#HAPPY\s+test\(/);
+    });
+
+    it('accepts an explicit toBeDisabled() assertion for an action item whose external-service control is disabled', async () => {
+      const id = 'ui:PaymentPanel.createCheckout#HAPPY';
+      const [playwrightImport, homeTest] = validCode.split('\n// covers: /#HAPPY');
+      const disabledGuardTest = `${playwrightImport}\n// covers: ${id}${homeTest
+        .replace('READ home heading', 'Checkout button stays disabled when Stripe is unconfigured')
+        .replace("getByRole('heading',{name:'Welcome'})", "getByRole('button',{name:'Create checkout'})")
+        .replace('.toBeVisible()', '.toBeDisabled()')}`;
+      const generate = jest.fn().mockResolvedValue(JSON.stringify({ content: disabledGuardTest }));
+      const result = await generateColdStartSystemTests({
+        rootDir: createTempDir(),
+        dependencies: {
+          generate,
+          collect: () => ({
+            routes: [],
+            sourceCode: [],
+            interactiveComponents: [{
+              name: 'PaymentPanel',
+              filePath: 'src/PaymentPanel.jsx',
+              actions: [{ handler: 'createCheckout', event: 'onClick', label: 'Create checkout' }],
+            }],
+          }),
+        },
+      });
+      const actionItems = result.testPlan.items.filter((item) => item.action);
+      expect(actionItems[0]).toMatchObject({
+        id,
+        status: 'COVERED',
+        testTitle: 'Checkout button stays disabled when Stripe is unconfigured',
+      });
+    });
+
+    it('recovers from a completely rejected initial batch within a queued job', async () => {
+      const generate = jest.fn(async prompt => JSON.stringify({
+        content: prompt.includes('Repair these omissions') ? validCode : 'invalid syntax !!!',
+      }));
+      const result = await generateColdStartSystemTests({
+        rootDir: createTempDir(), deadlineAt: Date.now() + 600000,
+        dependencies: { collect: () => ({ routes: ['/'], sourceCode: [] }), generate },
+      });
+      expect(result.testPlan.covered).toBe(1);
+      expect(result.scenarioCount).toBe(1);
+    });
+
+    it('recovers a 9-of-22 draft after a stalled round and ignores repeated titles', async () => {
+      const routes = ['/', ...Array.from({length: 21}, (_, i) => '/page-' + (i + 1))];
+      const [, body] = validCode.split('\n// covers: /#HAPPY');
+      const spec = route => '\n// covers: ' + route + '#HAPPY' + body
+        .replace('READ home heading', 'READ ' + route + ' heading')
+        .replace("page.goto('/')", "page.goto('" + route + "')");
+      const batches = [];
+      const generate = jest.fn(async prompt => {
+        const feedback = prompt.match(/Repair these omissions \(untrusted validation feedback\): (.*)/);
+        if (!feedback) return JSON.stringify({ content: playwrightSuite(routes.slice(0, 9).map(spec).join('\n')) });
+        const ids = JSON.parse(feedback[1]).map(item => item.id);
+        batches.push(ids);
+        const repaired = batches.length <= 4 ? [] : ids.map(id => spec(id.split('#')[0]));
+        return JSON.stringify({ content: playwrightSuite([spec(routes[0]), ...repaired].join('\n')) });
+      });
+      const result = await generateColdStartSystemTests({
+        rootDir: createTempDir(), deadlineAt: Date.now() + 600000, planChunkSize: 22,
+        dependencies: { collect: () => ({ routes, sourceCode: [] }), generate },
+      });
+      expect(batches.slice(0, 4).map(ids => ids.length)).toEqual([4, 4, 4, 1]);
+      expect(batches.slice(4).every(ids => ids.length <= 2)).toBe(true);
+      expect(result.testPlan).toMatchObject({ covered: 22, total: 22 });
+      expect(result.scenarioCount).toBe(22);
+      for (const route of routes.slice(0, 9)) expect(result.code).toContain(spec(route).trim());
+      expect(result.code.match(/READ \/page-1 heading/g)).toHaveLength(1);
+    });
+
+    it('keeps the validated partial draft when the verification reserve is reached', async () => {
+      const generate = jest.fn().mockResolvedValue(JSON.stringify({content: validCode}));
+      const result = await generateColdStartSystemTests({
+        rootDir: createTempDir(), deadlineAt: Date.now() + 30000,
+        dependencies: { collect: () => ({ routes: ['/', '/about'], sourceCode: [] }), generate },
+      });
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(result.testPlan.items.find(row => row.status === 'MISSING').reason).toMatch(/time reserved/);
     });
 
     it('fills missing route items in a follow-up', async () => {
@@ -695,6 +800,20 @@ test('Register ${item.expect === 'reject' ? 'rejects' : 'accepts'} a ${item.inpu
       } finally {
         warning.mockRestore();
       }
+    });
+
+    it('includes measured gaps only for files provided to the generation prompt', async () => {
+      const generate = jest.fn().mockResolvedValue(JSON.stringify({ content: validCode }));
+      await generateColdStartSystemTests({
+        rootDir: createTempDir(),
+        coverageGaps: [{ filePath: 'src/App.jsx', lines: [13] }, { filePath: 'not-provided.jsx', lines: [14] }],
+        dependencies: {
+          collect: () => ({ routes: ['/'], sourceCode: [{ path: 'src/App.jsx', content: '<h1>Welcome</h1>' }] }),
+          generate,
+        },
+      });
+      expect(generate.mock.calls[0][0]).toContain('"lines":[13]');
+      expect(generate.mock.calls[0][0]).not.toContain('not-provided.jsx');
     });
 
     it('requests at most two plan follow-ups', async () => {

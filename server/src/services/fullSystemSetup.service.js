@@ -214,21 +214,20 @@ const buildSetupCacheKey = (root) => {
   }
 };
 
-// export const inspectSystemSetupSource = (root) => {
-//   const cacheKey =
-//     process.env.NODE_ENV === "test" ? null : buildSetupCacheKey(root);
-//   if (cacheKey && setupSourceCache.has(cacheKey)) {
-//     const cached = setupSourceCache.get(cacheKey);
-//     if (Date.now() - cached.createdAt < SETUP_SOURCE_CACHE_TTL_MS) {
-//       return cached.value;
-//     }
-//     setupSourceCache.delete(cacheKey);
-//   }
-// };
 export const inspectSystemSetupSource = (
   root,
   { budgetBytes = 120000 } = {},
 ) => {
+  const baseCacheKey =
+    process.env.NODE_ENV === "test" ? null : buildSetupCacheKey(root);
+  const cacheKey = baseCacheKey ? `${baseCacheKey}::${budgetBytes}` : null;
+  if (cacheKey && setupSourceCache.has(cacheKey)) {
+    const cached = setupSourceCache.get(cacheKey);
+    if (Date.now() - cached.createdAt < SETUP_SOURCE_CACHE_TTL_MS) {
+      return cached.value;
+    }
+    setupSourceCache.delete(cacheKey);
+  }
   const files = [];
   // Package topology must not depend on which source files consume the AI
   // context budget first. Discover metadata separately and deterministically.

@@ -95,19 +95,11 @@ describe('real system execution and evidence',()=>{
     expect(new RegExp(pattern).test('suite A i')).toBe(false);
   });
   it.each([
-<<<<<<< Updated upstream
-    [true, false, "(process.env.TEST_PARALLEL_INDEX || '0') === '0' ? 180 : 0"],
-    [undefined, false, 0],
-    [false, false, 0],
-    [true, true, 350],
-  ])('configures watch=%s and headed=%s with slowMo=%s', (watch, headed, slowMo) => {
-=======
     [true, false, 120, true, "'on'"],
     [undefined, false, 0, true, "'on'"],
     [false, false, 0, false, "'only-on-failure'"],
     [true, true, 300, true, "'on'"],
   ])('configures watch=%s and headed=%s with slowMo=%i', (watch, headed, slowMo, expectsStream, expectedScreenshot) => {
->>>>>>> Stashed changes
     const directory = root();
     const file = path.join(directory, 'home.spec.js');
     fs.writeFileSync(file, "import {test} from '@playwright/test'; test('home',async({page})=>{await page.goto('/');});");
@@ -115,11 +107,12 @@ describe('real system execution and evidence',()=>{
     const result = prepareSystemPlaywright({ rootDir: directory, execution, executionMode: 'frontend', frontendPort: 4173, runKey: 'speed', headed });
     const config = fs.readFileSync(path.join(result.directory, 'playwright.config.mjs'), 'utf8');
     const fixture = fs.readFileSync(path.join(result.directory, 'fixture.mjs'), 'utf8');
-<<<<<<< Updated upstream
-    expect(config).toContain(`slowMo:${slowMo}}`);
-    if (headed) expect(config).toContain('workers:1,');
-    else expect(config).toContain('actionTimeout:5000,');
-    expect(fixture.includes('page.waitForTimeout(350)')).toBe(watch === true);
+    expect(config).toContain(`slowMo:${slowMo}`);
+    expect(config).toContain(`screenshot:${expectedScreenshot}`);
+    expect(fixture.includes('page.waitForTimeout(250)')).toBe(watch === true);
+    expect(fixture.includes('_covaiLiveStream')).toBe(expectsStream);
+    if (slowMo) expect(config).toContain('workers:1,');
+    else expect(config).toMatch(/workers:\d+,fullyParallel:/);
   });
   it('installs loopback WebSocket redirection in full-stack mode', () => {
     const directory = root();
@@ -136,12 +129,6 @@ describe('real system execution and evidence',()=>{
     const fixture = fs.readFileSync(path.join(result.directory, 'fixture.mjs'), 'utf8');
     expect(fixture).toContain('window.__covaiWsRouted');
     expect(fixture).toContain("parsed.pathname.startsWith('/socket.io/')");
-=======
-    expect(config).toContain(`slowMo:${slowMo}`);
-    expect(config).toContain(`screenshot:${expectedScreenshot}`);
-    expect(fixture.includes('page.waitForTimeout(250)')).toBe(watch === true);
-    expect(fixture.includes('_covaiLiveStream')).toBe(expectsStream);
->>>>>>> Stashed changes
   });
   it('automatically records user-written steps in an execution copy and preserves config-owned servers',()=>{
     const directory=root();fs.mkdirSync(path.join(directory,'e2e'));
@@ -252,6 +239,9 @@ describe('real system execution and evidence',()=>{
     for (const name of ['fixture.mjs', 'fixture.cjs']) {
       const fixture = fs.readFileSync(path.join(result.directory, name), 'utf8');
       expect(fixture).toMatch(/URL\.canParse\(args\[0\]\)[\s\S]*?\['http:', 'https:'\]\.includes\(target\.protocol\)[\s\S]*?\['localhost', '127\.0\.0\.1', '\[::1\]'\]\.includes\(target\.hostname\)[\s\S]*?port !== Number\(4173\)[\s\S]*?args\[0\] = backend \+ target\.pathname \+ target\.search;[\s\S]*?await original\(\.\.\.args\)/);
+      expect(fixture).toContain("Object.defineProperty(target, 'request', { value: request, configurable: true })");
+      expect(fixture).toContain('bindBackendRequest(context)');
+      expect(fixture).toContain('bindBackendRequest(page)');
     }
   });
   it('fails explicitly when full-system configuration is absent',()=>{expect(()=>readFullSystemConfig(root())).toThrow(/System Test startup setup is missing|Generate and apply a Full Stack test draft/);});

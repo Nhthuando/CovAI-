@@ -23,10 +23,17 @@ const fail = (title,reason) => {throw new ServiceError(redactSystemTestSecrets(`
 export const validateSystemTestQuality = ast => {
     const scenarios=[];
     visit(ast,node=>{
+        if(node.type === 'CallExpression' && node.callee?.type === 'MemberExpression' && node.callee.object?.name === 'test' && ['skip','fixme','only'].includes(member(node.callee))) {
+            const maybeTitle = typeof node.arguments?.[0]?.value === 'string' ? node.arguments[0].value : 'scenario';
+            fail(maybeTitle, 'do not skip, fixme or isolate generated scenarios');
+        }
         if(node.type !== 'CallExpression' || node.callee?.name !== 'test') return;
         const title=node.arguments[0]?.value;
         const phases=[];
         visit(node.arguments.at(-1),child=>{
+            if(child.type === 'CallExpression' && child.callee?.type === 'MemberExpression' && ['test','testInfo'].includes(child.callee.object?.name) && ['skip','fixme'].includes(member(child.callee))) {
+                fail(title, 'do not call test.skip() or test.fixme() inside scenarios');
+            }
             if(child.type === 'CallExpression' && member(child.callee) === 'step' && child.callee.object?.name === 'test') {
                 const label=child.arguments[0]?.value;
                 const phase=typeof label === 'string' ? label.match(/^(Setup|Action|Assert|Evidence|Cleanup):\s*(.+)$/) : null;

@@ -2619,13 +2619,13 @@ const suggestUnitTestcasesInternal = async ({
           ],
         },
       });
-      candidateFiles = candidateFiles.filter((f) =>
+      const strictCandidates = rawDbFiles.filter((f) =>
         isBusinessLogicFile(f.filePath, sourceRules),
       );
       candidateFiles =
         strictCandidates.length > 0
           ? strictCandidates
-          : rawDbFiles.filter((f) => isUnitScanSourceFile(f.filePath));
+          : rawDbFiles.filter((f) => isUnitScanSourceFile(f.filePath, sourceRules));
     } catch (error) {
       throw new ServiceError(
         `Could not load coverage candidates: ${error.message}`,
@@ -2773,7 +2773,7 @@ const suggestUnitTestcasesInternal = async ({
             const rel = path
               .relative(snapshot.rootDir, full)
               .replace(/\\/g, "/");
-            if (isBusinessLogicFile(rel)) return true;
+            if (isBusinessLogicFile(rel, sourceRules)) return true;
           }
         }
         return false;
@@ -3184,7 +3184,7 @@ const suggestUnitTestcasesInternal = async ({
           if (walk(full, depth + 1)) return true;
         } else if (ent.isFile()) {
           const rel = path.relative(snapshot.rootDir, full).replace(/\\/g, "/");
-          if (isBusinessLogicFile(rel)) return true;
+          if (isBusinessLogicFile(rel, sourceRules)) return true;
         }
       }
       return false;

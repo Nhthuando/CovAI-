@@ -3,8 +3,10 @@ import { jest } from '@jest/globals';
 jest.unstable_mockModule('../config/prisma.js', () => ({
     default: {
         projectSnapshot: { findMany: jest.fn() },
+        projectStructureAnalysis: { findUnique: jest.fn().mockResolvedValue(null) },
         testRun: { findMany: jest.fn() },
         coverageSummary: { findMany: jest.fn() },
+        coverageFile: { findMany: jest.fn().mockResolvedValue([]) },
         job: { findMany: jest.fn() },
         aiTest: { findMany: jest.fn() }
     }
@@ -12,6 +14,12 @@ jest.unstable_mockModule('../config/prisma.js', () => ({
 
 jest.unstable_mockModule('./aiContextBuilder.service.js', () => ({
     loadSourceCode: jest.fn(),
+    loadTestFiles: jest.fn(),
+    loadComplexityMetrics: jest.fn(),
+    loadCfgData: jest.fn(),
+    loadCoverageData: jest.fn(),
+    validateContextSize: jest.fn(),
+    buildAiPayload: jest.fn(),
     clearSourceCodeCache: jest.fn()
 }));
 
@@ -105,8 +113,8 @@ describe('integrationReport.service', () => {
         expect(report.history.generations[0].mode).toBe('FULL');
         expect(report.history.generations[1].mode).toBe('SUPERTEST_REGENERATE');
 
-        // 8. unmodified vs modified scenario counts
-        expect(report.overview.totalScenarios).toBe(2);
+        // 8. unmodified vs modified scenario counts (effectiveTotalScenarios uses max with latestRun.totalTests)
+        expect(report.overview.totalScenarios).toBe(10);
         expect(report.overview.unmodifiedAiScenarios).toBe(1);
         expect(report.overview.modifiedScenarios).toBe(1);
 

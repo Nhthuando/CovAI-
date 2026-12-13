@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { X, Code2, Save, Loader2, Play, AlertCircle } from "lucide-react";
 import {
   getSystemTestCaseDetail,
@@ -22,8 +22,15 @@ function inferDefaultSpecFile(framework = "playwright", fallbackFile = "") {
   return "tests/e2e/user-flow.spec.js";
 }
 
-export default function SystemTestCaseEditorModal({
-  isOpen,
+export default function SystemTestCaseEditorModal({ isOpen, ...props }) {
+  if (!isOpen) return null;
+  const { snapshotId, mode, defaultTestFile, framework, scenario } = props;
+  const key = JSON.stringify([snapshotId, mode, defaultTestFile, framework,
+    scenario?.testFile, scenario?.title, scenario?.testName, scenario?.code]);
+  return <CaseEditor key={key} {...props} />;
+}
+
+function CaseEditor({
   onClose,
   mode = "edit",
   snapshotId,
@@ -32,37 +39,21 @@ export default function SystemTestCaseEditorModal({
   framework = "playwright",
   onSaved,
 }) {
-  const [title, setTitle] = useState("");
-  const [testFile, setTestFile] = useState("");
-  const [code, setCode] = useState("");
-  const [loading, setLoading] = useState(false);
+  const targetFile = inferDefaultSpecFile(framework, scenario?.testFile || defaultTestFile);
+  const tcTitle = mode === "add" ? "" : scenario?.title || scenario?.testName || "";
+  const needsDetail = Boolean(tcTitle && snapshotId && !scenario?.code);
+  const [title, setTitle] = useState(tcTitle);
+  const [testFile, setTestFile] = useState(targetFile);
+  const [code, setCode] = useState(() => mode === "add"
+    ? buildDefaultTemplate(framework)
+    : scenario?.code || (needsDetail ? "" : buildDefaultTemplate(framework, tcTitle)));
+  const [loading, setLoading] = useState(needsDetail);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!isOpen) return;
-    setError("");
-    const inferredFile = inferDefaultSpecFile(framework, scenario?.testFile || defaultTestFile);
-    setTestFile(inferredFile);
-
-    if (mode === "add") {
-      setTitle("");
-      setCode(buildDefaultTemplate(framework));
-      return;
-    }
-
-    const tcTitle = scenario?.title || scenario?.testName || "";
-    setTitle(tcTitle);
-
-    if (scenario?.code) {
-      setCode(scenario.code);
-      return;
-    }
-
-    const targetFile = scenario?.testFile || inferredFile;
-    if (snapshotId && targetFile && tcTitle) {
+    if (needsDetail) {
       let cancelled = false;
-      setLoading(true);
       getSystemTestCaseDetail(snapshotId, {
         testFile: targetFile,
         testName: tcTitle,
@@ -97,10 +88,7 @@ export default function SystemTestCaseEditorModal({
       };
     }
 
-    setCode(buildDefaultTemplate(framework, tcTitle));
-  }, [isOpen, mode, snapshotId, defaultTestFile, scenario, framework]);
-
-  if (!isOpen) return null;
+  }, [needsDetail, snapshotId, targetFile, tcTitle, framework]);
 
   const handleSave = async (runAfterSave = false) => {
     const cleanFile = testFile.trim();

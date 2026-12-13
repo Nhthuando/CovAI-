@@ -4,7 +4,7 @@ import {
   socketAuth,
 } from "../../../lib/authSession.js";
 import { deriveLiveRunState, contiguousCursor } from "./systemLiveRunModel.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   buildScenarioSteps,
   findActiveStepForFrame,
@@ -666,12 +666,13 @@ function RunScenarios({
       panel.current.scrollBy(0, row.bottom - viewport.bottom);
   }, [activeKey, activeStepScenarioKey]);
 
+  const latestSequence = recentEvents.at(-1)?.sequence;
   useEffect(() => {
     if (logOpen && log.current && followsLatest.current)
       log.current.scrollTop = log.current.scrollHeight;
   }, [
     logOpen,
-    recentEvents.at(-1)?.sequence,
+    latestSequence,
     preparationLogs.length,
     showInternalSteps,
   ]);
@@ -1045,8 +1046,6 @@ export default function SystemTestLiveRun({
   specGroups = [],
   runningTests = false,
   isWatchRun = false,
-  watchMode = undefined,
-  onWatchModeChange = null,
   watchRecording = null,
   onWatchRecordingChange = null,
   selectedRunScope = null,
@@ -1079,8 +1078,10 @@ export default function SystemTestLiveRun({
   });
   const isWatchRunRef = useRef(isWatchRun);
   const onWatchRecordingChangeRef = useRef(onWatchRecordingChange);
-  isWatchRunRef.current = isWatchRun;
-  onWatchRecordingChangeRef.current = onWatchRecordingChange;
+  useLayoutEffect(() => {
+    isWatchRunRef.current = isWatchRun;
+    onWatchRecordingChangeRef.current = onWatchRecordingChange;
+  }, [isWatchRun, onWatchRecordingChange]);
   const [error, setError] = useState("");
   const [stopping, setStopping] = useState(false);
   const [checkpoint, setCheckpoint] = useState(null);
@@ -1102,28 +1103,20 @@ export default function SystemTestLiveRun({
   const currentJobStatus =
     completedJob?.status ||
     (activeJobId ? currentJob?.status : currentAssessment?.status);
-  const rawEvents = assessmentId
-    ? storedEvents[0]?.assessmentId === assessmentId
-      ? storedEvents
-      : []
-    : runJobId && storedEvents[0]?.jobId === runJobId
-      ? storedEvents
-      : [];
   const recordedFrames = useMemo(
     () => (Array.isArray(watchRecording?.frames) ? watchRecording.frames : []),
-    [watchRecording?.frames],
+    [watchRecording],
   );
   const events = useMemo(() => {
-    if (rawEvents.length > 0) return rawEvents;
-    if (
-      !runningTests &&
-      Array.isArray(watchRecording?.events) &&
-      watchRecording.events.length > 0
-    ) {
+    const matchesRun = assessmentId
+      ? storedEvents[0]?.assessmentId === assessmentId
+      : runJobId && storedEvents[0]?.jobId === runJobId;
+    if (matchesRun && storedEvents.length) return storedEvents;
+    if (!runningTests && Array.isArray(watchRecording?.events)) {
       return watchRecording.events;
     }
-    return rawEvents;
-  }, [rawEvents, runningTests, watchRecording?.events]);
+    return [];
+  }, [assessmentId, runJobId, storedEvents, runningTests, watchRecording]);
   const preparationLogs = currentJob?.logs || [];
   const liveState = deriveLiveRunState({ events, jobStatus: currentJobStatus });
   const isAllFinished = liveState.isTerminal;
@@ -1353,7 +1346,6 @@ export default function SystemTestLiveRun({
     let replaying = false;
     let finalReplayDone = false;
     let socketFrameCount = 0;
-    let lastFrameSeq = -1;
     let socket = null;
     const replay = async () => {
       if (!assessmentId || replaying || finalReplayDone) return;
@@ -1802,13 +1794,17 @@ export default function SystemTestLiveRun({
   }, [live, isCoverageOnlyRunning, replaying, replayIndex, recordedFrames]);
 
   // Reset replay/inspection state when a new live Watch run starts.
-  useEffect(() => {
-    if (!live) return;
-    setReplaying(false);
-    setReplayIndex(-1);
-    setSelectedStepId(null);
-    setInspectedFailure(null);
-  }, [live]);
+  const liveRunId = live ? runJobId || true : null;
+  const [previousLiveRun, setPreviousLiveRun] = useState(liveRunId);
+  if (previousLiveRun !== liveRunId) {
+    setPreviousLiveRun(liveRunId);
+    if (live) {
+      setReplaying(false);
+      setReplayIndex(-1);
+      setSelectedStepId(null);
+      setInspectedFailure(null);
+    }
+  }
 
   // Replay animation loop: steps through recordedFrames from when UI appeared until end.
   useEffect(() => {

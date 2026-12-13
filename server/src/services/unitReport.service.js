@@ -65,6 +65,8 @@ function parseAnalysisJson(rawJson) {
 /**
  * Reads the preserved highest-coverage Unit Test report snapshot for a ProjectSnapshot.
  */
+const PEAK_UNIT_REPORT_SCHEMA_VERSION = 2;
+
 export const getPeakUnitReport = async (snapshotId) => {
   if (!snapshotId || typeof prisma?.projectStructureAnalysis?.findUnique !== "function") {
     return null;
@@ -76,7 +78,11 @@ export const getPeakUnitReport = async (snapshotId) => {
     });
     if (!row?.resultJson) return null;
     const parsed = parseAnalysisJson(row.resultJson);
-    return parsed?.peakUnitReport || null;
+    const report = parsed?.peakUnitReport || null;
+    if (report && report.peakMeta?.schemaVersion !== PEAK_UNIT_REPORT_SCHEMA_VERSION) {
+      return null;
+    }
+    return report;
   } catch (err) {
     console.warn("[unitReport] Failed to load peakUnitReport:", err?.message);
     return null;
@@ -94,6 +100,7 @@ export const capturePeakUnitReportIfHigher = async (
     fileCoverages = [],
     testStats = null,
     failingTests = [],
+    coverageGaps = null,
     isTargetedRun = false,
   } = {},
 ) => {
@@ -151,7 +158,11 @@ export const capturePeakUnitReportIfHigher = async (
     return baseObj?.peakUnitReport || null;
   }
 
-  const previousPeak = baseObj?.peakUnitReport || null;
+  const previousPeak =
+    baseObj?.peakUnitReport?.peakMeta?.schemaVersion === PEAK_UNIT_REPORT_SCHEMA_VERSION
+      ? baseObj.peakUnitReport
+      : null;
+  const effectiveExistingScore = previousPeak?.peakMeta?.score ?? -1;
   const previousTotals = previousPeak ? normalizeTotalsBlock(previousPeak.rawTotals) : null;
   // A full run with at least the same scope and coverage replaces the saved peak
   // even when the older rank counted files that do not belong to the unit suite.
@@ -166,7 +177,16 @@ export const capturePeakUnitReportIfHigher = async (
     ) &&
     passedTests >= Number(previousPeak.peakMeta?.passedTests ?? 0);
 
-  if (previousPeak && score < existingScore && !matchesPreviousPeak) {
+  if (previousPeak && score < effectiveExistingScore && !matchesPreviousPeak) {
+    return previousPeak;
+  }
+  if (
+    previousPeak &&
+    score === effectiveExistingScore &&
+    !matchesPreviousPeak &&
+    previousPeak.coverageGaps &&
+    !coverageGaps
+  ) {
     return previousPeak;
   }
 
@@ -174,6 +194,7 @@ export const capturePeakUnitReportIfHigher = async (
   const peakUnitReport = {
     isPeakCoverageReport: true,
     peakMeta: {
+      schemaVersion: PEAK_UNIT_REPORT_SCHEMA_VERSION,
       score,
       linesPct,
       branchesPct,
@@ -195,6 +216,9 @@ export const capturePeakUnitReportIfHigher = async (
     },
     rawTotals,
     fileCoverages: cleanFileCoverages,
+    ...(coverageGaps || previousPeak?.coverageGaps
+      ? { coverageGaps: coverageGaps || previousPeak?.coverageGaps }
+      : {}),
     testStats: {
       total: totalTests,
       passed: passedTests,

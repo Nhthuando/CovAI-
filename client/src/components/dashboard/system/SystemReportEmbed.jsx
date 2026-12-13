@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CheckCircle2,
   XCircle,
@@ -13,8 +13,9 @@ import {
 import { downloadSystemAssessmentPdf } from "../../../services/systemTest.service.js";
 import SystemTestDimensionsTable from "./SystemTestDimensionsTable.jsx";
 import SystemTestReportCharts from "./SystemTestReportCharts.jsx";
+import CoverageGapInsightsPanel from "../shared/CoverageGapInsightsPanel.jsx";
 import { summarizeSystemFailure } from "./systemCaseCoverage.js";
-import { computeFourMetricAveragePct } from "../../../../../shared/coverageAverage.js";
+import { measuredCoverage, formatMetric, coverageGoal } from "./systemMeasuredCoverage.js";
 
 function computeGrade(score) {
   if (score >= 90)
@@ -108,53 +109,16 @@ export default function SystemReportEmbed({
       assessment?.presentation?.coverage ||
       assessment?.coverage ||
       null;
-    let codeAvgPct = telemetry?.hasCodeCoverage ? telemetry.codeAvgPct : null;
-    let codeBreakdown = telemetry?.hasCodeCoverage
-      ? {
-          branches: telemetry.codeBranchesPct ?? 0,
-          lines: telemetry.codeLinesPct ?? 0,
-          functions: telemetry.codeFuncsPct ?? 0,
-          statements: telemetry.codeStmtsPct ?? 0,
-        }
-      : null;
-    if (codeAvgPct == null && covObj) {
-      const tiers = covObj.tiers || covObj;
-      const sums = {
-        lines: [0, 0],
-        statements: [0, 0],
-        functions: [0, 0],
-        branches: [0, 0],
-      };
-      for (const tierKey of ["frontend", "backend"]) {
-        const counters = tiers?.[tierKey]?.counters;
-        if (!counters) continue;
-        for (const m of ["lines", "statements", "functions", "branches"]) {
-          sums[m][0] += Number(counters[m]?.covered || 0);
-          sums[m][1] += Number(counters[m]?.total || 0);
-        }
-      }
-      const pctOf = (m) =>
-        sums[m][1] > 0
-          ? Number(((sums[m][0] * 100) / sums[m][1]).toFixed(1))
-          : null;
-      const l = pctOf("lines") ?? covObj.linesPct ?? null;
-      const b = pctOf("branches") ?? covObj.branchesPct ?? 0;
-      const f =
-        pctOf("functions") ?? covObj.funcsPct ?? covObj.functionsPct ?? 0;
-      const s =
-        pctOf("statements") ?? covObj.stmtsPct ?? covObj.statementsPct ?? 0;
-      if (l !== null) {
-        codeBreakdown = { branches: b, lines: l, functions: f, statements: s };
-        codeAvgPct = computeFourMetricAveragePct(codeBreakdown);
-      }
-    }
+    const coverage = measuredCoverage(covObj);
+    const codeAvgPct = coverage.average;
+    const codeBreakdown = coverage.measured ? coverage.breakdown : null;
 
     const totalRequiredCases = specGroups.reduce(
       (acc, g) => acc + Number(g.caseCov?.totalRequired ?? 0),
       0,
     );
     const coveredCases = specGroups.reduce(
-      (acc, g) => acc + Number(g.caseCov?.coveredCount ?? 0),
+      (acc, g) => acc + Number(g.caseCov?.passedCasesCount ?? 0),
       0,
     );
     const caseRate =
@@ -427,6 +391,7 @@ export default function SystemReportEmbed({
           <div className="p-3.5 flex flex-col justify-between gap-1.5">
             <span className="text-[11px] font-medium text-[var(--color-text-secondary)]">
               Code cov (B·L·F·S)
+              <span className="block font-mono tabular-nums">{coverageGoal(stats.codeAvgPct)}</span>
             </span>
             <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
               <span className="text-lg font-bold text-[var(--color-text)]">
@@ -437,7 +402,7 @@ export default function SystemReportEmbed({
             </div>
             <div className="text-[10px] text-[var(--color-text-muted)] font-mono tabular-nums truncate">
               {stats.codeBreakdown
-                ? `B ${Number(stats.codeBreakdown.branches).toFixed(0)} · L ${Number(stats.codeBreakdown.lines).toFixed(0)} · F ${Number(stats.codeBreakdown.functions).toFixed(0)} · S ${Number(stats.codeBreakdown.statements).toFixed(0)}`
+                ? `B ${formatMetric(stats.codeBreakdown.branches)} · L ${formatMetric(stats.codeBreakdown.lines)} · F ${formatMetric(stats.codeBreakdown.functions)} · S ${formatMetric(stats.codeBreakdown.statements)}`
                 : "Not measured yet"}
             </div>
           </div>
@@ -567,6 +532,19 @@ export default function SystemReportEmbed({
           );
         })}
       </div>
+
+      {/* Uncovered Code & Why System Coverage Is Below 100% */}
+      <CoverageGapInsightsPanel
+        pillarLabel="System Test"
+        hasExecuted={hasRun && stats.codeAvgPct != null}
+        avgCoveragePct={stats.codeAvgPct}
+        coverageGaps={
+          summary?.coverageSummary?.coverageGaps ||
+          assessment?.presentation?.coverage?.coverageGaps ||
+          assessment?.coverage?.coverageGaps ||
+          null
+        }
+      />
 
       {/* Assessment Dimensions (Measured Frontend / Backend Tiers & Independent Runs) */}
       {(assessment || summary?.coverageSummary?.tiers) && (

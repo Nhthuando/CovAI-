@@ -7,6 +7,8 @@ import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals
 // Mock external queue and AI before imports
 jest.unstable_mockModule("../services/queue.service.js", () => ({
     addJobToQueue: jest.fn().mockResolvedValue(true),
+    ensureQueuedJobDelivery: jest.fn().mockResolvedValue(true),
+    getQueueRuntimeTelemetry: jest.fn(() => ({ ready: true })),
 }));
 
 jest.unstable_mockModule("../services/gemini.service.js", () => ({
@@ -512,7 +514,9 @@ describe("Phase 6.2: Real-World E2E Integration Scenarios", () => {
 
             expect(applyResult.success).toBe(true);
             expect(applyResult.suggestRerun).toBe(true);
-            expect(applyResult.appliedFiles).toContain(customTargetPath);
+            expect(applyResult.appliedFiles).toEqual(
+                expect.arrayContaining([expect.objectContaining({ filePath: customTargetPath })]),
+            );
 
             // 3. Verify file on disk
             const diskFilePath = path.join(rootDir, customTargetPath);

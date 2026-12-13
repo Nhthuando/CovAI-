@@ -439,3 +439,382 @@ export function assembleUnitTestCandidate({ original = '', proposed = '', testFi
     if (!parseJavaScriptCode(content,{filePath:testFile}).success || !existingTestContractsPreserved(repaired,content)) throw new Error('The proposal changes existing test contracts outside the reviewed repair.');
     return {schemaVersion:3,testFile,content, baseHash:testContentHash(original), candidateHash:testContentHash(content), additions, repairs, needsReview };
 }
+
+function collectBoundPatternNames(pattern, out = []) {
+    if (!pattern || typeof pattern !== 'object') return out;
+    if (pattern.type === 'Identifier') {
+        out.push(pattern.name);
+    } else if (pattern.type === 'ObjectPattern') {
+        for (const prop of pattern.properties || []) {
+            if (prop.type === 'ObjectProperty') collectBoundPatternNames(prop.value, out);
+            else if (prop.type === 'RestElement') collectBoundPatternNames(prop.argument, out);
+        }
+    } else if (pattern.type === 'ArrayPattern') {
+        for (const el of pattern.elements || []) {
+            if (el) collectBoundPatternNames(el, out);
+        }
+    } else if (pattern.type === 'AssignmentPattern') {
+        collectBoundPatternNames(pattern.left, out);
+    }
+    return out;
+}
+
+function extractTopLevelUnstableMock(stmt, source, testFile = '') {
+    if (stmt?.type !== 'ExpressionStatement') return null;
+    const expr = stmt.expression?.type === 'AwaitExpression' ? stmt.expression.argument : stmt.expression;
+    if (expr?.type !== 'CallExpression') return null;
+    const callee = expr.callee;
+    if (
+        callee?.type === 'MemberExpression' &&
+        callee.object?.type === 'Identifier' &&
+        callee.object.name === 'jest' &&
+        callee.property?.name === 'unstable_mockModule' &&
+        expr.arguments?.[0]?.type === 'StringLiteral'
+    ) {
+        const spec = expr.arguments[0].value;
+        return {
+            spec,
+            normSpec: normalizeModuleSpecifier(spec, testFile),
+            callCode: source.slice(expr.start, expr.end),
+            stmtCode: source.slice(stmt.start, stmt.end),
+        };
+    }
+    return null;
+}
+
+function containsDynamicImportCall(node) {
+    if (!node || typeof node !== 'object') return false;
+    if (node.type === 'Import' || node.type === 'ImportExpression') return true;
+    if (node.type === 'CallExpression' && node.callee?.type === 'Import') return true;
+    for (const [k, v] of Object.entries(node)) {
+        if (['loc', 'comments', 'leadingComments', 'trailingComments'].includes(k)) continue;
+        if (Array.isArray(v)) {
+            if (v.some(containsDynamicImportCall)) return true;
+        } else if (v && typeof v === 'object' && containsDynamicImportCall(v)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function extractTopLevelDynamicImports(stmt, source) {
+    if (stmt?.type !== 'VariableDeclaration') return [];
+    const results = [];
+    for (const decl of stmt.declarations || []) {
+        if (!decl?.init || !containsDynamicImportCall(decl.init)) continue;
+        const names = collectBoundPatternNames(decl.id, []);
+        if (!names.length) continue;
+        const idCode = source.slice(decl.id.start, decl.id.end);
+        const initCode = source.slice(decl.init.start, decl.init.end);
+        const assignCode = decl.id.type === 'ObjectPattern'
+            ? `(${idCode} = ${initCode});`
+            : `${idCode} = ${initCode};`;
+        results.push({ names, assignCode });
+    }
+    return results;
+}
+
+/**
+ * When augmenting an existing Native ESM Jest test file (`original` already calls
+ * `jest.unstable_mockModule` + `await import(...)` at top-level), any newly added
+ * `jest.unstable_mockModule(...)` calls appended after `original` will have no effect
+ * on the already-evaluated module binding unless isolated inside the appended
+ * `describe(...)` block via `beforeAll(async () => { jest.resetModules(); ... })`.
+ *
+ * This transformation preserves 100% of `original` bytes and existing test contracts
+ * while giving newly appended suites a fresh module instance wired to expanded mocks.
+ */
+export function isolateAppendedEsmMocksInProposal({ original = '', proposed = '', testFile = '' } = {}) {
+    if (!original || !original.trim() || !proposed || !proposed.trim()) return proposed;
+    if (!original.includes('unstable_mockModule') || !proposed.includes('unstable_mockModule')) return proposed;
+
+    const baseParsed = parseJavaScriptCode(original, { filePath: testFile });
+    const propParsed = parseJavaScriptCode(proposed, { filePath: testFile });
+    if (!baseParsed.success || !propParsed.success) return proposed;
+
+    const origMocks = baseParsed.ast.program.body
+        .map(stmt => {
+            const m = extractTopLevelUnstableMock(stmt, original, testFile);
+            return m ? { ...m, start: stmt.start, end: stmt.end } : null;
+        })
+        .filter(Boolean);
+    let lastOrigDynImportEnd = 0;
+    const origDynImports = baseParsed.ast.program.body
+        .flatMap(stmt => {
+            const items = extractTopLevelDynamicImports(stmt, original);
+            if (items.length) lastOrigDynImportEnd = Math.max(lastOrigDynImportEnd, stmt.end);
+            return items;
+        });
+    if (!origMocks.length || !origDynImports.length) return proposed;
+
+    // If proposed placed new tests inside a describe() with the exact same title as original,
+    // rename the proposed describe() so assembleUnitTestCandidate creates a separate appended suite
+    // instead of merging new tests into original's narrow-mock suite.
+    const origSuiteNames = new Set(
+        baseParsed.ast.program.body
+            .map(declaration)
+            .filter(d => d?.type === 'suite')
+            .map(d => d.name),
+    );
+    const origTestSigs = new Set();
+    const collectTestSigs = (stmts) => {
+        for (const s of stmts || []) {
+            const d = declaration(s);
+            if (d?.type === 'test') origTestSigs.add(`${d.name}:${signature(d.callback)}`);
+            else if (d?.type === 'suite' && d.callback?.body?.body) collectTestSigs(d.callback.body.body);
+        }
+    };
+    collectTestSigs(baseParsed.ast.program.body);
+
+    let adjustedProposed = proposed;
+    const renameEdits = [];
+    for (const stmt of propParsed.ast.program.body) {
+        const d = declaration(stmt);
+        if (d?.type === 'suite' && origSuiteNames.has(d.name) && d.call?.arguments?.[0]?.type === 'StringLiteral') {
+            // Only rename if this suite contains at least one novel test not in original
+            let hasNovelTest = false;
+            const checkNovel = (stmts) => {
+                for (const s of stmts || []) {
+                    const inner = declaration(s);
+                    if (inner?.type === 'test' && !origTestSigs.has(`${inner.name}:${signature(inner.callback)}`)) {
+                        hasNovelTest = true;
+                    } else if (inner?.type === 'suite' && inner.callback?.body?.body) {
+                        checkNovel(inner.callback.body.body);
+                    }
+                }
+            };
+            checkNovel(d.callback?.body?.body || []);
+            if (hasNovelTest) {
+                const titleArg = d.call.arguments[0];
+                let expandedName = `${d.name} (Expanded Coverage)`;
+                while (origSuiteNames.has(expandedName)) expandedName += ' +';
+                renameEdits.push({ start: titleArg.start, end: titleArg.end, text: JSON.stringify(expandedName) });
+            }
+        }
+    }
+    if (renameEdits.length > 0) {
+        for (const edit of renameEdits.sort((a, b) => b.start - a.start)) {
+            adjustedProposed = adjustedProposed.slice(0, edit.start) + edit.text + adjustedProposed.slice(edit.end);
+        }
+    }
+
+    let merged;
+    try {
+        merged = assembleUnitTestCandidate({ original, proposed: adjustedProposed, testFile }).content;
+    } catch {
+        return proposed;
+    }
+
+    const mergedParsed = parseJavaScriptCode(merged, { filePath: testFile });
+    if (!mergedParsed.success) return proposed;
+
+    const remainingOrigSigs = new Map();
+    for (const stmt of baseParsed.ast.program.body) {
+        const sig = signature(stmt);
+        remainingOrigSigs.set(sig, (remainingOrigSigs.get(sig) || 0) + 1);
+    }
+
+    const novelMocks = [];
+    const novelDynImports = [];
+    const novelSuites = [];
+    let hasBeforeAllImport = false;
+    let jestGlobalsImportEnd = null;
+
+    for (const stmt of mergedParsed.ast.program.body) {
+        if (stmt.type === 'ImportDeclaration') {
+            if (stmt.source?.value === '@jest/globals') {
+                jestGlobalsImportEnd = jestGlobalsImportEnd ?? stmt.end;
+            }
+            for (const sp of stmt.specifiers || []) {
+                if (sp.local?.name === 'beforeAll') hasBeforeAllImport = true;
+            }
+            continue;
+        }
+        const sig = signature(stmt);
+        const count = remainingOrigSigs.get(sig) || 0;
+        if (count > 0) {
+            remainingOrigSigs.set(sig, count - 1);
+            continue;
+        }
+        const decl = declaration(stmt);
+        if (decl?.type === 'suite' && origSuiteNames.has(decl.name)) {
+            continue;
+        }
+        const mockInfo = extractTopLevelUnstableMock(stmt, merged, testFile);
+        if (mockInfo) {
+            novelMocks.push({ stmt, ...mockInfo });
+            continue;
+        }
+        const dynItems = extractTopLevelDynamicImports(stmt, merged);
+        if (dynItems.length > 0 && (stmt.declarations || []).every(d => d.init && containsDynamicImportCall(d.init))) {
+            novelDynImports.push({ stmt, items: dynItems });
+            continue;
+        }
+        if (decl?.type === 'suite' && decl.callback?.body?.type === 'BlockStatement') {
+            const suiteText = merged.slice(stmt.start, stmt.end);
+            if (!/\bjest\.resetModules\s*\(/.test(suiteText)) {
+                novelSuites.push({ stmt, decl });
+            }
+        }
+    }
+
+    const hasLateOrigMocks = origMocks.some(m => m.start > lastOrigDynImportEnd);
+    if ((!novelMocks.length && !hasLateOrigMocks) || !novelSuites.length) return proposed;
+
+    // Deduplicate mocks by normalized module specifier while merging earlier & later mock exports
+    // so existing partial mock spies (e.g. mockEventFindFirst) AND newly added mock methods both survive,
+    // and any unmocked nested model/method auto-vivifies instead of throwing TypeError on undefined.
+    const mocksByNorm = new Map();
+    for (const m of [...origMocks, ...novelMocks]) {
+        if (!mocksByNorm.has(m.normSpec)) mocksByNorm.set(m.normSpec, []);
+        mocksByNorm.get(m.normSpec).push(m);
+    }
+
+    const allDynItems = [...origDynImports, ...novelDynImports.flatMap(d => d.items)];
+    const uniqueVars = [...new Set(allDynItems.flatMap(item => item.names))];
+    if (!uniqueVars.length) return proposed;
+
+    // Deduplicate assignments by target pattern text (later assignment overrides earlier for same bindings)
+    const assignByVarsKey = new Map();
+    for (const item of allDynItems) {
+        assignByVarsKey.set(item.names.join(','), item.assignCode);
+    }
+
+    const autoMockHelper = [
+        `    const __covaiDefaultFn = (name) => /^(?:findMany|groupBy|\\$queryRaw)/.test(String(name))`,
+        `      ? jest.fn().mockResolvedValue([])`,
+        `      : /^count/.test(String(name))`,
+        `        ? jest.fn().mockResolvedValue(0)`,
+        `        : jest.fn().mockResolvedValue(null);`,
+        `    const __covaiProxies = new WeakMap();`,
+        `    const __covaiAutoObj = (base = {}) => {`,
+        `      if (!base || typeof base !== 'object') return base;`,
+        `      if (__covaiProxies.has(base)) return __covaiProxies.get(base);`,
+        `      const px = new Proxy(base, {`,
+        `        get(t, p) {`,
+        `          if (p === 'then' || p === 'catch' || p === '__esModule' || typeof p === 'symbol') return t[p];`,
+        `          const existingVal = !(p in Object.prototype) ? t[p] : (Object.prototype.hasOwnProperty.call(t, p) ? t[p] : undefined);`,
+        `          if (existingVal !== undefined) {`,
+        `            return (existingVal && typeof existingVal === 'object' && !Array.isArray(existingVal) && typeof existingVal !== 'function') ? __covaiAutoObj(existingVal) : existingVal;`,
+        `          }`,
+        `          t[p] = new Proxy(__covaiDefaultFn(p), {`,
+        `            get(fnT, subP) {`,
+        `              if (subP in fnT || typeof subP === 'symbol' || subP === 'then' || subP === 'catch') return fnT[subP];`,
+        `              fnT[subP] = __covaiDefaultFn(subP);`,
+        `              return fnT[subP];`,
+        `            }`,
+        `          });`,
+        `          return t[p];`,
+        `        }`,
+        `      });`,
+        `      __covaiProxies.set(base, px);`,
+        `      return px;`,
+        `    };`,
+        `    const __covaiMergeMod = (...mods) => {`,
+        `      const merged = {};`,
+        `      const defaults = [];`,
+        `      for (const mod of mods) {`,
+        `        if (!mod || (typeof mod !== 'object' && typeof mod !== 'function')) continue;`,
+        `        for (const [k, v] of Object.entries(mod)) {`,
+        `          if (k === 'default' && v && typeof v === 'object' && !Array.isArray(v)) {`,
+        `            defaults.push(v);`,
+        `          } else if (v !== undefined) {`,
+        `            merged[k] = v;`,
+        `          }`,
+        `        }`,
+        `      }`,
+        `      if (defaults.length > 0) {`,
+        `        const latestDefault = defaults[defaults.length - 1];`,
+        `        for (let i = 0; i < defaults.length - 1; i++) {`,
+        `          for (const [dk, dv] of Object.entries(defaults[i])) {`,
+        `            if (dv && typeof dv === 'object' && !Array.isArray(dv) && typeof dv !== 'function') {`,
+        `              const targetSub = latestDefault[dk];`,
+        `              if (targetSub && typeof targetSub === 'object') {`,
+        `                for (const [mk, mv] of Object.entries(dv)) {`,
+        `                  if (mv !== undefined) { try { targetSub[mk] = mv; } catch (_) {} }`,
+        `                }`,
+        `              } else {`,
+        `                try { latestDefault[dk] = dv; } catch (_) {}`,
+        `              }`,
+        `            } else if (dv !== undefined && !(dk in latestDefault)) {`,
+        `              try { latestDefault[dk] = dv; } catch (_) {}`,
+        `            }`,
+        `          }`,
+        `        }`,
+        `        merged.default = __covaiAutoObj(latestDefault);`,
+        `      }`,
+        `      return merged;`,
+        `    };`,
+    ];
+
+    const mockRegistrations = [];
+    for (const [, list] of mocksByNorm) {
+        if (list.length === 1) {
+            const single = list[0];
+            // Extract factory argument (2nd arg of unstable_mockModule) if cleanly parseable, else call directly
+            const callParsed = parseJavaScriptCode(single.callCode, { filePath: testFile });
+            const callExpr = callParsed.success ? callParsed.ast.program.body[0]?.expression : null;
+            if (callExpr?.type === 'CallExpression' && callExpr.arguments?.length >= 2) {
+                const specText = single.callCode.slice(callExpr.arguments[0].start, callExpr.arguments[0].end);
+                const factoryText = single.callCode.slice(callExpr.arguments[1].start, callExpr.arguments[1].end);
+                mockRegistrations.push(`    await jest.unstable_mockModule(${specText}, async () => __covaiMergeMod(await (${factoryText})()));`);
+            } else {
+                mockRegistrations.push(`    await ${single.callCode};`);
+            }
+        } else {
+            const last = list[list.length - 1];
+            const factories = [];
+            let specText = JSON.stringify(last.spec);
+            for (const item of list) {
+                const cp = parseJavaScriptCode(item.callCode, { filePath: testFile });
+                const ce = cp.success ? cp.ast.program.body[0]?.expression : null;
+                if (ce?.type === 'CallExpression' && ce.arguments?.length >= 2) {
+                    specText = item.callCode.slice(ce.arguments[0].start, ce.arguments[0].end);
+                    factories.push(`await (${item.callCode.slice(ce.arguments[1].start, ce.arguments[1].end)})()`);
+                }
+            }
+            if (factories.length > 0) {
+                mockRegistrations.push(`    await jest.unstable_mockModule(${specText}, async () => __covaiMergeMod(${factories.join(', ')}));`);
+            } else {
+                mockRegistrations.push(`    await ${last.callCode};`);
+            }
+        }
+    }
+
+    const setupBlock = [
+        `\n  let ${uniqueVars.join(', ')};`,
+        `  beforeAll(async () => {`,
+        `    jest.resetModules();`,
+        ...autoMockHelper,
+        ...mockRegistrations,
+        ...[...assignByVarsKey.values()].map(code => `    ${code}`),
+        `  });\n`,
+    ].join('\n');
+
+    const edits = [];
+    if (jestGlobalsImportEnd !== null && !hasBeforeAllImport) {
+        edits.push({ start: jestGlobalsImportEnd, end: jestGlobalsImportEnd, text: `\nimport { beforeAll } from "@jest/globals";` });
+    }
+    for (const m of novelMocks) {
+        edits.push({ start: m.stmt.start, end: m.stmt.end, text: '' });
+    }
+    for (const d of novelDynImports) {
+        edits.push({ start: d.stmt.start, end: d.stmt.end, text: '' });
+    }
+    for (const s of novelSuites) {
+        const insertPos = s.decl.callback.body.start + 1;
+        edits.push({ start: insertPos, end: insertPos, text: setupBlock });
+    }
+
+    let transformed = merged;
+    for (const edit of edits.sort((a, b) => b.start - a.start)) {
+        transformed = transformed.slice(0, edit.start) + edit.text + transformed.slice(edit.end);
+    }
+
+    try {
+        const verified = assembleUnitTestCandidate({ original, proposed: transformed, testFile });
+        return verified.content;
+    } catch {
+        return proposed;
+    }
+}
