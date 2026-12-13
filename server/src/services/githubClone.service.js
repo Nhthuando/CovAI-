@@ -91,10 +91,8 @@ export class GitHubCloneService {
         // Default to main on unborn repositories
       }
 
-      const author = await resolveGitAuthorIdentity(userId, {
-        authorName: cleanOwner,
-        authorEmail: `${cleanOwner}@users.noreply.github.com`,
-      });
+      const effectiveAuthorUserId = options?.authorUserId || userId || null;
+      const author = await resolveGitAuthorIdentity(effectiveAuthorUserId);
       await execGit(repoDir, ["config", "user.name", author.name]).catch(() => {});
       await execGit(repoDir, ["config", "user.email", author.email]).catch(() => {});
       await execGit(repoDir, ["config", "commit.gpgsign", "false"]).catch(() => {});

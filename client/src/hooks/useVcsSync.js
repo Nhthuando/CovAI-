@@ -79,7 +79,12 @@ export function useVcsSync(projectId) {
     staleTime: 10_000,
     refetchOnWindowFocus: true,
     retry: (failureCount, err) => {
-      if (err?.status === 401 || err?.status === 403 || err?.status === 404) {
+      if (
+        err?.status === 401 ||
+        err?.status === 403 ||
+        err?.status === 404 ||
+        err?.status === 409
+      ) {
         return false;
       }
       return failureCount < 1;

@@ -214,7 +214,11 @@ export async function processGitHubIngestJob({ job, signal, onPostIngest }) {
     owner,
     repo,
     useAuth,
-    { shallow: Boolean(shallow), timeoutMs: GITHUB_CLONE_TIMEOUT_MS },
+    {
+      shallow: Boolean(shallow),
+      timeoutMs: GITHUB_CLONE_TIMEOUT_MS,
+      authorUserId: job.userId || null,
+    },
   );
 
   if (signal?.aborted) {

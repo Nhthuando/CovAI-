@@ -114,6 +114,16 @@ export default function VcsStatusBar({
     vcsSummary?.rawStatus?.remoteRef ||
     vcsSummary?.rawStatus?.tracking ||
     `origin/${vcsSummary?.branchLabel || "main"}`;
+  const isReadOnlyRemote = Boolean(
+    vcsSummary?.remoteAccess?.isReadOnly ||
+      vcsSummary?.rawStatus?.remoteAccess?.isReadOnly,
+  );
+  const aheadWord = ahead === 1 ? "commit" : "commits";
+  const aheadTitle = isReadOnlyRemote
+    ? `Ahead of ${remoteRef} (read-only) by ${ahead} ${aheadWord} — open Git & GitHub to publish to your own repo`
+    : !canSwitchBranch
+      ? `Ahead of ${remoteRef} by ${ahead} ${aheadWord} — Owner role required to push`
+      : `Ahead of ${remoteRef} by ${ahead} ${aheadWord} — click to push from Git & GitHub`;
 
   return (
     <div className="relative flex items-center gap-1.5" ref={containerRef}>
@@ -176,7 +186,7 @@ export default function VcsStatusBar({
         <button
           type="button"
           onClick={() => onOpenVersionControl?.()}
-          title={`Ahead of ${remoteRef} by ${ahead} ${ahead === 1 ? "commit" : "commits"} — click to push from Git & GitHub`}
+          title={aheadTitle}
           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--ps-surface-2)] border border-[var(--ps-line)] text-[var(--ps-ink-secondary)] hover:text-[var(--ps-ink)] font-mono tabular-nums text-[10px] transition-colors duration-150 cursor-pointer"
         >
           <span>↑{ahead}</span>

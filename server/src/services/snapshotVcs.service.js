@@ -15,6 +15,12 @@ import {
   resolveActiveProjectSnapshot,
   VCS_SNAPSHOT_LEAN_SELECT,
 } from "./projectFileVersion.service.js";
+import { snapshotWorkspaceRoot } from "../utils/snapshotWorkspace.js";
+import {
+  detectProjectVcsMode,
+  VC_MODES,
+  VCS_MODE_CONFLICT_CODE,
+} from "../../../shared/versionControlMode.js";
 import {
   getProjectRequestContext,
   invalidateProjectRequestContext,
@@ -400,6 +406,35 @@ export class SnapshotVcsService {
         "Project snapshot not ready or not extracted yet",
         404,
         "SNAPSHOT_NOT_READY",
+      );
+    }
+
+    const rawWsRoot = snapshotWorkspaceRoot(activeSnapshot);
+    let editableRootCheck = rawWsRoot;
+    try {
+      editableRootCheck = projectEditableWorkspaceRoot(activeSnapshot);
+    } catch {
+      editableRootCheck = rawWsRoot;
+    }
+    const hasGitDir = Boolean(
+      (rawWsRoot && fs.existsSync(path.join(rawWsRoot, ".git"))) ||
+        (editableRootCheck && fs.existsSync(path.join(editableRootCheck, ".git"))),
+    );
+    const projectVcMode = detectProjectVcsMode({
+      repoUrl: project.repoUrl,
+      hasGitDir,
+      activeVcsBranchId: project.activeVcsBranchId,
+      casMaterialized: Boolean(activeSnapshot.casMaterialized),
+    });
+    if (projectVcMode === VC_MODES.GIT_GITHUB) {
+      throw new ServiceError(
+        "This project is managed by Git & GitHub. Sign in with GitHub to access its version control.",
+        409,
+        VCS_MODE_CONFLICT_CODE,
+        {
+          projectVcMode: VC_MODES.GIT_GITHUB,
+          sessionVcMode: VC_MODES.SNAPSHOT_VCS,
+        },
       );
     }
 

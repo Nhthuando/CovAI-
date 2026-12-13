@@ -881,6 +881,17 @@ export const getCommitChecks = async (req, res) => {
   }
 };
 
+export const getRemoteAccess = async (req, res) => {
+  try {
+    const { projectId } = parseInput(gitProjectOnlySchema, req.query);
+    const force = String(req.query.force || "").toLowerCase() === "true";
+    const data = await GitService.getRemoteAccess(projectId, req.user?.id, { force });
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return handleError(res, error, "Failed to inspect remote repository access");
+  }
+};
+
 export const handleGitCommand = async (req, res) => {
   try {
     const { projectId, input, command, args } = parseInput(
