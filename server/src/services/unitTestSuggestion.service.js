@@ -51,7 +51,6 @@ import {
 import { needsUnitTestSuggestion } from "../../../shared/unitTestCoverageGoal.js";
 import { canonicalizeFilePath } from "../utils/pathSanitizer.js";
 import {
-  isUnitScanSourceFile,
   projectSourceRules,
 } from "../utils/businessLogicFileDetector.js";
 import { mergeUnitTestSuggestions } from "./unitTestSuggestionBatch.service.js";

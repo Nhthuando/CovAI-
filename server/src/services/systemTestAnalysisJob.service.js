@@ -1,9 +1,6 @@
 import fs from "fs";
 import path from "path";
 import prisma from "../config/prisma.js";
-<<<<<<< Updated upstream
-import { currentProjectOperation,operationSnapshot,stagePreparedPublication,stagePreparedValue,deferPreparedCommit } from "./projectOperationWorkspace.service.js";
-=======
 import {
   currentProjectOperation,
   deferPreparedCommit,
@@ -13,7 +10,6 @@ import {
 } from "./projectOperationWorkspace.service.js";
 import { deliverScopedProjectTransport } from "./projectSubscription.service.js";
 import { recordSystemLiveFrame } from "./systemLiveEvent.service.js";
->>>>>>> Stashed changes
 import { ServiceError } from "../utils/serviceError.js";
 import {
   addJobLog,
@@ -46,20 +42,15 @@ import { withProjectDependencyCache } from "./projectDependencyCache.service.js"
 import { redactDeep } from "./systemTestSecrets.service.js";
 import { collectSystemGenerationContext } from "./systemGenerationContext.service.js";
 import crypto from "node:crypto";
-<<<<<<< Updated upstream
-import {prepareFullSystemExecution,resolveSystemTestFile} from './fullSystemExecutionPreparation.service.js';
-import { resolveSnapshotRootDir, snapshotWorkspaceRoot } from "../utils/snapshotWorkspace.js";
-import { containedPath, resolveSystemRepositoryRoot } from "./fullSystemConfig.service.js";
-import { captureSystemSuiteManifest, suiteDigest } from "./systemSuiteManifest.service.js";
-import { deliverScopedProjectTransport } from "./projectSubscription.service.js";
-import { repairFailedSystemDraft, withholdUnreachedScenarios } from "./systemDraftRepair.service.js";
-import { recordSystemLiveFrame } from "./systemLiveEvent.service.js";
-=======
 import {
   prepareFullSystemExecution,
   resolveSystemTestFile,
 } from "./fullSystemExecutionPreparation.service.js";
-import { resolveSnapshotRootDir } from "../utils/snapshotWorkspace.js";
+import {
+  resolveSnapshotRootDir,
+  snapshotWorkspaceRoot,
+} from "../utils/snapshotWorkspace.js";
+import { resolveSystemRepositoryRoot } from "./fullSystemConfig.service.js";
 import {
   captureSystemSuiteManifest,
   suiteDigest,
@@ -228,7 +219,6 @@ export function restoreSystemDraftTestsForRun(draftState) {
     }
   }
 }
->>>>>>> Stashed changes
 
 const readPayload = (payloadJson) => {
   if (!payloadJson) return {};
@@ -345,14 +335,6 @@ const broadcastJobProgress = async (
   },
 ) => {
   try {
-<<<<<<< Updated upstream
-    const dbUpdates = [];
-    if (progress !== undefined) {
-      try {
-        const p = updateJobProgress(jobId, progress);
-        if (p && typeof p.catch === "function") dbUpdates.push(p.catch(() => { }));
-      } catch (_) { }
-=======
     const isTerminal = ["SUCCESS", "FAILED", "CANCELED", "CANCELLED"].includes(
       String(status || "").toUpperCase(),
     );
@@ -361,20 +343,13 @@ const broadcastJobProgress = async (
         const p = updateJobProgress(jobId, progress);
         if (p && typeof p.catch === "function") await p.catch(() => {});
       } catch (_) {}
->>>>>>> Stashed changes
     }
     if (message && !isTerminal) {
       try {
         const l = addJobLog(jobId, "INFO", message);
-<<<<<<< Updated upstream
-        if (l && typeof l.catch === "function") dbUpdates.push(l.catch(() => { }));
-      } catch (_) { }
-=======
         if (l && typeof l.catch === "function") await l.catch(() => {});
       } catch (_) {}
->>>>>>> Stashed changes
     }
-    if (dbUpdates.length > 0) await Promise.all(dbUpdates);
     const emitProgress = () => {
       if (!global.io) return;
       const payload = {
@@ -535,44 +510,11 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       if (Array.isArray(draftMeta.setupChanges)) {
         draftSetupChanges.push(...draftMeta.setupChanges);
       }
-<<<<<<< Updated upstream
-      draftCandidateBaseline = await captureSystemSuiteManifest({ rootDir: job.snapshot.rootDir });
-      draftCandidate = {
-        path: candidatePath,
-        existed: fs.existsSync(candidatePath),
-        originalContent: fs.existsSync(candidatePath) ? fs.readFileSync(candidatePath, "utf8") : null,
-        meta: draftMeta,
-      };
-      fs.mkdirSync(path.dirname(candidatePath), { recursive: true });
-      fs.writeFileSync(candidatePath, draftRecord.content, "utf8");
-      // The client may still reference a spec from an older, replaced draft.
-      // Running a draft always includes the draft file; drop paths that no longer exist.
-      const existsInProject = (file) => {
-        try {
-          return fs.existsSync(path.resolve(candidateRoot, String(file)));
-        } catch (error) {
-          console.warn("[systemTestAnalysisJob] Could not check selected spec path:", error.message);
-          return false;
-        }
-      };
-      if (payload.testFile && !existsInProject(payload.testFile)) {
-        console.warn(`[systemTestAnalysisJob] Selected spec ${payload.testFile} no longer exists; running draft ${draftRecord.filePath} instead.`);
-        payload.testFile = undefined;
-      }
-      if (Array.isArray(payload.selectedFiles)) {
-        payload.selectedFiles = payload.selectedFiles.filter(existsInProject);
-        if (payload.selectedFiles.length > 0 && !payload.selectedFiles.includes(draftRecord.filePath)) {
-          payload.selectedFiles.push(draftRecord.filePath);
-        }
-      }
-      if (!payload.testFile && (!Array.isArray(payload.selectedFiles) || payload.selectedFiles.length === 0)) {
-=======
       if (
         !payload.testFile &&
         (!Array.isArray(payload.selectedFiles) ||
           payload.selectedFiles.length === 0)
       ) {
->>>>>>> Stashed changes
         payload.selectedFiles = [draftRecord.filePath];
       }
     }
@@ -603,14 +545,17 @@ export const processSystemTestAnalysisJob = async (jobId) => {
     });
 
     if (missingRequestedFiles.length > 0) {
-      const aiFallbacks = await prisma.aiTest.findMany({
-        where: {
-          snapshotId: job.snapshotId,
-          filePath: { in: missingRequestedFiles },
-        },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, filePath: true, content: true, metaJson: true },
-      });
+      const aiFallbacks =
+        typeof prisma.aiTest?.findMany === "function"
+          ? await prisma.aiTest.findMany({
+              where: {
+                snapshotId: job.snapshotId,
+                filePath: { in: missingRequestedFiles },
+              },
+              orderBy: { createdAt: "desc" },
+              select: { id: true, filePath: true, content: true, metaJson: true },
+            })
+          : [];
       const fallbackByPath = new Map();
       for (const row of aiFallbacks) {
         const key = normalizeRelSpec(row.filePath).toLowerCase();
@@ -702,33 +647,29 @@ export const processSystemTestAnalysisJob = async (jobId) => {
               execution.command.slice(redirection);
       }
     }
-<<<<<<< Updated upstream
-    if (Array.isArray(payload.selectedFiles) && payload.selectedFiles.length > 0) {
-      execution.selectedFiles = payload.selectedFiles.map((f) => {
-        try {
-          return resolveSystemTestFile(job.snapshot.rootDir, execution.rootDir || job.snapshot.rootDir, f);
-        } catch (err) {
-          if (executionMode === "full" && execution.runner === "playwright" && err?.statusCode === 422) {
-            return String(f);
-          }
-          throw err;
-        }
-      });
-      if (!execution.testFile && execution.selectedFiles.length === 1 && path.isAbsolute(execution.selectedFiles[0])) {
-=======
     if (
       Array.isArray(payload.selectedFiles) &&
       payload.selectedFiles.length > 0
     ) {
-      execution.selectedFiles = payload.selectedFiles.map((f) =>
-        resolveSystemTestFile(
-          job.snapshot.rootDir,
-          execution.rootDir || job.snapshot.rootDir,
-          f,
-        ),
-      );
+      execution.selectedFiles = payload.selectedFiles.map((f) => {
+        try {
+          return resolveSystemTestFile(
+            job.snapshot.rootDir,
+            execution.rootDir || job.snapshot.rootDir,
+            f,
+          );
+        } catch (err) {
+          if (
+            executionMode === "full" &&
+            execution.runner === "playwright" &&
+            err?.statusCode === 422
+          ) {
+            return f;
+          }
+          throw err;
+        }
+      });
       if (!execution.testFile && execution.selectedFiles.length === 1) {
->>>>>>> Stashed changes
         execution.testFile = execution.selectedFiles[0];
       }
     }
@@ -741,16 +682,11 @@ export const processSystemTestAnalysisJob = async (jobId) => {
     if (payload.headed) {
       execution.headed = true;
     }
-<<<<<<< Updated upstream
-    execution.watch = payload.watch === true;
-    execution.trace = false;
-=======
     if (payload.watch === true) {
       execution.watch = true;
     } else if (payload.watch === false) {
       execution.watch = false;
     }
->>>>>>> Stashed changes
 
     await broadcastJobProgress(jobId, {
       progress: 15,
@@ -815,48 +751,11 @@ export const processSystemTestAnalysisJob = async (jobId) => {
 
     const startedAt = new Date();
     let completedScenarioCount = 0;
-<<<<<<< Updated upstream
-    const countScenariosFromSpecs = () => {
-      try {
-        const filesToScan = [];
-        if (Array.isArray(execution.selectedFiles) && execution.selectedFiles.length > 0) {
-          filesToScan.push(...execution.selectedFiles);
-        } else if (execution.testFile) {
-          filesToScan.push(execution.testFile);
-        } else {
-          const dir = path.join(execution.rootDir || job.snapshot.rootDir, execution.testDirectory || "tests/system");
-          if (fs.existsSync(dir)) {
-            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-              if (entry.isFile() && /\.(spec|test)\.[cm]?[jt]s$/i.test(entry.name)) {
-                filesToScan.push(path.join(dir, entry.name));
-              }
-            }
-          }
-        }
-        let count = 0;
-        for (const f of filesToScan) {
-          const abs = path.isAbsolute(f) ? f : path.join(job.snapshot.rootDir, f);
-          if (!fs.existsSync(abs)) continue;
-          const matches = fs.readFileSync(abs, "utf8").match(/\b(?:test|it)\s*\(/g);
-          if (matches) count += matches.length;
-        }
-        return count;
-      } catch (err) {
-        console.warn("[SystemTestAnalysis] Could not count spec scenarios:", err?.message || err);
-        return 0;
-      }
-    };
-    const specScenarioCount = countScenariosFromSpecs();
-    const totalExpectedScenarios = Math.max(
-      1,
-      specScenarioCount || (await prisma.systemScenario.count({ where: { snapshotId: jobSnapshotId } }).catch(() => 0)) || 5,
-=======
     const totalExpectedScenarios = Math.max(
       1,
       (await prisma.systemScenario
         .count({ where: { snapshotId: jobSnapshotId } })
         .catch(() => 0)) || 5,
->>>>>>> Stashed changes
     );
 
     const pendingScenarioLogs = [];
@@ -880,13 +779,9 @@ export const processSystemTestAnalysisJob = async (jobId) => {
         createdAt: new Date().toISOString(),
         payloadJson: payload,
       };
-<<<<<<< Updated upstream
-      global.io?.to?.(`user:${job.userId}`)?.emit?.("system-run:event", eventMsg);
-=======
       global.io
         ?.to?.(`user:${job.userId}`)
-        ?.emit?.("system-run:event", message);
->>>>>>> Stashed changes
+        ?.emit?.("system-run:event", eventMsg);
       if (job.projectId) {
         void deliverScopedProjectTransport({
           projectId: job.projectId,
@@ -931,25 +826,6 @@ export const processSystemTestAnalysisJob = async (jobId) => {
         }
         return;
       }
-<<<<<<< Updated upstream
-      if (["SCENARIO_STARTED", "STEP_STARTED", "STEP_ENDED", "SCENARIO_ENDED"].includes(safeEvent.type)) {
-        emitLiveRunEvent(safeEvent.type, {
-          testId: safeEvent.testId || null,
-          title: safeEvent.title || null,
-          filePath: safeEvent.filePath || null,
-          testFile: safeEvent.filePath || null,
-          stepTitle: safeEvent.stepTitle || null,
-          stepCategory: safeEvent.stepCategory || null,
-          status: safeEvent.status || null,
-          durationMs: safeEvent.durationMs ?? null,
-        });
-      }
-      if (safeEvent.type === 'SCENARIO_STARTED') {
-        pendingScenarioLogs.push({
-          jobId,
-          level: "INFO",
-          message: `Executing ${safeEvent.title || 'system scenario'}...`,
-=======
       if (
         [
           "SCENARIO_STARTED",
@@ -963,49 +839,18 @@ export const processSystemTestAnalysisJob = async (jobId) => {
           frame: _frame,
           ...eventPayload
         } = safeEvent;
-        emitLiveAnalysisEvent(safeEvent.type, {
+        emitLiveRunEvent(safeEvent.type, {
           ...eventPayload,
           testFile: eventPayload.testFile || eventPayload.filePath || null,
         });
       }
-      if (safeEvent.type === "SCENARIO_STARTED") {
-        const currentPct = Math.min(
-          85,
-          35 +
-            Math.round((completedScenarioCount / totalExpectedScenarios) * 45),
-        );
-        await broadcastJobProgress(jobId, {
-          progress: currentPct,
-          stage: `Running scenario: ${safeEvent.title || "In progress"}`,
-          message: `Executing ${safeEvent.title || "system scenario"}...`,
-          userId: job.userId,
-          snapshotId: jobSnapshotId,
-          runner: execution.runner,
->>>>>>> Stashed changes
-        });
-      } else if (safeEvent.type === "SCENARIO_ENDED") {
+      if (safeEvent.type === "SCENARIO_ENDED") {
         completedScenarioCount++;
-<<<<<<< Updated upstream
-        pendingScenarioLogs.push({
-          jobId,
-          level: "INFO",
-          message: `${safeEvent.title || 'Scenario'}: ${safeEvent.status || 'finished'}`,
-=======
         const currentPct = Math.min(
           85,
           35 +
             Math.round((completedScenarioCount / totalExpectedScenarios) * 45),
         );
-        await broadcastJobProgress(jobId, {
-          progress: currentPct,
-          stage: `Completed (${completedScenarioCount}/${totalExpectedScenarios}): ${safeEvent.title || "Scenario"}`,
-          message: `${safeEvent.title || "Scenario"}: ${safeEvent.status || "finished"}`,
-          userId: job.userId,
-          snapshotId: jobSnapshotId,
-          runner: execution.runner,
->>>>>>> Stashed changes
-        });
-        const currentPct = Math.min(85, 35 + Math.round((completedScenarioCount / totalExpectedScenarios) * 45));
         const nowMs = Date.now();
         if (
           nowMs - lastProgressBroadcastAt >= PROGRESS_THROTTLE_MS &&
@@ -1013,7 +858,7 @@ export const processSystemTestAnalysisJob = async (jobId) => {
         ) {
           lastProgressBroadcastAt = nowMs;
           lastProgressBroadcastPct = currentPct;
-          const stageText = `Completed (${completedScenarioCount}/${totalExpectedScenarios}): ${safeEvent.title || 'Scenario'}`;
+          const stageText = `Completed (${completedScenarioCount}/${totalExpectedScenarios}): ${safeEvent.title || "Scenario"}`;
           inFlightProgressPromise = inFlightProgressPromise.then(() =>
             broadcastJobProgress(jobId, {
               progress: currentPct,
@@ -1023,117 +868,16 @@ export const processSystemTestAnalysisJob = async (jobId) => {
               snapshotId: jobSnapshotId,
               runner: execution.runner,
             }).catch((err) => {
-              console.warn("[SystemTestAnalysis] Throttled progress broadcast failed:", err?.message || err);
+              console.warn(
+                "[SystemTestAnalysis] Throttled progress broadcast failed:",
+                err?.message || err,
+              );
             }),
           );
         }
       }
     };
 
-<<<<<<< Updated upstream
-    const originalRootDir = currentProjectOperation()?.originalRootDir || job.snapshot.rootDir;
-    const warmPoolKey =
-      executionMode === "full" && jobSnapshotId
-        ? crypto
-            .createHash("sha256")
-            .update(
-              JSON.stringify({
-                snapshotId: jobSnapshotId,
-                originalRootDir,
-                useDockerDb: process.env.COVAI_USE_DOCKER_DB === "true",
-              }),
-            )
-            .digest("hex")
-            .slice(0, 24)
-        : undefined;
-
-    emitLiveRunEvent("RUN_STARTED", { totalScenarios: totalExpectedScenarios });
-    // A draft is run again after its failing scenarios were corrected. Starting the whole application a second time
-    // takes longer than running the tests, so both runs use the same one.
-    const runsTwice = Boolean(draftCandidate) && executionMode === "full" && execution.runner === "playwright" &&
-      !execution.selectedTitles && !execution.headed;
-    let sharedStack = null;
-    const runSuite = () => runSystemTests({
-      jobId,
-      ...(sharedStack ? { stack: sharedStack } : {}),
-      rootDir: job.snapshot.rootDir,
-      execution,
-      executionMode,
-      warmPoolKey,
-      environmentRoot: originalRootDir,
-      onPreparing,
-      onEvent: onLiveEvent,
-      onReady: () =>
-        broadcastJobProgress(jobId, {
-          progress: 35,
-          stage: `Executing ${execution.runner === "playwright" ? "Playwright" : "Cypress"} tests...`,
-          message: `Executing ${execution.runner} tests in ${executionMode} mode...`,
-          userId: job.userId,
-          snapshotId: jobSnapshotId,
-          runner: execution.runner,
-        }),
-    });
-    const countPassed = (result) =>
-      parseSystemTestResult({
-        runner: execution.runner,
-        resultPath: result.reportPath || execution.reportPath,
-        startedAt,
-        finishedAt: new Date(),
-        rootDir: job.snapshot.rootDir,
-      }).passedTests;
-    let executionResult;
-    try {
-    if (runsTwice) {
-      sharedStack = await startFullSystem({
-        rootDir: job.snapshot.rootDir,
-        jobId,
-        onProgress: onPreparing,
-        environmentRoot: originalRootDir,
-        warmPoolKey,
-      });
-    }
-    executionResult = await runSuite();
-    // A generated draft can open the wrong page or use an ambiguous locator. Its first run shows
-    // what is really on screen, so correct those steps once and keep the version that passes more.
-    if (runsTwice && executionResult.exitCode !== 0) {
-      let repaired = null;
-      try {
-        const passedBefore = countPassed(executionResult);
-        await onPreparing(72, "Correcting scenarios that could not reach their screen");
-        repaired = await repairFailedSystemDraft({
-          code: draftRecord.content,
-          reportPath: executionResult.reportPath,
-          egressLogPath: executionResult.egressLogPath,
-          context: collectSystemGenerationContext(job.snapshot.rootDir),
-          model: draftCandidate.meta.model,
-        });
-        if (repaired) {
-          fs.writeFileSync(draftCandidate.path, repaired.code, "utf8");
-          completedScenarioCount = 0;
-          await sharedStack.resetData?.();
-          const secondResult = await runSuite();
-          const passedAfter = countPassed(secondResult);
-          await addJobLog(jobId, "INFO", `Corrected draft scenarios: ${passedBefore} passed before, ${passedAfter} passed after.`);
-          if (passedAfter > passedBefore) {
-            executionResult = secondResult;
-            draftRecord.content = repaired.code;
-            await stagePreparedPublication((tx) => tx.aiTest.update({
-              where: { id: draftRecord.id },
-              data: { content: repaired.code },
-            }));
-          } else {
-            fs.writeFileSync(draftCandidate.path, draftRecord.content, "utf8");
-          }
-        }
-      } catch (error) {
-        // The first run is a complete result on its own.
-        if (repaired) fs.writeFileSync(draftCandidate.path, draftRecord.content, "utf8");
-        await addJobLog(jobId, "WARN", `Draft scenarios were not corrected: ${error.message}`);
-      }
-    }
-    } finally {
-      await sharedStack?.cleanup();
-=======
     let measurementPreparation = null;
     let runRootDir = job.snapshot.rootDir;
     let runExecution = execution;
@@ -1242,7 +986,6 @@ export const processSystemTestAnalysisJob = async (jobId) => {
           collectErr?.message || collectErr,
         );
       }
->>>>>>> Stashed changes
     }
     const finishedAt = new Date();
     await inFlightProgressPromise;
@@ -1288,16 +1031,9 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       finishedAt,
       rootDir: runRootDir,
     });
-    emitLiveAnalysisEvent("RUN_ENDED", {
+    emitLiveRunEvent("RUN_ENDED", {
       status: testRun?.status || "COMPLETED",
     });
-<<<<<<< Updated upstream
-    emitLiveRunEvent("RUN_ENDED", {
-      status: testRun.status,
-      totalScenarios: testRun.totalTests,
-    });
-=======
->>>>>>> Stashed changes
     if (sourceMap) {
       for (const scenario of testRun.scenarios || []) {
         scenario.testFile = mapSystemExecutionCopyPath(
@@ -1328,82 +1064,6 @@ export const processSystemTestAnalysisJob = async (jobId) => {
     });
 
     const { scenarios = [] } = testRun;
-<<<<<<< Updated upstream
-    // Prepare scenario rows and store screenshots outside the DB transaction.
-    const preparedScenarioRows = scenarios.map((s) => ({
-      title: s.title,
-      suiteName: s.suiteName || null,
-      status: s.status,
-      durationMs: s.durationMs ?? null,
-      ...(s.executionDetails ? { executionDetails: remapExecutionLocations(s.executionDetails, job.snapshot.rootDir, sourceMap || {}) } : {}),
-      failureMessages: s.failureMessages || [],
-      testFile: s.testFile || null,
-      screenshotPath: storeScenarioScreenshot({
-        rootDir: originalRootDir,
-        source:
-          typeof s.screenshotSource === "string" && fs.existsSync(s.screenshotSource)
-            ? {
-                body: fs
-                  .readFileSync(
-                    containedPath(
-                      job.snapshot.rootDir,
-                      path.relative(job.snapshot.rootDir, s.screenshotSource),
-                    ),
-                  )
-                  .toString("base64"),
-              }
-            : s.screenshotSource,
-        runKey: crypto.randomUUID(),
-      }),
-      failureStep: s.failureStep || null,
-      failureCategory: s.failureCategory || null,
-      failureCodeSnippet: s.failureCodeSnippet || null,
-      domSnapshot: s.domSnapshot || null,
-      coverageLinesPct:
-        systemCoverage.scenarioContributions?.[s.title]?.linesPct ||
-        null,
-      coverageBranchesPct:
-        systemCoverage.scenarioContributions?.[s.title]
-          ?.branchesPct || null,
-    }));
-
-    const plannedTestRunId = currentProjectOperation()?.preparedPublications ? crypto.randomUUID() : undefined;
-    const createdTestRun = await stagePreparedValue(async (tx) => {
-      const canBatchScenarios = typeof tx.testScenario?.createMany === "function";
-      const runRecord = await tx.testRun.create({
-        data: {
-          ...(plannedTestRunId ? {id:plannedTestRunId} : {}),
-          snapshotId: job.snapshotId,
-          type: testTypeFor(execution.runner),
-          executionMode,
-          // Persist schema fields explicitly; parser metrics also include derived UI values.
-          totalTests: testRun.totalTests,
-          passedTests: testRun.passedTests,
-          failedTests: testRun.failedTests,
-          flakyTests: testRun.flakyTests,
-          skippedTests: testRun.skippedTests,
-          durationMs: testRun.durationMs,
-          status: testRun.status,
-          startedAt: testRun.startedAt,
-          finishedAt: testRun.finishedAt,
-          coverageLinesPct: systemCoverage.summary.linesPct,
-          coverageBranchesPct: systemCoverage.summary.branchesPct,
-          coverageStatementsPct: systemCoverage.summary.statementsPct,
-          coverageFunctionsPct: systemCoverage.summary.functionsPct,
-          ...(!canBatchScenarios && preparedScenarioRows.length > 0
-            ? { scenarios: { create: preparedScenarioRows } }
-            : {}),
-        },
-        ...(canBatchScenarios ? { select: { id: true } } : {}),
-      });
-      if (canBatchScenarios && preparedScenarioRows.length > 0 && runRecord?.id) {
-        await tx.testScenario.createMany({
-          data: preparedScenarioRows.map((row) => ({ ...row, testRunId: runRecord.id })),
-        });
-      }
-      return runRecord;
-    }, { id: plannedTestRunId });
-=======
     // Preload screenshots eagerly while measurementWorkspace is still mounted;
     // finally { measurementWorkspace.release() } deletes temp paths before flushPreparedPublications runs.
     const preparedScenarios = scenarios.map((s) => ({
@@ -1481,7 +1141,6 @@ export const processSystemTestAnalysisJob = async (jobId) => {
         }),
       { id: plannedTestRunId },
     );
->>>>>>> Stashed changes
 
     if (
       prisma.systemTestFile &&
@@ -1489,29 +1148,6 @@ export const processSystemTestAnalysisJob = async (jobId) => {
       Array.isArray(systemCoverage.fileBreakdown) &&
       systemCoverage.fileBreakdown.length > 0
     ) {
-<<<<<<< Updated upstream
-      const fileRows = systemCoverage.fileBreakdown.map((fileItem) => ({
-        testRunId: createdTestRun.id,
-        filePath: fileItem.filePath,
-        suiteCount: fileItem.suiteCount,
-        scenarioCount: fileItem.scenarioCount,
-        status: fileItem.status,
-        durationMs: fileItem.durationMs,
-        coverageLinesPct: fileItem.coverageLinesPct,
-      }));
-      try {
-        await stagePreparedPublication(async (tx) => {
-          if (typeof tx.systemTestFile?.createMany === "function") {
-            await tx.systemTestFile.createMany({ data: fileRows });
-          } else {
-            for (const row of fileRows) {
-              await tx.systemTestFile.create({ data: row });
-            }
-          }
-        });
-      } catch (err) {
-        console.warn("[SystemTestAnalysis] systemTestFile persistence warning:", err?.message || err);
-=======
       for (const fileItem of systemCoverage.fileBreakdown) {
         try {
           await stagePreparedPublication((tx) =>
@@ -1528,7 +1164,6 @@ export const processSystemTestAnalysisJob = async (jobId) => {
             }),
           );
         } catch (_) {}
->>>>>>> Stashed changes
       }
     }
 
@@ -1614,19 +1249,12 @@ export const processSystemTestAnalysisJob = async (jobId) => {
         coverage: systemCoverage.summary,
         completedAt: new Date().toISOString(),
       };
-<<<<<<< Updated upstream
-      await stagePreparedPublication((tx) => tx.aiTest.update({
-        where: { id: draftRecord.id },
-        data: { content: draftContent, metaJson: JSON.stringify(draftMeta) },
-      }));
-=======
       await stagePreparedPublication((tx) =>
         tx.aiTest.update({
           where: { id: draftRecord.id },
           data: { metaJson: JSON.stringify(draftMeta) },
         }),
       );
->>>>>>> Stashed changes
     }
 
     if (testRun.status === "FAILED") {
