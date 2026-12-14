@@ -165,17 +165,23 @@ export default function SystemTestSetupDialog({
 
   const listedKeys = new Set((report?.externalServices ?? []).flatMap(service =>
     (service.variables ?? []).map(row => JSON.stringify([row.envFile || '.env', row.name]))));
-  const otherVariables = report?.environment?.filter(row => row.status !== 'MANAGED' &&
+  const otherVariables = report?.environment?.filter(row =>
+    row.status !== 'MANAGED' &&
+    (row.required || row.status === 'MISSING' || row.status === 'PRESENT') &&
     !listedKeys.has(JSON.stringify([row.envFile || '.env', row.name]))) ?? [];
   const managed = report?.environment?.filter(row => row.status === 'MANAGED') ?? [];
   const missingEnvVars = getMissingSystemEnvVariables(report);
   const canEditStartup = Boolean(report && report.status !== 'UNSUPPORTED');
   const canEditKeys = access.can('evidence.approve');
   const needsKeys = report?.externalServices?.some(service => ['NEEDS_CONFIG', 'HARDCODED'].includes(service.status));
-  const hasRequiredServiceGap = report?.externalServices?.some(service =>
-    service.status === 'HARDCODED' ||
-    service.variables?.some(v => v.required && !['PRESENT', 'MANAGED'].includes(v.status)));
-  const hasRequiredEnvGap = !report?.ready || Boolean(hasRequiredServiceGap) || missingEnvVars.some((v) => v.required);
+  const nonEnvStartupIssues = (report?.issues ?? []).filter(issue => issue?.code !== 'ENVIRONMENT_REQUIRED');
+  const hasHardStartupBlocker = !report || report.status === 'UNSUPPORTED' || nonEnvStartupIssues.length > 0;
+  const hasMandatoryStartupEnvGap = !report?.ready && (
+    report?.externalServices?.some(service =>
+      service.status === 'HARDCODED' ||
+      service.variables?.some(v => v.required && !['PRESENT', 'MANAGED'].includes(v.status))) ||
+    missingEnvVars.some((v) => v.required)
+  );
   const statusLabel = report?.status === 'UNSUPPORTED' ? 'Unsupported stack'
     : needsKeys ? 'Needs keys'
     : report?.ready ? 'Ready' : 'Action required';
@@ -517,12 +523,22 @@ export default function SystemTestSetupDialog({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={loading || saving || Boolean(error) || hasRequiredEnvGap}
+                  disabled={loading || saving || Boolean(error) || hasHardStartupBlocker || hasMandatoryStartupEnvGap}
                   onClick={() => (onContinueRun || onReady)?.(report)}
                   className={buttonMotion}
-                  title={hasRequiredEnvGap ? 'Complete required startup setup or required keys first' : 'Start running System Tests now'}
+                  title={
+                    hasHardStartupBlocker
+                      ? 'Resolve startup setup issues above before running System Tests'
+                      : hasMandatoryStartupEnvGap
+                        ? 'This app throws at startup unless required keys above are set'
+                        : 'Start running System Tests now (unconfigured external services will be skipped)'
+                  }
                 >
-                  {missingEnvVars.length > 0 ? 'Skip & Run Tests' : 'Run Tests'}
+                  {hasHardStartupBlocker || hasMandatoryStartupEnvGap
+                    ? 'Startup Key Required'
+                    : missingEnvVars.length > 0
+                      ? 'Skip & Run Tests'
+                      : 'Run Tests'}
                 </Button>
               </>
             ) : (

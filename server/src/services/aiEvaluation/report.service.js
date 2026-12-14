@@ -7,6 +7,7 @@ import { aggregationInputs } from './evaluator.service.js';
 import { aggregateTrustProfile, computeCohensKappa, computeWilsonInterval, representativeScore } from './scoring.service.js';
 import { binaryAgreement, calibrationByCriterion, correctedPassRate, judgeVersionOf } from './calibrationStats.js';
 import { KEY_FACTS_CRITERION } from './keyFacts.js';
+import { attachSourceCitationsToCases } from './sourceCitations.js';
 
 async function reviewedCriterionRows(db, projectId, profileId) {
     const rows = await db.aiEvaluationCriterionResult.findMany({
@@ -101,6 +102,7 @@ export async function getRunReport(db, projectId, runId) {
     });
     const groundingMode = isBehaviorOnly(profileVersion?.sourceManifest) ? 'BEHAVIOR' : 'DOCUMENTS';
     const { leaseToken, leaseUntil, ...report } = run;
+    report.cases = attachSourceCitationsToCases(report.cases || [], profileVersion?.sourceManifest || []);
     report.evidence = await Promise.all(
         (report.evidence || []).map(async e => ({ ...e, payload: await readEvidencePayload(projectId, runId, e.payload) })),
     );

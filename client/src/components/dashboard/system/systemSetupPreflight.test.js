@@ -70,3 +70,25 @@ test("a required startup key overrides an optional service entry for the same fi
   assert.equal(missing[0].required, true);
   assert.equal(missing[0].serviceId, "provider");
 });
+
+test("lazy NEEDS_CONFIG external service keys do not mark required=true when report.ready is true (allowing Skip & Run Tests)", () => {
+  const report = {
+    ready: true,
+    externalServices: [
+      {
+        id: "stripe",
+        label: "Stripe",
+        status: "NEEDS_CONFIG",
+        variables: [{ envFile: "backend/.env.test", name: "STRIPE_SECRET_KEY", status: "MAY_BE_NEEDED", required: false }],
+      },
+    ],
+    environment: [
+      { envFile: "backend/.env.test", name: "AI_SUPPORT_ENABLED", status: "MAY_BE_NEEDED", required: false, provider: null },
+      { envFile: "backend/.env.test", name: "STRIPE_SECRET_KEY", status: "MAY_BE_NEEDED", required: false, provider: { id: "stripe", label: "Stripe" } },
+    ],
+  };
+  const missing = getMissingSystemEnvVariables(report);
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].name, "STRIPE_SECRET_KEY");
+  assert.equal(missing[0].required, false);
+});

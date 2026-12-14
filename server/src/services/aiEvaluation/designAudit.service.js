@@ -56,6 +56,20 @@ const PYTHON_AI_PACKAGES = new Map([
 ]);
 
 const LLM_HTTP_HOST_RE = /https?:\/\/(?:api\.openai\.com|generativelanguage\.googleapis\.com|api\.anthropic\.com|api\.groq\.com|openrouter\.ai|api\.cohere\.ai|api\.mistral\.ai|(?:localhost|127\.0\.0\.1):11434\/api\/(?:chat|generate))/i;
+const HTTP_CLIENT_CALL_RE = /(?:\b(?:fetch|axios|got|undici)\b|\b\w*(?:fetch|Fetch)(?:Impl|Fn|Client|Adapter)?|\b(?:axios|got|undici|http|https|httpClient|apiClient|restClient)\s*\.\s*(?:request|get|post|fetch))\s*\(/;
+const LLM_REST_ENDPOINT_RE = /(?::generateContent|:streamGenerateContent|\/chat\/completions|\/v1\/(?:messages|responses|completions))\b/;
+
+function inferHttpLlmProvider(content = '') {
+    if (/generativelanguage\.googleapis\.com/i.test(content)) return 'Google Gemini';
+    if (/api\.openai\.com/i.test(content)) return 'OpenAI';
+    if (/api\.anthropic\.com/i.test(content)) return 'Anthropic';
+    if (/api\.groq\.com/i.test(content)) return 'Groq';
+    if (/openrouter\.ai/i.test(content)) return 'OpenRouter';
+    if (/api\.mistral\.ai/i.test(content)) return 'Mistral';
+    if (/api\.cohere\.ai/i.test(content)) return 'Cohere';
+    if (/(?:localhost|127\.0\.0\.1):11434/i.test(content)) return 'Ollama';
+    return 'HTTP API';
+}
 
 const HARDCODED_KEY_PATTERNS = [
     { label: 'OpenAI / Anthropic Secret Key', regex: /(?:(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,200}|sk-(?:proj-|ant-)[A-Za-z0-9_-]{16,200})\b/ },
@@ -64,7 +78,7 @@ const HARDCODED_KEY_PATTERNS = [
     { label: 'HuggingFace Access Token', regex: /\bhf_[A-Za-z0-9]{16,120}\b/ },
 ];
 
-const GROUNDING_REFUSAL_RE = /(?:only\s+(?:use|answer|rely)|based\s+(?:solely\s+|strictly\s+|only\s+)?on|provided\s+(?:context|document|knowledge|information)|do\s+not\s+(?:invent|make\s+up|hallucinate|fabricate|guess|assume)|if\s+.*\bnot\b.*(?:know|in\s+the\s+context|found|provided)|refuse|out[\s-]of[\s-]scope|cannot\s+answer|chỉ\s+(?:dựa\s+trên|sử\s+dụng|trả\s+lời\s+theo)|tài\s+liệu\s+(?:được\s+)?cung\s+cấp|không\s+(?:được\s+)?(?:bịa|tự\s+ý\s+suy\s+diễn|đoán)|từ\s+chối|ngoài\s+phạm\s+vi|không\s+(?:có|tìm\s+thấy)\s+thông\s+tin)/i;
+const GROUNDING_REFUSAL_RE = /(?:only\s+(?:use|answer|rely)|strictly\s+(?:use|using|answer|from|based)|based\s+(?:solely\s+|strictly\s+|only\s+)?on|provided\s+(?:context|document|knowledge|information|evidence)|(?:do\s+not|don't|never)\s+(?:invent|make\s+up|hallucinate|fabricate|guess|assume)|if\s+.*\bnot\b.*(?:know|in\s+the\s+context|found|provided)|outside\s+.*\bapproved\b|refuse|out[\s-]of[\s-]scope|cannot\s+(?:answer|confirm)|chỉ\s+(?:dựa\s+trên|sử\s+dụng|trả\s+lời\s+theo)|tài\s+liệu\s+(?:được\s+)?cung\s+cấp|không\s+(?:được\s+)?(?:bịa|tự\s+ý\s+suy\s+diễn|đoán)|từ\s+chối|ngoài\s+phạm\s+vi|không\s+(?:có|tìm\s+thấy)\s+thông\s+tin)/i;
 
 // optionalAuth/maybeAuth only read a session when present; the route stays open to guests.
 const OPTIONAL_AUTH_MIDDLEWARE = /optional|maybe|soft|attach|populate|identify|lenient/i;
@@ -499,7 +513,7 @@ async function scanWorkspaceTree(workspaceRoot, { maxTotalBytes = MAX_AUDIT_SCAN
 }
 
 function extractNodeStringValue(node, scope, depth = 0, ctx = null) {
-    if (!node || depth > 4) return { text: null, containsDynamicUserVar: false, dynamicNames: [] };
+    if (!node || depth > 5) return { text: null, containsDynamicUserVar: false, dynamicNames: [] };
     if (node.type === 'StringLiteral') return { text: node.value, containsDynamicUserVar: false, dynamicNames: [] };
     if (node.type === 'TemplateLiteral') {
         const text = node.quasis.map(q => q.value.cooked ?? q.value.raw ?? '').join('{{expr}}');
@@ -511,6 +525,25 @@ function extractNodeStringValue(node, scope, depth = 0, ctx = null) {
         const containsDynamicUserVar = dynamicNames.some(name => /(?:req\.body|req\.query|req\.params|userMessage|userInput|question|query|message|prompt|input)/i.test(name));
         return { text, containsDynamicUserVar, dynamicNames };
     }
+    if (node.type === 'ObjectExpression') {
+        const props = node.properties?.filter(prop => prop.type === 'ObjectProperty') || [];
+        const partsProp = props.find(prop => (prop.key?.name || prop.key?.value) === 'parts');
+        if (partsProp?.value?.type === 'ArrayExpression') {
+            const extractedParts = partsProp.value.elements
+                .filter(Boolean)
+                .map(el => extractNodeStringValue(el, scope, depth + 1, ctx));
+            const texts = extractedParts.map(item => item.text).filter(Boolean);
+            return {
+                text: texts.length ? texts.join('\n') : null,
+                containsDynamicUserVar: extractedParts.some(item => item.containsDynamicUserVar),
+                dynamicNames: extractedParts.flatMap(item => item.dynamicNames),
+            };
+        }
+        const textProp = props.find(prop => ['text', 'content'].includes(prop.key?.name || prop.key?.value));
+        if (textProp?.value) {
+            return extractNodeStringValue(textProp.value, scope, depth + 1, ctx);
+        }
+    }
     if (node.type === 'BinaryExpression' && node.operator === '+') {
         const left = extractNodeStringValue(node.left, scope, depth + 1, ctx);
         const right = extractNodeStringValue(node.right, scope, depth + 1, ctx);
@@ -519,7 +552,7 @@ function extractNodeStringValue(node, scope, depth = 0, ctx = null) {
         if (exprHint) dynamicNames.push(exprHint);
         const combined = [left.text, right.text].filter(Boolean).join(' ');
         const containsDynamicUserVar = left.containsDynamicUserVar || right.containsDynamicUserVar || dynamicNames.some(name => /(?:req\.body|req\.query|req\.params|userMessage|userInput|question|query|message|prompt|input)/i.test(name));
-        return { text: combined || null, containsDynamicUserVar, dynamicNames };
+        return { text, containsDynamicUserVar, dynamicNames };
     }
     if (node.type === 'Identifier' && scope) {
         const binding = scope.getBinding(node.name);
@@ -535,6 +568,29 @@ function extractNodeStringValue(node, scope, depth = 0, ctx = null) {
     if (node.type === 'CallExpression') {
         if (node.callee?.type === 'MemberExpression' && ['trim', 'toString'].includes(node.callee.property?.name)) {
             return extractNodeStringValue(node.callee.object, scope, depth + 1, ctx);
+        }
+        if (node.callee?.type === 'MemberExpression' && node.callee.property?.name === 'join') {
+            let arrNode = node.callee.object;
+            if (arrNode?.type === 'Identifier' && scope) {
+                const arrBinding = scope.getBinding(arrNode.name)?.path;
+                if (arrBinding?.node?.type === 'VariableDeclarator') arrNode = arrBinding.node.init;
+            }
+            if (arrNode?.type === 'ArrayExpression') {
+                const sep = node.arguments.length === 0
+                    ? ','
+                    : node.arguments[0]?.type === 'StringLiteral'
+                        ? node.arguments[0].value
+                        : ' ';
+                const extractedItems = arrNode.elements
+                    .filter(Boolean)
+                    .map(el => extractNodeStringValue(el, scope, depth + 1, ctx));
+                const texts = extractedItems.map(item => item.text).filter(Boolean);
+                return {
+                    text: texts.length ? texts.join(sep) : null,
+                    containsDynamicUserVar: extractedItems.some(item => item.containsDynamicUserVar),
+                    dynamicNames: extractedItems.flatMap(item => item.dynamicNames),
+                };
+            }
         }
         if (/(?:readFileSync|readFile)$/.test(extractExpressionHint(node.callee)) && ctx?.readText) {
             const arg = node.arguments[0];
@@ -682,10 +738,24 @@ function detectDirectExpressRoutes(jsFiles, aiCallingFiles, routeContracts, sess
         return [file.path, { ...file, ast: parsed.success ? parsed.ast : null, imports: parsed.success ? collectModuleImports(parsed.ast) : new Map() }];
     }));
     const mounts = new Map();
-    const routerKey = (p, file) => {
+    const routerKey = (p, file, seenCalls = new Set()) => {
         if (p.isIdentifier()) {
             const imported = file.imports.get(p.node.name);
             if (imported?.source.startsWith('.') && !resolveRelativeSource(file.path, imported.source, modules)) return null;
+        }
+        if (p.isCallExpression() && !seenCalls.has(p.node)) {
+            seenCalls.add(p.node);
+            const factory = resolveFunction(p.get('callee'), file, modules);
+            if (factory) {
+                const body = factory.path.get('body');
+                const returns = body.isBlockStatement()
+                    ? body.get('body').filter(stmt => stmt.isReturnStatement() && stmt.node.argument).map(stmt => stmt.get('argument'))
+                    : [body];
+                for (const ret of returns) {
+                    const inner = routerKey(ret, factory.file, seenCalls);
+                    if (inner) return inner;
+                }
+            }
         }
         const resolved = resolveValue(p, file, modules);
         return resolved?.path.node || (p.isIdentifier() ? p.scope.getBinding(p.node.name)?.identifier : null);
@@ -708,7 +778,7 @@ function detectDirectExpressRoutes(jsFiles, aiCallingFiles, routeContracts, sess
                 if (!prefix?.isStringLiteral()) return;
                 const parent = routerKey(p.get('callee.object'), file);
                 for (const router of routers) {
-                    if (!router.isIdentifier() && !router.isMemberExpression()) continue;
+                    if (!router.isIdentifier() && !router.isMemberExpression() && !router.isCallExpression()) continue;
                     const key = routerKey(router, file);
                     if (key) mounts.set(key, [...(mounts.get(key) || []), { parent, prefix: prefix.node.value }]);
                 }
@@ -966,9 +1036,21 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
         const parsed = parseJavaScriptCode(file.content);
         if (!parsed.success) continue;
 
-        let fileUsesAi = LLM_HTTP_HOST_RE.test(file.content);
-        if (fileUsesAi) {
-            sdks.set('http-llm-api', { name: 'Direct LLM HTTP Client', provider: 'HTTP API', ecosystem: 'node', origin: file.path });
+        const matchedLlmHttpHost = LLM_HTTP_HOST_RE.test(file.content);
+        const callsHttpInFile = HTTP_CLIENT_CALL_RE.test(file.content);
+        const callsLlmRestEndpoint = callsHttpInFile && LLM_REST_ENDPOINT_RE.test(file.content);
+        let fileUsesAi = matchedLlmHttpHost || callsLlmRestEndpoint;
+        if (matchedLlmHttpHost || callsLlmRestEndpoint) {
+            const provider = inferHttpLlmProvider(file.content);
+            const existing = sdks.get('http-llm-api');
+            if (!existing || callsHttpInFile || existing.provider === 'HTTP API') {
+                sdks.set('http-llm-api', {
+                    name: 'Direct LLM HTTP Client',
+                    provider: provider !== 'HTTP API' ? provider : (existing?.provider || 'HTTP API'),
+                    ecosystem: 'node',
+                    origin: !existing || callsHttpInFile ? file.path : existing.origin,
+                });
+            }
         }
 
         const sdkImports = collectModuleImports(parsed.ast);
@@ -1250,7 +1332,8 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
                 }
                 if (
                     fileUsesAi &&
-                    /(?:^|\.)(?:generateContent|generateContentStream|sendMessage|sendMessageStream|completions\.create|responses\.create|messages\.create|generateText|streamText|invoke|call)\b/.test(hint)
+                    (/(?:^|\.)(?:generateContent|generateContentStream|sendMessage|sendMessageStream|completions\.create|responses\.create|messages\.create|generateText|streamText|invoke|call)\b/.test(hint) ||
+                        ((matchedLlmHttpHost || callsLlmRestEndpoint) && /(?:^|\.)(?:\w*fetch(?:Impl|Fn|Client|Adapter)?|axios(?:\.post|\.request)?|https?\.request)$/i.test(hint)))
                 ) {
                     detectedLlmCallCount += 1;
                     const firstArg = p.node.arguments[0];
@@ -1309,8 +1392,8 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
     const models = detectChatbotModels([...jsFiles, ...pythonSourceFiles]);
     // An LLM address in a configuration file is not a chatbot yet while nothing calls it.
     const callsLlmOverHttp = jsFiles.some(file =>
-        /\b(?:fetch|axios(?:\.\w+)?|got(?:\.\w+)?|request|undici)\s*\(|\bhttps?\.request\b/.test(file.content) &&
-        (LLM_HTTP_HOST_RE.test(file.content) || /generateContent|chat\/completions|\b(?:llm|gemini|openai|anthropic)\w*/i.test(file.content)));
+        HTTP_CLIENT_CALL_RE.test(file.content) &&
+        (LLM_HTTP_HOST_RE.test(file.content) || LLM_REST_ENDPOINT_RE.test(file.content) || /\b(?:llm|gemini|openai|anthropic|claude)\w*/i.test(file.content)));
     // A server that names the LLM address and answers a chat path itself is a chatbot, however it sends its requests.
     const answersChat = jsFiles.some(file => LLM_HTTP_HOST_RE.test(file.content) &&
         /['"`]\/[\w/:.-]*(?:chat|message|conversation|assistant|completion|ask)[\w/:.-]*['"`]/i.test(file.content));
@@ -1371,7 +1454,7 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
         } else if (
             aiCallingFiles.has(item.sourceFile) &&
             /(?:API[_-]?KEY|LLM[_-]?KEY|MODEL[_-]?KEY|AI[_-]?KEY|BOT[_-]?KEY|(?:OPENAI|GEMINI|GOOGLE|ANTHROPIC|GROQ|MISTRAL|COHERE)[_-]?(?:KEY|TOKEN))$/i.test(item.name) &&
-            !/^(?:JWT|SESSION|COOKIE|AUTH|CSRF|STRIPE|SENDGRID|RESEND|TWILIO|DB|DATABASE|POSTGRES|MYSQL|REDIS)/i.test(item.name)
+            !/^(?:JWT|SESSION|COOKIE|AUTH|CSRF|STRIPE|SENDGRID|RESEND|TWILIO|CLOUDINARY|MAILGUN|POSTMARK|PAYOS|PAYPAL|SHOPIFY|SLACK|DISCORD|GITHUB|AWS|S3|FIREBASE|SUPABASE|ALGOLIA|SENTRY|DATADOG|MAPBOX|DB|DATABASE|POSTGRES|MYSQL|REDIS)/i.test(item.name)
         ) {
             requiredLlmEnvVars.add(item.name);
         }
@@ -1393,7 +1476,7 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
         .map(ep => ({
             method: (ep.method || 'POST').toUpperCase(),
             endpointPath: ep.path || ep.endpoint || '/api/chat',
-            sourceFile: ep.routeFile || ep.controllerFile || null,
+            sourceFile: ep.routeFile || ep.file || ep.controllerFile || null,
             line: ep.line || 1,
             requiresRouteAuth: Array.isArray(ep.middlewares) && ep.middlewares.some(m => isRequiredAuthMiddleware(m.name)),
             hasRateLimitMiddleware: Array.isArray(ep.middlewares) && ep.middlewares.some(m => /rate|limit|throttle/i.test(m.name || '')),
@@ -1411,12 +1494,22 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
             && existing.method === route.method && existing.sourceFile === route.sourceFile
             && existing.endpointPath !== route.endpointPath && route.endpointPath.endsWith(existing.endpointPath));
         if (unmountedIndex !== -1) allChatEndpoints.splice(unmountedIndex, 1);
-        if (allChatEndpoints.some(existing => contractKey(existing) === contractKey(route))) continue;
+        const existingExact = allChatEndpoints.find(existing => contractKey(existing) === contractKey(route));
+        if (existingExact) {
+            existingExact.sourceFile ||= route.sourceFile;
+            if ((!existingExact.line || existingExact.line === 1) && route.line > 1) existingExact.line = route.line;
+            if (!routeContracts.has(contractKey(existingExact)) && routeContracts.has(contractKey(route))) {
+                routeContracts.set(contractKey(existingExact), routeContracts.get(contractKey(route)));
+            }
+            continue;
+        }
         const mounted = allChatEndpoints.find(existing => mappedEndpoints.includes(existing)
             && !directKeys.has(contractKey(existing))
-            && existing.method === route.method && existing.sourceFile === route.sourceFile
-            && existing.line === route.line && existing.endpointPath.endsWith(route.endpointPath));
+            && existing.method === route.method && (!existing.sourceFile || existing.sourceFile === route.sourceFile)
+            && (!existing.line || existing.line === 1 || existing.line === route.line) && existing.endpointPath.endsWith(route.endpointPath));
         if (mounted) {
+            mounted.sourceFile ||= route.sourceFile;
+            if ((!mounted.line || mounted.line === 1) && route.line > 1) mounted.line = route.line;
             const contract = routeContracts.get(contractKey(route));
             if (contract && !routeContracts.has(contractKey(mounted))) routeContracts.set(contractKey(mounted), contract);
         } else if (unmountedIndex === -1) {
@@ -1707,7 +1800,10 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
         requiresRouteAuth: Boolean(primaryEndpoint?.requiresRouteAuth),
         hasRateLimitMiddleware: Boolean(routeHasRateLimit),
         recommendedPacing,
-        recommendedSourcePaths: candidateDocs.filter(d => d.priority === 'HIGH').slice(0, 5).map(d => d.path),
+        recommendedSourcePaths: (candidateDocs.some(d => d.recommended)
+            ? candidateDocs.filter(d => d.recommended)
+            : candidateDocs.filter(d => d.priority === 'HIGH' && !d.draft)
+        ).slice(0, 5).map(d => d.path),
         ...DEFAULT_EVALUATION_CONFIG,
         delayMs: recommendedPacing.delayMs,
         maxConcurrency: recommendedPacing.maxConcurrency,
