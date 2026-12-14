@@ -7,7 +7,10 @@ import {
   DIAGNOSTIC_CATEGORIES,
   MODULE_FORMATS,
 } from "./projectStructure.constants.js";
-import { resolveProjectDependencies } from "./projectStructureDependencies.service.js";
+import {
+  resolveProjectDependencies,
+  extractFileDependencyMetadata,
+} from "./projectStructureDependencies.service.js";
 import {
   classifyProjectStructureRole,
   classifyProjectStructureDomain,
@@ -51,6 +54,9 @@ export const analyzeProjectStructure = (
     const role = classifyProjectStructureRole(relativePath);
     const domain = classifyProjectStructureDomain(relativePath, role.role);
     const parsed = parseJavaScriptFile(absolutePath);
+    const depMeta = parsed.success
+      ? extractFileDependencyMetadata(parsed.ast)
+      : { moduleFormat: MODULE_FORMATS.UNKNOWN, references: [] };
     const file = {
       id: createNodeId(relativePath),
       relativePath,
@@ -60,12 +66,12 @@ export const analyzeProjectStructure = (
       roleConfidence: role.confidence,
       domain,
       lineCount: parsed.lineCount || 0,
-      moduleFormat: MODULE_FORMATS.UNKNOWN,
+      moduleFormat: depMeta.moduleFormat,
       imports: [],
       importedBy: [],
       diagnostics: [],
       functions: [],
-      ast: parsed.ast,
+      _references: depMeta.references,
     };
     if (!parsed.success) {
       const diagnostic = {
@@ -116,7 +122,7 @@ export const analyzeProjectStructure = (
       ),
     },
     graph: {
-      nodes: files.map(({ ast, ...file }) => file),
+      nodes: files.map(({ ast, _references, ...file }) => file),
       edges: dependencies.edges,
       externalDependencies: dependencies.externalDependencies,
     },

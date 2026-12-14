@@ -38,10 +38,65 @@ export const resolveAndValidateAiTestPath = (rootDir, filePath) => {
  * @param {string} filePath 
  * @returns {string|null} Absolute path to entry point if found
  */
+const findEnclosingPackageDirs = (rootDir, filePath) => {
+    const absRoot = path.resolve(rootDir);
+    const fullTestPath = path.isAbsolute(filePath)
+        ? path.resolve(filePath)
+        : path.resolve(absRoot, filePath);
+    const dirs = [];
+    let cur = path.dirname(fullTestPath);
+    for (let i = 0; i < 8; i++) {
+        if (!cur.startsWith(absRoot)) break;
+        if (cur !== absRoot && fs.existsSync(path.join(cur, "package.json"))) {
+            dirs.push(cur);
+        }
+        if (cur === absRoot) break;
+        const parent = path.dirname(cur);
+        if (parent === cur) break;
+        cur = parent;
+    }
+    return dirs;
+};
+
+const listMonorepoSubpackageDirs = (rootDir) => {
+    const found = [];
+    for (const container of ["apps", "services", "packages"]) {
+        const containerDir = path.join(rootDir, container);
+        if (!fs.existsSync(containerDir)) continue;
+        try {
+            const entries = fs.readdirSync(containerDir, { withFileTypes: true });
+            const sorted = entries
+                .filter((e) => e.isDirectory())
+                .sort((a, b) => {
+                    const score = (name) => (/^(?:api|server|backend|gateway|core)$/i.test(name) ? 0 : 1);
+                    return score(a.name) - score(b.name);
+                });
+            for (const entry of sorted) {
+                const subDir = path.join(containerDir, entry.name);
+                if (fs.existsSync(path.join(subDir, "package.json"))) {
+                    found.push(subDir);
+                }
+            }
+        } catch (_) {}
+    }
+    return found;
+};
+
 export const resolveAppEntryPoint = (rootDir, filePath) => {
     if (!rootDir || !filePath) return null;
 
-    // 1. Check package.json main entry points if available
+    const enclosingDirs = findEnclosingPackageDirs(rootDir, filePath);
+    const monorepoDirs = listMonorepoSubpackageDirs(rootDir);
+    const orderedPackageDirs = [
+        ...enclosingDirs,
+        path.join(rootDir, "server"),
+        path.join(rootDir, "backend"),
+        path.join(rootDir, "api"),
+        ...monorepoDirs,
+        rootDir,
+    ].filter((dir, idx, arr) => arr.indexOf(dir) === idx && fs.existsSync(dir));
+
+    // 1. Check package.json main entry points if available (starting from enclosing workspace package)
     const checkPkgMain = (dir) => {
         const pkgPath = path.join(dir, "package.json");
         if (fs.existsSync(pkgPath)) {
@@ -51,6 +106,7 @@ export const resolveAppEntryPoint = (rootDir, filePath) => {
                     const resolvedMain = path.resolve(dir, pkg.main);
                     if (fs.existsSync(resolvedMain)) return resolvedMain;
                     if (fs.existsSync(resolvedMain + ".js")) return resolvedMain + ".js";
+                    if (fs.existsSync(resolvedMain + ".mjs")) return resolvedMain + ".mjs";
                     if (fs.existsSync(path.join(resolvedMain, "index.js"))) return path.join(resolvedMain, "index.js");
                 }
             } catch (_) {}
@@ -58,37 +114,48 @@ export const resolveAppEntryPoint = (rootDir, filePath) => {
         return null;
     };
 
-    const pkgCandidates = [
-        checkPkgMain(path.join(rootDir, "server")),
-        checkPkgMain(path.join(rootDir, "backend")),
-        checkPkgMain(rootDir),
-    ].filter(Boolean);
+    // For enclosing workspace package (e.g. apps/api), check both pkg.main and standard app/index/server files first
+    for (const encDir of enclosingDirs) {
+        const encMain = checkPkgMain(encDir);
+        const encAppCandidates = [
+            path.join(encDir, "src", "app.js"),
+            path.join(encDir, "src", "app.mjs"),
+            path.join(encDir, "src", "app.ts"),
+            path.join(encDir, "app.js"),
+            encMain,
+            path.join(encDir, "src", "index.js"),
+            path.join(encDir, "src", "server.js"),
+            path.join(encDir, "index.js"),
+            path.join(encDir, "server.js"),
+        ].filter(Boolean);
+        const hit = encAppCandidates.find((p) => fs.existsSync(p));
+        if (hit) return hit;
+    }
 
+    const pkgCandidates = orderedPackageDirs.map((dir) => checkPkgMain(dir)).filter(Boolean);
     if (pkgCandidates.length > 0) {
         return pkgCandidates[0];
     }
 
-    // 2. Candidate app paths in priority order
-    const candidateAppPaths = [
-        path.join(rootDir, "server", "index.js"),
-        path.join(rootDir, "server", "app.js"),
-        path.join(rootDir, "server", "server.js"),
-        path.join(rootDir, "server", "src", "index.js"),
-        path.join(rootDir, "server", "src", "app.js"),
-        path.join(rootDir, "backend", "index.js"),
-        path.join(rootDir, "backend", "app.js"),
-        path.join(rootDir, "backend", "server.js"),
-        path.join(rootDir, "backend", "src", "index.js"),
-        path.join(rootDir, "backend", "src", "app.js"),
-        path.join(rootDir, "src", "index.js"),
-        path.join(rootDir, "src", "app.js"),
-        path.join(rootDir, "src", "server.js"),
-        path.join(rootDir, "index.js"),
-        path.join(rootDir, "app.js"),
-        path.join(rootDir, "server.js")
+    // 2. Candidate app paths in priority order across single-repo and monorepo layouts
+    const candidateRelFiles = [
+        ["src", "app.js"],
+        ["src", "app.mjs"],
+        ["src", "app.ts"],
+        ["src", "index.js"],
+        ["src", "server.js"],
+        ["index.js"],
+        ["app.js"],
+        ["server.js"],
     ];
+    for (const baseDir of orderedPackageDirs) {
+        for (const relParts of candidateRelFiles) {
+            const p = path.join(baseDir, ...relParts);
+            if (fs.existsSync(p)) return p;
+        }
+    }
 
-    return candidateAppPaths.find(p => fs.existsSync(p)) || null;
+    return null;
 };
 
 /**
@@ -153,15 +220,19 @@ export const resolveRelativeProjectImports = (code, rootDir, filePath) => {
     try {
         const fullTestPath = path.isAbsolute(filePath) ? filePath : path.resolve(rootDir, filePath);
         const testDir = path.dirname(fullTestPath);
+        const enclosingDirs = findEnclosingPackageDirs(rootDir, fullTestPath);
+        const monorepoDirs = listMonorepoSubpackageDirs(rootDir);
         const searchRoots = [
+            ...enclosingDirs,
             rootDir,
             path.join(rootDir, "server"),
             path.join(rootDir, "backend"),
             path.join(rootDir, "api"),
+            ...monorepoDirs,
         ].filter((dir, idx, arr) => arr.indexOf(dir) === idx && fs.existsSync(dir));
         const useEsm = isPackageEsm(testDir) || searchRoots.some((d) => isPackageEsm(d));
 
-        const specRegex = /((?:from\s+|import\s*\(\s*|require\s*\(\s*|jest\.(?:unstable_mockModule|mock|doMock)\s*\(\s*))(['"])(\.\.?\/[^'"\r\n]+)\2/g;
+        const specRegex = /((?:from\s+|import\s*\(\s*|require\s*\(\s*|(?:jest|vi)\.(?:unstable_mockModule|mock|doMock)\s*\(\s*))(['"])(\.\.?\/[^'"\r\n]+)\2/g;
         return code.replace(specRegex, (fullMatch, prefix, quote, relSpec) => {
             const directCandidate = path.resolve(testDir, relSpec);
             if (findExistingModuleFile(directCandidate)) {
@@ -169,7 +240,9 @@ export const resolveRelativeProjectImports = (code, rootDir, filePath) => {
             }
 
             const stripped = relSpec.replace(/^(?:\.\.?\/)+/, "");
-            const strippedNoSub = stripped.replace(/^(?:server|backend|api)\//i, "");
+            const strippedNoSub = stripped
+                .replace(/^(?:apps|services|packages)\/[^/]+\//i, "")
+                .replace(/^(?:server|backend|api)\//i, "");
             const candidateRelPaths = strippedNoSub !== stripped ? [stripped, strippedNoSub] : [stripped];
 
             let matchedFile = null;
@@ -193,8 +266,8 @@ export const resolveRelativeProjectImports = (code, rootDir, filePath) => {
                 nextRel = `./${nextRel}`;
             }
             const hadExt = /\.(?:js|mjs|cjs)$/i.test(relSpec);
-            const isIndexFile = /\/index\.(?:js|mjs|cjs)$/i.test(nextRel);
-            if (!hadExt && !useEsm && !isIndexFile) {
+            const isDirectoryIndexTarget = /\/index\.(?:js|mjs|cjs)$/i.test(nextRel) && !/(?:^|\/)index$/i.test(relSpec);
+            if (!hadExt && !useEsm && !isDirectoryIndexTarget) {
                 nextRel = nextRel.replace(/\.(?:js|mjs|cjs)$/i, "");
             }
 
@@ -224,25 +297,28 @@ export const resolveAppImportPath = (code, rootDir, filePath) => {
         }
         const targetRelativeNoExt = targetRelative.replace(/\.js$/, "");
 
+        // First resolve any relative project imports/mocks against rootDir and server/backend/api subdirs
+        // so valid project modules (e.g. src/app.js exporting { createApp }) resolve to themselves before
+        // falling back to package.json "main" (e.g. src/server.js).
+        let modifiedCode = resolveRelativeProjectImports(code, rootDir, fullTestPath);
+
         // Match require or import of index, app, server, main, or entry points
-        let modifiedCode = code;
         const importRegex = /(['"])((?:\.\.?\/)+[^'"]*?(?:index|app|server|main)(?:\.js)?)(['"])/g;
         modifiedCode = modifiedCode.replace(importRegex, (match, quote1, relImport, quote2) => {
             const resolvedCandidate = path.resolve(testDir, relImport);
-            // If already resolves to the target entry point, keep it
+            // If the import already resolves to an existing module on disk (e.g., ../../src/app
+            // exporting createApp while package.json main points to src/server.js), preserve it.
             if (
                 resolvedCandidate === targetAppPath ||
                 resolvedCandidate + ".js" === targetAppPath ||
-                path.join(resolvedCandidate, "index.js") === targetAppPath
+                path.join(resolvedCandidate, "index.js") === targetAppPath ||
+                findExistingModuleFile(resolvedCandidate)
             ) {
                 return match;
             }
             const useExt = relImport.endsWith(".js") ? ".js" : "";
             return `${quote1}${targetRelativeNoExt}${useExt}${quote2}`;
         });
-
-        // Also fix any remaining broken relative imports/mocks (e.g. ../../src/config/prisma.js)
-        modifiedCode = resolveRelativeProjectImports(modifiedCode, rootDir, fullTestPath);
 
         // Verification: verify that the resulting app import resolves to an existing file
         const appMatches = [...modifiedCode.matchAll(/(?:require\s*\(\s*|from\s+)(['"])((?:\.\.?\/)+[^'"]*?(?:index|app|server|main)(?:\.js)?)\1/g)];

@@ -51,8 +51,13 @@ it('recovers a deeply selected workspace package without guessing unrelated pare
 it('reports incompatible Node engines before attempting installation or startup',()=>{
     const root=fixture();write(root,'package.json',{engines:{node:'<10'}});
     expect(()=>resolvePackageRuntime({directory:root})).toThrow('requires Node.js <10');
+    write(root,'package.json',{engines:{node:'>=99.0.0'}});
+    expect(()=>resolvePackageRuntime({directory:root})).toThrow('requires Node.js >=99.0.0');
     write(root,'package.json',{engines:{node:'>=18 || ^16.20'}});
     expect(resolvePackageRuntime({directory:root}).manager).toBe('npm');
+    write(root,'package.json',{engines:{node:'>=22.11.0 <23'}});
+    const modernCapPlan=resolvePackageRuntime({directory:root});
+    expect(modernCapPlan.env.npm_config_engine_strict).toBe('false');
 });
 it.each([
     ['npm','package-lock.json','ci --include=dev'],['pnpm','pnpm-lock.yaml','install --frozen-lockfile --prod=false'],

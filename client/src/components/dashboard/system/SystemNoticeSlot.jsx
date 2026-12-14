@@ -3,18 +3,22 @@ import { Button } from "../../ui/button.jsx";
 import { ExternalServicesBanner } from "./ExternalTestKeyNotices.jsx";
 import GenerationProgressStrip from "./GenerationProgressStrip.jsx";
 import SystemTestErrorNotice from "./SystemTestErrorNotice.jsx";
+import { canApplySystemDraftRun } from "../../../../../shared/systemCaseCoverage.js";
 import { summarizeSystemTestPlan } from "../../../../../shared/systemTestPlan.js";
 
 export default function SystemNoticeSlot({ generation, error, draft, external }) {
   const { task, dismissedId, onCancel, onReview, onRetry, onDismiss } = generation;
-  const visibleTask = task && task.state !== "CANCELED" && task.id !== dismissedId;
+  const visibleTask =
+    task &&
+    task.state !== "CANCELED" &&
+    task.id !== dismissedId;
 
-  if (visibleTask && task.state === "RUNNING") {
+  if (visibleTask && ["QUEUED", "RUNNING"].includes(task.state)) {
     return <GenerationProgressStrip key={task.id} task={task} onCancel={onCancel} />;
   }
   if (error.message) return <SystemTestErrorNotice {...error} />;
 
-  const { latest, applying, onApply, canUseAi, filling, onFillMissing } = draft;
+  const { latest, applying, onApply } = draft;
   const hasPendingDraft =
     latest &&
     !latest.applied &&
@@ -23,30 +27,37 @@ export default function SystemNoticeSlot({ generation, error, draft, external })
     ["GENERATED", "REVIEWED", "PENDING", "DRAFT"].includes(
       String(latest.state || latest.status || "DRAFT").toUpperCase(),
     );
+  const plan = summarizeSystemTestPlan(latest?.testPlan);
+  const hasGeneratedTests =
+    Number(latest?.scenarioCount ?? 0) > 0 || Boolean(latest?.code?.trim());
   const applyReady =
     hasPendingDraft &&
+    hasGeneratedTests &&
+    (!plan || plan.covered > 0) &&
     (String(latest.generationMode || "").toUpperCase() !== "FAST_DRAFT" ||
-      String(latest.runtimeVerification?.status || "").toUpperCase() === "PASSED");
+      canApplySystemDraftRun(latest.runtimeVerification));
   const applyDraft = applyReady ? () => onApply(latest) : undefined;
-  const missing = summarizeSystemTestPlan(latest?.testPlan)?.missing || 0;
-  const fillAction = hasPendingDraft && canUseAi && missing > 0 && (
-    <Button size="sm" variant="secondary" loading={filling} disabled={applying || filling} onClick={() => onFillMissing(latest)}>
-      Generate missing ({missing})
-    </Button>
-  );
+  const showCompletedTask =
+    visibleTask &&
+    (task.state !== "SUCCEEDED" ||
+      (hasPendingDraft && (!task.draftId || task.draftId === latest?.aiTestId)));
 
-  if (visibleTask) {
+  if (showCompletedTask) {
     return (
-      <GenerationProgressStrip
-        key={task.id}
-        task={task}
-        onReview={onReview}
-        onRetry={onRetry}
-        onDismiss={onDismiss}
-        onApply={task.state === "SUCCEEDED" ? applyDraft : undefined}
-        applying={applying || filling}
-        fillAction={task.state === "SUCCEEDED" && task.draftId === latest?.aiTestId ? fillAction : null}
-      />
+      <div className="space-y-2">
+        <GenerationProgressStrip
+          key={task.id}
+          task={task}
+          plan={plan}
+          onReview={onReview}
+          onRetry={onRetry}
+          onDismiss={onDismiss}
+          onOpenSetup={external?.onOpenSetup}
+          onApply={task.state === "SUCCEEDED" ? applyDraft : undefined}
+          applying={applying}
+        />
+        <ExternalServicesBanner {...external} />
+      </div>
     );
   }
   return <ExternalServicesBanner {...external} />;

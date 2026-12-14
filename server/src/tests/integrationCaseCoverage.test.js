@@ -353,6 +353,44 @@ describe("Integration Case Coverage Contract (Option A)", () => {
     expect(cases.map((c) => c.key)).toEqual(["HAPPY", "VALIDATION", "NOT_FOUND"]);
   });
 
+  it("does not require EDGE (500) for static 200-only endpoints that read array .length", () => {
+    const ep = {
+      method: "GET",
+      fullPath: "/api/products",
+      responseStatusCodes: [200],
+      errorHandling: { hasTryCatch: false, callsNext: false },
+      controllerSnippet:
+        "if (request.method === 'GET' && requestUrl.pathname === '/api/products') { sendJson(response, 200, { success: true, total: mockProducts.length, data: mockProducts }); return; }",
+    };
+    const cases = getEndpointRequiredCases(ep);
+    expect(cases.map((c) => c.key)).toEqual(["HAPPY"]);
+  });
+
+  it("labels node:http createServer entries cleanly and warns against app.handle", () => {
+    const prompt = buildIntegrationTestPrompt({
+      framework: "supertest",
+      targetFilePath: "tests/integration/api-integration.test.js",
+      sourceCode: [
+        {
+          path: "server.js",
+          content:
+            "import http from 'node:http'; const server = http.createServer((req, res) => { if (req.url === '/api/products') res.end('[]'); });",
+        },
+      ],
+      endpoints: [
+        {
+          method: "GET",
+          fullPath: "/api/products",
+          responseStatusCodes: [200],
+          errorHandling: { hasTryCatch: false },
+          controllerSnippet: "if (req.url === '/api/products') res.end('[]');",
+        },
+      ],
+    });
+    expect(prompt).toContain("Node http.Server Entry File");
+    expect(prompt).toContain("app.handle.bind(app)");
+  });
+
   it("marks endpoint status Covered when all required cases pass despite unrun duplicate scenarios", () => {
     const metrics = evaluateEndpointMetrics({
       executedCount: 5,
@@ -367,5 +405,26 @@ describe("Integration Case Coverage Contract (Option A)", () => {
       caseCoverageComplete: true,
     });
     expect(metrics.status).toBe("Covered");
+  });
+
+  it("matches wildcard catch-all Express routes ('*', '/*') safely without throwing Invalid regular expression", async () => {
+    const {
+      findMatchingIntegrationEndpoint,
+      integrationRoutePathRegex,
+    } = await import("../../../shared/integrationCaseCoverage.js");
+
+    expect(() => integrationRoutePathRegex("*")).not.toThrow();
+    expect(integrationRoutePathRegex("*").test("/any/client/route")).toBe(true);
+
+    const endpoints = [
+      { method: "GET", path: "*" },
+      { method: "GET", path: "/api/v1/products/:id" },
+    ];
+    expect(
+      findMatchingIntegrationEndpoint(endpoints, "GET", "/api/v1/products/42")?.path,
+    ).toBe("/api/v1/products/:id");
+    expect(
+      findMatchingIntegrationEndpoint(endpoints, "GET", "/unknown-spa-page")?.path,
+    ).toBe("*");
   });
 });

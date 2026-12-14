@@ -17,9 +17,13 @@ import {
 } from "./fileCoverage.service.js";
 import {
   analyzeSourceAst,
+  isBusinessLogicFile,
   mapCoverageGaps,
 } from "./businessLogicAstAnalyzer.service.js";
-import { isBusinessLogicSourceFile } from "../utils/businessLogicFileDetector.js";
+import {
+  isBusinessLogicSourceFile,
+  isUnitScanSourceFile,
+} from "../utils/businessLogicFileDetector.js";
 import {
   assembleUnitTestContext,
   buildDecisionTableMatrix,
@@ -37,6 +41,7 @@ import {
 } from "./testHelperRegistry.service.js";
 import { classifyFeasibleCoverage } from "./feasibleCoverageClassifier.service.js";
 import { validateUnitTestDraft } from "./unitTestDraftValidation.service.js";
+import { refineWithinTime } from "./unitTestDraftRefinement.service.js";
 import {
   classifyUnitTestPath,
   assertUnitTestTarget,
@@ -45,6 +50,9 @@ import {
 } from "./unitTestFilePolicy.service.js";
 import { needsUnitTestSuggestion } from "../../../shared/unitTestCoverageGoal.js";
 import { canonicalizeFilePath } from "../utils/pathSanitizer.js";
+import {
+  projectSourceRules,
+} from "../utils/businessLogicFileDetector.js";
 import { mergeUnitTestSuggestions } from "./unitTestSuggestionBatch.service.js";
 import {
   measureUnitTestPhase,
@@ -2307,6 +2315,8 @@ const generateSuggestionForFramework = async ({
   filePath,
   selectedAiModel = null,
   targetTestFile = null,
+  skipVerification = true,
+  preferGeminiPool = false,
   validationMode = "fast",
 }) => {
   return generateAiUnitTestSuite({
@@ -2321,8 +2331,113 @@ const generateSuggestionForFramework = async ({
     selectedAiModel,
     targetTestFile,
     validateCollection: false,
+    skipVerification,
+    preferGeminiPool,
     validationMode,
   });
+};
+
+const compactBatchSuggestionItem = (item) => {
+  if (!item || typeof item !== "object") return item;
+  const {
+    suggestions: _nestedSuggestions,
+    astMetadata: _astMetadata,
+    coverageGapAnalysis: _coverageGapAnalysis,
+    uncoverageDiagnostics: _uncoverageDiagnostics,
+    uncoveredBranches: _uncoveredBranches,
+    decisionPoints: _decisionPoints,
+    ...rest
+  } = item;
+  if (
+    rest.changeSet &&
+    typeof rest.changeSet === "object" &&
+    "content" in rest.changeSet
+  ) {
+    const { content: _dupChangeSetContent, ...cleanChangeSet } = rest.changeSet;
+    rest.changeSet = cleanChangeSet;
+  }
+  return rest;
+};
+
+/**
+ * Hydrates missing workspace package dependencies and Prisma clients in parallel
+ * with AI test generation for ONLY the packages owning target unit-test files
+ * (never frontend client/ packages), so full draft validation never stalls on an
+ * ephemeral `npm install` or stale `.prisma/client`.
+ */
+const prewarmWorkspaceForDraftValidation = async (
+  rootDir,
+  targetFileItems = [],
+) => {
+  if (!rootDir || !fs.existsSync(rootDir)) return;
+  try {
+    const resolvedRoot = path.resolve(resolveProjectRoot(rootDir) || rootDir);
+    const owningPkgDirs = new Set();
+    for (const item of targetFileItems || []) {
+      const rel = item?.filePath;
+      if (!rel || typeof rel !== "string") continue;
+      let dir = path.dirname(path.resolve(resolvedRoot, rel));
+      while (dir.startsWith(resolvedRoot)) {
+        const base = path.basename(dir).toLowerCase();
+        if (
+          dir !== resolvedRoot &&
+          (base === "client" || base === "frontend")
+        ) {
+          break;
+        }
+        if (fs.existsSync(path.join(dir, "package.json"))) {
+          owningPkgDirs.add(dir);
+          break;
+        }
+        const parent = path.dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+      }
+    }
+    if (owningPkgDirs.size === 0) return;
+    const [{ prepareProjectDependencies }, { detectAndRunPrismaGenerate }] =
+      await Promise.all([
+        import("./projectDependencies.service.js"),
+        import("./runTestsJob.service.js"),
+      ]);
+    for (const pkgDir of owningPkgDirs) {
+      try {
+        const hasPkg = fs.existsSync(path.join(pkgDir, "package.json"));
+        const nmDir = path.join(pkgDir, "node_modules");
+        let hasRealModules = false;
+        if (fs.existsSync(nmDir)) {
+          try {
+            const entries = fs.readdirSync(nmDir);
+            hasRealModules = entries.some(
+              (e) => ![".vite", ".cache", ".bin"].includes(e),
+            );
+            if (!hasRealModules) {
+              fs.rmSync(nmDir, { recursive: true, force: true });
+            }
+          } catch (_) {}
+        }
+        if (hasPkg && !hasRealModules) {
+          await prepareProjectDependencies({
+            directory: pkgDir,
+            repositoryRoot: resolvedRoot,
+          });
+        }
+        await detectAndRunPrismaGenerate(null, pkgDir, {
+          skipRemotePrismaCli: true,
+        });
+      } catch (pkgErr) {
+        console.warn(
+          `[unitTestSuggestion] Draft validation pre-warm warning for ${pkgDir}:`,
+          pkgErr?.message || pkgErr,
+        );
+      }
+    }
+  } catch (err) {
+    console.warn(
+      `[unitTestSuggestion] Draft validation pre-warm skipped:`,
+      err?.message || err,
+    );
+  }
 };
 
 /**
@@ -2384,7 +2499,9 @@ const suggestUnitTestcasesInternal = async ({
   expectedRevision,
   onProgress = null,
   shouldCancel = null,
+  _batchContext = null,
 }) => {
+  const suggestionStart = Date.now();
   if (!projectId && snapshotId) {
     const snap = await prisma.projectSnapshot.findUnique({
       where: { id: snapshotId },
@@ -2397,85 +2514,102 @@ const suggestUnitTestcasesInternal = async ({
   if (!projectId || !filePath) {
     throw new ServiceError("projectId and filePath are required", 400);
   }
-  const { resolveProjectAccess } = await import("./projectAccess.service.js");
-  const proposalAccess = await resolveProjectAccess({
-    projectId,
-    userId,
-    capability: "ai.use",
-  });
-  const capturedWorkspaceRevision =
-    proposalAccess.project.workspaceRevision ?? 0;
-  if (
-    expectedRevision !== undefined &&
-    expectedRevision !== capturedWorkspaceRevision
-  ) {
-    throw new ServiceError(
-      "Workspace changed while the suggestion was queued. Regenerate the proposal.",
-      409,
-      "OPERATION_STALE",
-    );
-  }
 
-  const project = await prisma.project.findFirst({
-    where: { id: projectId },
-    include: {
-      snapshots: {
-        where: snapshotId ? { id: snapshotId } : {},
-        orderBy: { createdAt: "desc" },
-        take: 1,
+  let capturedWorkspaceRevision;
+  let project;
+  let snapshot;
+  let supportedFrameworks;
+  let frameworkDetection;
+
+  if (_batchContext) {
+    capturedWorkspaceRevision = _batchContext.capturedWorkspaceRevision;
+    project = _batchContext.project;
+    snapshot = _batchContext.snapshot;
+    supportedFrameworks = _batchContext.supportedFrameworks;
+    frameworkDetection = _batchContext.frameworkDetection;
+  } else {
+    const { resolveProjectAccess } = await import("./projectAccess.service.js");
+    const proposalAccess = await resolveProjectAccess({
+      projectId,
+      userId,
+      capability: "ai.use",
+    });
+    capturedWorkspaceRevision = proposalAccess.project.workspaceRevision ?? 0;
+    if (
+      expectedRevision !== undefined &&
+      expectedRevision !== capturedWorkspaceRevision
+    ) {
+      throw new ServiceError(
+        "Workspace changed while the suggestion was queued. Regenerate the proposal.",
+        409,
+        "OPERATION_STALE",
+      );
+    }
+
+    project = await prisma.project.findFirst({
+      where: { id: projectId },
+      include: {
+        snapshots: {
+          where: snapshotId ? { id: snapshotId } : {},
+          orderBy: { createdAt: "desc" },
+          take: 1,
+        },
       },
-    },
-  });
+    });
 
-  if (!project) {
-    throw new ServiceError("Project not found or unauthorized", 404);
-  }
+    if (!project) {
+      throw new ServiceError("Project not found or unauthorized", 404);
+    }
 
-  const resolveRootDir = (r) => {
-    if (!r) return null;
-    const candidate = normalizeDiskPath(r) || r;
-    const resolved = resolveProjectRoot(candidate);
-    return resolved || candidate;
-  };
+    const resolveRootDir = (r) => {
+      if (!r) return null;
+      const candidate = normalizeDiskPath(r) || r;
+      const resolved = resolveProjectRoot(candidate);
+      return resolved || candidate;
+    };
 
-  const snapshot = project.snapshots[0];
-  if (snapshot && snapshot.rootDir) {
-    snapshot.rootDir = resolveRootDir(snapshot.rootDir);
-  }
-  if (!snapshot || !snapshot.rootDir || !fs.existsSync(snapshot.rootDir)) {
-    throw new ServiceError("Project snapshot is not ready for analysis", 409);
-  }
+    snapshot = project.snapshots[0];
+    if (snapshot && snapshot.rootDir) {
+      snapshot.rootDir = resolveRootDir(snapshot.rootDir);
+    }
+    if (!snapshot || !snapshot.rootDir || !fs.existsSync(snapshot.rootDir)) {
+      throw new ServiceError("Project snapshot is not ready for analysis", 409);
+    }
 
-  // 1. Detect Unit Test framework(s) (Jest and/or Vitest)
-  let supportedFrameworks = ["jest"];
-  let frameworkDetection = null;
-  try {
-    const detection = detectCoverageFrameworks(snapshot.rootDir);
-    frameworkDetection = detection;
-    supportedFrameworks = detection.supported?.unit?.length
-      ? detection.supported.unit
-      : ["jest"];
-  } catch (error) {
-    console.warn(`[unitTestSuggestion] Framework detection failed: ${error.message}`);
+    // 1. Detect Unit Test framework(s) (Jest and/or Vitest)
     supportedFrameworks = ["jest"];
-  }
+    frameworkDetection = null;
+    try {
+      const detection = detectCoverageFrameworks(snapshot.rootDir);
+      frameworkDetection = detection;
+      supportedFrameworks = detection.supported?.unit?.length
+        ? detection.supported.unit
+        : ["jest"];
+    } catch (error) {
+      console.warn(
+        `[unitTestSuggestion] Framework detection failed: ${error.message}`,
+      );
+      supportedFrameworks = ["jest"];
+    }
 
-  // Also check if Vitest test file exists in snapshot
-  if (!supportedFrameworks.includes("vitest")) {
-    const hasVitestFile =
-      fs.existsSync(path.join(snapshot.rootDir, "tests", "vitest.test.js")) ||
-      fs.existsSync(path.join(snapshot.rootDir, "vitest.config.js")) ||
-      fs.existsSync(path.join(snapshot.rootDir, "vitest.config.ts"));
-    if (hasVitestFile) {
-      supportedFrameworks.push("vitest");
+    // Also check if Vitest test file exists in snapshot
+    if (!supportedFrameworks.includes("vitest")) {
+      const hasVitestFile =
+        fs.existsSync(path.join(snapshot.rootDir, "tests", "vitest.test.js")) ||
+        fs.existsSync(path.join(snapshot.rootDir, "vitest.config.js")) ||
+        fs.existsSync(path.join(snapshot.rootDir, "vitest.config.ts"));
+      if (hasVitestFile) {
+        supportedFrameworks.push("vitest");
+      }
     }
   }
 
   let targetFilePath = filePath;
+  const sourceRules = projectSourceRules(snapshot.rootDir);
   if (filePath === "all") {
     let candidateFiles = [];
     try {
-      candidateFiles = await prisma.coverageFile.findMany({
+      const rawDbFiles = await prisma.coverageFile.findMany({
         where: {
           snapshotId: snapshot.id,
           AND: [
@@ -2485,9 +2619,13 @@ const suggestUnitTestcasesInternal = async ({
           ],
         },
       });
-      candidateFiles = candidateFiles.filter((f) =>
-        isBusinessLogicSourceFile(f.filePath),
+      const strictCandidates = rawDbFiles.filter((f) =>
+        isBusinessLogicFile(f.filePath, sourceRules),
       );
+      candidateFiles =
+        strictCandidates.length > 0
+          ? strictCandidates
+          : rawDbFiles.filter((f) => isUnitScanSourceFile(f.filePath, sourceRules));
     } catch (error) {
       throw new ServiceError(
         `Could not load coverage candidates: ${error.message}`,
@@ -2506,9 +2644,24 @@ const suggestUnitTestcasesInternal = async ({
           return [filePath, { ...file, filePath }];
         }),
       );
-      for (const filePath of unitTestInventory(snapshot.rootDir).sourcePaths) {
-        if (isBusinessLogicSourceFile(filePath) && !byPath.has(filePath))
+      const sourcePaths = unitTestInventory(snapshot.rootDir).sourcePaths;
+      for (const filePath of sourcePaths) {
+        if (isBusinessLogicFile(filePath, sourceRules) && !byPath.has(filePath))
           byPath.set(filePath, { filePath });
+      }
+      // Stored coverage may name the same file from another root ("backend/src/x.js" for "src/x.js" or the
+      // other way round). Keep one entry per real file, with the measured coverage on it.
+      for (const [filePath, row] of byPath) {
+        if (fs.existsSync(path.join(snapshot.rootDir, filePath))) continue;
+        const owners = sourcePaths.filter(
+          (item) =>
+            item.endsWith(`/${filePath}`) ||
+            (item.includes("/") && filePath.endsWith(`/${item}`)),
+        );
+        if (!owners.length) continue;
+        byPath.delete(filePath);
+        if (owners.length === 1 && !byPath.get(owners[0])?.id)
+          byPath.set(owners[0], { ...row, filePath: owners[0] });
       }
       candidateFiles = [...byPath.values()];
     }
@@ -2528,7 +2681,8 @@ const suggestUnitTestcasesInternal = async ({
         scenarioMatrix: [],
         targetFiles: [],
         isFullyCovered: false,
-        message: "No unit-testable source files found for unit test suggestion.",
+        message:
+          "No unit-testable source files found for unit test suggestion.",
       };
     }
 
@@ -2572,11 +2726,12 @@ const suggestUnitTestcasesInternal = async ({
       ),
     ];
     const targetFiles = requested.length
-      ? requested.map((filePath) =>
-          resolveRequestedCandidate(filePath) || {
-            filePath:
-              canonicalizeFilePath(filePath, snapshot.rootDir) || filePath,
-          },
+      ? requested.map(
+          (filePath) =>
+            resolveRequestedCandidate(filePath) || {
+              filePath:
+                canonicalizeFilePath(filePath, snapshot.rootDir) || filePath,
+            },
         )
       : uncovered.length > 0
         ? uncovered
@@ -2586,6 +2741,106 @@ const suggestUnitTestcasesInternal = async ({
     const failedFiles = [];
     let completedCount = 0;
     const totalCount = targetFiles.length;
+
+    // Pre-filter ineligible paths in memory so non-business/frontend files never
+    // trigger per-file DB lookups or sequential log writes.
+    const projectHasStrictBusinessFiles = (() => {
+      const ignored = new Set([
+        "node_modules",
+        ".git",
+        "dist",
+        "build",
+        "coverage",
+        ".covai-temp",
+        ".covai-system-test",
+        "tests",
+        "__tests__",
+      ]);
+      const walk = (dir, depth = 0) => {
+        if (!dir || depth > 6 || !fs.existsSync(dir)) return false;
+        let entries = [];
+        try {
+          entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+          return false;
+        }
+        for (const ent of entries) {
+          if (ignored.has(ent.name)) continue;
+          const full = path.join(dir, ent.name);
+          if (ent.isDirectory()) {
+            if (walk(full, depth + 1)) return true;
+          } else if (ent.isFile()) {
+            const rel = path
+              .relative(snapshot.rootDir, full)
+              .replace(/\\/g, "/");
+            if (isBusinessLogicFile(rel, sourceRules)) return true;
+          }
+        }
+        return false;
+      };
+      return walk(snapshot.rootDir, 0);
+    })();
+    const skippedNonBusinessFiles = [];
+    const eligibleTargetFiles = [];
+    for (const fileItem of targetFiles) {
+      const role = classifyUnitTestPath(
+        snapshot.rootDir,
+        fileItem.filePath,
+        requestedFramework === "all" ? null : requestedFramework,
+      );
+      if (!["SOURCE", "TEST"].includes(role.role)) {
+        failedFiles.push({
+          filePath: fileItem.filePath,
+          status: "FAILED",
+          message: `Cannot suggest unit tests for '${fileItem.filePath}' (${role.role}): ${role.reason}. Select a business source file or runnable suite.`,
+        });
+        completedCount++;
+        continue;
+      }
+      const allowedAsFallbackSource =
+        !projectHasStrictBusinessFiles &&
+        isUnitScanSourceFile(fileItem.filePath);
+      if (
+        !role.writable &&
+        !isBusinessLogicFile(fileItem.filePath, sourceRules) &&
+        !allowedAsFallbackSource
+      ) {
+        skippedNonBusinessFiles.push({
+          filePath: fileItem.filePath,
+          status: "FAILED",
+          message: `Unit test generation is only available for business logic files (services, handlers, controllers, utils, helpers, models, middlewares). Non-business files (${fileItem.filePath}) are excluded or should be tested via Integration/System tests.`,
+        });
+        completedCount++;
+        continue;
+      }
+      eligibleTargetFiles.push(fileItem);
+    }
+    // Only surface non-business rejections as failures when no eligible business files were selected
+    // (prevents noisy multi-file error banners if stale/mixed route or UI files were included in a bulk selection).
+    if (eligibleTargetFiles.length === 0 && skippedNonBusinessFiles.length > 0) {
+      failedFiles.push(...skippedNonBusinessFiles);
+    }
+
+    if (completedCount > 0 && typeof onProgress === "function") {
+      await onProgress({
+        completedCount,
+        totalCount,
+        currentFile: failedFiles[failedFiles.length - 1]?.filePath || "",
+        failed: true,
+        summaryMessage: `Skipped ${completedCount} non-business/ineligible file(s); generating ${eligibleTargetFiles.length} business file(s)...`,
+      }).catch(() => {});
+    }
+
+    const sharedBatchContext = {
+      project,
+      snapshot,
+      supportedFrameworks,
+      frameworkDetection,
+      capturedWorkspaceRevision,
+      coverageFiles: candidateFiles,
+      preferGeminiPool: true,
+    };
+
     const isRetryableGenerationError = (error) => {
       const message = String(error?.message || error || "");
       return (
@@ -2601,10 +2856,10 @@ const suggestUnitTestcasesInternal = async ({
       try {
         if (shouldCancel?.()) return;
         let singleRes;
-        let lastError;
         // Fast is a single-pass draft producer. Provider fallback is bounded
         // inside the AI request; retrying the complete file would repeat the
         // scan, prompt assembly and static validation for no user benefit.
+        // Full mode runs and repairs the whole batch afterwards, so each file is drafted in fast mode here.
         const maxAttempts = validationMode === "full" ? 2 : 1;
         for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
           try {
@@ -2615,19 +2870,18 @@ const suggestUnitTestcasesInternal = async ({
               userId,
               framework: requestedFramework,
               selectedAiModel,
-              validationMode,
+              validationMode: "fast",
               expectedRevision: capturedWorkspaceRevision,
+              _batchContext: sharedBatchContext,
             });
             break;
           } catch (error) {
-            lastError = error;
             if (attempt >= maxAttempts || !isRetryableGenerationError(error)) {
               throw error;
             }
             await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
           }
         }
-        if (!singleRes && lastError) throw lastError;
         if (
           singleRes &&
           (singleRes.isFullyCovered ||
@@ -2691,18 +2945,65 @@ const suggestUnitTestcasesInternal = async ({
         }
       }
     };
-    // Fast drafts only perform static validation, so more files can be admitted
-    // concurrently. Full keeps runner-heavy work bounded to avoid competing
-    // isolated Jest/Vitest processes.
-    const generationConcurrency = validationMode === "fast" ? 4 : 2;
-    for (let offset = 0; offset < targetFiles.length; offset += generationConcurrency) {
-      if (shouldCancel?.()) break;
-      await Promise.all(
-        targetFiles
-          .slice(offset, offset + generationConcurrency)
-          .map(generateFile),
-      );
-    }
+
+    // Longest-Processing-Time-First (LPT) scheduling: sort eligible files by
+    // descending source byte size so the largest, slowest files start at t = 0s
+    // instead of straggling in the final wave. Final batchResults are re-sorted
+    // back to targetFiles order below.
+    const scheduledFiles = [...eligibleTargetFiles]
+      .map((fileItem) => {
+        let byteSize = 0;
+        try {
+          const directPath = path.join(snapshot.rootDir, fileItem.filePath);
+          if (fs.existsSync(directPath)) {
+            byteSize = fs.statSync(directPath).size;
+          } else {
+            byteSize = findSourceOnDisk(snapshot.rootDir, fileItem.filePath)
+              .content.length;
+          }
+        } catch (_) {
+          byteSize = 0;
+        }
+        return { fileItem, byteSize };
+      })
+      .sort((a, b) => b.byteSize - a.byteSize)
+      .map((entry) => entry.fileItem);
+
+    // Rolling worker pool (default 24 concurrent AI requests) so fast files never
+    // stall behind a straggler chunk barrier without saturating Gemini sockets;
+    // suggest never runs per-file Jest.
+    const parsedConcurrency = Number.parseInt(
+      process.env.UNIT_TEST_SUGGEST_CONCURRENCY || "",
+      10,
+    );
+    const workerConcurrency = Math.min(
+      scheduledFiles.length,
+      Math.max(
+        1,
+        Number.isFinite(parsedConcurrency) && parsedConcurrency > 0
+          ? parsedConcurrency
+          : 24,
+      ),
+    );
+    const prewarmPromise =
+      validationMode === "full" &&
+      scheduledFiles.length > 0 &&
+      snapshot.rootDir &&
+      fs.existsSync(snapshot.rootDir)
+        ? prewarmWorkspaceForDraftValidation(snapshot.rootDir, scheduledFiles)
+        : Promise.resolve();
+    let nextFileIndex = 0;
+    const workers = Array.from({ length: workerConcurrency }, async () => {
+      while (nextFileIndex < scheduledFiles.length) {
+        if (shouldCancel?.()) break;
+        const idx = nextFileIndex++;
+        if (idx >= scheduledFiles.length) break;
+        await generateFile(scheduledFiles[idx]);
+      }
+    });
+    await Promise.all(workers);
+    await prewarmPromise;
+
     const order = new Map(
       targetFiles.map((file, index) => [file.filePath, index]),
     );
@@ -2737,18 +3038,42 @@ const suggestUnitTestcasesInternal = async ({
         userId,
         workspaceRevision: capturedWorkspaceRevision,
         suggestions: combined,
+        refineDrafts: shouldCancel?.()
+          ? null
+          : refineWithinTime({
+              startedAt: suggestionStart,
+              model: selectedAiModel,
+            }),
       });
     }
+    const compactItemValidation = {
+      status: batchValidation.status,
+      validationState: batchValidation.validationState,
+      coverageGoalStatus: batchValidation.coverageGoalStatus,
+      measuredGain: batchValidation.measuredGain ?? null,
+      draftCoverage: batchValidation.draftCoverage ?? null,
+      runId: batchValidation.runId,
+      stopReason: batchValidation.stopReason,
+      message: batchValidation.message,
+    };
     for (const candidate of combined) {
-      // Fast generation still carries the per-file isolated-run status from
-      // generateAiUnitTestSuite. Only Full mode replaces it with batch
-      // validation.
+      // Fast generation still carries the per-file status from generateAiUnitTestSuite.
+      // Only Full mode replaces it with batch validation.
       const resolvedValidation =
         validationMode === "full"
-          ? batchValidation
-          : candidate.validation || batchValidation;
-      candidate.validation = { ...resolvedValidation, files: undefined };
-      const validated = resolvedValidation.files?.find(
+          ? compactItemValidation
+          : candidate.validation || compactItemValidation;
+      const rejected = batchValidation.failedFiles?.find(
+        (file) => file.testFile === candidate.testFile,
+      );
+      candidate.validation = rejected
+        ? {
+            ...compactItemValidation,
+            status: "FAILED",
+            message: rejected.error,
+          }
+        : { ...resolvedValidation, files: undefined };
+      const validated = batchValidation.files?.find(
         (file) => file.testFile === candidate.testFile,
       );
       if (validated) {
@@ -2762,7 +3087,16 @@ const suggestUnitTestcasesInternal = async ({
         });
       }
     }
-    const primary = combined[0] || batchResults[0] || {};
+    const compactCombined = combined.map(compactBatchSuggestionItem);
+    const compactResultsSummary = compactCombined.map((item) => ({
+      suggestionId: item.suggestionId,
+      sourceFile: item.sourceFile || item.targetSourceFile || "",
+      testFile: item.testFile || item.targetTestFile || "",
+      framework: item.framework,
+      status: item.status,
+      isFullyCovered: Boolean(item.isFullyCovered),
+    }));
+    const primary = compactCombined[0] || {};
     const batchTestCode =
       primary.testCode ||
       primary.suggestedTestCode ||
@@ -2782,17 +3116,19 @@ const suggestUnitTestcasesInternal = async ({
       testFile: batchTargetTest,
       scenarioMatrix: batchScenarioMatrix,
       isBatch: true,
-      count: batchResults.length,
+      count: compactCombined.length,
       requestedCount: targetFiles.length,
       failedFiles,
       status: failedFiles.length ? "PARTIAL" : "COMPLETED",
-      results: batchResults,
-      suggestions: combined,
+      results: compactResultsSummary,
+      suggestions: compactCombined,
       validation: {
-        ...(primary.validation || batchValidation),
+        ...(validationMode === "full"
+          ? batchValidation
+          : primary.validation || batchValidation),
         files: undefined,
       },
-      targetFiles: batchResults.map(
+      targetFiles: compactCombined.map(
         (r) =>
           r.targetSourceFile ||
           r.sourceFile ||
@@ -2820,9 +3156,55 @@ const suggestUnitTestcasesInternal = async ({
   // Keep generation aligned with the Unit coverage boundary. Routes and
   // bootstrap entrypoints are runtime targets for Integration/System tests,
   // even when they contain functions that can be parsed by the AST scanner.
-  if (!isTest && !isBusinessLogicSourceFile(targetFilePath)) {
+  const isFallbackSingleFileSource = (() => {
+    if (
+      isTest ||
+      isBusinessLogicFile(targetFilePath, sourceRules) ||
+      !isUnitScanSourceFile(targetFilePath)
+    ) {
+      return false;
+    }
+    const ignored = new Set([
+      "node_modules",
+      ".git",
+      "dist",
+      "build",
+      "coverage",
+      ".covai-temp",
+      ".covai-system-test",
+      "tests",
+      "__tests__",
+    ]);
+    const walk = (dir, depth = 0) => {
+      if (!dir || depth > 6 || !fs.existsSync(dir)) return false;
+      let entries = [];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return false;
+      }
+      for (const ent of entries) {
+        if (ignored.has(ent.name)) continue;
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) {
+          if (walk(full, depth + 1)) return true;
+        } else if (ent.isFile()) {
+          const rel = path.relative(snapshot.rootDir, full).replace(/\\/g, "/");
+          if (isBusinessLogicFile(rel, sourceRules)) return true;
+        }
+      }
+      return false;
+    };
+    return !walk(snapshot.rootDir, 0);
+  })();
+
+  if (
+    !isTest &&
+    !isBusinessLogicFile(targetFilePath, sourceRules) &&
+    !isFallbackSingleFileSource
+  ) {
     throw new ServiceError(
-      `Unit test generation is unavailable for '${targetFilePath}' because it is not a supported source file. Select a file from the Unit Test scan matrix or use Integration/System tests for runtime-only targets.`,
+      `Unit test generation is unavailable for '${targetFilePath}' because it is not a supported JS/TS source file.`,
       400,
     );
   }
@@ -2857,6 +3239,16 @@ const suggestUnitTestcasesInternal = async ({
       snapshot.id,
       sourceFileToInspect,
       userId,
+      _batchContext
+        ? {
+            preloadedSnapshot: {
+              ...snapshot,
+              projectId,
+              coverageFiles: _batchContext.coverageFiles || [],
+            },
+            skipAccessCheck: true,
+          }
+        : undefined,
     );
   } catch (covErr) {
     console.warn(
@@ -3181,10 +3573,14 @@ const suggestUnitTestcasesInternal = async ({
         isTest,
         filePath,
         selectedAiModel,
+        skipVerification: true,
+        preferGeminiPool: Boolean(_batchContext?.preferGeminiPool),
         validationMode,
       }),
     );
-    suggestions.push(generatedSug);
+    const { suggestions: _nestedSugs, ...flatGeneratedSug } =
+      generatedSug || {};
+    suggestions.push(flatGeneratedSug);
   }
 
   if (validationMode === "full" && suggestions.length > 0) {
@@ -3194,6 +3590,12 @@ const suggestUnitTestcasesInternal = async ({
       userId,
       workspaceRevision: capturedWorkspaceRevision,
       suggestions,
+      refineDrafts: shouldCancel?.()
+        ? null
+        : refineWithinTime({
+            startedAt: suggestionStart,
+            model: selectedAiModel,
+          }),
     });
     for (const suggestion of suggestions) {
       suggestion.validation = verifiedDraft;
@@ -3201,9 +3603,12 @@ const suggestUnitTestcasesInternal = async ({
   }
 
   for (const suggestion of suggestions) {
-    suggestion.generationSetup = generationSetups.find(
-      (setup) => setup.framework === suggestion.framework,
-    ) || generationSetups[0] || null;
+    suggestion.generationSetup =
+      generationSetups.find(
+        (setup) => setup.framework === suggestion.framework,
+      ) ||
+      generationSetups[0] ||
+      null;
     suggestion.proposalBase = {
       ...(suggestion.proposalBase || {}),
       snapshotId: snapshot.id,

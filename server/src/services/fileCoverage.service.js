@@ -1071,30 +1071,40 @@ export const findAssociatedTestFile = (rootDir, rawSourceFilePath, framework = n
 /**
  * Locates coverage-final.json or test-results.json coverageMap for snapshot and returns file coverage.
  */
-export const getFileCoverageDetails = async (snapshotId, targetFilePath, userId) => {
+export const getFileCoverageDetails = async (snapshotId, targetFilePath, userId, options = {}) => {
     if (!snapshotId || !targetFilePath) {
         throw new ServiceError("snapshotId and filePath are required", 400);
     }
 
-    const snapshot = await prisma.projectSnapshot.findUnique({
-        where: { id: snapshotId },
-        include: {
-            project: { select: { id: true, ownerId: true } },
-            coverageFiles: {
-                where: {
-                    filePath: {
-                        contains: path.basename(targetFilePath)
+    const targetBaseName = path.basename(targetFilePath);
+    const snapshot = options?.preloadedSnapshot
+        ? {
+            ...options.preloadedSnapshot,
+            coverageFiles: Array.isArray(options.preloadedSnapshot.coverageFiles)
+                ? options.preloadedSnapshot.coverageFiles.filter(cf => String(cf?.filePath || "").includes(targetBaseName))
+                : [],
+        }
+        : await prisma.projectSnapshot.findUnique({
+            where: { id: snapshotId },
+            include: {
+                project: { select: { id: true, ownerId: true } },
+                coverageFiles: {
+                    where: {
+                        filePath: {
+                            contains: targetBaseName
+                        }
                     }
                 }
             }
-        }
-    });
+        });
 
     if (!snapshot) {
         throw new ServiceError("Snapshot not found", 404);
     }
-    const { resolveProjectAccess } = await import("./projectAccess.service.js");
-    await resolveProjectAccess({ projectId: snapshot.projectId, userId, capability: "project.read" });
+    if (!options?.skipAccessCheck) {
+        const { resolveProjectAccess } = await import("./projectAccess.service.js");
+        await resolveProjectAccess({ projectId: snapshot.projectId, userId, capability: "project.read" });
+    }
 
     const resolveRootDir = (r) => {
         if (!r) return null;

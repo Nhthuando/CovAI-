@@ -1,24 +1,27 @@
+import { connectionState, latestConnections } from './runSelection.js';
+
 const latest = items => [...items].sort((a, b) =>
   (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
   || (b.version || 0) - (a.version || 0))[0];
 
 export function getStepStatus(workspaceData = {}) {
-  const targets = (workspaceData.targets || []).filter(target => !target.archivedAt);
-  const saved = targets.flatMap(target => (target.versions || []).map(version => ({ target, version })));
-  const connected = saved[0];
+  const connections = latestConnections(workspaceData.targets);
+  const connected = connections.find(item => item.version.connectionVerified !== false) || connections[0];
   let connection = 'Not connected yet';
   if (connected) {
-    const { target, version } = connected;
-    connection = target.name || 'Chatbot';
+    const { name, version } = connected;
+    connection = name;
     if (version.config?.executionMode === 'MANAGED_PROJECT') {
       connection += ' · started from your project';
     } else if (version.config?.endpoint) {
       try {
         connection += ` · ${new URL(version.config.endpoint).host}`;
       } catch {
-        connection = target.name || 'Chatbot';
+        connection = name;
       }
     }
+    const state = connectionState(version);
+    if (state !== 'TESTED') connection += state === 'FAILED' ? ' · Last test failed' : ' · Not tested yet';
   }
   const sources = workspaceData.sources || [];
   const ready = sources.filter(source => source.status === 'READY').length;
@@ -35,7 +38,7 @@ export function getStepStatus(workspaceData = {}) {
     CANCELLED: 'Run cancelled', CANCELED: 'Run cancelled',
   };
   return {
-    connect: { done: !!connected, summary: connection },
+    connect: { done: Boolean(connected && connected.version.connectionVerified !== false), summary: connection },
     documents: {
       done: ready > 0,
       summary: `${ready ? `${ready} document${ready === 1 ? '' : 's'} ready` : 'No documents yet'}${processing ? `, ${processing} processing` : ''}`,

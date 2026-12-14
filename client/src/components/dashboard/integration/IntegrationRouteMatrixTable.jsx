@@ -3,6 +3,7 @@ import React, {
   useEffect,
   useImperativeHandle,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -44,12 +45,15 @@ import ConfirmDialog from "../../common/ConfirmDialog.jsx";
 import {
   CATEGORY_LABELS,
   classifyScenario,
+  findMatchingIntegrationEndpoint,
   getEndpointCaseCoverage,
   getEpIdentityKey,
   getScenarioIdentityKey,
   summarizeIntegrationFailure,
 } from "./integrationCaseCoverage.js";
 import { TEST_UI } from "../shared/testingUiTokens.js";
+
+const UNMAPPED_PARENT_KEY = "__UNMAPPED_SUITE_SCENARIOS__";
 
 export const METHOD_STYLES = {
   GET: "bg-[var(--color-bg)] text-[var(--color-text-secondary)] border-[var(--color-border)]",
@@ -234,11 +238,16 @@ const IntegrationRouteMatrixTable = forwardRef(
           const epPath = ep.path || "/";
           const baseScenarios = Array.isArray(ep.scenarios) ? ep.scenarios : [];
 
-          // Match AI/Repo test requests targeting this endpoint
+          // Match AI/Repo test requests targeting this endpoint (prefer concrete routes over wildcards)
           const matchingAiReqs = allAiRequests.filter((req) => {
             const reqMethod = (req.method || "GET").toUpperCase();
-            if (reqMethod !== epMethod) return false;
-            return doesRouteMatch(epPath, req.path || "/");
+            return (
+              findMatchingIntegrationEndpoint(
+                endpoints,
+                reqMethod,
+                req.path || "/",
+              ) === ep
+            );
           });
 
           const merged = [];
@@ -537,6 +546,40 @@ const IntegrationRouteMatrixTable = forwardRef(
       setTimeout(() => setCopiedKey(null), 1500);
     };
 
+    const knownUnmappedKeysRef = useRef(new Set());
+
+    useEffect(() => {
+      if (unmappedScenarios.length === 0) {
+        knownUnmappedKeysRef.current = new Set();
+        return;
+      }
+      const currentKeys = unmappedScenarios
+        .map((sc) => getScenarioIdentityKey(sc, UNMAPPED_PARENT_KEY))
+        .filter(Boolean);
+      const hasNewUnmapped = currentKeys.some(
+        (k) => !knownUnmappedKeysRef.current.has(k),
+      );
+      knownUnmappedKeysRef.current = new Set(currentKeys);
+
+      const allEndpointsCurrentlySelected =
+        enrichedEndpoints.length > 0 &&
+        enrichedEndpoints.every((ep) =>
+          selectedEndpointKeys.has(getEpIdentityKey(ep)),
+        );
+      if (hasNewUnmapped && allEndpointsCurrentlySelected) {
+        setSelectedEndpointKeys((prev) => {
+          const next = new Set(prev);
+          next.add(UNMAPPED_PARENT_KEY);
+          return next;
+        });
+        setSelectedScenarioKeys((prev) => {
+          const next = new Set(prev);
+          for (const k of currentKeys) next.add(k);
+          return next;
+        });
+      }
+    }, [unmappedScenarios, enrichedEndpoints, selectedEndpointKeys]);
+
     useImperativeHandle(
       ref,
       () => ({
@@ -551,14 +594,34 @@ const IntegrationRouteMatrixTable = forwardRef(
               if (scKey) children.add(scKey);
             }
           }
+          if (unmappedScenarios.length > 0) {
+            parents.add(UNMAPPED_PARENT_KEY);
+            for (const sc of unmappedScenarios) {
+              const scKey = getScenarioIdentityKey(sc, UNMAPPED_PARENT_KEY);
+              if (scKey) children.add(scKey);
+            }
+          }
           setSelectedEndpointKeys(parents);
           setSelectedScenarioKeys(children);
         },
       }),
-      [enrichedEndpoints],
+      [enrichedEndpoints, unmappedScenarios],
     );
 
     const toggleSelectEndpoint = (epKey) => {
+      if (epKey === UNMAPPED_PARENT_KEY) {
+        const next = toggleParentSelection({
+          parentKey: UNMAPPED_PARENT_KEY,
+          childKeys: unmappedScenarios.map((sc) =>
+            getScenarioIdentityKey(sc, UNMAPPED_PARENT_KEY),
+          ),
+          parents: selectedEndpointKeys,
+          children: selectedScenarioKeys,
+        });
+        setSelectedEndpointKeys(next.parents);
+        setSelectedScenarioKeys(next.children);
+        return;
+      }
       const targetEp = enrichedEndpoints.find(
         (ep) => getEpIdentityKey(ep) === epKey,
       );
@@ -574,22 +637,42 @@ const IntegrationRouteMatrixTable = forwardRef(
       setSelectedScenarioKeys(next.children);
     };
 
+    const includeUnmappedInBulkSelect =
+      unmappedScenarios.length > 0 &&
+      methodFilter === "ALL" &&
+      statusFilter === "ALL" &&
+      moduleFilter === "ALL" &&
+      !searchQuery.trim();
+
     const toggleSelectAllFiltered = () => {
       const filteredKeys = filteredEndpoints.map(getEpIdentityKey);
-      const allSelected =
+      const allEndpointsChecked =
         filteredKeys.length > 0 &&
         filteredKeys.every((k) => selectedEndpointKeys.has(k));
+      const allChecked =
+        allEndpointsChecked &&
+        (!includeUnmappedInBulkSelect ||
+          selectedEndpointKeys.has(UNMAPPED_PARENT_KEY));
+      const items = filteredEndpoints.map((ep) => {
+        const epKey = getEpIdentityKey(ep);
+        return {
+          parentKey: epKey,
+          childKeys: (ep.scenarios || []).map((sc) =>
+            getScenarioIdentityKey(sc, epKey),
+          ),
+        };
+      });
+      if (includeUnmappedInBulkSelect) {
+        items.push({
+          parentKey: UNMAPPED_PARENT_KEY,
+          childKeys: unmappedScenarios.map((sc) =>
+            getScenarioIdentityKey(sc, UNMAPPED_PARENT_KEY),
+          ),
+        });
+      }
       const next = toggleAllParentsSelection({
-        items: filteredEndpoints.map((ep) => {
-          const epKey = getEpIdentityKey(ep);
-          return {
-            parentKey: epKey,
-            childKeys: (ep.scenarios || []).map((sc) =>
-              getScenarioIdentityKey(sc, epKey),
-            ),
-          };
-        }),
-        allSelected,
+        items,
+        allSelected: allChecked,
         parents: selectedEndpointKeys,
         children: selectedScenarioKeys,
       });
@@ -606,11 +689,19 @@ const IntegrationRouteMatrixTable = forwardRef(
     );
 
     const toggleSelectScenario = (scKey, ep = null) => {
-      const epKey = ep ? getEpIdentityKey(ep) : null;
+      const isUnmappedParent = ep === UNMAPPED_PARENT_KEY;
+      const epKey = isUnmappedParent
+        ? UNMAPPED_PARENT_KEY
+        : ep
+          ? getEpIdentityKey(ep)
+          : null;
+      const siblingList = isUnmappedParent
+        ? unmappedScenarios
+        : ep?.scenarios || [];
       const next = toggleChildSelection({
         childKey: scKey,
         parentKey: epKey,
-        siblingKeys: (ep?.scenarios || []).map((sc) =>
+        siblingKeys: siblingList.map((sc) =>
           getScenarioIdentityKey(sc, epKey),
         ),
         parents: selectedEndpointKeys,
@@ -635,8 +726,21 @@ const IntegrationRouteMatrixTable = forwardRef(
           }
         }
       }
+      const unmappedParentSelected =
+        selectedEndpointKeys.has(UNMAPPED_PARENT_KEY);
+      for (const sc of unmappedScenarios) {
+        const scKey = getScenarioIdentityKey(sc, UNMAPPED_PARENT_KEY);
+        if (unmappedParentSelected || selectedScenarioKeys.has(scKey)) {
+          list.push(sc);
+        }
+      }
       return list;
-    }, [enrichedEndpoints, selectedEndpointKeys, selectedScenarioKeys]);
+    }, [
+      enrichedEndpoints,
+      unmappedScenarios,
+      selectedEndpointKeys,
+      selectedScenarioKeys,
+    ]);
 
     const selectedDraftScenarios = useMemo(
       () => selectedScenariosList.filter(isAiGeneratedScenario),
@@ -648,11 +752,8 @@ const IntegrationRouteMatrixTable = forwardRef(
       [selectedScenariosList],
     );
 
-    // Two-step deletion: delete AI drafts first; once only project tests remain, allow workspace-only deletion.
-    const deletableSelectedScenarios =
-      selectedDraftScenarios.length > 0
-        ? selectedDraftScenarios
-        : selectedProjectScenarios;
+    // All selected scenarios (AI drafts, applied AI tests, and existing project tests) are physically deletable with Version History saved for rollback.
+    const deletableSelectedScenarios = selectedScenariosList;
     const isProjectOnlyBulkDelete =
       selectedDraftScenarios.length === 0 &&
       selectedProjectScenarios.length > 0;
@@ -892,32 +993,50 @@ const IntegrationRouteMatrixTable = forwardRef(
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() =>
+              {(() => {
+                const runnableSelectedScenarioCount =
                   selectedScenariosList.length > 0
-                    ? onRunSelectedScenarios?.(selectedScenariosList)
-                    : onRunSelected?.(selectedEndpointsList)
-                }
-                disabled={
-                  isRunning ||
-                  isGenerating ||
-                  (selectedScenariosList.length > 0
-                    ? !onRunSelectedScenarios
-                    : !onRunSelected || selectedEndpointsList.length === 0)
-                }
-                title="Run selected integration tests in isolated runner"
-                className={TEST_UI.btnWhite}
-              >
-                <Play size={11} fill="currentColor" />
-                <span className="tabular-nums">
-                  Run Selected Tests (
-                  {selectedScenariosList.length > 0
                     ? selectedScenariosList.length
-                    : selectedEndpointsList.length}
-                  )
-                </span>
-              </button>
+                    : selectedEndpointsList.reduce(
+                        (sum, ep) =>
+                          sum +
+                          (Array.isArray(ep?.scenarios)
+                            ? ep.scenarios.filter((s) => s?.enabled !== false)
+                                .length
+                            : 0),
+                        0,
+                      );
+                const noScenariosSelected = runnableSelectedScenarioCount === 0;
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      selectedScenariosList.length > 0
+                        ? onRunSelectedScenarios?.(selectedScenariosList)
+                        : onRunSelected?.(selectedEndpointsList)
+                    }
+                    disabled={
+                      isRunning ||
+                      isGenerating ||
+                      noScenariosSelected ||
+                      (selectedScenariosList.length > 0
+                        ? !onRunSelectedScenarios
+                        : !onRunSelected || selectedEndpointsList.length === 0)
+                    }
+                    title={
+                      noScenariosSelected
+                        ? "Selected endpoints have no test scenarios yet. Generate or add tests first."
+                        : "Run selected integration tests in isolated runner"
+                    }
+                    className={TEST_UI.btnWhite}
+                  >
+                    <Play size={11} fill="currentColor" />
+                    <span className="tabular-nums">
+                      Run Selected Tests ({runnableSelectedScenarioCount})
+                    </span>
+                  </button>
+                );
+              })()}
 
               {(onApplySelectedScenarios || onApplyScenario) && (
                 <button
@@ -976,10 +1095,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                   setPendingDelete({
                     kind: "bulk",
                     items: deletableSelectedScenarios,
-                    protectedCount:
-                      selectedDraftScenarios.length > 0
-                        ? selectedProjectScenarios.length
-                        : 0,
+                    protectedCount: 0,
                     isProjectOnly: isProjectOnlyBulkDelete,
                   })
                 }
@@ -1031,7 +1147,9 @@ const IntegrationRouteMatrixTable = forwardRef(
                         filteredEndpoints.length > 0 &&
                         filteredEndpoints.every((ep) =>
                           selectedEndpointKeys.has(getEpIdentityKey(ep)),
-                        )
+                        ) &&
+                        (!includeUnmappedInBulkSelect ||
+                          selectedEndpointKeys.has(UNMAPPED_PARENT_KEY))
                       }
                       onChange={toggleSelectAllFiltered}
                       className="rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)] cursor-pointer"
@@ -2066,37 +2184,106 @@ const IntegrationRouteMatrixTable = forwardRef(
 
         {/* Unmapped / General Scenarios Section (if any exist) */}
         {unmappedScenarios.length > 0 && (
-          <div className="border-t border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 p-4 space-y-2">
+          <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 p-4 space-y-2">
             <div className="flex items-center justify-between">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                Additional Suite Scenarios ({unmappedScenarios.length})
-              </div>
+              <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  aria-label="Select all additional suite scenarios"
+                  checked={selectedEndpointKeys.has(UNMAPPED_PARENT_KEY)}
+                  onChange={() => toggleSelectEndpoint(UNMAPPED_PARENT_KEY)}
+                  className="rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)] cursor-pointer"
+                />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                  Additional Suite Scenarios ({unmappedScenarios.length})
+                </span>
+              </label>
             </div>
             <div className="space-y-1.5">
               {unmappedScenarios.map((sc, idx) => {
                 const unmappedKey = `unmapped-${sc.scenarioId || idx}`;
+                const scIdentityKey = getScenarioIdentityKey(
+                  sc,
+                  UNMAPPED_PARENT_KEY,
+                );
+                const isScSelected =
+                  selectedEndpointKeys.has(UNMAPPED_PARENT_KEY) ||
+                  selectedScenarioKeys.has(scIdentityKey);
+                const scStatusUpper = String(sc.status || "").toUpperCase();
+                const isPassed =
+                  scStatusUpper === "PASSED" || scStatusUpper === "PASS";
+                const isFailed =
+                  scStatusUpper === "FAILED" || scStatusUpper === "FAIL";
                 return (
                   <div
                     key={unmappedKey}
-                    className="px-3 py-2 rounded bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center justify-between gap-3 text-xs"
+                    className={`px-3 py-2 rounded-md border border-[var(--color-border)] flex items-center justify-between gap-3 text-xs transition-colors duration-150 ${
+                      isScSelected
+                        ? "bg-[var(--color-surface)]"
+                        : "bg-[var(--color-bg)]/60"
+                    }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select scenario ${sc.title}`}
+                        checked={isScSelected}
+                        onChange={() =>
+                          toggleSelectScenario(
+                            scIdentityKey,
+                            UNMAPPED_PARENT_KEY,
+                          )
+                        }
+                        className="rounded border-[var(--color-border)] bg-[var(--color-bg)] accent-[var(--color-text)] cursor-pointer shrink-0"
+                      />
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border shrink-0 ${
                           METHOD_STYLES[(sc.method || "GET").toUpperCase()] ||
                           METHOD_STYLES.DEFAULT
                         }`}
                       >
                         {(sc.method || "GET").toUpperCase()}
                       </span>
-                      <span className="font-mono text-[11px] text-[var(--color-text-secondary)]">
+                      <span className="font-mono text-[11px] text-[var(--color-text-secondary)] shrink-0">
                         {sc.path || "/"}
                       </span>
                       <span className="text-[var(--color-text)] truncate">
                         {sc.title}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isPassed && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Passed</span>
+                        </span>
+                      )}
+                      {isFailed && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-400">
+                          <XCircle className="w-3 h-3" />
+                          <span>Failed</span>
+                        </span>
+                      )}
+                      {onRunScenario && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onRunScenario(
+                              {
+                                method: sc.method || "GET",
+                                path: sc.path || "/",
+                              },
+                              sc,
+                            )
+                          }
+                          disabled={isRunning || isGenerating}
+                          title="Run this scenario"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-[var(--color-bg)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)] transition-colors duration-150 cursor-pointer"
+                        >
+                          <Play className="w-2.5 h-2.5" fill="currentColor" />
+                          <span>Run</span>
+                        </button>
+                      )}
                       {onOpenEditScenario && (
                         <button
                           type="button"
@@ -2151,18 +2338,19 @@ const IntegrationRouteMatrixTable = forwardRef(
                 !pendingDelete.isProjectOnly &&
                 Number(pendingDelete.protectedCount || 0) > 0;
               const ok = await onDeleteSelectedScenarios(items, {
-                includeProjectScenarios: Boolean(pendingDelete.isProjectOnly),
+                includeProjectScenarios: true,
               });
               setPendingDelete(null);
               if (ok !== false) {
                 if (keepRemaining) {
                   const deletedKeys = new Set(
-                    items.map((sc) =>
+                    items.flatMap((sc) => [
                       getScenarioIdentityKey(
                         sc,
                         `${(sc.method || "GET").toUpperCase()}::${sc.path || "/"}`,
                       ),
-                    ),
+                      getScenarioIdentityKey(sc, UNMAPPED_PARENT_KEY),
+                    ]),
                   );
                   setSelectedScenarioKeys((prev) => {
                     const next = new Set(
@@ -2182,23 +2370,13 @@ const IntegrationRouteMatrixTable = forwardRef(
           }}
           title={
             pendingDelete?.kind === "bulk"
-              ? pendingDelete.isProjectOnly
-                ? `Remove ${pendingDelete.items?.length || 0} Project Test${pendingDelete.items?.length === 1 ? "" : "s"} from Draft`
-                : `Delete ${pendingDelete.items?.length || 0} Integration Scenarios`
-              : pendingDelete?.isProjectOnly
-                ? "Remove Project Test from Draft"
-                : "Delete Integration Scenario"
+              ? `Delete ${pendingDelete.items?.length || 0} Integration Scenario${pendingDelete.items?.length === 1 ? "" : "s"}`
+              : "Delete Integration Scenario"
           }
           message={
             pendingDelete?.kind === "bulk"
-              ? pendingDelete.isProjectOnly
-                ? `Hide ${pendingDelete.items?.length || 0} existing project test${pendingDelete.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository test files will NOT be modified and will reappear on Rescan.`
-                : `Delete ${pendingDelete.items?.length || 0} AI-generated scenario${pendingDelete.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingDelete.protectedCount ? ` (${pendingDelete.protectedCount} protected scenario${pendingDelete.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
-              : pendingDelete?.isProjectOnly ||
-                  (pendingDelete?.sc &&
-                    !isAiGeneratedScenario(pendingDelete.sc))
-                ? "Hide this existing project test from the workspace draft? Main repository test files will NOT be modified and will reappear on Rescan."
-                : "Delete this AI-generated integration test scenario? Existing project tests are protected."
+              ? `Remove ${pendingDelete.items?.length || 0} selected integration test scenario${pendingDelete.items?.length === 1 ? "" : "s"} from the workspace test files? A snapshot is saved to Version History so you can roll back anytime.`
+              : "Remove this integration test scenario from the workspace test file? A snapshot is saved to Version History so you can roll back anytime."
           }
           confirmText="Delete"
           variant="danger"

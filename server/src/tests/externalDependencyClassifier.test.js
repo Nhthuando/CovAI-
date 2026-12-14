@@ -84,4 +84,147 @@ describe('external dependency classifier', () => {
   it('ignores failed calls in a passed test', () => {
     expect(classify('passed', [stripeStart, { id: stripeStart.id, t: t + 20, event: 'end', status: 401 }]).size).toBe(0);
   });
+
+  it('classifies UI controls disabled due to unconfigured external service keys without misclassifying unrelated UI errors', () => {
+    const externalServices = [
+      {
+        id: 'gemini',
+        label: 'Gemini',
+        category: 'ai',
+        status: 'NEEDS_CONFIG',
+        variables: [{ name: 'GEMINI_API_KEY', status: 'MAY_BE_NEEDED', envFile: 'server/.env.test' }],
+        sourceFiles: ['server/src/services/ai.service.js', 'client/src/sandbox/AiChatPanel.jsx'],
+      },
+      {
+        id: 'stripe',
+        label: 'Stripe',
+        category: 'payments',
+        status: 'NEEDS_CONFIG',
+        variables: [{ name: 'STRIPE_SECRET_KEY', status: 'MAY_BE_NEEDED', envFile: 'server/.env.test' }],
+        sourceFiles: ['server/src/services/sandbox.service.js', 'client/src/sandbox/PaymentPanel.jsx'],
+      },
+    ];
+    const report = {
+      suites: [{
+        specs: [
+          {
+            file: 'sandbox.spec.mjs',
+            title: 'AiChatPanel send sends message and displays response',
+            tests: [{
+              results: [{
+                status: 'timedOut',
+                startTime: new Date(t).toISOString(),
+                duration: 5000,
+                errors: [{ message: 'TimeoutError: locator.fill: Timeout 5000ms exceeded.\n  - waiting for getByTestId(\'chat-input\')\n  - element is not enabled' }],
+              }],
+            }],
+          },
+          {
+            file: 'sandbox.spec.mjs',
+            title: 'PaymentPanel create checkout session',
+            tests: [{
+              results: [{
+                status: 'timedOut',
+                startTime: new Date(t).toISOString(),
+                duration: 5000,
+                errors: [{ message: 'TimeoutError: locator.click: Timeout 5000ms exceeded.\n  - waiting for getByTestId(\'stripe-checkout-btn\')\n  - element is not enabled' }],
+              }],
+            }],
+          },
+          {
+            file: 'sandbox.spec.mjs',
+            title: 'PaymentPanel dismiss return banner clears banner',
+            tests: [{
+              results: [{
+                status: 'failed',
+                startTime: new Date(t).toISOString(),
+                duration: 120,
+                errors: [{ message: 'Error: strict mode violation: getByRole(\'button\', { name: \'Clear\' }) resolved to 2 elements' }],
+              }],
+            }],
+          },
+        ],
+      }],
+    };
+    const deps = classifyExternalDependencies({ report, egressEvents: [], externalServices });
+    expect(deps.get('AiChatPanel send sends message and displays response')).toMatchObject({
+      services: [{ id: 'gemini', label: 'Gemini' }],
+      variables: ['GEMINI_API_KEY'],
+      configured: false,
+      reason: 'MISSING_ENV_KEY',
+    });
+    expect(deps.get('PaymentPanel create checkout session')).toMatchObject({
+      services: [{ id: 'stripe', label: 'Stripe' }],
+      variables: ['STRIPE_SECRET_KEY'],
+      configured: false,
+      reason: 'MISSING_ENV_KEY',
+    });
+    expect(deps.has('PaymentPanel dismiss return banner clears banner')).toBe(false);
+    expect(collectExternalRequirements([...deps.entries()].filter(([k]) => !k.includes('::')))).toEqual([
+      { id: 'gemini', label: 'Gemini', variables: ['GEMINI_API_KEY'], scenarios: ['AiChatPanel send sends message and displays response'] },
+      { id: 'stripe', label: 'Stripe', variables: ['STRIPE_SECRET_KEY'], scenarios: ['PaymentPanel create checkout session'] },
+    ]);
+  });
+
+  test('classifies backend API 500 failures carrying missing external key messages without excusing unrelated 500 errors', () => {
+    const t = Date.UTC(2026, 4, 1, 10, 0, 0);
+    const externalServices = [
+      {
+        id: 'gemini',
+        label: 'Gemini',
+        category: 'ai',
+        status: 'NEEDS_CONFIG',
+        variables: [{ name: 'GEMINI_API_KEY', status: 'MISSING' }],
+        features: [{ method: 'POST', path: '/summarize' }],
+        sourceFiles: ['server/src/services/ai.service.js'],
+      },
+    ];
+    const report = {
+      suites: [{
+        file: 'api.spec.mjs',
+        specs: [
+          {
+            file: 'api.spec.mjs',
+            title: 'Backend endpoint POST /summarize processes a valid request',
+            tests: [{
+              results: [{
+                status: 'failed',
+                startTime: new Date(t).toISOString(),
+                duration: 180,
+                annotations: [{
+                  type: 'api-failure',
+                  description: 'POST /summarize: HTTP 500 — {"error":"Summarization failed.","details":"GEMINI_API_KEY is not configured in environment variables."}',
+                }],
+                errors: [{ message: 'Error: expect(received).toBe(expected)\nExpected: 200\nReceived: 500' }],
+              }],
+            }],
+          },
+          {
+            file: 'api.spec.mjs',
+            title: 'Backend endpoint POST /api/events processes a valid request',
+            tests: [{
+              results: [{
+                status: 'failed',
+                startTime: new Date(t).toISOString(),
+                duration: 95,
+                annotations: [{
+                  type: 'api-failure',
+                  description: 'POST /api/events: HTTP 500 — {"error":"Foreign key constraint violated"}',
+                }],
+                errors: [{ message: 'Error: expect(received).toBe(expected)\nExpected: 201\nReceived: 500' }],
+              }],
+            }],
+          },
+        ],
+      }],
+    };
+    const deps = classifyExternalDependencies({ report, egressEvents: [], externalServices });
+    expect(deps.get('Backend endpoint POST /summarize processes a valid request')).toMatchObject({
+      services: [{ id: 'gemini', label: 'Gemini' }],
+      variables: ['GEMINI_API_KEY'],
+      configured: false,
+      reason: 'MISSING_ENV_KEY',
+    });
+    expect(deps.has('Backend endpoint POST /api/events processes a valid request')).toBe(false);
+  });
 });

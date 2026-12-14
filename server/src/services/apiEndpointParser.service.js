@@ -111,12 +111,44 @@ const collectRelativeImports = (file) => {
     return imports;
 };
 
+const joinMountPrefixes = (outerPrefix = "", innerPrefix = "") => {
+    const cleanOuter = outerPrefix === "/" ? "" : String(outerPrefix || "").trim().replace(/\/+$/, "");
+    const cleanInner = innerPrefix === "/" ? "" : String(innerPrefix || "").trim().replace(/\/+$/, "");
+    if (!cleanOuter && !cleanInner) return "";
+    const joined = `${cleanOuter}${cleanInner ? (cleanInner.startsWith("/") ? cleanInner : `/${cleanInner}`) : ""}`;
+    return joined || "";
+};
+
+const extractFastifyPrefixFromOptions = (optNode) => {
+    if (!optNode || optNode.type !== "ObjectExpression") return "";
+    for (const prop of optNode.properties || []) {
+        if (prop.type !== "ObjectProperty") continue;
+        const keyName = prop.key?.name || prop.key?.value;
+        if (keyName !== "prefix") continue;
+        if (prop.value?.type === "StringLiteral") {
+            return prop.value.value || "";
+        }
+        if (
+            prop.value?.type === "TemplateLiteral" &&
+            (prop.value.expressions || []).length === 0 &&
+            prop.value.quasis?.[0]?.value?.cooked
+        ) {
+            return prop.value.quasis[0].value.cooked;
+        }
+    }
+    return "";
+};
+
 export const extractMountPaths = (sourceCode) => {
     if (!Array.isArray(sourceCode)) return [];
     const mounts = [];
     const appFiles = (sourceCode || []).filter(
         (f) => f.path.includes("app.js") || f.path.includes("index.js") || f.path.includes("server.js") ||
-               (f.content && (f.content.includes("app.use(") || f.content.includes("router.use(")))
+               (f.content && (
+                   f.content.includes("app.use(") ||
+                   f.content.includes("router.use(") ||
+                   f.content.includes(".register(")
+               ))
     );
 
     for (const file of appFiles) {
@@ -131,6 +163,56 @@ export const extractMountPaths = (sourceCode) => {
 
         const parsed = parseJavaScriptCode(file.content);
         if (parsed.success) {
+            const visitedRegisterCalls = new WeakSet();
+            const collectFastifyRegistersInScope = (scopeNode, inheritedPrefix = "") => {
+                if (!scopeNode || typeof scopeNode !== "object") return;
+                const walkNode = (node) => {
+                    if (!node || typeof node !== "object") return;
+                    if (
+                        node.type === "CallExpression" &&
+                        node.callee?.type === "MemberExpression" &&
+                        node.callee.property?.name === "register"
+                    ) {
+                        visitedRegisterCalls.add(node);
+                        const regArgs = node.arguments || [];
+                        const firstArg = regArgs[0];
+                        const ownPrefix = extractFastifyPrefixFromOptions(regArgs[1]);
+                        const effectivePrefix = joinMountPrefixes(inheritedPrefix, ownPrefix);
+                        const mountLine = node.loc?.start?.line || 1;
+                        if (firstArg?.type === "Identifier") {
+                            const imp = varImports.get(firstArg.name);
+                            if (imp) {
+                                mounts.push({
+                                    mountPath: effectivePrefix,
+                                    routeVarName: firstArg.name,
+                                    factoryName: imp.importedName || null,
+                                    importedPath: imp.spec || null,
+                                    sourceFile: file.path,
+                                    mountLine,
+                                });
+                            }
+                        } else if (
+                            firstArg?.type === "FunctionExpression" ||
+                            firstArg?.type === "ArrowFunctionExpression"
+                        ) {
+                            collectFastifyRegistersInScope(firstArg.body, effectivePrefix);
+                            return;
+                        }
+                    }
+                    for (const key of Object.keys(node)) {
+                        if (key === "loc" || key === "leadingComments" || key === "trailingComments") continue;
+                        const child = node[key];
+                        if (Array.isArray(child)) {
+                            for (const item of child) walkNode(item);
+                        } else if (child && typeof child === "object" && child.type) {
+                            walkNode(child);
+                        }
+                    }
+                };
+                walkNode(scopeNode);
+            };
+            collectFastifyRegistersInScope(parsed.ast.program, "");
+
             traverse(parsed.ast, {
                 CallExpression(astPath) {
                     const callee = astPath.node.callee;
@@ -1053,8 +1135,15 @@ export const parseEndpointsFromFiles = (sourceCode) => {
 
     const routeFiles = sourceFiles.filter((f) => {
         const lower = f.path.toLowerCase();
-        // Skip obvious test files or mocks
-        if (lower.includes(".test.") || lower.includes(".spec.") || lower.includes("__tests__") || lower.includes("mock")) {
+        const normLower = lower.replace(/\\/g, "/");
+        // Skip obvious test files, mocks, or standalone CLI/maintenance scripts
+        if (
+            normLower.includes(".test.") ||
+            normLower.includes(".spec.") ||
+            normLower.includes("__tests__") ||
+            normLower.includes("mock") ||
+            /(?:^|\/)scripts\//i.test(normLower)
+        ) {
             return false;
         }
         // Fast-check to include route files, Express/Fastify/Hono/Koa files, native http.createServer, and Next.js API routes
@@ -1364,6 +1453,7 @@ export const parseEndpointsFromFiles = (sourceCode) => {
                             method,
                             path: fullPath || "/",
                             fullPath: fullPath || "/",
+                            file: routeFile.path,
                             sourceFile: routeFile.path,
                             sourceLine: sourceLineStart,
                             sourceLineStart,
@@ -1495,6 +1585,7 @@ export const parseEndpointsFromFiles = (sourceCode) => {
                 method,
                 path: fullPath,
                 fullPath,
+                file: file.path,
                 sourceFile: file.path,
                 sourceLine,
                 sourceLineStart: sourceLine,

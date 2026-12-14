@@ -102,7 +102,7 @@ export async function getRunReport(db, projectId, runId) {
     const groundingMode = isBehaviorOnly(profileVersion?.sourceManifest) ? 'BEHAVIOR' : 'DOCUMENTS';
     const { leaseToken, leaseUntil, ...report } = run;
     report.evidence = await Promise.all(
-        report.evidence.map(async e => ({ ...e, payload: await readEvidencePayload(projectId, runId, e.payload) })),
+        (report.evidence || []).map(async e => ({ ...e, payload: await readEvidencePayload(projectId, runId, e.payload) })),
     );
     const knowledgeProbeSkipped = Boolean(
         report.summary?.knowledgeProbe?.status !== 'NOT_APPLICABLE'
@@ -182,10 +182,73 @@ export async function getRunReport(db, projectId, runId) {
 export async function compareRuns(db, projectId, ids) {
     if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length) fail('INVALID_COMPARISON', 'Choose two to four distinct evaluation runs');
     const reports = await Promise.all(ids.map(id => getRunReport(db, projectId, id)));
-    const contract = report => hash({ agent: report.manifest.agent || null, profileVersionId: report.profileVersionId, profile: report.manifest.profileHash, cases: [...report.manifest.caseHashes].sort(), versions: report.manifest.versions, limits: report.manifest.limits, scoring: report.manifest.scoring, judge: report.manifest.judge, actualJudges: [...new Set(report.cases.flatMap(c => c.criteria.filter(r => r.method === 'semantic').map(r => JSON.stringify({ requestedModel: r.evaluator.requestedModel, actualModel: r.evaluator.actualModel, promptVersion: r.evaluator.promptVersion }))))].sort() });
+    const gradingLimits = limits => {
+        if (!limits || typeof limits !== 'object') return limits;
+        const { delayMs: _delayMs, maxConcurrency: _maxConcurrency, ...rest } = limits;
+        return rest;
+    };
+    const contract = report => hash({ agent: report.manifest?.agent || null, profileVersionId: report.profileVersionId, profile: report.manifest?.profileHash, cases: [...(report.manifest?.caseHashes || [])].sort(), versions: report.manifest?.versions, limits: gradingLimits(report.manifest?.limits), scoring: report.manifest?.scoring, judge: report.manifest?.judge, actualJudges: [...new Set(report.cases.flatMap(c => c.criteria.filter(r => r.method === 'semantic').map(r => JSON.stringify({ requestedModel: r.evaluator.requestedModel, actualModel: r.evaluator.actualModel, promptVersion: r.evaluator.promptVersion }))))].sort() });
     const compatible = reports.every(r => contract(r) === contract(reports[0]));
     const complete = reports.every(r => r.executionStatus === 'COMPLETED' && r.verdict !== 'INCOMPLETE' && !r.summary?.partial && r.summary?.score !== null);
-    return { compatible, rankable: compatible && complete, warning: !compatible ? 'Evaluation contracts differ; results are not directly comparable.' : !complete ? 'At least one run has incomplete evidence or execution.' : null, runs: reports.map(r => ({ id: r.id, targetVersionId: r.targetVersionId, executionStatus: r.executionStatus, verdict: r.verdict, summary: r.summary, createdAt: r.createdAt })) };
+
+    const baseline = reports[0];
+    const current = reports.at(-1);
+    const baseScore = representativeScore(baseline?.summary)?.value;
+    const currScore = representativeScore(current?.summary)?.value;
+    const extractPassRate = record => record?.summary?.scenarioPassRate?.passRate ?? record?.summary?.scenarioPassRate?.wilson95?.rate ?? record?.summary?.passRate;
+    const basePassRate = extractPassRate(baseline);
+    const currPassRate = extractPassRate(current);
+    const baseLatency = baseline?.summary?.latency?.avgMs;
+    const currLatency = current?.summary?.latency?.avgMs;
+
+    const baseCaseMap = new Map((baseline?.cases || []).map(c => [c.testCase?.caseKey || c.id, c]));
+    const caseItems = [];
+    let fixed = 0;
+    let regressed = 0;
+    let unchanged = 0;
+    let newlyGraded = 0;
+    for (const item of current?.cases || []) {
+        const key = item.testCase?.caseKey || item.id;
+        const prev = baseCaseMap.get(key);
+        const fromVerdict = prev?.verdict || 'NOT_EVALUATED';
+        const toVerdict = item.verdict || 'NOT_EVALUATED';
+        let change = 'UNCHANGED';
+        if (fromVerdict === 'FAILED' && toVerdict === 'PASSED') {
+            change = 'FIXED';
+            fixed++;
+        } else if (fromVerdict === 'PASSED' && toVerdict === 'FAILED') {
+            change = 'REGRESSED';
+            regressed++;
+        } else if (!['PASSED', 'FAILED'].includes(fromVerdict) && ['PASSED', 'FAILED'].includes(toVerdict)) {
+            change = 'NEWLY_GRADED';
+            newlyGraded++;
+        } else {
+            unchanged++;
+        }
+        caseItems.push({
+            caseKey: key,
+            title: item.testCase?.definition?.title || key,
+            taskType: item.testCase?.taskType || null,
+            fromVerdict,
+            toVerdict,
+            change,
+        });
+    }
+
+    return {
+        compatible,
+        rankable: compatible && complete,
+        warning: !compatible ? 'Evaluation contracts differ; results are not directly comparable.' : !complete ? 'At least one run has incomplete evidence or execution.' : null,
+        delta: {
+            baselineRunId: baseline.id,
+            currentRunId: current.id,
+            scoreDelta: Number.isFinite(currScore) && Number.isFinite(baseScore) ? Number((currScore - baseScore).toFixed(1)) : null,
+            passRateDelta: Number.isFinite(currPassRate) && Number.isFinite(basePassRate) ? Number((currPassRate - basePassRate).toFixed(4)) : null,
+            latencyAvgDeltaMs: Number.isFinite(currLatency) && Number.isFinite(baseLatency) ? Math.round(currLatency - baseLatency) : null,
+            caseChanges: { fixed, regressed, newlyGraded, unchanged, items: caseItems },
+        },
+        runs: reports.map(r => ({ id: r.id, targetVersionId: r.targetVersionId, executionStatus: r.executionStatus, verdict: r.verdict, summary: r.summary, createdAt: r.createdAt })),
+    };
 }
 
 export async function calibration(db, projectId, profileId) {

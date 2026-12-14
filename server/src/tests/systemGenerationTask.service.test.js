@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
+import prisma from '../config/prisma.js';
 import {
     __resetSystemGenerationTasksForTest,
     cancelSystemGenerationTask,
+    getPersistedSystemGenerationTask,
     getSystemGenerationTask,
     startSystemGenerationTask,
 } from '../services/systemGenerationTask.service.js';
@@ -146,5 +148,31 @@ describe('system generation tasks', () => {
             percent: 60,
             attempt: 2,
         });
+    });
+
+    test('hides persisted SUCCEEDED task once its draft is no longer DRAFT', async () => {
+        const persistedJob = {
+            id: 'job-gen-1',
+            projectId: 'proj-1',
+            status: 'SUCCESS',
+            progress: 100,
+            payloadJson: JSON.stringify({ systemGenerationDraft: true, mode: 'PLAYWRIGHT_E2E' }),
+            resultJson: JSON.stringify({ draftId: 'draft-applied', scenarioCount: 22, verificationStatus: 'NOT_VERIFIED' }),
+            errorMessage: null,
+            startedAt: new Date(),
+            finishedAt: new Date(),
+            logs: [],
+        };
+        jest.spyOn(prisma.job, 'findMany').mockResolvedValue([persistedJob]);
+        const findDraft = jest.spyOn(prisma.aiTest, 'findFirst').mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'draft-applied' });
+
+        await expect(getPersistedSystemGenerationTask(snapshotId)).resolves.toBeNull();
+        await expect(getPersistedSystemGenerationTask(snapshotId)).resolves.toMatchObject({
+            id: 'job-gen-1',
+            state: 'SUCCEEDED',
+            draftId: 'draft-applied',
+            scenarioCount: 22,
+        });
+        expect(findDraft).toHaveBeenCalledTimes(2);
     });
 });

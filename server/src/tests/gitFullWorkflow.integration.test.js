@@ -43,6 +43,7 @@ jest.unstable_mockModule("../services/gemini.service.js", () => ({
       body: "- guard against negative quantities",
     }),
   ),
+  withGeminiChannel: jest.fn((_, fn) => fn()),
 }));
 
 let GitService;

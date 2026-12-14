@@ -1079,7 +1079,7 @@ describe("Adversarial Security & Integrity Audit (P0.1, P0.4, P0.5)", () => {
         sourceFile: "src/calc.js",
         testFile: "tests/calc.test.js",
         generatedCode:
-          "describe('calc', () => { test('ok', () => { expect(1).toBe(1); }); });",
+          "import { add } from '../src/calc.js';\ndescribe('calc', () => { test('adds', () => { expect(add(1, 2)).toBe(3); }); });",
       };
 
       const result = await applyUnitTestSuggestion({

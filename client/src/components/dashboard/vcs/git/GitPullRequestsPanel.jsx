@@ -12,7 +12,10 @@ import {
 } from "lucide-react";
 import Button from "../../../common/Button";
 import { gitService } from "../../../../services/git.service";
-import { formatRelativeTime } from "../../../../services/vcsUiHelpers";
+import {
+  buildPrHeadSuggestion,
+  formatRelativeTime,
+} from "../../../../services/vcsUiHelpers";
 import GitPullRequestRemediationPreview from "./GitPullRequestRemediationPreview";
 
 export default function GitPullRequestsPanel({
@@ -21,6 +24,9 @@ export default function GitPullRequestsPanel({
   currentBranch = "main",
   defaultBranch = "main",
   branches = [],
+  remoteBranches = [],
+  isReadOnlyRemote = false,
+  githubLogin = null,
   canRemoteWrite = false,
   disabledReason = "",
   canAi = false,
@@ -202,7 +208,14 @@ export default function GitPullRequestsPanel({
             disabled={!canRemoteWrite}
             title={!canRemoteWrite ? disabledReason : "Create Pull Request"}
             onClick={() => {
-              setHead(currentBranch || "main");
+              setHead(
+                buildPrHeadSuggestion({
+                  isReadOnlyRemote,
+                  githubLogin,
+                  currentBranch,
+                  remoteBranches,
+                }),
+              );
               setBase(defaultBranch || "main");
               setShowCreate((v) => !v);
             }}
@@ -221,6 +234,15 @@ export default function GitPullRequestsPanel({
           <div className="font-semibold text-[var(--color-text)]">
             Open Pull Request on GitHub
           </div>
+          {isReadOnlyRemote && (
+            <div className="px-3 py-2 rounded-md bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-400">
+              Read-only upstream repository: direct branch pushes are blocked. To open a cross-fork PR, push your branch to your own fork and enter{" "}
+              <span className="font-mono font-semibold">
+                {githubLogin ? `${githubLogin}:${currentBranch || "branch"}` : "your-username:branch"}
+              </span>{" "}
+              as Compare (Head Branch).
+            </div>
+          )}
           <input
             type="text"
             value={title}
@@ -241,17 +263,27 @@ export default function GitPullRequestsPanel({
               <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">
                 Compare (Head Branch)
               </label>
-              <select
+              <input
+                type="text"
+                list="covai-pr-head-branches"
                 value={head}
                 onChange={(e) => setHead(e.target.value)}
-                className="w-full h-8 px-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] font-mono text-xs text-[var(--color-text)]"
-              >
-                {branches.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
+                placeholder={
+                  isReadOnlyRemote ? "your-username:branch-name" : "pushed-branch-name"
+                }
+                required
+                className="w-full h-8 px-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] focus:border-[var(--color-primary)] outline-none font-mono text-xs text-[var(--color-text)]"
+              />
+              <datalist id="covai-pr-head-branches">
+                {isReadOnlyRemote && githubLogin && currentBranch && (
+                  <option value={`${githubLogin}:${currentBranch}`} />
+                )}
+                {[...new Set([...(remoteBranches || []), ...(branches || [])])].map(
+                  (b) => (
+                    <option key={b} value={b} />
+                  ),
+                )}
+              </datalist>
             </div>
             <div>
               <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">
@@ -370,6 +402,8 @@ export default function GitPullRequestsPanel({
         <GitPullRequestRemediationPreview
           projectId={projectId}
           pr={previewPr}
+          currentBranch={currentBranch}
+          isReadOnlyRemote={isReadOnlyRemote}
           canApply={canWriteFiles}
           applyDisabledReason="Requires permission to write project files (OWNER or EDITOR)."
           onClose={() => setPreviewPr(null)}

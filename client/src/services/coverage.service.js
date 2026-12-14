@@ -941,6 +941,18 @@ export async function deleteUnitTestCaseApi(snapshotId, payload = {}) {
   return handleResponse(res);
 }
 
+export async function bulkDeleteUnitTestCasesApi(snapshotId, payload = {}) {
+  const res = await editorAwareFetch(
+    `${BASE_URL}/coverage/${snapshotId}/unit/test-cases/bulk-delete`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    },
+  );
+  return handleResponse(res);
+}
+
 export async function aiFixUnitTestCaseApi(snapshotId, payload = {}) {
   const res = await editorAwareFetch(
     `${BASE_URL}/coverage/${snapshotId}/unit/test-case/ai-fix`,

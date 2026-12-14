@@ -3,6 +3,7 @@ import { Check, Loader2, Square } from 'lucide-react';
 import { Button } from '../../ui/button';
 import ConfirmDialog from '../../common/ConfirmDialog';
 import { cn } from '../../../lib/utils';
+import { LiveDot } from './ui';
 
 const steps = [
   ['Starting your chatbot', ['BOOTING_CHATBOT']],
@@ -14,7 +15,7 @@ const steps = [
 
 const secondsUntil = iso => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 1000)) || 0;
 
-function RateLimitCountdown({ until }) {
+function RateLimitCountdown({ until, source }) {
   const [seconds, setSeconds] = useState(() => secondsUntil(until));
   useEffect(() => {
     const interval = setInterval(() => {
@@ -27,11 +28,12 @@ function RateLimitCountdown({ until }) {
   if (!seconds) return null;
   return (
     <p className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
-      <span aria-hidden="true" className="relative flex size-2.5 shrink-0">
-        <span className="absolute inline-flex size-full rounded-md bg-[var(--color-info)] opacity-70" />
-        <span className="relative inline-flex size-2.5 rounded-sm bg-[var(--color-info)]" />
+      <LiveDot tone="sky" pulse />
+      <span>
+        {source === 'CHATBOT_ANTISPAM'
+          ? `Chatbot anti-spam limit detected — switched to 1-by-1 sequential mode (waiting ~${seconds}s)`
+          : `Waiting for request limit cooldown (~${seconds}s) · switched to 1-by-1 sequential mode`}
       </span>
-      <span>Waiting for your chatbot's AI request limit to reset (about {seconds} s)</span>
     </p>
   );
 }
@@ -50,10 +52,7 @@ function JudgeBusyNotice({ message, until }) {
   if (!message) return null;
   return (
     <p role="status" className="flex items-center gap-2 rounded-md border border-[var(--color-warning)]/25 bg-[var(--color-warning)]/5 px-3 py-2 text-xs text-[var(--color-warning)]">
-      <span aria-hidden="true" className="relative flex size-2.5 shrink-0">
-        <span className="absolute inline-flex size-full rounded-md bg-[var(--color-warning)] opacity-70" />
-        <span className="relative inline-flex size-2.5 rounded-sm bg-[var(--color-warning)]" />
-      </span>
+      <LiveDot tone="amber" pulse />
       <span>{message}{until && seconds > 0 ? ` (~${seconds}s)` : ''}</span>
     </p>
   );
@@ -74,11 +73,8 @@ export default function RunProgress({ run, progress, api, act, busy }) {
       <div className="space-y-4 border-b border-[var(--color-border)] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="relative flex size-2.5">
-              <span className="absolute inline-flex size-full rounded-md bg-[var(--color-info)] opacity-70" />
-              <span className="relative inline-flex size-2.5 rounded-sm bg-[var(--color-info)]" />
-            </span>
-            <h2 className="text-lg font-medium ">Evaluation in progress</h2>
+            <LiveDot tone="sky" pulse />
+            <h2 className="text-lg font-medium">Evaluation in progress</h2>
           </div>
           <Button variant="secondary" size="sm" disabled={busy} onClick={() => setConfirm(true)}>
             <Square aria-hidden="true" />Stop
@@ -91,11 +87,16 @@ export default function RunProgress({ run, progress, api, act, busy }) {
           </div>
           <div role="progressbar" aria-label="Questions completed" aria-valuemin={0}
             aria-valuemax={total || 100} aria-valuenow={total ? Math.min(completed, total) : 0}
-            className="h-2 overflow-hidden rounded-md bg-[var(--color-surface-muted)]">
-            <div className="h-full bg-[var(--color-info)] transition-colors duration-500" style={{ width: `${percent}%` }} />
+            className="h-2 overflow-hidden rounded-sm bg-[var(--color-surface-muted)]">
+            <div className="h-full bg-[var(--color-info)] transition-[width] duration-300" style={{ width: `${percent}%` }} />
           </div>
           {current && <p className="truncate text-xs text-[var(--color-text-muted)]">Now: {current}</p>}
-          {waitingUntil && <RateLimitCountdown key={waitingUntil} until={waitingUntil} />}
+          {waitingUntil && <RateLimitCountdown key={waitingUntil} until={waitingUntil} source={progress?.rateLimitSource} />}
+          {!waitingUntil && progress?.autoThrottled && (
+            <p className="text-xs text-[var(--color-text-muted)]">
+              Adaptive pacing active: sending 1 question at a time{progress?.currentIntervalMs ? ` (${(progress.currentIntervalMs / 1000).toFixed(1)}s pause)` : ''}.
+            </p>
+          )}
           {judgeNotice && <JudgeBusyNotice key={judgeWaitingUntil || judgeNotice} message={judgeNotice} until={judgeWaitingUntil} />}
         </div>
       </div>

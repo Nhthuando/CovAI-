@@ -121,7 +121,19 @@ const buildCommand = ({ runner, command, configPath, rootDir, testDirectory }) =
 };
 
 const detectCandidates = (rootDir, requestedRunner) => {
-  const packageDirs = ["client", "frontend", "web", "server", "backend"]
+  const packageDirs = [
+    "client",
+    "frontend",
+    "web",
+    "server",
+    "backend",
+    "apps/web",
+    "apps/frontend",
+    "apps/client",
+    "apps/api",
+    "apps/server",
+    "apps/backend",
+  ]
     .filter(directory => fs.existsSync(path.join(rootDir, directory, "package.json")));
   const { playwrightFiles, cypressFiles } = scanSystemTestFiles(rootDir);
   const runners = [

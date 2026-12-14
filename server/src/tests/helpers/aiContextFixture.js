@@ -19,7 +19,7 @@ jest.unstable_mockModule(modulePath("../../services/projectEvent.service.js"), (
     publishProjectEvent: jest.fn(async data => ({ id: "event-1", ...data, tx: undefined })),
     deliverProjectEvent: jest.fn(async () => {}),
 }));
-jest.unstable_mockModule(modulePath("../../services/queue.service.js"), () => ({ addJobToQueue: enqueue }));
+jest.unstable_mockModule(modulePath("../../services/queue.service.js"), () => ({ getQueueRuntimeTelemetry: jest.fn(() => ({ ready: true })), addJobToQueue: enqueue }));
 export const settings = { projectId: "project-1", userId: "owner-1", automaticMemory: false, guidance: "Prefer meaningful assertions", revision: 0, memoryGeneration: 0 };
 export const session = { id: "session-1", projectId: "project-1", userId: "owner-1", title: "Testing todo", useMemory: true, snapshotId: "snapshot-1", summary: null, summaryThroughId: null, contextStatus: "READY" };
 export const resetContextFixture = () => {

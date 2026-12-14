@@ -90,7 +90,10 @@ export function existingTestContractsPreserved(before, after) {
         const ast = parse(code || '', { sourceType: 'unambiguous', plugins: ['typescript', 'jsx'], allowReturnOutsideFunction: true });
         const result = new Map();
         const add = value => {
-            const key = JSON.stringify(value, (name, item) => ['start','end','loc','extra','leadingComments','trailingComments','innerComments'].includes(name) ? undefined : item);
+            const key = JSON.stringify(value, (name, item) => {
+                if (['start','end','loc','extra','leadingComments','trailingComments','innerComments'].includes(name)) return undefined;
+                return typeof item === 'bigint' ? `${item}n` : item;
+            });
             result.set(key,(result.get(key) || 0) + 1);
         };
         const visit = node => {

@@ -336,7 +336,8 @@ const worker = workerConfig.enabled ? new Worker(
     try {
       console.log(`[Queue] job.data = ${JSON.stringify({ type, jobId, ...customData })}`);
 
-      if (jobId) {
+      const isPipelineType = ['SUPERTEST_COVERAGE_PIPELINE', 'COVERAGE_PIPELINE'].includes(type);
+      if (jobId && isPipelineType) {
         const lifecycle = await prisma.job.findUnique({
           where: { id: jobId },
           select: { status: true },
@@ -345,19 +346,21 @@ const worker = workerConfig.enabled ? new Worker(
           console.log(`[Queue] Skipping ${lifecycle.status} job ${jobId}.`);
           return;
         }
-      }
-
-      // Worker Affinity Guard: If the snapshot files do not exist on this machine,
-      // try restoring ZIP snapshots from remote storage to the current server root first.
-      if (jobId && !['SUPERTEST_COVERAGE_PIPELINE', 'COVERAGE_PIPELINE'].includes(type)) {
+      } else if (jobId) {
+        // Combine lifecycle status check and Worker Affinity Guard into a single DB round-trip.
+        const dbJob = await prisma.job.findUnique({
+          where: { id: jobId },
+          select: {
+            status: true,
+            snapshotId: true,
+            snapshot: { select: { rootDir: true, storagePath: true, source: true } },
+          },
+        });
+        if (dbJob?.status === "PAUSED" || dbJob?.status === "CANCELED") {
+          console.log(`[Queue] Skipping ${dbJob.status} job ${jobId}.`);
+          return;
+        }
         try {
-          const dbJob = await prisma.job.findUnique({
-            where: { id: jobId },
-            select: {
-              snapshotId: true,
-              snapshot: { select: { rootDir: true, storagePath: true, source: true } },
-            },
-          });
           if (dbJob?.snapshot?.rootDir) {
             let localRoot = normalizeDiskPath(dbJob.snapshot.rootDir);
             if ((!localRoot || !fs.existsSync(localRoot)) && dbJob.snapshot.source === 'ZIP' && dbJob.snapshot.storagePath && dbJob.snapshotId) {
@@ -374,7 +377,9 @@ const worker = workerConfig.enabled ? new Worker(
               return;
             }
           }
-        } catch (_) {}
+        } catch (affinityErr) {
+          console.warn(`[Queue Worker] Worker affinity check warning for job ${jobId}:`, affinityErr?.message || affinityErr);
+        }
       }
 
       if ((Number(job.attemptsStarted) > 1 || Number(job.stalledCounter) > 0)) {
@@ -423,7 +428,7 @@ const worker = workerConfig.enabled ? new Worker(
       throw error; // Let BullMQ know it failed
     }
   },
-  { connection, concurrency:workerConfig.concurrency },
+  { connection, concurrency: workerConfig.concurrency, lockDuration: 300_000, stalledInterval: 60_000 },
 ) : null;
 
 worker?.on('completed', async (job, result) => {
@@ -499,12 +504,27 @@ export const addJobToQueue = async (type, jobId, customData = {}, jobOptions = {
  */
 export const ensureQueuedJobDelivery = async ({ jobId, type, payloadJson }) => {
   if (!jobId || !type || !durableOperationTypes.has(type)) return false;
+  if (isJobActivelyExecuting(jobId)) return false;
+
+  const ACTIVE_BULL_STATES = ["active", "waiting", "delayed", "prioritized", "waiting-children"];
+
+  if (type === "SUPERTEST_COVERAGE") {
+    const pipelineDedupeKey = `SUPERTEST_COVERAGE_PIPELINE-${jobId}-pipeline`.replace(/[^A-Za-z0-9_-]/g, "-");
+    if (isJobActivelyExecuting(`${jobId}-pipeline`)) return false;
+    const pipelineJob = await jobQueue.getJob(pipelineDedupeKey);
+    if (pipelineJob) {
+      const pipelineState = await pipelineJob.getState();
+      if (ACTIVE_BULL_STATES.includes(pipelineState)) {
+        return false;
+      }
+    }
+  }
 
   const dedupeKey = `${type}-${jobId}`.replace(/[^A-Za-z0-9_-]/g, "-");
   const queuedJob = await jobQueue.getJob(dedupeKey);
   if (queuedJob) {
     const state = await queuedJob.getState();
-    if (["active", "waiting", "delayed", "prioritized", "waiting-children"].includes(state)) {
+    if (ACTIVE_BULL_STATES.includes(state)) {
       return false;
     }
     await queuedJob.remove();

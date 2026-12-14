@@ -63,6 +63,7 @@ function collectFiles(dir, isMatch, rootDir = dir) {
  * SCRUM-380: Load source code
  */
 const sourceCodeMemoryCache = new Map();
+const MAX_SOURCE_CACHE_ENTRIES = 3;
 
 export const clearSourceCodeCache = (snapshotId = null) => {
     if (snapshotId) {
@@ -95,6 +96,10 @@ export const loadSourceCode = async (snapshotId, knownRootDir = null) => {
 
     const files = collectFiles(effectiveRootDir, isSourceMatch);
     if (snapshotId) {
+        if (sourceCodeMemoryCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
+            const oldest = sourceCodeMemoryCache.keys().next().value;
+            if (oldest !== undefined) sourceCodeMemoryCache.delete(oldest);
+        }
         sourceCodeMemoryCache.set(snapshotId, files);
     }
     return files;

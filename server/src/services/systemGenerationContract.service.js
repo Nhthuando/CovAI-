@@ -16,7 +16,11 @@ export const parseSystemGenerationResponse = (raw,{titles=[],requirements=null,s
         if(row.expected.some(isVagueExpectedOutcome))throw new ServiceError('Expected outcomes must name the affected item and its resulting state or value',422);
         if(!row.expected.length||!row.actions.length||!row.sourceReferences.length)throw new ServiceError('Generated scenarios need expected outcomes, actions and source references',422);
         if(row.criterionIds.some(id=>!requirements?.criteria?.some(criterion=>criterion.id===id)))throw new ServiceError('Generated metadata references unconfirmed criteria',422);
-        if(row.sourceReferences.some(name=>!sourcePaths.includes(name)))throw new ServiceError('Generated metadata references an unavailable source file',422);
+        const normalizedSourceSet = new Set(sourcePaths.map(p => String(p || '').replace(/\\/g, '/').replace(/^\.\//, '')));
+        if(row.sourceReferences.some(name => {
+            const norm = String(name || '').trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/:\d+(?::\d+)?$/, '');
+            return !normalizedSourceSet.has(norm);
+        }))throw new ServiceError('Generated metadata references an unavailable source file',422);
     }
     return {scenarios:parsed.scenarios,metadataStatus:'DRAFT'};
 };

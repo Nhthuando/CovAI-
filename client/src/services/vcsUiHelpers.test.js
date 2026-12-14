@@ -9,10 +9,13 @@ import {
   applyOptimisticStage,
   applyOptimisticUnstage,
   buildChangesFileTree,
+  buildPrHeadSuggestion,
+  buildPrRemediationGuidance,
   buildRemoteSyncBannerState,
   buildVcsPermissions,
   buildVcsSummary,
   computeCommitGraphLayout,
+  deriveGitRemoteAccessState,
   extractVcsStatusFromResponse,
   formatAiCommitSubject,
   formatRemoteCheckedAgo,
@@ -413,4 +416,136 @@ test("formatRemoteCheckedAgo formats relative timestamps cleanly", () => {
   assert.equal(formatRemoteCheckedAgo("2026-11-27T11:59:20.000Z", base), "40s ago");
   assert.equal(formatRemoteCheckedAgo("2026-11-27T11:55:00.000Z", base), "5m ago");
   assert.equal(formatRemoteCheckedAgo("2026-11-27T09:00:00.000Z", base), "3h ago");
+});
+
+test("deriveGitRemoteAccessState, read-only diverged banner, and buildVcsSummary remoteAccess", () => {
+  const ownerPerms = buildVcsPermissions({ role: "OWNER" }, VC_MODES.GIT_GITHUB);
+  const editorPerms = buildVcsPermissions({ role: "EDITOR" }, VC_MODES.GIT_GITHUB);
+
+  const writable = deriveGitRemoteAccessState(
+    { linked: true, accessible: true, canPush: true, isReadOnly: false, reason: null },
+    ownerPerms,
+  );
+  assert.equal(writable.canPushToRemote, true);
+  assert.equal(writable.isReadOnlyRemote, false);
+  assert.equal(writable.isRemoteInaccessible, false);
+  assert.equal(writable.pushDisabledReason, "");
+
+  const readOnly = deriveGitRemoteAccessState(
+    {
+      linked: true,
+      accessible: true,
+      canPush: false,
+      isReadOnly: true,
+      reason: "READ_ONLY_REPOSITORY",
+    },
+    ownerPerms,
+  );
+  assert.equal(readOnly.canPushToRemote, false);
+  assert.equal(readOnly.isReadOnlyRemote, true);
+  assert.match(readOnly.pushDisabledReason, /Read-only remote/i);
+
+  const inaccessible = deriveGitRemoteAccessState(
+    {
+      linked: true,
+      accessible: false,
+      canPush: false,
+      isReadOnly: true,
+      reason: "REPO_NOT_FOUND_OR_PRIVATE",
+    },
+    ownerPerms,
+  );
+  assert.equal(inaccessible.canPushToRemote, false);
+  assert.equal(inaccessible.isRemoteInaccessible, true);
+  assert.match(inaccessible.pushDisabledReason, /no longer accessible/i);
+
+  const revoked = deriveGitRemoteAccessState(
+    {
+      linked: true,
+      accessible: false,
+      canPush: false,
+      isReadOnly: true,
+      reason: "GITHUB_TOKEN_REVOKED",
+    },
+    ownerPerms,
+  );
+  assert.equal(revoked.isTokenRevoked, true);
+  assert.equal(revoked.isReadOnlyRemote, false);
+  assert.equal(revoked.canPushToRemote, false);
+  assert.match(revoked.pushDisabledReason, /token expired or revoked/i);
+
+  const editorState = deriveGitRemoteAccessState(
+    { linked: true, accessible: true, canPush: true, isReadOnly: false },
+    editorPerms,
+  );
+  assert.equal(editorState.canPushToRemote, false);
+  assert.match(editorState.pushDisabledReason, /OWNER/i);
+
+  const divergedReadOnly = buildRemoteSyncBannerState(
+    { hasGit: true, branch: "main", tracking: "origin/main", ahead: 2, behind: 3 },
+    { canPush: false },
+  );
+  assert.equal(divergedReadOnly.kind, "diverged");
+  assert.equal(divergedReadOnly.primaryAction, "pull");
+  assert.equal(divergedReadOnly.primaryLabel, "Pull (↓3)");
+  assert.match(divergedReadOnly.subtitle, /read-only/i);
+
+  const summaryWithRemote = buildVcsSummary(VC_MODES.GIT_GITHUB, {
+    hasGit: true,
+    remoteAccess: { linked: true, isReadOnly: true },
+  });
+  assert.deepEqual(summaryWithRemote.remoteAccess, { linked: true, isReadOnly: true });
+});
+
+test("buildPrHeadSuggestion & buildPrRemediationGuidance handle cross-fork and branch mismatch states", () => {
+  assert.equal(
+    buildPrHeadSuggestion({
+      isReadOnlyRemote: true,
+      githubLogin: "alice",
+      currentBranch: "feat/auth",
+      remoteBranches: ["main", "develop"],
+    }),
+    "alice:feat/auth",
+  );
+  assert.equal(
+    buildPrHeadSuggestion({
+      isReadOnlyRemote: false,
+      githubLogin: "alice",
+      currentBranch: "develop",
+      remoteBranches: ["main", "develop"],
+    }),
+    "develop",
+  );
+  assert.equal(
+    buildPrHeadSuggestion({
+      isReadOnlyRemote: false,
+      currentBranch: "local-only",
+      remoteBranches: ["main"],
+    }),
+    "main",
+  );
+
+  const mismatchReadOnly = buildPrRemediationGuidance({
+    currentBranch: "main",
+    prHeadRef: "feat/payment",
+    prNumber: 42,
+    isReadOnlyRemote: true,
+    applied: true,
+  });
+  assert.equal(mismatchReadOnly.branchMismatch, true);
+  assert.match(mismatchReadOnly.mismatchMessage, /main.*PR #42.*feat\/payment/);
+  assert.match(mismatchReadOnly.statusMessage, /Remote is read-only/i);
+  assert.match(mismatchReadOnly.footerMessage, /Read-only remote/i);
+  assert.match(mismatchReadOnly.appliedNotice, /Remote is read-only/i);
+
+  const matchingWritable = buildPrRemediationGuidance({
+    currentBranch: "feat/payment",
+    prHeadRef: "feat/payment",
+    prNumber: 42,
+    isReadOnlyRemote: false,
+    applied: false,
+  });
+  assert.equal(matchingWritable.branchMismatch, false);
+  assert.equal(matchingWritable.mismatchMessage, "");
+  assert.match(matchingWritable.footerMessage, /push manually from Git/i);
 });

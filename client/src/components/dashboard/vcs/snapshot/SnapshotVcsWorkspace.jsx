@@ -18,6 +18,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldAlert,
   Sparkles,
   Tag,
   Trash2,
@@ -43,7 +44,10 @@ import {
   formatRelativeTime,
   getVcsStatusMeta,
 } from "../../../../services/vcsUiHelpers";
-import { VC_MODES } from "../../../../../../shared/versionControlMode.js";
+import {
+  VC_MODES,
+  VCS_MODE_CONFLICT_CODE,
+} from "../../../../../../shared/versionControlMode.js";
 
 export default function SnapshotVcsWorkspace({
   projectId,
@@ -632,6 +636,27 @@ export default function SnapshotVcsWorkspace({
           onDismiss={() => setNotice(null)}
         />
       )}
+
+      {vcsSummary.error?.code === VCS_MODE_CONFLICT_CODE ? (
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex items-center justify-center">
+          <div
+            data-testid="snapshot-vcs-mode-conflict"
+            className="flex flex-col items-center justify-center p-10 text-center border border-dashed border-[var(--color-border-strong)] rounded-lg bg-[var(--color-surface)] max-w-2xl mx-auto my-6"
+          >
+            <div className="w-12 h-12 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mb-4">
+              <ShieldAlert size={24} />
+            </div>
+            <h3 className="text-base font-semibold text-[var(--color-text)]">
+              Project Managed by Git &amp; GitHub
+            </h3>
+            <p className="text-xs text-[var(--color-text-secondary)] mt-1.5 max-w-md leading-relaxed">
+              {vcsSummary.error?.message ||
+                "This project uses Git & GitHub version control. Sign in with GitHub to inspect commits, branches, and remote sync."}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <>
 
       {/* Top Command Bar */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
@@ -1958,6 +1983,8 @@ export default function SnapshotVcsWorkspace({
         confirmText="Delete Tag"
         variant="danger"
       />
+        </>
+      )}
     </div>
   );
 }

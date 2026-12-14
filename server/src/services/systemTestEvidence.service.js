@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { parse } from '@babel/parser';
 import traverseModule from '@babel/traverse';
@@ -187,7 +188,7 @@ export const prepareSystemPlaywright = ({rootDir,execution,executionMode,backend
           if (document.getElementById('covai-live-cursor')) return;
           const c = document.createElement('div');
           c.id = 'covai-live-cursor';
-          c.style.cssText = 'position:fixed;top:0;left:0;width:22px;height:22px;border-radius:50%;background:#ef4444;border:2.5px solid #ffffff;box-shadow:0 0 12px rgba(239,68,68,0.8),0 0 4px rgba(0,0,0,0.5);pointer-events:none;z-index:2147483647;transition:transform ${watch ? '0.35s' : '0.1s'} cubic-bezier(0.2,0.8,0.2,1),background 0.1s;transform:translate(-50px,-50px);';
+          c.style.cssText = 'position:fixed;top:0;left:0;width:22px;height:22px;border-radius:50%;background:#ef4444;border:2.5px solid #ffffff;box-shadow:0 0 12px rgba(239,68,68,0.8),0 0 4px rgba(0,0,0,0.5);pointer-events:none;z-index:2147483647;transition:transform ${watch ? '0.18s' : '0.1s'} cubic-bezier(0.2,0.8,0.2,1),background 0.1s;transform:translate(-50px,-50px);';
           root.appendChild(c);
           const ring = document.createElement('div');
           ring.style.cssText = 'position:fixed;top:0;left:0;width:40px;height:40px;margin-left:-9px;margin-top:-9px;border-radius:50%;border:2px solid #ef4444;opacity:0;pointer-events:none;z-index:2147483646;transition:transform 0.25s ease-out,opacity 0.25s ease-out;transform:translate(-50px,-50px) scale(0.5);';
@@ -287,7 +288,10 @@ export const prepareSystemPlaywright = ({rootDir,execution,executionMode,backend
           cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
         }
       });
-      await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 1280, maxHeight: 800, everyNthFrame: 1 });
+      await Promise.race([
+        cdp.send('Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 1280, maxHeight: 800, everyNthFrame: 1 }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('screencast timeout')), 2500)),
+      ]);
       screencasting = true;
     } catch {
       frameTimer = setInterval(() => { void captureFrame(); }, 150);
@@ -305,7 +309,7 @@ export const prepareSystemPlaywright = ({rootDir,execution,executionMode,backend
     try {
       await use();
       await captureFrame();
-      ${watch ? 'if (!page.isClosed()) await page.waitForTimeout(1500).catch(() => {});' : ''}
+      ${watch ? 'if (!page.isClosed()) await page.waitForTimeout(250).catch(() => {});' : ''}
     } finally {
       closed = true;
       page.off('load', onLoad);
@@ -320,9 +324,21 @@ export const prepareSystemPlaywright = ({rootDir,execution,executionMode,backend
     }
   }, {auto:true${watch ? ',timeout:5000' : ''}}],`;
   const fixtureBody=`const backend=${JSON.stringify(backendUrl || null)};
+// A page is loaded only when images and fonts of other hosts arrive, so a slow third party would
+// fail a test of this application. Each worker fetches such a file once and waits a bounded time.
+const externalAssets=new Map();
+const serveExternalAsset=async route=>{
+  const request=route.request(),url=request.url();
+  if(!externalAssets.has(url)) externalAssets.set(url,route.fetch({timeout:4000,maxRetries:0}).then(async response=>({status:response.status(),headers:response.headers(),body:await response.body()})).catch(()=>null));
+  const asset=await externalAssets.get(url);
+  try { if(asset) await route.fulfill(asset); else await route.abort('timedout'); } catch { /* The page was closed or left meanwhile. */ }
+};
+const isExternalAsset=(request,url)=>request.method()==='GET' && ['image','font','stylesheet','media'].includes(request.resourceType()) && ['http:','https:'].includes(url.protocol) && !['localhost','127.0.0.1','[::1]'].includes(url.hostname);
 const test=base.extend({${liveStreamFixture}
   _covaiInteractionEvidence: [async ({page}, use, testInfo) => {
-    const requests=new Map(),apiCalls=[];
+    const requests=new Map(),apiCalls=[],pageErrors=[];
+    const pageFailed=error=>{if(pageErrors.length<5)pageErrors.push(String(error?.message||error).slice(0,400));};
+    page.on('pageerror',pageFailed);
     const requestStarted=request=>{try{const url=new URL(request.url());if(requests.size<30)requests.set(request,{url:url.origin+url.pathname,type:request.resourceType(),startedAt:Date.now()});}catch{}};
     const responseRecorded=response=>{try{const request=response.request(),start=requests.get(request),url=new URL(request.url());if(start&&url.pathname.startsWith('/api/')&&apiCalls.length<50)apiCalls.push({method:request.method(),path:url.pathname.slice(0,300),status:response.status(),durationMs:Math.max(0,Date.now()-start.startedAt),requestId:String(response.headers()['x-request-id']||'').slice(0,100)||null});}catch{}};
     const requestFinished=request=>requests.delete(request);
@@ -338,10 +354,10 @@ const test=base.extend({${liveStreamFixture}
             class:element.getAttribute('class'),icons:Array.from(element.querySelectorAll('svg')).map(svg=>svg.getAttribute('class')),
             formClass:element.closest('form')?.getAttribute('class')
           })));
-          await testInfo.attach('covai-interaction-evidence',{body:Buffer.from(JSON.stringify({controls,pendingRequests:[...requests.values()]})),contentType:'application/json'});
+          await testInfo.attach('covai-interaction-evidence',{body:Buffer.from(JSON.stringify({controls,pendingRequests:[...requests.values()],pageErrors})),contentType:'application/json'});
         } catch { /* Evidence collection must not replace the original test failure. */ }
       }
-      page.off('request',requestStarted);page.off('response',responseRecorded);page.off('requestfinished',requestFinished);page.off('requestfailed',requestFinished);
+      page.off('pageerror',pageFailed);page.off('request',requestStarted);page.off('response',responseRecorded);page.off('requestfinished',requestFinished);page.off('requestfailed',requestFinished);
     }
   }, {auto:true}],
   ...(backend ? {request: async ({playwright, extraHTTPHeaders, httpCredentials, ignoreHTTPSErrors}, use, testInfo) => {
@@ -349,36 +365,85 @@ const test=base.extend({${liveStreamFixture}
     for (const method of ['get','post','put','patch','delete','head','fetch']) {
       const original=request[method].bind(request);
       request[method]=async (...args) => {
+        let routedToFrontendStatic = false;
         if (typeof args[0] === 'string' && URL.canParse(args[0])) {
           const target = new URL(args[0]);
           const port = Number(target.port || (target.protocol === 'https:' ? 443 : 80));
           if (['http:', 'https:'].includes(target.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) && port !== Number(${JSON.stringify(frontendPort)})) {
             args[0] = backend + target.pathname + target.search;
+          } else if (['http:', 'https:'].includes(target.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) && port === Number(${JSON.stringify(frontendPort)})) {
+            routedToFrontendStatic = true;
           }
+        } else if (typeof args[0] === 'string' && args[0].startsWith('/') && !args[0].startsWith('//') && !args[0].startsWith('/api/') && ${JSON.stringify(Boolean(frontendPort))} && /\.(?:svg|png|jpe?g|gif|ico|webp|avif|webmanifest|css|woff2?|ttf|txt|xml)(?:[?#]|$)/i.test(args[0])) {
+          args[0] = ${JSON.stringify(`http://127.0.0.1:${frontendPort}`)} + args[0];
+          routedToFrontendStatic = true;
         }
         const response=await original(...args);
-        ${measurementPreparation ? `if(response.headers()['x-covai-measurement-id'] !== ${JSON.stringify(measurementPreparation.manifest.measurementId)}) throw new Error('Backend response does not belong to this AUT measurement');` : ''}
-        if(response.status() >= 400) testInfo.annotations.push({type:'api-failure',description:method.toUpperCase()+' '+new URL(response.url()).pathname+': HTTP '+response.status()});
+        ${measurementPreparation ? `if(!routedToFrontendStatic && response.headers()['x-covai-measurement-id'] !== ${JSON.stringify(measurementPreparation.manifest.measurementId)}) throw new Error('Backend response does not belong to this AUT measurement');` : ''}
+        if(response.status() >= 400) {
+          const errBody=(await response.text().catch(()=>'')).replace(/\s+/g,' ').trim().slice(0,180);
+          testInfo.annotations.push({type:'api-failure',description:method.toUpperCase()+' '+new URL(response.url()).pathname+': HTTP '+response.status()+(errBody?' — '+errBody:'')});
+        }
         return response;
       };
     }
     try {await use(request);} finally {await request.dispose();}
   }} : {}),
-  _covaiRealBackend: [async ({page, context}, use) => {
+  _covaiRealBackend: [async ({page, context, request}, use) => {
     if (backend) {
+      const bindBackendRequest = target => {
+        if (target) Object.defineProperty(target, 'request', { value: request, configurable: true });
+      };
+      bindBackendRequest(context);
+      bindBackendRequest(page);
+      context.on('page', bindBackendRequest);
       ${measurementPreparation ? `page.on('response',response=>{if(new URL(response.url()).pathname.startsWith('/api/') && response.headers()['x-covai-measurement-id'] !== ${JSON.stringify(measurementPreparation.manifest.measurementId)}){fs.writeFileSync(path.join(${JSON.stringify(measurementPreparation.directory)},'runtime-integrity-'+crypto.randomUUID()+'.json'),JSON.stringify({tier:'backend',measurementId:${JSON.stringify(measurementPreparation.manifest.measurementId)},sourceHash:${JSON.stringify(measurementPreparation.manifest.sourceHash)},coverage:{},incompleteReasons:['AUT_IDENTITY_MISMATCH']}));}});` : ''}
       await context.route('**/*', route => {
         const original=new URL(route.request().url());
         const isLocalBackend=['localhost','127.0.0.1'].includes(original.hostname) && original.port && Number(original.port)!==Number(${JSON.stringify(frontendPort)}) && ['fetch','xhr'].includes(route.request().resourceType());
         if(original.pathname.startsWith('/api/') || isLocalBackend) return route.continue({url:backend+original.pathname+original.search});
+        if(isExternalAsset(route.request(),original)) return serveExternalAsset(route);
         return route.continue();
       });
+      await context.addInitScript(({ backendOrigin, fePort }) => {
+        if (window.__covaiWsRouted) return;
+        window.__covaiWsRouted = true;
+        const backendUrl = new URL(backendOrigin);
+        const wsProto = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+        const rewriteWsUrl = (raw) => {
+          try {
+            const parsed = new URL(String(raw), window.location.href);
+            if (!['ws:', 'wss:', 'http:', 'https:'].includes(parsed.protocol)) return raw;
+            const port = Number(parsed.port || (parsed.protocol === 'wss:' || parsed.protocol === 'https:' ? 443 : 80));
+            const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+            if (isLoopback && (parsed.pathname.startsWith('/socket.io/') || parsed.pathname.startsWith('/api/') || (parsed.port && port !== Number(fePort)))) {
+              return wsProto + '//' + backendUrl.host + parsed.pathname + parsed.search;
+            }
+          } catch {}
+          return raw;
+        };
+        const NativeWebSocket = window.WebSocket;
+        if (typeof NativeWebSocket === 'function') {
+          const PatchedWebSocket = function (url, protocols) {
+            const target = rewriteWsUrl(url);
+            return protocols !== undefined ? new NativeWebSocket(target, protocols) : new NativeWebSocket(target);
+          };
+          PatchedWebSocket.prototype = NativeWebSocket.prototype;
+          Object.setPrototypeOf(PatchedWebSocket, NativeWebSocket);
+          for (const key of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']) {
+            if (key in NativeWebSocket) PatchedWebSocket[key] = NativeWebSocket[key];
+          }
+          window.WebSocket = PatchedWebSocket;
+        }
+      }, { backendOrigin: backend, fePort: Number(${JSON.stringify(frontendPort)}) });
       const forbidden=()=>{throw new Error('API mocking is prohibited in full-system mode');};
       page.route=forbidden; context.route=forbidden; page.routeFromHAR=forbidden; context.routeFromHAR=forbidden;
     }
     ${measurementPreparation ? `const archiveKey=${JSON.stringify('__covaiCoverageArchive_' + measurementPreparation.manifest.measurementId)};
-    await context.addInitScript(key=>{const documentId=Math.random().toString(36);globalThis.__covaiCoverageDocumentId=documentId;addEventListener('pagehide',()=>{try{const archive=JSON.parse(sessionStorage.getItem(key)||'{}');archive[documentId]=globalThis.__coverage__ || {};sessionStorage.setItem(key,JSON.stringify(archive));}catch{globalThis.__covaiCoverageArchiveFailed=true;}});},archiveKey);
-    const collect=async p=>{if(!p||p.isClosed()||!/^https?:\\/\\//i.test(p.url()||''))return;try{const sample=await Promise.race([p.evaluate(key=>({current:globalThis.__coverage__ || null,archive:JSON.parse(sessionStorage.getItem(key)||'{}'),failed:Boolean(globalThis.__covaiCoverageArchiveFailed),documentId:globalThis.__covaiCoverageDocumentId}),archiveKey),new Promise((_,reject)=>setTimeout(()=>reject(new Error('timeout')),2500))]);if(p.__covaiPreviousDocument && sample.documentId !== p.__covaiPreviousDocument && !sample.archive[p.__covaiPreviousDocument])sample.failed=true;p.__covaiPreviousDocument=sample.documentId;for(const coverage of [...Object.values(sample.archive),sample.current].filter(Boolean)){const file=path.join(${JSON.stringify(measurementPreparation.directory)},'runtime-frontend-'+crypto.randomUUID()+'.json');fs.writeFileSync(file,JSON.stringify({tier:'frontend',measurementId:${JSON.stringify(measurementPreparation.manifest.measurementId)},sourceHash:${JSON.stringify(measurementPreparation.manifest.sourceHash)},coverage,incompleteReasons:sample.failed ? ['NAVIGATION_ARCHIVE_FAILED'] : []}));}}catch{}};
+    const allowedFrontendFiles=${Array.isArray(measurementPreparation.tiers?.frontend?.inventory) ? `new Set(${JSON.stringify(measurementPreparation.tiers.frontend.inventory)})` : 'null'};
+    const filterFrontendCoverage=raw=>{if(!raw||typeof raw!=='object')return null;if(!allowedFrontendFiles)return Object.keys(raw).length?raw:null;const out={};let n=0;for(const [k,v] of Object.entries(raw)){if(allowedFrontendFiles.has(k)){out[k]=v;n++;}}return n?out:null;};
+    await context.addInitScript(key=>{const documentId=Math.random().toString(36);globalThis.__covaiCoverageDocumentId=documentId;addEventListener('pagehide',()=>{try{const cur=globalThis.__coverage__;if(!cur||!Object.keys(cur).length)return;const merged=JSON.parse(sessionStorage.getItem(key)||'{}');for(const [fp,entry] of Object.entries(cur)){if(!entry||typeof entry!=='object')continue;const prev=merged[fp];if(!prev){merged[fp]=entry;continue;}for(const [sk,sv] of Object.entries(entry.s||{}))prev.s[sk]=(prev.s[sk]||0)+(Number(sv)||0);for(const [fk,fv] of Object.entries(entry.f||{}))prev.f[fk]=(prev.f[fk]||0)+(Number(fv)||0);for(const [bk,bv] of Object.entries(entry.b||{}))if(Array.isArray(bv)&&Array.isArray(prev.b?.[bk]))for(let i=0;i<bv.length;i++)prev.b[bk][i]=(prev.b[bk][i]||0)+(Number(bv[i])||0);}sessionStorage.setItem(key,JSON.stringify(merged));}catch{globalThis.__covaiCoverageArchiveFailed=true;}});},archiveKey);
+    const collect=async p=>{if(!p||p.isClosed()||!/^https?:\\/\\//i.test(p.url()||''))return;try{const sample=await Promise.race([p.evaluate(key=>{const rawArchive=sessionStorage.getItem(key);if(rawArchive)sessionStorage.removeItem(key);return {current:globalThis.__coverage__ || null,archivedMerged:rawArchive?JSON.parse(rawArchive):null,failed:Boolean(globalThis.__covaiCoverageArchiveFailed),documentId:globalThis.__covaiCoverageDocumentId,origin:location.origin};},archiveKey),new Promise((_,reject)=>setTimeout(()=>reject(new Error('timeout')),2500))]);for(const rawCov of [sample.archivedMerged,sample.current].filter(Boolean)){const coverage=filterFrontendCoverage(rawCov);if(!coverage&&!sample.failed)continue;const file=path.join(${JSON.stringify(measurementPreparation.directory)},'runtime-frontend-'+crypto.randomUUID()+'.json');fs.writeFileSync(file,JSON.stringify({tier:'frontend',measurementId:${JSON.stringify(measurementPreparation.manifest.measurementId)},sourceHash:${JSON.stringify(measurementPreparation.manifest.sourceHash)},coverage:coverage||{},incompleteReasons:sample.failed ? ['NAVIGATION_ARCHIVE_FAILED'] : []}));}}catch{}};
     const pages=new Set();const watch=p=>{pages.add(p);for(const method of ['goto','reload','close']){const original=p[method].bind(p);p[method]=async(...args)=>{await collect(p);return original(...args);};}};watch(page);context.on('page',watch);
     try {await use();} finally {await Promise.all([...pages].map(collect));}` : 'await use();'}
   }, {auto:true}]
@@ -409,6 +474,64 @@ module.exports={...playwright,test${measurementPreparation ? ',__covaiAssertion'
   };
   if(execution.selectedFiles?.length) files.push(...execution.selectedFiles); else if(testFile) files.push(testFile); else walk(containedPath(rootDir,execution.testDirectory || 'tests/e2e'));
   if(!files.length) throw new ServiceError('No E2E test files were found for this run',422);
+  const helperCache = new Map();
+  const helpersDir = path.join(directory, 'helpers');
+  const rewriteRelativeHelperModule = (resolvedPath, depth = 0) => {
+    if (helperCache.has(resolvedPath)) return helperCache.get(resolvedPath);
+    if (depth > 4 || !isLocalModule(rootDir, resolvedPath)) {
+      const passthrough = { targetPath: resolvedPath, usesPlaywright: false };
+      helperCache.set(resolvedPath, passthrough);
+      return passthrough;
+    }
+    const ext = path.extname(resolvedPath).toLowerCase();
+    if (!moduleExtensions.includes(ext)) {
+      const passthrough = { targetPath: resolvedPath, usesPlaywright: false };
+      helperCache.set(resolvedPath, passthrough);
+      return passthrough;
+    }
+    // Guard against cyclic helper imports before recursing
+    const placeholder = { targetPath: resolvedPath, usesPlaywright: false };
+    helperCache.set(resolvedPath, placeholder);
+
+    const helperEsm = isModuleFile(resolvedPath);
+    let helperCode = fs.readFileSync(resolvedPath, 'utf8');
+    let helperAst;
+    try {
+      helperAst = parseTestModule(helperCode, 'unambiguous');
+    } catch {
+      return placeholder;
+    }
+    const helperReplacements = [];
+    let usesPlaywright = false;
+    moduleReferences(helperAst, (source, { isRequire, isDynamic, isImport }) => {
+      if (source.value === '@playwright/test' && (isImport || isRequire)) {
+        usesPlaywright = true;
+        helperReplacements.push([source.start, source.end, JSON.stringify(helperEsm && !isRequire ? pathToFileURL(fixture).href : commonJsFixture)]);
+        return;
+      }
+      const childResolved = resolveRelativeModule(resolvedPath, source.value);
+      if (childResolved) {
+        const childInfo = rewriteRelativeHelperModule(childResolved, depth + 1);
+        if (childInfo.usesPlaywright) usesPlaywright = true;
+        const target = childInfo.targetPath;
+        const specifier = isDynamic || (helperEsm && !isRequire) ? pathToFileURL(target).href : target;
+        helperReplacements.push([source.start, source.end, JSON.stringify(specifier)]);
+      }
+    });
+    if (!usesPlaywright) {
+      return placeholder;
+    }
+    for (const [start, end, value] of helperReplacements.sort((a, b) => b[0] - a[0])) {
+      helperCode = helperCode.slice(0, start) + value + helperCode.slice(end);
+    }
+    fs.mkdirSync(helpersDir, { recursive: true });
+    const helperExt = /\.[cm]?ts$/.test(resolvedPath) ? (helperEsm ? '.mts' : '.cts') : (helperEsm ? '.mjs' : '.cjs');
+    const targetPath = path.join(helpersDir, `${crypto.randomUUID()}${helperExt}`);
+    fs.writeFileSync(targetPath, helperCode, 'utf8');
+    const result = { targetPath, usesPlaywright: true };
+    helperCache.set(resolvedPath, result);
+    return result;
+  };
   for(const file of files) {
     const esm=isModuleFile(file);
     if(executionMode === 'full') validateFullSystemTestFile({filePath:file,rootDir});
@@ -429,7 +552,10 @@ module.exports={...playwright,test${measurementPreparation ? ',__covaiAssertion'
       }
       const resolved=resolveRelativeModule(file,source.value);
       if(resolved) {
-        const specifier=isDynamic || (esm && !isRequire) ? pathToFileURL(resolved).href : resolved;
+        const helperInfo = rewriteRelativeHelperModule(resolved, 0);
+        if (helperInfo.usesPlaywright) hasPlaywright = true;
+        const target = helperInfo.targetPath;
+        const specifier=isDynamic || (esm && !isRequire) ? pathToFileURL(target).href : target;
         replacements.push([source.start,source.end,JSON.stringify(specifier)]);
       }
     });
@@ -451,14 +577,58 @@ const server=item=>({...item,cwd:path.resolve(originalRoot,item.cwd || '.')});
 const rebase=value=>Array.isArray(value)?value.map(rebase):typeof value==='string'&&!path.isAbsolute(value)&&(value.startsWith('.')||fs.existsSync(path.resolve(originalRoot,value)))?path.resolve(originalRoot,value):value;
 const base={...original,globalSetup:rebase(original.globalSetup),globalTeardown:rebase(original.globalTeardown),snapshotDir:rebase(original.snapshotDir),tsconfig:rebase(original.tsconfig)||(fs.existsSync(path.join(originalRoot,'tsconfig.json'))?path.join(originalRoot,'tsconfig.json'):undefined),webServer:${managedServer ? 'undefined' : 'Array.isArray(original.webServer) ? original.webServer.map(server) : original.webServer ? server(original.webServer) : undefined'}};` : 'const base={};';
   const isHeaded = Boolean(headed || execution?.headed);
-  // Watch mode paces each browser action like a person so viewers can follow it.
-  const slowMo = isHeaded ? 450 : watch ? 500 : 0;
-  const timeoutScale = slowMo ? 3 : 1;
+  // Watch mode paces actions lightly (120ms) so live frames remain readable without stalling the suite.
+  const slowMo = isHeaded ? 300 : watch ? 120 : 0;
+  const timeoutScale = slowMo >= 300 ? 3 : slowMo > 0 ? 2 : 1;
   const fastFail = execution?.fastFail === true;
+  const screenshotLiteral =
+    execution.watch === false && !isHeaded ? "'only-on-failure'" : "'on'";
+  // Watched runs stay serial so a viewer can follow one browser; otherwise respect explicit
+  // project playwright.config workers/fullyParallel settings (e.g. shared seeded DB accounts),
+  // and cap default workers on Next.js dev servers to avoid saturating on-demand SWC compilation.
+  const isNextApp = ['.', 'apps/web', 'web', 'client', 'frontend'].some((sub) => {
+    try {
+      const p = JSON.parse(fs.readFileSync(path.join(rootDir, sub, 'package.json'), 'utf8'));
+      return Boolean(p?.dependencies?.next || p?.devDependencies?.next);
+    } catch {
+      return false;
+    }
+  });
+  let configuredWorkers = null;
+  let configuredFullyParallel = null;
+  if (configPath && fs.existsSync(configPath)) {
+    try {
+      const rawPwCfg = fs.readFileSync(configPath, 'utf8');
+      const wMatch = rawPwCfg.match(/\bworkers\s*:\s*(\d+)\b/);
+      if (wMatch) configuredWorkers = Math.max(1, Number(wMatch[1]));
+      const fpMatch = rawPwCfg.match(/\bfullyParallel\s*:\s*(true|false)\b/);
+      if (fpMatch) configuredFullyParallel = fpMatch[1] === 'true';
+    } catch {}
+  }
+  const defaultWorkers = Math.max(1, Number(process.env.SYSTEM_TEST_WORKERS) || Math.min(8, Math.max(1, Math.floor(os.cpus().length / 2))));
+  const workers = slowMo
+    ? 1
+    : fastFail
+      ? (isNextApp ? Math.min(defaultWorkers, 4) : defaultWorkers)
+      : (configuredWorkers ?? (isNextApp ? Math.min(defaultWorkers, 2) : defaultWorkers));
+  const fullyParallel = workers > 1 && (fastFail || configuredFullyParallel !== false);
+  // Only assessments keep traces; recording one that nobody stores slows every browser step.
+  const traceMode = execution?.trace === false ? 'off' : 'retain-on-failure';
+  const navTimeoutBlock = slowMo
+    ? ''
+    : isNextApp
+      ? (fastFail ? 'actionTimeout:6000,navigationTimeout:20000,' : 'actionTimeout:10000,navigationTimeout:30000,')
+      : 'actionTimeout:5000,navigationTimeout:15000,';
+  const timeoutExpr = isNextApp
+    ? (fastFail ? '25000' : 'Math.max(base.timeout || 30000, 45000)')
+    : `Math.min(base.timeout || 30000, ${fastFail ? 15000 : 20000})`;
+  const expectTimeoutExpr = isNextApp
+    ? (fastFail ? '6000' : 'Math.max(base.expect?.timeout || 10000, 10000)')
+    : 'Math.min(base.expect?.timeout || 5000, 5000)';
   fs.writeFileSync(config,`${inherited}
-const use={headless:${!isHeaded},...base.use,launchOptions:{...base.use?.launchOptions,slowMo:${slowMo}},${fastFail ? 'actionTimeout:8000,navigationTimeout:15000,' : ''}${!configPath || managedServer ? `baseURL:'http://127.0.0.1:${frontendPort}',` : ''}screenshot:'on',trace:'retain-on-failure'};
-export default {...base,testDir:'./specs',testMatch:'**/*.spec.*',grep:${grepPattern ? `new RegExp(${JSON.stringify(grepPattern)})` : 'base.grep'},workers:1,retries:${measurementPreparation || testFile ? 0 : 'base.retries ?? 1'},timeout:${timeoutScale > 1 ? '(' : ''}${fastFail ? 'Math.min(base.timeout || 30000, 20000)' : 'base.timeout || 30000'}${timeoutScale > 1 ? `)*${timeoutScale}` : ''},${fastFail ? 'expect:{...base.expect,timeout:Math.min(base.expect?.timeout || 5000, 5000)},' : ''}outputDir:'./artifacts',use,
-projects:base.projects?.map(project=>({...project,testDir:${JSON.stringify(specs)},testMatch:'**/*.spec.*',${grepPattern ? `grep:new RegExp(${JSON.stringify(grepPattern)}),` : ''}use:{...use,...project.use,launchOptions:{...use.launchOptions,...project.use?.launchOptions,slowMo:${slowMo}},${managedServer ? `baseURL:'http://127.0.0.1:${frontendPort}',` : ''}screenshot:'on',trace:'retain-on-failure'}}))};`,'utf8');
+const use={headless:${!isHeaded},...base.use,launchOptions:{...base.use?.launchOptions,slowMo:${slowMo}},${navTimeoutBlock}${!configPath || managedServer ? `baseURL:'http://127.0.0.1:${frontendPort}',` : ''}screenshot:${screenshotLiteral},trace:'${traceMode}'};
+export default {...base,testDir:'./specs',testMatch:'**/*.spec.*',grep:${grepPattern ? `new RegExp(${JSON.stringify(grepPattern)})` : 'base.grep'},workers:${workers},fullyParallel:${fullyParallel},retries:0,timeout:${timeoutScale > 1 ? '(' : ''}${timeoutExpr}${timeoutScale > 1 ? `)*${timeoutScale}` : ''},expect:{...base.expect,timeout:${expectTimeoutExpr}},outputDir:'./artifacts',use,
+projects:base.projects?.map(project=>({...project,testDir:${JSON.stringify(specs)},testMatch:'**/*.spec.*',${grepPattern ? `grep:new RegExp(${JSON.stringify(grepPattern)}),` : ''}use:{...use,...project.use,launchOptions:{...use.launchOptions,...project.use?.launchOptions,slowMo:${slowMo}},${managedServer ? `baseURL:'http://127.0.0.1:${frontendPort}',` : ''}screenshot:${screenshotLiteral},trace:'${traceMode}'}}))};`,'utf8');
   const reportPath=path.join(directory,'results.json');
   const eventPath=path.join(directory,'events.jsonl');
   const reporterPath=path.join(directory,'live-reporter.cjs');

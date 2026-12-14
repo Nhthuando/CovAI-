@@ -10,7 +10,7 @@ jest.unstable_mockModule('../services/projectWorkspacePreparation.service.js', (
 }));
 
 const { fillMissingGeneratedSystemDraft } = await import('../controllers/systemGeneration.controller.js');
-const { startFillMissingSystemDraft } = await import('../services/systemGenerationProposal.service.js');
+const { createSystemGenerationDraft, startFillMissingSystemDraft } = await import('../services/systemGenerationProposal.service.js');
 const { captureSystemSuiteManifest } = await import('../services/systemSuiteManifest.service.js');
 const { getSystemGenerationTask, __resetSystemGenerationTasksForTest } = await import('../services/systemGenerationTask.service.js');
 
@@ -72,6 +72,30 @@ async function fixture(items) {
 afterEach(async () => {
     __resetSystemGenerationTasksForTest();
     if (rootDir) await fs.rm(rootDir, { recursive: true, force: true });
+});
+
+test('one generation completes 7 of 22 retained cases before verifying and saving once', async () => {
+    await fixture([]);
+    const items = Array.from({length:22}, (_, i) => planItem('/page' + i, i < 7 ? 'COVERED' : 'MISSING'));
+    const generate = jest.fn(async ({missingPlan, baseDraft}) => {
+        const cases = missingPlan?.items || items.slice(0,7);
+        const code = [baseDraft?.code || moduleImport, ...cases.map(item => routeTest(item.route,item.title))].join('\n');
+        return {
+            code, scenarioCount:missingPlan ? 22 : 7, generationMetadata:{scenarios:[]},
+            testPlan:missingPlan ? {items:cases.map(item => ({...item,status:'COVERED'}))} : {items,total:22,covered:7},
+        };
+    });
+    const verify = jest.fn(async ({code}) => ({code,verificationStatus:'VERIFIED',droppedScenarios:[]}));
+    const result = await createSystemGenerationDraft({
+        snapshotId,userId,framework:'playwright',executionMode:'full',fastGeneration:false,db,
+        dependencies:{generate,verify,setup:jest.fn(),run:jest.fn()},
+    });
+    expect(generate.mock.calls[1][0].missingPlan.items).toEqual(items.slice(7));
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(verify.mock.calls[0][0].code.match(/\/\/ covers:/g)).toHaveLength(22);
+    expect(result.testPlan.covered).toBe(22);
+    expect(result.scenarioCount).toBe(22);
+    expect(db.aiTest.create).toHaveBeenCalledTimes(1);
 });
 
 test('fills only missing plan items, verifies the merged suite and supersedes the original draft', async () => {

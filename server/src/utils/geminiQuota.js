@@ -19,5 +19,7 @@ export const geminiQuotaError = (error, model, now = new Date()) => {
     const format = date => new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'short',timeStyle:'medium'}).format(new Date(date));
     const result = new ServiceError(`${model} has reached its ${daily ? 'daily' : 'request/token'} quota. ${resetAt ? `Daily quota resets at ${format(resetAt)} (UTC+7).` : retryAt ? `The provider says to retry after ${format(retryAt)} (UTC+7). This is a retry time, not a full quota reset.` : 'The provider has not supplied a reset time. Check Google AI Studio for quota details.'}`,429);
     Object.assign(result,{code:'AI_QUOTA_EXCEEDED',model,quotaPeriod:daily?'day':'unknown',resetAt,retryAt});
+    // The readable message hides what the provider said; the key pool needs the original to choose the rest time.
+    Object.defineProperty(result,'cause',{value:error,enumerable:false});
     return result;
 };

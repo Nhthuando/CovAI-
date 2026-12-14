@@ -57,6 +57,7 @@ export const runSystemTest = async (
     selectedTitles = [],
     draftId = null,
     expectedCandidateHash = null,
+    draftTests = [],
     headed = false,
     watch,
   } = {},
@@ -76,6 +77,7 @@ export const runSystemTest = async (
         : {}),
       ...(draftId ? { draftId } : {}),
       ...(expectedCandidateHash ? { expectedCandidateHash } : {}),
+      ...(Array.isArray(draftTests) && draftTests.length ? { draftTests } : {}),
       ...(headed ? { headed: true } : {}),
       ...(watch !== undefined ? { watch } : {}),
     },
@@ -359,6 +361,31 @@ export const downloadSystemAssessmentPdf = async (snapshotId, assessmentId) => {
   }
 };
 
+export const downloadLatestSystemReportPdf = async (snapshotId) => {
+  const response = await axios.get(
+    `${API_BASE}/coverage/${encodeURIComponent(snapshotId)}/system/report.pdf`,
+    { headers: getAuthHeaders(), responseType: "blob" },
+  );
+  const disposition = response.headers?.["content-disposition"] || "";
+  const candidate = disposition.match(/filename="([^"]+)"/)?.[1];
+  const filename =
+    candidate && /^[a-zA-Z0-9_.-]+$/.test(candidate)
+      ? candidate
+      : `covai-system-test-report-${snapshotId}.pdf`;
+  const url = URL.createObjectURL(response.data);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return filename;
+};
+
 export const getSystemTestCaseDetail = async (
   snapshotId,
   { testFile, testName } = {},
@@ -395,6 +422,15 @@ export const deleteSystemTestCaseApi = async (snapshotId, payload = {}) => {
   const response = await axios.delete(
     `${API_BASE}/coverage/${snapshotId}/system/test-case`,
     { headers: getAuthHeaders(), data: payload },
+  );
+  return response.data;
+};
+
+export const bulkDeleteSystemTestCasesApi = async (snapshotId, payload = {}) => {
+  const response = await axios.post(
+    `${API_BASE}/coverage/${snapshotId}/system/test-cases/bulk-delete`,
+    payload,
+    { headers: getAuthHeaders() },
   );
   return response.data;
 };

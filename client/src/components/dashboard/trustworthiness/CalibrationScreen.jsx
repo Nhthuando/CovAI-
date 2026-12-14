@@ -29,7 +29,7 @@ export default function CalibrationScreen({ projectId, data, api, act, busy, nav
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="text-xl font-medium ">Check the grading AI</h2>
+          <h2 className="text-xl font-medium">Check the grading AI</h2>
           <p className="max-w-2xl text-sm text-[var(--color-text-muted)]">
             Grade some answers yourself. CovAI compares your grades with the AI's to show how far you can trust its scores.
           </p>
@@ -90,9 +90,9 @@ function ProfileCalibration({ projectId, profileId, api, act, busy, navigateView
                 <span className="font-mono text-xs tabular-nums text-[var(--color-text-muted)]">{done + 1} / {total}</span>
               </div>
               <div className="h-1 overflow-hidden rounded-md bg-[var(--color-surface-muted)]" aria-hidden="true">
-                <div className="h-full bg-[var(--color-primary)] transition-colors duration-300" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+                <div className="h-full bg-[var(--color-primary)] transition-all duration-150" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
               </div>
-              <h3 className="text-base font-medium ">{item.title}</h3>
+              <h3 className="text-base font-medium">{item.title}</h3>
             </div>
             <div className="space-y-6 p-5">
               <BlindTranscript item={item} />
@@ -218,15 +218,15 @@ function CalibrationStats({ stats }) {
   const agreement = Number.isFinite(stats.agreementRate) ? stats.agreementRate * 100 : null;
   return (
     <section className="space-y-5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
-      <h2 className="text-sm font-medium ">Agreement with the grading AI</h2>
+      <h2 className="text-sm font-medium">Agreement with the grading AI</h2>
       {!ready ? (
         <div className="space-y-3">
           <div className="flex items-baseline justify-between text-sm">
-            <span className="text-[var(--color-text-muted)]">Answers you've graded</span>
+            <span className="text-[var(--color-text-muted)]">Answers you&apos;ve graded</span>
             <span className="font-mono tabular-nums">{reviewed}<span className="text-[var(--color-text-muted)]">/{MINIMUM}</span></span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-md bg-[var(--color-surface-muted)]" aria-hidden="true">
-            <div className="h-full bg-[var(--color-primary)] transition-colors duration-300" style={{ width: `${Math.min(100, (reviewed / MINIMUM) * 100)}%` }} />
+            <div className="h-full bg-[var(--color-primary)] transition-all duration-150" style={{ width: `${Math.min(100, (reviewed / MINIMUM) * 100)}%` }} />
           </div>
           <p className="text-xs text-[var(--color-text-muted)]">Grade at least {MINIMUM} answers to see how often you and the AI agree.</p>
         </div>

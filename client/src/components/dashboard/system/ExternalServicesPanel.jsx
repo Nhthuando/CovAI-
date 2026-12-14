@@ -26,9 +26,9 @@ const icons = {
 };
 
 const statuses = {
-  READY: ['Ready', CheckCircle2, 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'],
+  READY: ['Ready', CheckCircle2, 'bg-emerald-500/10 text-[var(--color-success)] border border-emerald-500/25'],
   NEEDS_CONFIG: ['Needs test key', AlertTriangle, 'bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]'],
-  HARDCODED: ['Key in source code', FileWarning, 'bg-rose-500/10 text-rose-400 border border-rose-500/20'],
+  HARDCODED: ['Key in source code', FileWarning, 'bg-rose-500/10 text-[var(--color-danger)] border border-rose-500/25'],
   OPTIONAL: ['Optional', null, 'border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]'],
 };
 
@@ -42,31 +42,67 @@ const chip = 'rounded-md border border-[var(--color-border)] bg-[var(--color-sur
 const variableKey = row => `${row.envFile}:${row.name}`;
 const featureLabel = feature => `${feature.method} ${feature.path}`;
 
-function KeyField({ row, helper, value, rejected, disabled, canEdit, onChange }) {
+const SENSITIVE_ENV_NAME_RE =
+  /(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PEPPER|CREDENTIAL|PRIVATE|WEBHOOK|CERT|SIGNATURE|HASH|SALT|DSN)/i;
+const EXPLICIT_SECRET_MARKER_RE =
+  /(?:SECRET|PASSWORD|PASSWD|PEPPER|PRIVATE_KEY|API_KEY|ACCESS_KEY|CHECKSUM_KEY|SIGNING_KEY|WEBHOOK_SECRET)/i;
+const NON_SENSITIVE_ENV_NAME_RE =
+  /^(?:RUN_|ENABLE_|DISABLE_|SKIP_|NEXT_OUTPUT_|NEXT_PUBLIC_|VITE_|REACT_APP_|NUXT_PUBLIC_|PORT$|HOST$|HOSTNAME$|NODE_ENV$|LOG_LEVEL$|STORAGE_DRIVER$|SWAGGER_ENABLED$|COOKIE_SAME_SITE$|COOKIE_SECURE$|CHAT_PROVIDER$|PAYMENT_DEFAULT_PROVIDER$|RATE_LIMIT_|CHAT_RATE_LIMIT_|CHAT_TIMEOUT_)|(?:^|_)(?:TTL|DAYS|HOURS|MINUTES|SECONDS|MS|MAX|MIN|LIMIT|ENABLED|DISABLED|MODEL|PROVIDER|URL|URI|ORIGIN|HOST|HOSTNAME|PORT|LEVEL|DRIVER|MODE|PATH|DIR|BUCKET|BUCKET_NAME|REGION|ACCOUNT_ID|CLIENT_ID|SAME_SITE|SECURE|STANDALONE|COMMIT|SHA)$/i;
+
+function isSensitiveEnvVariable(row, forceSecret = false) {
+  const name = String(row?.name || '').trim();
+  if (NON_SENSITIVE_ENV_NAME_RE.test(name) && !EXPLICIT_SECRET_MARKER_RE.test(name)) {
+    return false;
+  }
+  return Boolean(forceSecret || row?.secret || SENSITIVE_ENV_NAME_RE.test(name));
+}
+
+function KeyField({ row, helper, value, rejected, disabled, canEdit, onChange, isSecret = true }) {
   const [visible, setVisible] = useState(false);
   const saved = row.status === 'PRESENT';
   const inMemory = row.storage === 'MEMORY';
   const placeholder = saved
-    ? (inMemory ? 'In memory · paste to replace' : 'Set · paste to replace')
-    : 'Paste test key';
+    ? (inMemory
+        ? `In memory · ${isSecret ? 'paste to replace' : 'enter value to replace'}`
+        : `Set · ${isSecret ? 'paste to replace' : 'enter value to replace'}`)
+    : (isSecret ? 'Paste test key' : 'Enter value');
   return <div className="space-y-1.5">
     <label className="block space-y-1.5">
       <span className="flex flex-wrap items-center justify-between gap-1 text-xs">
-        <code className="break-all font-medium" title={row.envFile}>{row.name}</code>
-        {saved && <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"><CheckCircle2 size={12} /> {inMemory ? 'In memory' : 'Saved'}</span>}
+        <code className="break-all font-medium text-[var(--color-text)]" title={row.envFile}>{row.name}</code>
+        {saved && <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 bg-emerald-500/10 text-[var(--color-success)] border border-emerald-500/25"><CheckCircle2 size={12} /> {inMemory ? 'In memory' : 'Saved'}</span>}
       </span>
-      {canEdit && <Input type={visible ? 'text' : 'password'} autoComplete="off" spellCheck={false}
-        value={value} onChange={event => onChange(row, event.target.value)} disabled={disabled}
-        aria-invalid={rejected || undefined} placeholder={placeholder}
-        className="pr-10 font-mono tabular-nums text-xs aria-invalid:border-rose-500" />}
+      {canEdit && (
+        <div className="relative flex items-center">
+          <Input
+            type={isSecret && !visible ? 'password' : 'text'}
+            autoComplete="off"
+            spellCheck={false}
+            value={value}
+            onChange={event => onChange(row, event.target.value)}
+            disabled={disabled}
+            aria-invalid={rejected || undefined}
+            placeholder={placeholder}
+            className={`${isSecret ? 'pr-9' : ''} font-mono tabular-nums text-xs aria-invalid:border-rose-500`}
+          />
+          {isSecret && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className={buttonMotion + ' absolute right-1 top-1/2 -translate-y-1/2'}
+              aria-label={`${visible ? 'Hide' : 'Show'} ${row.name}`}
+              disabled={disabled}
+              onClick={() => setVisible(!visible)}
+            >
+              {visible ? <EyeOff size={14} /> : <Eye size={14} />}
+            </Button>
+          )}
+        </div>
+      )}
     </label>
-    {canEdit && <div className="relative h-0">
-      <Button variant="ghost" size="icon-sm" className={buttonMotion + ' absolute -top-[2.5rem] right-0.5'}
-        aria-label={`${visible ? 'Hide' : 'Show'} ${row.name}`} disabled={disabled}
-        onClick={() => setVisible(!visible)}>{visible ? <EyeOff /> : <Eye />}</Button>
-    </div>}
     {helper && <p className="text-xs text-[var(--color-text-muted)]">{helper}</p>}
-    {rejected && <p role="alert" className="rounded-md text-xs bg-rose-500/10 text-rose-400 border border-rose-500/20">This is a live key. Use a test-mode key.</p>}
+    {rejected && <p role="alert" className="rounded-md px-2 py-1 text-xs bg-rose-500/10 text-[var(--color-danger)] border border-rose-500/25">This is a live key. Use a test-mode key.</p>}
   </div>;
 }
 
@@ -224,9 +260,20 @@ export default function ExternalServicesPanel({
     }
   }
 
-  const renderField = (row, helper) => row.status !== 'MANAGED' && <KeyField key={variableKey(row)} row={row} helper={helper}
-    value={drafts[variableKey(row)]?.value ?? ''} rejected={rejected.includes(row.name)}
-    disabled={disabled || saving} canEdit={canEdit} onChange={update} />;
+  const renderField = (row, helper, { forceSecret = false } = {}) =>
+    row.status !== 'MANAGED' && (
+      <KeyField
+        key={variableKey(row)}
+        row={row}
+        helper={helper}
+        isSecret={isSensitiveEnvVariable(row, forceSecret)}
+        value={drafts[variableKey(row)]?.value ?? ''}
+        rejected={rejected.includes(row.name)}
+        disabled={disabled || saving}
+        canEdit={canEdit}
+        onChange={update}
+      />
+    );
 
   return <section className="space-y-3">
     <header className="flex flex-wrap items-center justify-between gap-2">
@@ -243,15 +290,16 @@ export default function ExternalServicesPanel({
     </header>
     {orderedServices.length ? <div className="space-y-2">
       {orderedServices.map(service => <ServiceCard key={service.id} service={service} focused={focusServiceId === service.id}
-        canEdit={canEdit} disabled={disabled || saving} renderField={renderField} />)}
-    </div> : <p className={'flex items-center gap-2 rounded-md px-3 py-2 text-xs ' + statuses.READY[2]}>
+        canEdit={canEdit} disabled={disabled || saving} renderField={(row, helper) => renderField(row, helper, { forceSecret: service.id !== 'env:APP' })} />)}
+    </div> : !otherVariables.length && <p className={'flex items-center gap-2 rounded-md px-3 py-2 text-xs ' + statuses.READY[2]}>
       <CheckCircle2 size={14} className="shrink-0" /> No keys needed. This app doesn't use external services.
     </p>}
-    {!!otherVariables.length && <details className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-xs">
+    {!!otherVariables.length && <details open={otherVariables.some(row => row.status === 'MISSING' || (row.required && row.status !== 'PRESENT'))}
+      className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-xs">
       <summary className="cursor-pointer font-medium">Other settings (<span className="font-mono tabular-nums">{otherVariables.length}</span>)</summary>
       <div className="mt-3 grid gap-3 md:grid-cols-2">{otherVariables.map(row => renderField(row))}</div>
     </details>}
-    {error && <p role="alert" className="rounded-md text-xs bg-rose-500/10 text-rose-400 border border-rose-500/20">{error}</p>}
+    {error && <p role="alert" className="rounded-md px-2.5 py-1.5 text-xs bg-rose-500/10 text-[var(--color-danger)] border border-rose-500/25">{error}</p>}
     {canEdit && !!variables.length && <footer className="flex justify-end">
       <Button size="sm" className={buttonMotion} loading={saving} disabled={disabled || saving} onClick={saveKeys}>Save keys</Button>
     </footer>}

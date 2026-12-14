@@ -6,14 +6,16 @@ export const TEST_GENERATION_MODES = Object.freeze({
   FULL: "full",
 });
 
+// Full runs and repairs the generated tests, which is what raises coverage, so it is the default.
+// Fast stays available as an explicit choice in Settings.
 export function getTestGenerationMode() {
   try {
-    return localStorage.getItem(TEST_GENERATION_MODE_KEY) === TEST_GENERATION_MODES.FULL
-      ? TEST_GENERATION_MODES.FULL
-      : TEST_GENERATION_MODES.FAST;
+    return localStorage.getItem(TEST_GENERATION_MODE_KEY) === TEST_GENERATION_MODES.FAST
+      ? TEST_GENERATION_MODES.FAST
+      : TEST_GENERATION_MODES.FULL;
   } catch (error) {
     console.warn("[TestGenerationPreferences] Could not read saved mode:", error);
-    return TEST_GENERATION_MODES.FAST;
+    return TEST_GENERATION_MODES.FULL;
   }
 }
 

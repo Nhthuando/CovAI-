@@ -7,8 +7,10 @@ import { parseJavaScriptCode } from './babelParser.service.js';
 import { hasAssertionFailure, localFile, testBlocks, importedSource } from './generatedTestInputRepair.service.js';
 import { existingTestContractsPreserved } from './unitTestVerification.service.js';
 
-const signature = node => JSON.stringify(node, (key, value) =>
-    ['start', 'end', 'loc', 'extra', 'leadingComments', 'trailingComments', 'innerComments'].includes(key) ? undefined : value);
+const signature = node => JSON.stringify(node, (key, value) => {
+    if (['start', 'end', 'loc', 'extra', 'leadingComments', 'trailingComments', 'innerComments'].includes(key)) return undefined;
+    return typeof value === 'bigint' ? `${value}n` : value;
+});
 
 // Only exact JSON-value assertions are editable. Expressions, snapshots, mocks,
 // negation and asymmetric matchers retain their original meaning and remain failures.

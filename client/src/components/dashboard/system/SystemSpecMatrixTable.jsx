@@ -24,8 +24,6 @@ import {
   Check,
   AlertTriangle,
   RefreshCw,
-  Camera,
-  FilePlus2,
   Wrench,
   Layers,
   Radar,
@@ -122,22 +120,18 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     onSyncCatalog,
     onGenerateAll,
     onGenerateSelected,
-    onGenerateForTarget,
     onRunSelectedFiles,
     onRunSelectedScenarios,
     onRunSpecFile,
-    onRunScenario,
     onOpenAddTest,
     onOpenEditScenario,
     onDeleteScenario,
     onDeleteSelectedScenarios = null,
     onAIFixScenario,
-    onInspectScenario,
     onOpenSpecFile,
     pendingOpsCount = 0,
     isApplyingPending = false,
     onApplyPendingChanges = null,
-    onDiscardPendingChanges = null,
     pendingDraftCount = 0,
     canApplyDraft = false,
     applyingDraft = false,
@@ -390,7 +384,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
           .filter(Boolean),
       }),
     }),
-    [enrichedGroups, selectedScenarioObjects, snapshotId],
+    [enrichedGroups, selectedScenarioObjects, selectedFiles, snapshotId],
   );
 
   const isAiOrTempSystemScenario = (sc) => {
@@ -427,11 +421,8 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     [selectedScenarioEntries],
   );
 
-  // Two-step deletion: delete AI drafts first; once only project tests remain, hide them in draft view.
-  const selectedDeletableScenarioEntries =
-    selectedDraftScenarioEntries.length > 0
-      ? selectedDraftScenarioEntries
-      : selectedProjectScenarioEntries;
+  // All selected scenarios (AI drafts, applied AI tests, and on-disk project specs) are physically deletable with Version History saved for rollback.
+  const selectedDeletableScenarioEntries = selectedScenarioEntries;
   const isProjectOnlyBulkDelete =
     selectedDraftScenarioEntries.length === 0 &&
     selectedProjectScenarioEntries.length > 0;
@@ -448,6 +439,22 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
 
   const selectedTestCount =
     selectedScenarioObjects.length || selectedRunnableGroups.length;
+
+  const suiteInventory = useMemo(() => {
+    const seen = new Set();
+    let projectCount = 0;
+    let aiCount = 0;
+    for (const group of enrichedGroups) {
+      for (const sc of group.annotatedScenarios || []) {
+        const key = `${String(sc.testFile || group.filePath || "").toLowerCase()}::${String(sc.title || sc.testName || sc.id || "").trim().toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (sc.origin === "AI") aiCount += 1;
+        else projectCount += 1;
+      }
+    }
+    return { total: projectCount + aiCount, projectCount, aiCount };
+  }, [enrichedGroups]);
 
   const hasSelection = selectedGroupObjects.length > 0 || selectedScenarioObjects.length > 0;
   const stagedActions = pendingOpsCount > 0 && onApplyPendingChanges && (
@@ -539,6 +546,31 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
 
   return (
     <div className="space-y-3">
+      {!loading && specGroups.length > 0 && suiteInventory.total === 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
+          <div className="min-w-0 space-y-0.5">
+            <p className="m-0 text-xs font-semibold text-[var(--color-text)]">
+              No System Tests detected in this project yet ·{" "}
+              <span className="font-mono tabular-nums">{specGroups.length}</span>{" "}
+              {specGroups.length === 1 ? "screen" : "screens"} discovered
+            </p>
+            <p className="m-0 text-xs text-[var(--color-text-secondary)]">
+              Generate verified Playwright or Cypress System Tests with CovAI to cover your discovered routes, UI interactions, and API endpoints.
+            </p>
+          </div>
+          {onGenerateAll && (
+            <button
+              type="button"
+              onClick={onGenerateAll}
+              disabled={!canUseAi}
+              className={TEST_UI.btnPrimary}
+            >
+              <Plus size={12} />
+              <span>Generate System Tests</span>
+            </button>
+          )}
+        </div>
+      )}
       {/* ── Filter & Batch Toolbar (mirrors Unit & Integration) ── */}
       <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -598,7 +630,16 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                   : `${selectedScenarioObjects.length} ${selectedScenarioObjects.length === 1 ? "scenario" : "scenarios"} selected`}
               </span>
             ) : (
-              <span>{specGroups.length} screen(s)</span>
+              <span className="inline-flex flex-wrap items-center gap-1.5 font-mono tabular-nums">
+                <span>{specGroups.length} screen(s)</span>
+                {suiteInventory.total > 0 && (
+                  <span className="text-[var(--color-text-muted)]">
+                    · {suiteInventory.projectCount > 0 ? `${suiteInventory.projectCount} existing` : ""}
+                    {suiteInventory.projectCount > 0 && suiteInventory.aiCount > 0 ? " + " : ""}
+                    {suiteInventory.aiCount > 0 ? `${suiteInventory.aiCount} CovAI` : ""} test(s)
+                  </span>
+                )}
+              </span>
             )}
           </div>
 
@@ -715,11 +756,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                 !onDeleteSelectedScenarios
               }
               className={TEST_UI.btnWhite}
-              title={
-                isProjectOnlyBulkDelete
-                  ? `Remove ${selectedDeletableScenarioEntries.length} project test(s) from draft view (source files untouched)`
-                  : `Delete ${selectedDeletableScenarioEntries.length} AI-generated system test scenario(s)`
-              }
+              title={`Delete ${selectedDeletableScenarioEntries.length} selected system test scenario(s)`}
             >
               <Trash2 size={12} />
               <span className="tabular-nums">
@@ -1059,8 +1096,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                     const rawTechnicalLog = Array.isArray(sc.failureMessages)
                                       ? sc.failureMessages.join("\n\n")
                                       : String(sc.failureMessages || "");
-                                    const hasEvidence =
-                                      sc.evidence?.hasScreenshot || sc.evidence?.hasDomSnapshot || Boolean(sc.failureBreakpoint);
                                     const tag = caseTag(sc);
                                     const duration = formatDuration(sc.durationMs);
                                     const title = sc.title || sc.testName;
@@ -1160,30 +1195,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                               >
                                                 {isFixingThis ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Wrench className="w-2.5 h-2.5" />}
                                                 <span>AI Fix</span>
-                                              </button>
-                                            )}
-
-                                            {hasEvidence && onInspectScenario && (
-                                              <button
-                                                type="button"
-                                                onClick={() => onInspectScenario(sc)}
-                                                title="Inspect execution screenshot & DOM snapshot"
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
-                                              >
-                                                <Camera className="w-2.5 h-2.5" />
-                                                <span>Evidence</span>
-                                              </button>
-                                            )}
-
-                                            {canRunTests && onRunScenario && (
-                                              <button
-                                                type="button"
-                                                onClick={() => onRunScenario(sc, group)}
-                                                title={`Run ${title}`}
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
-                                              >
-                                                <Play className="w-2.5 h-2.5" />
-                                                <span>Run</span>
                                               </button>
                                             )}
 

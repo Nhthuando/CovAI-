@@ -42,6 +42,7 @@ router.get(base + '/assessments', controllers.latest);
 router.get(base + '/assessments/history', controllers.history);
 router.post(base + '/assessments', controllers.assess);
 router.get(base + '/assessments/:assessmentId', controllers.get);
+router.get(base + '/report.pdf', controllers.latestReportPdf);
 router.get(base + '/assessments/:assessmentId/report.pdf', controllers.reportPdf);
 router.get(base + '/assessments/:assessmentId/events', controllers.events);
 router.get(base + '/assessments/:assessmentId/scenarios/:scenarioKey/evidence', controllers.scenarioEvidence);

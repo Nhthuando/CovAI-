@@ -1,5 +1,7 @@
 import fs from "fs";
+import net from "net";
 import path from "path";
+import { createRequire } from "module";
 import { dockerRunner } from "./dockerRunner.service.js";
 import { addJobLog } from "./job.service.js";
 import { ServiceError } from "../utils/serviceError.js";
@@ -10,6 +12,80 @@ import {
 } from "./databaseMockTemplate.service.js";
 import { prepareIntegrationDatabase } from "./integrationRuntimeDatabase.service.js";
 import { getJobAbortSignal } from "./jobCancellation.service.js";
+import { buildAutomaticTestEnvironment } from "./fullSystemEnvironment.service.js";
+
+const covaiRequire = createRequire(import.meta.url);
+
+/**
+ * Lists dependencies that ship ESM only (e.g. uuid >= 12). Node 22+ can
+ * require() them natively, but Jest's module runtime cannot, so a CommonJS app
+ * that requires one crashes every suite with "Must use import to load ES Module".
+ */
+export const findEsmOnlyDependencies = (rootDir) => {
+  const found = new Set();
+  for (const sub of ["", "server", "backend", "api"]) {
+    const pkgDir = path.join(rootDir, sub);
+    let pkg;
+    try {
+      pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
+    } catch (_) {
+      continue;
+    }
+    const names = Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) });
+    for (const name of names) {
+      for (const base of [pkgDir, rootDir]) {
+        const depPkgPath = path.join(base, "node_modules", name, "package.json");
+        if (!fs.existsSync(depPkgPath)) continue;
+        try {
+          const dep = JSON.parse(fs.readFileSync(depPkgPath, "utf8"));
+          const exportsText = JSON.stringify(dep.exports || {});
+          const hasCjsEntry =
+            /"require"/.test(exportsText) ||
+            /\.cjs"/.test(exportsText) ||
+            String(dep.main || "").endsWith(".cjs");
+          if (dep.type === "module" && !hasCjsEntry) found.add(name);
+        } catch (err) {
+          console.warn(`[SupertestRunner] Could not read ${depPkgPath}: ${err.message}`);
+        }
+        break;
+      }
+    }
+  }
+  return [...found];
+};
+
+/**
+ * Writes a temporary Jest config that lets babel-jest turn the given ESM-only
+ * packages into CommonJS. Returns the config path, or null when not possible.
+ */
+export const writeEsmInteropJestConfig = (rootDir, packages) => {
+  if (!packages.length) return null;
+  let babelJestPath;
+  let modulesCjsPath;
+  try {
+    babelJestPath = covaiRequire.resolve("babel-jest");
+    modulesCjsPath = covaiRequire.resolve("@babel/plugin-transform-modules-commonjs");
+  } catch (err) {
+    console.warn(`[SupertestRunner] ESM interop unavailable: ${err.message}`);
+    return null;
+  }
+  const escaped = packages.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const config = {
+    rootDir,
+    transform: {
+      "^.+\\.[cm]?js$": [
+        babelJestPath,
+        { babelrc: false, configFile: false, plugins: [modulesCjsPath] },
+      ],
+    },
+    transformIgnorePatterns: [`/node_modules/(?!(${escaped.join("|")})/)`],
+  };
+  const dir = path.join(rootDir, ".covai-temp");
+  fs.mkdirSync(dir, { recursive: true });
+  const configPath = path.join(dir, "covai.jest.esm-interop.config.json");
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2), "utf8");
+  return configPath;
+};
 
 const SUPERTEST_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -128,6 +204,22 @@ const assertValidRootDir = (rootDir) => {
   return resolvedRoot;
 };
 
+const allocateFreeLoopbackPort = () =>
+  new Promise((resolve) => {
+    try {
+      const srv = net.createServer();
+      srv.unref();
+      srv.on("error", () => resolve(4591));
+      srv.listen(0, "127.0.0.1", () => {
+        const addr = srv.address();
+        const port = typeof addr === "object" && addr?.port ? addr.port : 4591;
+        srv.close(() => resolve(port));
+      });
+    } catch (_) {
+      resolve(4591);
+    }
+  });
+
 /** Execute only Supertest test files in an isolated test environment. */
 export const runSupertest = async (
   jobId,
@@ -174,15 +266,54 @@ export const runSupertest = async (
     );
   }
 
-  const testArgs = normalizedFiles.map(quoteForShell).join(" ");
+  const candidateSubdirs = [
+    "",
+    "server",
+    "backend",
+    "api",
+    "apps/api",
+    "apps/server",
+    "apps/backend",
+    "packages/api",
+  ];
+  const resolveVitestBinPath = (baseRoot) => {
+    for (const sub of candidateSubdirs) {
+      const cand = path.join(baseRoot, sub, "node_modules", "vitest", "vitest.mjs");
+      if (fs.existsSync(cand)) return cand;
+    }
+    return null;
+  };
+  const isVitestIntegrationFile = (rel) => {
+    try {
+      const abs = path.resolve(resolvedRoot, rel);
+      if (!fs.existsSync(abs)) return false;
+      const head = fs.readFileSync(abs, "utf8").slice(0, 8192);
+      return /\bfrom\s+['"]vitest['"]|\bimport\s*\(\s*['"]vitest['"]|\bvi\s*\.\s*(?:fn|mock|spyOn|hoisted|stubGlobal|useFakeTimers)\b/.test(
+        head,
+      );
+    } catch (_) {
+      return false;
+    }
+  };
+  const vitestNormalizedFiles = normalizedFiles.filter(isVitestIntegrationFile);
+  const jestNormalizedFiles = normalizedFiles.filter((f) => !isVitestIntegrationFile(f));
+  const vitestBinPath = resolveVitestBinPath(resolvedRoot);
+
+  const testArgs = (jestNormalizedFiles.length > 0 ? jestNormalizedFiles : normalizedFiles)
+    .map(quoteForShell)
+    .join(" ");
   const usesEsm = shouldUseNodeJestDirect(resolvedRoot, normalizedFiles);
   const jestBinPath = resolveJestBinPath(resolvedRoot);
+  const covaiServerNodeModules = path.resolve(
+    path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")),
+    "../../node_modules",
+  );
   const nodePathCandidates = [
     ...(process.platform !== "win32" ? ["/app/node_modules"] : []),
-    path.join(resolvedRoot, "node_modules"),
-    path.join(resolvedRoot, "server", "node_modules"),
-    path.join(resolvedRoot, "backend", "node_modules"),
-    path.join(resolvedRoot, "api", "node_modules"),
+    ...candidateSubdirs.map((sub) => path.join(resolvedRoot, sub, "node_modules")),
+    ...(process.env.NODE_ENV !== "test" && fs.existsSync(covaiServerNodeModules)
+      ? [covaiServerNodeModules]
+      : []),
   ].filter((p) => fs.existsSync(p));
 
   const hasExplicitStripeMock = normalizedFiles.some((rel) => {
@@ -208,14 +339,19 @@ export const runSupertest = async (
     }
   });
 
+  const allocatedDefaultPort = options?.port
+    ? String(options.port)
+    : String(await allocateFreeLoopbackPort());
+
   const env = {
     CI: "true",
     NODE_ENV: "test",
     COVAI_JOB_ID: jobId || "",
+    COVAI_EVIDENCE_SHARD_MODE: "jsonl",
     ...(options?.databaseUrl || process.env.TEST_DATABASE_URL
       ? { DATABASE_URL: options?.databaseUrl || process.env.TEST_DATABASE_URL }
       : {}),
-    PORT: options?.port ? String(options.port) : "0",
+    PORT: allocatedDefaultPort,
     STRIPE_SECRET_KEY:
       process.env.STRIPE_SECRET_KEY || "sk_test_covai_mock_secret_key_12345",
     STRIPE_API_KEY:
@@ -231,6 +367,14 @@ export const runSupertest = async (
       : {}),
     ...(usesEsm ? { NODE_OPTIONS: "--experimental-vm-modules" } : {}),
   };
+  if (
+    process.env.NODE_ENV !== "test" &&
+    fs.existsSync(path.join(covaiServerNodeModules, ".bin"))
+  ) {
+    const basePath = process.env.PATH || "";
+    const hostBin = path.join(covaiServerNodeModules, ".bin");
+    env.PATH = basePath ? `${basePath}${path.delimiter}${hostBin}` : hostBin;
+  }
   // NODE_OPTIONS already carries --experimental-vm-modules when usesEsm is true,
   // so npx --no-install jest inherits it without passing `npx` as a script to `node`.
   const jestBinary = jestBinPath
@@ -272,6 +416,20 @@ export const runSupertest = async (
   let dbSession = null;
   let esmPreloadSession = null;
   const tempEsmPkgMarkers = [];
+  let esmInteropConfigPath = null;
+  let filterWrapperConfigPath = null;
+  // Clean up any stale per-PID JSONL evidence shards from previous runs.
+  for (const shardDir of [coverageDir, path.join(resolvedRoot, ".covai-temp")]) {
+    try {
+      if (fs.existsSync(shardDir)) {
+        for (const f of fs.readdirSync(shardDir)) {
+          if (/^runtime-evidence\.\d+\.jsonl$/.test(f)) {
+            fs.unlinkSync(path.join(shardDir, f));
+          }
+        }
+      }
+    } catch (_) {}
+  }
   try {
     if (!options?.databaseUrl && options?.useLiveDatabase !== false) {
       const databaseStageStartedAt = Date.now();
@@ -289,6 +447,46 @@ export const runSupertest = async (
         Object.assign(env, dbSession.environment);
       }
     }
+
+    // Auto-synthesize deterministic JWT/pepper/cookie secrets and loopback CORS/API URLs
+    // for projects with strict startup env validation (e.g. Zod/Envalid/Joi env schemas).
+    try {
+      const envSourceFiles = [];
+      for (const sub of candidateSubdirs) {
+        const subSrc = path.join(resolvedRoot, sub, "src");
+        if (!fs.existsSync(subSrc)) continue;
+        const walkEnvSrc = (dir, depth = 0) => {
+          if (depth > 3 || envSourceFiles.length >= 60) return;
+          for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (ent.name === "node_modules" || ent.name.startsWith(".")) continue;
+            const full = path.join(dir, ent.name);
+            if (ent.isDirectory()) walkEnvSrc(full, depth + 1);
+            else if (/\.(?:[cm]?[jt]s)$/.test(ent.name) && fs.statSync(full).size <= 48_000) {
+              envSourceFiles.push({
+                path: path.relative(resolvedRoot, full).replace(/\\/g, "/"),
+                content: fs.readFileSync(full, "utf8"),
+              });
+            }
+          }
+        };
+        walkEnvSrc(subSrc, 0);
+      }
+      if (envSourceFiles.length > 0) {
+        const synthesized = buildAutomaticTestEnvironment({
+          files: envSourceFiles,
+          env,
+          backendUrl: `http://localhost:${allocatedDefaultPort}`,
+          frontendUrl: "http://localhost:3000",
+        });
+        for (const [k, v] of Object.entries(synthesized)) {
+          if (k === "NODE_ENV" || k === "PORT") continue;
+          if (!env[k] && typeof v === "string" && v) env[k] = v;
+        }
+        if (!env.REDIS_URL && envSourceFiles.some((f) => /\bREDIS_URL\b/.test(f.content))) {
+          env.REDIS_URL = process.env.REDIS_URL || "redis://127.0.0.1:6379";
+        }
+      }
+    } catch (_) {}
 
     if (usesEsm && !dbSession?.useLiveDatabase) {
       try {
@@ -350,13 +548,23 @@ export const runSupertest = async (
     const relCovDir =
       path.relative(resolvedRoot, coverageDir).replace(/\\/g, "/") ||
       "coverage/integration";
-    let jestCmd = `${jestBinary} --runInBand --testEnvironment=node --coverage --coverageDirectory=${quoteForShell(path.resolve(coverageDir).replace(/\\/g, "/"))} --coverageReporters=json-summary --coverageReporters=json --coverageReporters=lcov --json --outputFile=${quoteForShell(resultsPath.replace(/\\/g, "/"))} --forceExit --testTimeout=30000${setupArgs}`;
-    if (
-      options?.testNamePattern &&
-      typeof options.testNamePattern === "string" &&
-      options.testNamePattern.trim()
-    ) {
-      jestCmd += ` --testNamePattern=${quoteForShell(options.testNamePattern.trim())}`;
+    // Use parallel Jest workers across multiple files when running against in-memory mocks;
+    // keep --runInBand for single-file runs or live shared DB containers.
+    const workerFlag =
+      normalizedFiles.length > 1 && !dbSession?.useLiveDatabase
+        ? "--maxWorkers=50%"
+        : "--runInBand";
+    let jestCmd = `${jestBinary} ${workerFlag} --testEnvironment=node --coverage --coverageDirectory=${quoteForShell(path.resolve(coverageDir).replace(/\\/g, "/"))} --coverageReporters=json-summary --coverageReporters=json --coverageReporters=lcov --json --outputFile=${quoteForShell(resultsPath.replace(/\\/g, "/"))} --forceExit --testTimeout=30000${setupArgs}`;
+    const requestedTestNamePattern =
+      typeof options?.testNamePattern === "string"
+        ? options.testNamePattern.trim()
+        : "";
+    let deferredLongTestNamePattern = null;
+    if (requestedTestNamePattern && requestedTestNamePattern.length <= 1500) {
+      jestCmd += ` --testNamePattern=${quoteForShell(requestedTestNamePattern)}`;
+    } else if (requestedTestNamePattern) {
+      // Avoid Windows cmd.exe 8191-char limit by writing testNamePattern into a temp Jest config file.
+      deferredLongTestNamePattern = requestedTestNamePattern;
     }
     if (nodePathCandidates.length > 0) {
       for (const modDir of nodePathCandidates) {
@@ -366,7 +574,10 @@ export const runSupertest = async (
     jestCmd += ` --runTestsByPath ${testArgs}`;
 
     const effectiveConfigPath =
-      jestConfigPath || findBackendJestConfig(resolvedRoot);
+      // Framework detection reports the Playwright config once System tests are applied; Jest cannot load it.
+      (/(?:^|[\\/])(?:playwright|vitest|cypress)[^\\/]*\.config\./i.test(jestConfigPath || "")
+        ? null
+        : jestConfigPath) || findBackendJestConfig(resolvedRoot);
     if (effectiveConfigPath) {
       const resolvedConfig = path.isAbsolute(effectiveConfigPath)
         ? effectiveConfigPath
@@ -425,6 +636,49 @@ export const runSupertest = async (
       }
     }
 
+    // CommonJS app without its own Jest config that requires an ESM-only
+    // package (uuid >= 12, nanoid, ...): let babel-jest convert just those.
+    if (!effectiveConfigPath && !usesEsm) {
+      const esmOnly = findEsmOnlyDependencies(resolvedRoot);
+      if (esmOnly.length > 0) {
+        esmInteropConfigPath = writeEsmInteropJestConfig(resolvedRoot, esmOnly);
+        if (esmInteropConfigPath) {
+          jestCmd += ` --config=${quoteForShell(esmInteropConfigPath.replace(/\\/g, "/"))}`;
+          // dockerRunner defaults NODE_OPTIONS to --experimental-vm-modules; with
+          // it Jest refuses require() of a "type": "module" package before
+          // babel-jest can transform it. A CommonJS run does not need it.
+          env.NODE_OPTIONS = "";
+          await addJobLog(
+            jobId,
+            "INFO",
+            `[SUPERTEST] Transforming ESM-only dependencies for Jest: ${esmOnly.join(", ")}`,
+          ).catch(() => {});
+        }
+      }
+    }
+
+    // If testNamePattern exceeded CLI length limits, write a wrapper Jest config file
+    // that preserves any selected base config and applies testNamePattern cleanly.
+    if (deferredLongTestNamePattern) {
+      try {
+        const existingConfigMatch = jestCmd.match(/ --config=("[^"]+"|\S+)/);
+        let baseConfigFile = null;
+        if (existingConfigMatch) {
+          baseConfigFile = existingConfigMatch[1].replace(/^"|"$/g, "");
+          jestCmd = jestCmd.replace(existingConfigMatch[0], "");
+        }
+        filterWrapperConfigPath = path.join(resolvedRoot, ".covai-jest-filter.config.cjs");
+        const baseLoader = baseConfigFile
+          ? `const rawBase = require(${JSON.stringify(path.resolve(resolvedRoot, baseConfigFile))});\nconst base = (rawBase && rawBase.default) ? rawBase.default : (rawBase || {});`
+          : `const base = {};`;
+        const wrapperSource = `${baseLoader}\nmodule.exports = { ...base, testNamePattern: ${JSON.stringify(deferredLongTestNamePattern)} };\n`;
+        fs.writeFileSync(filterWrapperConfigPath, wrapperSource, "utf8");
+        jestCmd += ` --config=${quoteForShell(".covai-jest-filter.config.cjs")}`;
+      } catch (filterCfgErr) {
+        console.warn("[SupertestRunner] Could not write filter Jest config:", filterCfgErr?.message || filterCfgErr);
+      }
+    }
+
     await addJobLog(
       jobId,
       "INFO",
@@ -444,17 +698,79 @@ export const runSupertest = async (
 
     const startedAt = Date.now();
     let result;
+    const timeoutBudgetMs = Number.isFinite(options?.timeoutMs)
+      ? Math.max(30_000, Math.min(SUPERTEST_TIMEOUT_MS, options.timeoutMs))
+      : SUPERTEST_TIMEOUT_MS;
     try {
-      result = await dockerRunner.run({
-        snapshotPath: resolvedRoot,
-        command: jestCmd,
-        timeoutMs: Number.isFinite(options?.timeoutMs)
-          ? Math.max(30_000, Math.min(SUPERTEST_TIMEOUT_MS, options.timeoutMs))
-          : SUPERTEST_TIMEOUT_MS,
-        jobId,
-        env,
-        signal: abortSignal,
-      });
+      if (vitestNormalizedFiles.length > 0 && vitestBinPath && jestNormalizedFiles.length === 0) {
+        const owningSub =
+          candidateSubdirs
+            .filter(Boolean)
+            .find((sub) =>
+              vitestNormalizedFiles.every((f) => f.startsWith(`${sub}/`)),
+            ) || "";
+        const vitestWorkDir = owningSub
+          ? path.join(resolvedRoot, owningSub)
+          : resolvedRoot;
+        const vitestConfigCand = [
+          "vitest.integration.config.mjs",
+          "vitest.integration.config.js",
+          "vitest.integration.config.ts",
+          "vitest.config.mjs",
+          "vitest.config.js",
+          "vitest.config.ts",
+        ].find((cfg) => fs.existsSync(path.join(vitestWorkDir, cfg)));
+        const relVitestFiles = vitestNormalizedFiles.map((f) =>
+          owningSub && f.startsWith(`${owningSub}/`)
+            ? f.slice(owningSub.length + 1)
+            : f,
+        );
+        const vitestEnv = { ...env };
+        if (vitestEnv.NODE_OPTIONS) {
+          vitestEnv.NODE_OPTIONS = vitestEnv.NODE_OPTIONS
+            .replace(/--experimental-vm-modules/g, "")
+            .trim();
+          if (!vitestEnv.NODE_OPTIONS) delete vitestEnv.NODE_OPTIONS;
+        }
+        const vitestCmdParts = [
+          quoteForShell(process.execPath),
+          quoteForShell(vitestBinPath.replace(/\\/g, "/")),
+          "run",
+          ...(vitestConfigCand ? ["--config", quoteForShell(vitestConfigCand)] : []),
+          "--passWithNoTests",
+          "--reporter=default",
+          "--reporter=json",
+          `--outputFile=${quoteForShell(resultsPath.replace(/\\/g, "/"))}`,
+          "--coverage.enabled=true",
+          "--coverage.provider=v8",
+          `--coverage.reportsDirectory=${quoteForShell(path.resolve(coverageDir).replace(/\\/g, "/"))}`,
+          "--coverage.reporter=json-summary",
+          "--coverage.reporter=json",
+          "--coverage.reporter=lcov",
+          "--coverage.reportOnFailure=true",
+          ...(requestedTestNamePattern
+            ? ["-t", quoteForShell(requestedTestNamePattern)]
+            : []),
+          ...relVitestFiles.map(quoteForShell),
+        ];
+        result = await dockerRunner.run({
+          snapshotPath: vitestWorkDir,
+          command: vitestCmdParts.join(" "),
+          timeoutMs: timeoutBudgetMs,
+          jobId,
+          env: vitestEnv,
+          signal: abortSignal,
+        });
+      } else {
+        result = await dockerRunner.run({
+          snapshotPath: resolvedRoot,
+          command: jestCmd,
+          timeoutMs: timeoutBudgetMs,
+          jobId,
+          env,
+          signal: abortSignal,
+        });
+      }
     } catch (error) {
       await addJobLog(
         jobId,
@@ -462,6 +778,39 @@ export const runSupertest = async (
         `[SUPERTEST] Runner error: ${error.message}`,
       ).catch(() => {});
       throw error;
+    }
+
+    // Merge per-PID JSONL runtime evidence shards into runtime-evidence.json.
+    for (const [shardDir, targetJson] of [
+      [coverageDir, evidencePath],
+      [path.join(resolvedRoot, ".covai-temp"), tempEvidencePath],
+    ]) {
+      try {
+        if (!fs.existsSync(shardDir)) continue;
+        const shards = fs
+          .readdirSync(shardDir)
+          .filter((f) => /^runtime-evidence\.\d+\.jsonl$/.test(f))
+          .sort();
+        if (shards.length === 0) continue;
+        const merged = [];
+        for (const shard of shards) {
+          const shardPath = path.join(shardDir, shard);
+          const raw = fs.readFileSync(shardPath, "utf8");
+          for (const line of raw.split(/\r?\n/)) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+              merged.push(JSON.parse(trimmed));
+            } catch (_) {}
+          }
+          try {
+            fs.unlinkSync(shardPath);
+          } catch (_) {}
+        }
+        fs.writeFileSync(targetJson, JSON.stringify(merged, null, 2), "utf8");
+      } catch (mergeErr) {
+        console.warn("[SupertestRunner] Evidence shard merge warning:", mergeErr?.message || mergeErr);
+      }
     }
 
     if (!result.success && result.exitCode === null) {
@@ -492,6 +841,20 @@ export const runSupertest = async (
       coverageDir,
     };
   } finally {
+    if (filterWrapperConfigPath) {
+      try {
+        fs.rmSync(filterWrapperConfigPath, { force: true });
+      } catch (err) {
+        console.warn(`[SupertestRunner] Could not remove ${filterWrapperConfigPath}: ${err.message}`);
+      }
+    }
+    if (esmInteropConfigPath) {
+      try {
+        fs.rmSync(esmInteropConfigPath, { force: true });
+      } catch (err) {
+        console.warn(`[SupertestRunner] Could not remove ${esmInteropConfigPath}: ${err.message}`);
+      }
+    }
     for (const marker of tempEsmPkgMarkers) {
       try {
         if (fs.existsSync(marker)) fs.unlinkSync(marker);

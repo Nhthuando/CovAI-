@@ -38,10 +38,11 @@ jest.unstable_mockModule('../config/prisma.js', () => ({
 }));
 
 const mockFiles = new Map();
-const mockExistsSync = jest.fn((p) => mockFiles.has(p) || p === '/repo');
-const mockReadFileSync = jest.fn((p) => mockFiles.get(p) || '{}');
-const mockWriteFileSync = jest.fn((p, content) => mockFiles.set(p, content));
-const mockStatSync = jest.fn((p) => ({ size: (mockFiles.get(p) || '').length, isFile: () => true }));
+const fixturePath = p => String(p).replaceAll('\\', '/').replace(/^.*\/repo(?=\/|$)/, '/repo');
+const mockExistsSync = jest.fn((p) => mockFiles.has(fixturePath(p)) || fixturePath(p) === '/repo');
+const mockReadFileSync = jest.fn((p) => mockFiles.get(fixturePath(p)) || '{}');
+const mockWriteFileSync = jest.fn((p, content) => mockFiles.set(fixturePath(p), content));
+const mockStatSync = jest.fn((p) => ({ size: (mockFiles.get(fixturePath(p)) || '').length, isFile: () => true }));
 const mockRealpathSync = jest.fn((p) => p);
 
 jest.unstable_mockModule('fs', () => ({
@@ -93,6 +94,8 @@ jest.unstable_mockModule('../services/job.service.js', () => ({
     createSupertestCoverageJob: jest.fn(),
     createVitestCoverageJob: jest.fn(),
     createSystemTestAnalysisJob: mockCreateSystemTestAnalysisJob,
+    createIntegrationScanJob: jest.fn(),
+    createUnitScanJob: jest.fn(),
     addJobLog: jest.fn(),
     getJobById: jest.fn(),
     markJobRunning: jest.fn(),
@@ -139,6 +142,8 @@ const mockMutate=jest.fn(async input=>{
  return {snapshotId:input.snapshotId,version:{revision:1,sha256:'new'},workspaceRevision:1};
 });
 jest.unstable_mockModule('../services/projectFileVersion.service.js',()=>({readVersionedProjectFile:mockReadVersioned,
+ readVersionedProjectFileInTransaction:mockReadVersioned,
+ resolveActiveProjectSnapshot:jest.fn(),
  projectEditableWorkspaceRoot:snapshot=>snapshot.rootDir,
  projectFileError:(code,message,statusCode=409)=>Object.assign(new Error(message),{code,statusCode}),
  hashFileContent:jest.fn(),resolveContainedProjectPath:jest.fn(),fileVersion:jest.fn(),findEditableSnapshot:jest.fn(),MAX_PROJECT_FILE_BYTES:1048576,normalizeProjectPath:jest.fn()}));
@@ -387,7 +392,7 @@ test.describe('Updated suite', () => {
                 snapshotId: 'snap-1',
                 userId: 'u-1',
                 runner: 'playwright',
-                executionMode: 'full',
+                executionMode: 'frontend',
                 testFile: 'tests/e2e/menu.spec.js',
             });
             expect(mockAddJobToQueue).toHaveBeenCalledWith(

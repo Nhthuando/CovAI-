@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {jest,it,expect,afterEach} from '@jest/globals';
 const run=jest.fn();
-await jest.unstable_mockModule('../services/dockerRunner.service.js',()=>({dockerRunner:{run}}));
+await jest.unstable_mockModule('../services/dockerRunner.service.js',()=>({dockerRunner:{run},isPsAvailable:()=>false}));
 const {prepareFullSystemPackage,readApplicationEnvironment}=await import('../services/fullSystemRuntime.service.js');
 const roots=[];
 const fixture=()=>{

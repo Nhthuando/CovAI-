@@ -197,7 +197,7 @@ describe('UserService - Additional Delta Coverage', () => {
                 sourceFile: "src/auth.js",
                 testFile: "tests/auth.test.js",
                 framework: "jest",
-                generatedCode: "describe(`Auth Suite`, () => {\n  test('handles lockout', () => expect(1).toBe(1));\n});"
+                generatedCode: "describe(`Auth Suite`, () => {\n  test('handles lockout', () => expect(3).toBe(3));\n});"
             };
 
             applyCodeToTestFile(tempDir, suggestion2);

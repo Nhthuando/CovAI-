@@ -7,6 +7,7 @@ import { upsertCoverageFileRows } from './coverageFilePersistence.service.js';
 import { canonicalizeFilePath } from "../utils/pathSanitizer.js";
 import {
     isBusinessLogicSourceFile,
+    isUnitScanSourceFile,
     extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
 import { resolveProjectRelativePath } from "./unitCoverageSummary.service.js";
@@ -220,15 +221,20 @@ export const parseCoverageSummary = async (coverageDir, snapshotId, options = {}
         const thresholdExceptions =
             options?.thresholdExceptions instanceof Set ? options.thresholdExceptions : new Set();
 
-        fileEntries = allFileEntries.filter(([rawPath, data]) => {
+        const filterWithPredicate = (predicate) => allFileEntries.filter(([rawPath, data]) => {
             if (!data) return false;
             const can = (rootDir ? resolveProjectRelativePath(rawPath, rootDir) : canonicalizeFilePath(rawPath)) || rawPath;
             const norm = String(can).replace(/\\/g, "/").toLowerCase();
             if (thresholdExceptions.size > 0 && Array.from(thresholdExceptions).some((exc) => norm === exc || norm.endsWith(exc))) {
                 return false;
             }
-            return isBusinessLogicSourceFile(can, configExclusions);
+            return predicate(can, configExclusions);
         });
+
+        fileEntries = filterWithPredicate(isBusinessLogicSourceFile);
+        if (fileEntries.length === 0) {
+            fileEntries = filterWithPredicate(isUnitScanSourceFile);
+        }
 
         if (fileEntries.length > 0) {
             let linesCovered = 0, linesTotal = 0;

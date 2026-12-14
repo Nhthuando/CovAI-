@@ -57,5 +57,15 @@ export const discoverSystemAssessment = ({ rootDir, runner = 'playwright', execu
     const scope = root => ({ root, sourceDirectory: fs.existsSync(containedPath(rootDir, root + '/src')) ? 'src' : '.' });
     const selectedFrontend=config?.frontend?.directory || selectFrontendPackage({rootDir,testFiles});
     const frontend = scope(selectedFrontend ? path.relative(rootDir,containedPath(rootDir,selectedFrontend)).replaceAll('\\','/') || '.' : findRoot(null,['client','frontend','web']));
-    return { testFiles, excludedTests, runner, executionMode, repeatRuns: 2, coverageScope: { ...(config?.backendOnly?{}:{frontend}), ...(executionMode === 'full' && !config?.frontendOnly ? { backend: scope(findRoot(config?.backend?.directory, ['server', 'backend', 'api'])) } : {}) } };
+    const hasStaticBrowserJs = ['public', 'static', 'assets'].some((dir) => {
+        const dirPath = path.join(rootDir, dir);
+        if (!fs.existsSync(dirPath)) return false;
+        try {
+            return fs.readdirSync(dirPath, { recursive: true }).some((entry) => /\.[cm]?js$/i.test(String(entry)));
+        } catch {
+            return false;
+        }
+    });
+    const includeFrontend = !config?.backendOnly || hasStaticBrowserJs;
+    return { testFiles, excludedTests, runner, executionMode, repeatRuns: 2, coverageScope: { ...(includeFrontend ? { frontend } : {}), ...(executionMode === 'full' && !config?.frontendOnly ? { backend: scope(findRoot(config?.backend?.directory, ['server', 'backend', 'api'])) } : {}) } };
 };

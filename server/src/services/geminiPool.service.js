@@ -17,6 +17,7 @@ function parseRetrySeconds(error) {
 
 const DEFAULT_COOLDOWN_MS = 60_000;
 const MIN_COOLDOWN_MS = 15_000;
+const OVERLOAD_COOLDOWN_MS = 4_000;
 const MAX_COOLDOWN_MS = 120_000;
 const MAX_POOL_KEY_INDEX = 20;
 
@@ -151,13 +152,48 @@ export function getSlotCooldownUntil(apiKey, modelId, now = Date.now()) {
     return 0;
 }
 
-export function markPoolSlotRateLimited(apiKey, modelId, error, env = process.env) {
-    if (!apiKey || !modelId) return { daily: false, cooldownMs: 0 };
+// Requests of the last minute per slot, and the limit per minute once the provider has named it. Knowing both keeps a
+// burst from being refused: every refused request counts against the same limit and only makes the wait longer.
+const MINUTE_MS = 60_000;
+const slotStarts = new Map();
+const slotMinuteLimit = new Map();
+
+const recentStarts = (id, now) => {
+    const starts = (slotStarts.get(id) || []).filter(at => now - at < MINUTE_MS);
+    slotStarts.set(id, starts);
+    return starts;
+};
+
+export function markPoolSlotUsed(apiKey, modelId, now = Date.now()) {
     const id = slotKey(apiKey, modelId);
+    recentStarts(id, now).push(now);
+}
+
+const learnMinuteLimit = (modelId, error) => {
+    const violation = (error?.errorDetails || []).flatMap(detail => detail?.violations || [])
+        .find(item => /RequestsPerMinute/i.test(item?.quotaId || ''));
+    const limit = Number.parseInt(violation?.quotaValue, 10);
+    if (limit > 0) slotMinuteLimit.set(modelId, limit);
+};
+
+const isMomentaryExhaustion = error =>
+    /Resource has been exhausted/i.test(String(error?.message || '')) && !error?.errorDetails?.length;
+
+export function markPoolSlotRateLimited(apiKey, modelId, reported, env = process.env) {
+    if (!apiKey || !modelId) return { daily: false, cooldownMs: 0 };
+    const error = reported?.code === 'AI_QUOTA_EXCEEDED' && reported.cause ? reported.cause : reported;
+    const id = slotKey(apiKey, modelId);
+    learnMinuteLimit(modelId, error);
     if (isDailyGeminiQuota(error)) {
         const quotaErr = geminiQuotaError(error, modelId);
         slotDailyExhausted.set(id, quotaErr);
         return { daily: true, quotaError: quotaErr, cooldownMs: 0 };
+    }
+    // "Resource has been exhausted" without a named quota or a retry time is a short jam at the provider: the same key
+    // answers again seconds later. Resting it for a minute emptied the whole pool within one batch.
+    if (isMomentaryExhaustion(error)) {
+        markPoolSlotOverloaded(apiKey, modelId);
+        return { daily: false, cooldownMs: OVERLOAD_COOLDOWN_MS };
     }
     const configuredCooldown = Number.parseInt(env.GEMINI_POOL_COOLDOWN_MS || '', 10);
     const baseCooldown = Number.isFinite(configuredCooldown) && configuredCooldown > 0
@@ -171,9 +207,26 @@ export function markPoolSlotRateLimited(apiKey, modelId, error, env = process.en
     return { daily: false, cooldownMs };
 }
 
-export function markPoolSlotOverloaded(apiKey, modelId, cooldownMs = DEFAULT_COOLDOWN_MS) {
+// "503 overloaded" is the state of Google's servers for a moment and says nothing about the key's quota. A full
+// minute of rest for each one would leave a burst of requests without any key, so these keys rest only briefly.
+export function markPoolSlotOverloaded(apiKey, modelId, cooldownMs = OVERLOAD_COOLDOWN_MS) {
     if (!apiKey || !modelId) return;
     slotCooldownUntil.set(slotKey(apiKey, modelId), Date.now() + cooldownMs);
+    const failures = (modelFailures.get(modelId) || 0) + 1;
+    modelFailures.set(modelId, failures);
+    if (failures >= MODEL_FAILURES_BEFORE_REST) modelRestUntil.set(modelId, Date.now() + MODEL_REST_MS);
+}
+
+// A model can be down for minutes for everybody. After a few refusals in a row without any answer it is left alone
+// for a while, then one refusal is enough to rest it again. The first model of a request is never left out.
+const MODEL_FAILURES_BEFORE_REST = 4;
+const MODEL_REST_MS = 60_000;
+const modelFailures = new Map();
+const modelRestUntil = new Map();
+
+export function markPoolModelAnswered(modelId) {
+    modelFailures.delete(modelId);
+    modelRestUntil.delete(modelId);
 }
 
 /**
@@ -197,6 +250,7 @@ export function selectHealthyPoolSlots({
         ...models.filter(m => avoidSet.has(m)),
     ];
 
+    const isResting = model => model !== models[0] && (modelRestUntil.get(model) || 0) > now;
     const allSlots = [];
     const keyOffset = roundRobinCursor % keys.length;
     roundRobinCursor = (roundRobinCursor + 1) % 1_000_000;
@@ -224,13 +278,24 @@ export function selectHealthyPoolSlots({
         if (excludeSlotKeys.has(slot.id)) continue;
         if (isSlotExhausted(slot.apiKey, slot.model, now)) continue;
         nonDailySlots++;
+        if (isResting(slot.model)) {
+            earliestCooldownUntil = Math.min(earliestCooldownUntil, modelRestUntil.get(slot.model));
+            continue;
+        }
         const coolUntil = getSlotCooldownUntil(slot.apiKey, slot.model, now);
         if (coolUntil > now) {
             if (coolUntil < earliestCooldownUntil) earliestCooldownUntil = coolUntil;
             continue;
         }
-        healthy.push(slot);
+        const starts = recentStarts(slot.id, now);
+        if (starts.length >= (slotMinuteLimit.get(slot.model) ?? Infinity)) {
+            earliestCooldownUntil = Math.min(earliestCooldownUntil, starts[0] + MINUTE_MS);
+            continue;
+        }
+        healthy.push({ ...slot, used: starts.length });
     }
+    // The least used key of a model goes first; the order of the models stays.
+    healthy.sort((a, b) => orderedModels.indexOf(a.model) - orderedModels.indexOf(b.model) || a.used - b.used);
 
     const minWaitMs = healthy.length === 0 && Number.isFinite(earliestCooldownUntil)
         ? Math.max(1000, earliestCooldownUntil - now)
@@ -247,6 +312,10 @@ export function selectHealthyPoolSlots({
 export function resetGeminiPoolState() {
     slotCooldownUntil.clear();
     slotDailyExhausted.clear();
+    slotStarts.clear();
+    modelFailures.clear();
+    modelRestUntil.clear();
+    slotMinuteLimit.clear();
     roundRobinCursor = 0;
 }
 

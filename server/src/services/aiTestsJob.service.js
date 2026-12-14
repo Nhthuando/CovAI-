@@ -1,3 +1,4 @@
+import { routePathPattern, routePathRegex } from "../utils/routePathMatcher.js";
 import fs from "fs";
 import path from "path";
 import prisma from "../config/prisma.js";
@@ -162,6 +163,7 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                 projectId,
                 framework: payloadJsonObj.framework || "SUPERTEST",
                 targetEndpoints: payloadJsonObj.targetEndpoints || [],
+                force: Boolean(payloadJsonObj.force),
                 validationMode: payloadJsonObj.validationMode || "fast",
                 model:selectedAiModel,
                 abortSignal: abortController.signal
@@ -588,15 +590,13 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                     const cleanRoute = (epRoutePath || "/").replace(/\/+$/, "") || "/";
 
                     // 1. Exact or parameterized match: e.g. /api/users/:id matches /api/users/123
-                    const regexStr = "^" + cleanRoute.replace(/:[^\/]+/g, "[^/]+") + "$";
-                    if (new RegExp(regexStr).test(cleanPath)) {
+                    if (routePathRegex(cleanRoute).test(cleanPath)) {
                         return key;
                     }
 
                     // 2. Subpath suffix match
                     if (cleanRoute !== "/" && cleanRoute !== "") {
-                        const suffixRegexStr = cleanRoute.replace(/:[^\/]+/g, "[^/]+") + "$";
-                        if (new RegExp(suffixRegexStr).test(cleanPath)) {
+                        if (new RegExp(`${routePathPattern(cleanRoute)}$`).test(cleanPath)) {
                             return key;
                         }
                     }
@@ -1081,8 +1081,7 @@ const processAiTestsJobInWorkspace = async (jobId) => {
                             for (const successKey of successfullyGeneratedEndpoints) {
                                 const [sMethod, sPath] = successKey.split(" ");
                                 if (req.method === sMethod) {
-                                    const regexStr = "^" + sPath.replace(/:[^\/]+/g, "[^/]+") + "$";
-                                    if (new RegExp(regexStr).test(req.path)) {
+                                    if (routePathRegex(sPath).test(req.path)) {
                                         overlapsWithNew = true;
                                         break;
                                     }

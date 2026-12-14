@@ -66,3 +66,24 @@ orderSeeding(orders);`,
     expect(fullUpdatedContent).toContain('if (entry) require.cache[id] = entry');
     expect(fullUpdatedContent).not.toContain('vi.mock(');
 });
+
+test('a script run on import keeps its real crypto and path, only outside effects are replaced', () => {
+    const draft = proposeCommonJsTestDraft({
+        sourceFile: 'scripts/importProducts.js',
+        testFile: 'tests/importProducts.test.js',
+        framework: 'jest',
+        sourceCode: `const crypto = require('node:crypto');
+const path = require('path');
+const fs = require('fs');
+const productModel = require('../models/Product');
+async function importProducts() {
+    const rows = JSON.parse(fs.readFileSync(path.join(__dirname, 'products.json'), 'utf8'));
+    await productModel.insertMany(rows.map(row => ({ ...row, id: crypto.createHash('sha1').update(row.name).digest('hex') })));
+    process.exit(0);
+}
+importProducts().catch(() => process.exit(1));`,
+    });
+    expect(draft.fullUpdatedContent).toContain('"readFileSync"');
+    expect(draft.fullUpdatedContent).not.toContain('createHash');
+    expect(draft.fullUpdatedContent).not.toContain('"join"');
+});

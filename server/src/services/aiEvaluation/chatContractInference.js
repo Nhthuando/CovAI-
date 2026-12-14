@@ -9,6 +9,9 @@ const replyKeys = ['reply', 'answer', 'botReply', 'aiResponse', 'assistantMessag
 const weakReplyKeys = new Set(['message', 'result', 'data']);
 const ignoredReplyKeys = new Set(['error', 'success', 'status', 'code', 'model', 'id', 'sessionId', 'conversationId', 'role', 'timestamp', 'usage', 'history', 'messages', 'sources', 'citations']);
 const historyKeys = new Set(['history', 'conversationHistory', 'chatHistory', 'chat_history', 'previousMessages', 'pastMessages', 'conversation', 'pastConversation', 'chatLog', 'prevMessages']);
+// Objects that wrap the assistant's message; their text lives in .content/.text (e.g. { message: userMsg, aiMessage }).
+const assistantObjectKeys = new Set(['aiMessage', 'botMessage', 'aiReply', 'aiAnswer', 'botResponse', 'assistantResponse']);
+const echoedUserKeys = new Set(['message', 'userMessage', 'userMsg', 'humanMessage', 'customerMessage']);
 const failure = Symbol('failure');
 
 export function resolveRelativeSource(filePath, source, files) {
@@ -308,6 +311,11 @@ function registerPattern(pattern, reference, parameters, fields, defaults, hasDe
 
 function statusCode(p) {
     const arg = p.get('arguments')[0];
+    if (arg?.isConditionalExpression()) {
+        // res.status(isNew ? 201 : 200): known only when both branches are literal; the highest code decides.
+        const branches = [arg.get('consequent'), arg.get('alternate')];
+        return branches.every(branch => branch.isNumericLiteral()) ? Math.max(...branches.map(branch => branch.node.value)) : null;
+    }
     return arg?.isNumericLiteral() ? arg.node.value : null;
 }
 
@@ -358,6 +366,7 @@ function replyPointer(shape) {
     while (level.length) {
         const next = [];
         const leaves = new Map();
+        let assistantObject = null;
         for (const [object, prefix] of level) {
             if (!(object instanceof Map)) continue;
             for (const [key, value] of object) {
@@ -365,12 +374,19 @@ function replyPointer(shape) {
                 const pointer = `${prefix}/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`;
                 if (value instanceof Map) next.push([value, pointer]);
                 else if (!leaves.has(key)) leaves.set(key, pointer);
+                // Unknown-shape assistant object next to an echoed user message: answer is its .content.
+                if (assistantObjectKeys.has(key) && !(value instanceof Map) && [...echoedUserKeys].some(user => object.has(user))) {
+                    assistantObject ||= `${pointer}/content`;
+                }
             }
         }
         for (const key of replyKeys) {
             if (!leaves.has(key)) continue;
             if (!weakReplyKeys.has(key)) return leaves.get(key);
-            fallback ||= leaves.get(key);
+        }
+        if (assistantObject) return assistantObject;
+        for (const key of replyKeys) {
+            if (leaves.has(key)) fallback ||= leaves.get(key);
         }
         level = next;
     }
@@ -587,8 +603,11 @@ export function inferChatContract(handler, modules) {
     };
     visitPending();
     let responsePointer = null;
+    let responseShape = null;
     for (const expression of responseExpressions(handler.path)) {
-        responsePointer = replyPointer(shapeOf(expression, handler.file, modules, enqueue));
+        const shape = shapeOf(expression, handler.file, modules, enqueue);
+        if (shape instanceof Map && !responseShape) responseShape = shape;
+        responsePointer = replyPointer(shape);
         if (responsePointer) break;
     }
     visitPending();
@@ -599,6 +618,9 @@ export function inferChatContract(handler, modules) {
         fields,
         required: [...required].filter(field => !defaults.has(field)),
         responsePointer,
+        // Top-level keys of the first success response object; nested keys for object-valued entries.
+        responseKeys: responseShape ? [...responseShape.keys()] : [],
+        responseChildKeys: responseShape ? Object.fromEntries([...responseShape].filter(([, value]) => value instanceof Map).map(([key, value]) => [key, [...value.keys()]])) : {},
         historyFormat: hasRawChatHistory ? 'gemini' : usesModelRole && !usesAssistantRole ? 'model' : 'chat',
         visitedFiles,
     };

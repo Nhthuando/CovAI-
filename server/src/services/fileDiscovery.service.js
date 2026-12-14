@@ -71,10 +71,11 @@ export const discoverSnapshotSourceFiles = (rootDir) => {
         for (const entry of entries) {
             const absolutePath = path.join(directory, entry.name);
             if (entry.isDirectory()) {
-                if (!IGNORED_DIRECTORY_NAMES.has(entry.name)) visit(absolutePath);
+                if (!IGNORED_DIRECTORY_NAMES.has(entry.name) && !entry.name.startsWith(".covai")) visit(absolutePath);
                 continue;
             }
             if (!entry.isFile()) continue;
+            if (/\.min\.[cm]?js$|\.bundle\.[cm]?js$/i.test(entry.name)) continue;
             if (!SUPPORTED_SOURCE_EXTENSIONS.includes(path.extname(entry.name).toLowerCase())) continue;
             files.push({ absolutePath, relativePath: normalizeRelativePath(rootDir, absolutePath) });
         }

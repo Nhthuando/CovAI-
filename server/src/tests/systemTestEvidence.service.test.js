@@ -95,11 +95,11 @@ describe('real system execution and evidence',()=>{
     expect(new RegExp(pattern).test('suite A i')).toBe(false);
   });
   it.each([
-    [true, false, 500],
-    [undefined, false, 0],
-    [false, false, 0],
-    [true, true, 450],
-  ])('configures watch=%s and headed=%s with slowMo=%i', (watch, headed, slowMo) => {
+    [true, false, 120, true, "'on'"],
+    [undefined, false, 0, true, "'on'"],
+    [false, false, 0, false, "'only-on-failure'"],
+    [true, true, 300, true, "'on'"],
+  ])('configures watch=%s and headed=%s with slowMo=%i', (watch, headed, slowMo, expectsStream, expectedScreenshot) => {
     const directory = root();
     const file = path.join(directory, 'home.spec.js');
     fs.writeFileSync(file, "import {test} from '@playwright/test'; test('home',async({page})=>{await page.goto('/');});");
@@ -108,7 +108,27 @@ describe('real system execution and evidence',()=>{
     const config = fs.readFileSync(path.join(result.directory, 'playwright.config.mjs'), 'utf8');
     const fixture = fs.readFileSync(path.join(result.directory, 'fixture.mjs'), 'utf8');
     expect(config).toContain(`slowMo:${slowMo}`);
-    expect(fixture.includes('page.waitForTimeout(1500)')).toBe(watch === true);
+    expect(config).toContain(`screenshot:${expectedScreenshot}`);
+    expect(fixture.includes('page.waitForTimeout(250)')).toBe(watch === true);
+    expect(fixture.includes('_covaiLiveStream')).toBe(expectsStream);
+    if (slowMo) expect(config).toContain('workers:1,');
+    else expect(config).toMatch(/workers:\d+,fullyParallel:/);
+  });
+  it('installs loopback WebSocket redirection in full-stack mode', () => {
+    const directory = root();
+    const file = path.join(directory, 'ws.spec.js');
+    fs.writeFileSync(file, "import {test} from '@playwright/test'; test('ws',async({page})=>{await page.goto('/');});");
+    const result = prepareSystemPlaywright({
+      rootDir: directory,
+      execution: { selectedFiles: [file], watch: false },
+      executionMode: 'full',
+      backendUrl: 'http://127.0.0.1:4500',
+      frontendPort: 4173,
+      runKey: 'ws-redirect',
+    });
+    const fixture = fs.readFileSync(path.join(result.directory, 'fixture.mjs'), 'utf8');
+    expect(fixture).toContain('window.__covaiWsRouted');
+    expect(fixture).toContain("parsed.pathname.startsWith('/socket.io/')");
   });
   it('automatically records user-written steps in an execution copy and preserves config-owned servers',()=>{
     const directory=root();fs.mkdirSync(path.join(directory,'e2e'));
@@ -126,7 +146,7 @@ describe('real system execution and evidence',()=>{
     expect(config).toContain('import original from');expect(config).toContain('original.webServer');
     expect(config).toContain('...base.use');expect(config).not.toContain("baseURL:'http://127.0.0.1:4173'");
   });
-  it.each([undefined, false, true])('writes fast-fail timeouts only when enabled (%s)', fastFail => {
+  it.each([undefined, false, true])('writes bounded parallel timeouts, tighter with fast-fail (%s)', fastFail => {
     const directory = root();
     fs.mkdirSync(path.join(directory, 'e2e'));
     fs.writeFileSync(path.join(directory, 'e2e/home.spec.js'), "import {test,expect} from '@playwright/test'; test('title',async({page})=>{await expect(page).toHaveTitle('Home');});");
@@ -135,15 +155,12 @@ describe('real system execution and evidence',()=>{
       executionMode: 'frontend', frontendPort: 4173, runKey: 'timeouts',
     });
     const config = fs.readFileSync(path.join(result.directory, 'playwright.config.mjs'), 'utf8');
-    if (fastFail) {
-      expect(config).toContain('actionTimeout:8000,navigationTimeout:15000,');
-      expect(config).toContain('timeout:Math.min(base.timeout || 30000, 20000)');
-      expect(config).toContain('expect:{...base.expect,timeout:Math.min(base.expect?.timeout || 5000, 5000)}');
-    } else {
-      expect(config).not.toContain('actionTimeout:8000');
-      expect(config).not.toContain('navigationTimeout:15000');
-      expect(config).toContain('timeout:base.timeout || 30000');
-    }
+    // Unwatched runs always use bounded timeouts, no retries and parallel workers.
+    expect(config).toContain('actionTimeout:5000,navigationTimeout:15000,');
+    expect(config).toContain('expect:{...base.expect,timeout:Math.min(base.expect?.timeout || 5000, 5000)}');
+    expect(config).toContain('retries:0');
+    expect(config).toMatch(/workers:\d+,fullyParallel:(true|false)/);
+    expect(config).toContain(`timeout:Math.min(base.timeout || 30000, ${fastFail ? 15000 : 20000})`);
   });
   it('stores inline PNG checkpoints and rejects invalid or excessive attachment bodies',()=>{
     const directory=root();
@@ -222,9 +239,12 @@ describe('real system execution and evidence',()=>{
     for (const name of ['fixture.mjs', 'fixture.cjs']) {
       const fixture = fs.readFileSync(path.join(result.directory, name), 'utf8');
       expect(fixture).toMatch(/URL\.canParse\(args\[0\]\)[\s\S]*?\['http:', 'https:'\]\.includes\(target\.protocol\)[\s\S]*?\['localhost', '127\.0\.0\.1', '\[::1\]'\]\.includes\(target\.hostname\)[\s\S]*?port !== Number\(4173\)[\s\S]*?args\[0\] = backend \+ target\.pathname \+ target\.search;[\s\S]*?await original\(\.\.\.args\)/);
+      expect(fixture).toContain("Object.defineProperty(target, 'request', { value: request, configurable: true })");
+      expect(fixture).toContain('bindBackendRequest(context)');
+      expect(fixture).toContain('bindBackendRequest(page)');
     }
   });
-  it('fails explicitly when full-system configuration is absent',()=>{expect(()=>readFullSystemConfig(root())).toThrow(/Full Stack startup setup is missing|Generate and apply a Full Stack test draft/);});
+  it('fails explicitly when full-system configuration is absent',()=>{expect(()=>readFullSystemConfig(root())).toThrow(/System Test startup setup is missing|Generate and apply a Full Stack test draft/);});
   it('persists PNG evidence and rejects files outside the snapshot',()=>{
     const directory=root();const source=path.join(directory,'shot.png');
     fs.writeFileSync(source,Buffer.from([137,80,78,71,13,10,26,10,0]));
@@ -241,7 +261,10 @@ describe('real system execution and evidence',()=>{
     expect(fixture).toContain('Page.startScreencast');
     expect(fixture).toContain('Page.screencastFrameAck');
     expect(fixture).toContain('Page.stopScreencast');
-    expect(fixture).toContain('route.continue');expect(fixture).not.toContain('route.fulfill');
+    expect(fixture).toContain('route.continue');
+    // Only images, fonts and styles of other hosts may be answered from the cache, never the application itself.
+    expect(fixture.match(/route\.fulfill/g)).toHaveLength(1);
+    expect(fixture).toMatch(/serveExternalAsset\s*=[\s\S]{0,900}route\.fulfill/);
     expect(fixture).toContain('playwright.request.newContext({baseURL:backend');
     expect(fixture).toContain('await request.dispose()');
   });

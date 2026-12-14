@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { resolveProjectAccess } from "./projectAccess.service.js";
 import {
   currentProjectOperation,
@@ -16,6 +17,18 @@ import {
   pruneScenariosFromCode,
 } from "./scenarioManager.service.js";
 import { createSnapshotJob } from "./job.service.js";
+import { removeFailedTests } from "./unitTestPartialBatch.service.js";
+import {
+  buildExtendedIntegrationCandidate,
+  coveredStatements,
+  coverageHitMetrics,
+  ensureEsmJestGlobalsImports,
+  extendIntegrationSuite,
+  readRunCoverage,
+} from "./integrationCoverageRound.service.js";
+import { isWildcardRoute, routePathRegex } from "../utils/routePathMatcher.js";
+import { repairLocalSpecifiers } from "../utils/localSpecifierRepair.js";
+import { safeSingletonSpies } from "../utils/singletonSpies.js";
 const invalidateAfterCommit = (snapshotId) =>
   currentProjectOperation()
     ? deferPreparedCommit(() => invalidateEndpointCache(snapshotId))
@@ -37,23 +50,37 @@ const findMatchingEndpoint = (endpoints = [], req = {}) => {
     String(req.path || "/")
       .split("?")[0]
       .replace(/\/+$/, "") || "/";
-  return endpoints.find((ep) => {
-    const epMethod = String(ep.method || "GET").toUpperCase();
-    if (reqMethod !== epMethod) return false;
-    const epPath = (ep.fullPath || ep.path || "/").replace(/\/+$/, "") || "/";
-    return new RegExp("^" + epPath.replace(/:[^/]+/g, "[^/]+") + "$").test(
-      cleanReq,
-    );
-  });
+  const matches = (ep) =>
+    String(ep.method || "GET").toUpperCase() === reqMethod &&
+    routePathRegex(ep.fullPath || ep.path).test(cleanReq);
+  const isWildcard = (ep) => isWildcardRoute(ep.fullPath || ep.path);
+  return (
+    endpoints.find((ep) => !isWildcard(ep) && matches(ep)) ||
+    endpoints.find((ep) => isWildcard(ep) && matches(ep))
+  );
 };
 
-const pickNonCollidingTargetFilePath = (defaultFilePath, usedFilePaths) => {
+// Files already in the project count as used: a new suite holds only the missing cases, and Apply writes the whole file.
+export const pickNonCollidingTargetFilePath = (
+  defaultFilePath,
+  usedFilePaths,
+  rootDir = null,
+  replaceableFilePaths = new Set(),
+) => {
   const normalize = (p) =>
     String(p || "")
       .replace(/\\/g, "/")
       .replace(/^\/+/, "")
       .toLowerCase();
-  if (!usedFilePaths.has(normalize(defaultFilePath))) {
+  const isFree = (p) => {
+    const norm = normalize(p);
+    return (
+      !usedFilePaths.has(norm) &&
+      (replaceableFilePaths.has(norm) ||
+        !(rootDir && fs.existsSync(path.join(rootDir, p))))
+    );
+  };
+  if (isFree(defaultFilePath)) {
     return defaultFilePath;
   }
   const extMatch = defaultFilePath.match(/(\.(?:test|spec)\.[jt]s|\.[jt]s)$/i);
@@ -63,7 +90,7 @@ const pickNonCollidingTargetFilePath = (defaultFilePath, usedFilePaths) => {
     : defaultFilePath;
   for (let idx = 2; idx <= 200; idx++) {
     const candidate = `${stem}-${idx}${ext}`;
-    if (!usedFilePaths.has(normalize(candidate))) {
+    if (isFree(candidate)) {
       return candidate;
     }
   }
@@ -134,8 +161,13 @@ import {
   buildIntegrationTestPrompt,
   buildIntegrationRepairPrompt,
   validateIntegrationTestCode,
+  detectProjectModuleSystem,
+  assertCommonJsCompatibleTest,
   buildFaultyTestFixPrompt,
   harvestApiDeepContext,
+  ensureAutoVivifyingPrismaMock,
+  ensureJestMockHygiene,
+  sanitizeEsmNamespaceMutations,
 } from "./integrationAiTestGenerator.service.js";
 import { deduplicateAstDeclarations } from "./testHelperRegistry.service.js";
 import {
@@ -174,6 +206,13 @@ import { updateJobStatus } from "./jobUpdate.service.js";
  * @param {string} framework
  * @returns {"SUPERTEST" | "PLAYWRIGHT_API"}
  */
+// Dedicated time budget for the parallel coverage-booster phase (independent of initial generation latency).
+const COVERAGE_ROUND_BUDGET_MS = 75_000;
+const COVERAGE_TARGET_AVG_PCT = 93.5;
+
+const scenarioNames = (code, filePath) =>
+  new Set(extractTestRequests(code, filePath).map((item) => item.testName));
+
 export const normalizeFramework = (framework = "") => {
   const lower = String(framework).toLowerCase();
   if (lower.includes("playwright")) {
@@ -425,6 +464,7 @@ export const runIntegrationGenerationPipeline = async ({
   projectId,
   framework = "SUPERTEST",
   targetEndpoints = [],
+  force = false,
   validationMode = "fast",
   abortSignal = null,
   model,
@@ -518,19 +558,166 @@ export const runIntegrationGenerationPipeline = async ({
       );
     }
   }
-  const existingSuites = resolvedSnapshotRoot
+  const isTargetedBatch =
+    Array.isArray(targetEndpoints) && targetEndpoints.length > 0;
+  const BACKEND_SUBDIR_CANDIDATES = [
+    "server",
+    "backend",
+    "api",
+    "apps/api",
+    "apps/server",
+    "apps/backend",
+    "packages/api",
+  ];
+  const backendSubdir =
+    resolvedSnapshotRoot && fs.existsSync(resolvedSnapshotRoot)
+      ? BACKEND_SUBDIR_CANDIDATES.find(
+          (sub) =>
+            fs.existsSync(
+              path.join(resolvedSnapshotRoot, sub, "package.json"),
+            ) || fs.existsSync(path.join(resolvedSnapshotRoot, sub, "src")),
+        ) || ""
+      : "";
+  const detectedIntegrationInfo =
+    resolvedSnapshotRoot && fs.existsSync(resolvedSnapshotRoot)
+      ? await detectIntegrationFrameworks(resolvedSnapshotRoot).catch(() => null)
+      : null;
+  const detectedTestRunner =
+    detectedIntegrationInfo?.runner === "vitest" ? "vitest" : "jest";
+  const baseTargetFilePath =
+    normFramework === "PLAYWRIGHT_API"
+      ? "tests/api/api-integration.spec.js"
+      : "tests/integration/api-integration.test.js";
+  const defaultTargetFilePath = backendSubdir
+    ? `${backendSubdir}/${baseTargetFilePath}`
+    : baseTargetFilePath;
+
+  const previousIntegrationRows = await prisma.aiTest
+    .findMany({
+      where: { snapshotId },
+      select: { id: true, metaJson: true, filePath: true, content: true },
+    })
+    .catch(() => []);
+  const previousIntegrationAiTests =
+    previousIntegrationRows.filter(isIntegrationAiRow);
+  const previousIdsToDelete = [];
+  const previousRowsToPrune = [];
+  const keptFilePaths = new Set();
+  const replacedAiFilePaths = new Set();
+  const staleTitleSet = new Set();
+  const normalizeRelPath = (p) =>
+    String(p || "")
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "")
+      .toLowerCase();
+  const addReplacedAiPathVariants = (rawPath) => {
+    const norm = normalizeRelPath(rawPath);
+    if (!norm) return;
+    replacedAiFilePaths.add(norm);
+    const stripped = norm.replace(
+      /^(?:apps\/(?:api|server|backend)|packages\/api|server|backend|api)\//,
+      "",
+    );
+    replacedAiFilePaths.add(stripped);
+    if (backendSubdir) {
+      replacedAiFilePaths.add(`${backendSubdir.toLowerCase()}/${stripped}`);
+    }
+  };
+
+  for (const row of previousIntegrationAiTests) {
+    let parsedMeta = {};
+    try {
+      parsedMeta = row?.metaJson ? JSON.parse(row.metaJson) : {};
+    } catch (_) {}
+    const rowReqs = Array.isArray(parsedMeta.requests)
+      ? parsedMeta.requests
+      : [];
+
+    if (!isTargetedBatch) {
+      previousIdsToDelete.push(row.id);
+      if (row.filePath) addReplacedAiPathVariants(row.filePath);
+      for (const r of rowReqs) {
+        const title = String(r.testName || r.title || "").trim();
+        if (title) staleTitleSet.add(title);
+      }
+      continue;
+    }
+
+    const matchingReqs = rowReqs.filter((r) =>
+      Boolean(findMatchingEndpoint(endpointsToGenerate, r)),
+    );
+    const nonMatchingReqs = rowReqs.filter(
+      (r) => !findMatchingEndpoint(endpointsToGenerate, r),
+    );
+
+    if (rowReqs.length === 0 || nonMatchingReqs.length === 0) {
+      if (rowReqs.length > 0) {
+        previousIdsToDelete.push(row.id);
+        if (row.filePath) addReplacedAiPathVariants(row.filePath);
+        for (const r of matchingReqs) {
+          const title = String(r.testName || r.title || "").trim();
+          if (title) staleTitleSet.add(title);
+        }
+      } else if (row.filePath) {
+        keptFilePaths.add(normalizeRelPath(row.filePath));
+      }
+      continue;
+    }
+
+    if (matchingReqs.length > 0) {
+      let updatedContent = String(row.content || "");
+      try {
+        updatedContent = pruneScenariosFromCode(
+          updatedContent,
+          rowReqs,
+          matchingReqs,
+        );
+      } catch (_) {}
+      const updatedMeta = { ...parsedMeta, requests: nonMatchingReqs };
+      previousRowsToPrune.push({
+        id: row.id,
+        content: updatedContent,
+        metaJson: JSON.stringify(updatedMeta),
+      });
+      for (const r of matchingReqs) {
+        const title = String(r.testName || r.title || "").trim();
+        if (title) staleTitleSet.add(title);
+      }
+    }
+    if (row.filePath) {
+      keptFilePaths.add(normalizeRelPath(row.filePath));
+    }
+  }
+  if (!isTargetedBatch) {
+    addReplacedAiPathVariants(defaultTargetFilePath);
+  }
+
+  const rawExistingSuites = resolvedSnapshotRoot
     ? await discoverProjectIntegrationTests(resolvedSnapshotRoot).catch(
         () => [],
       )
     : [];
+  const existingSuites = rawExistingSuites.filter((s) => {
+    const norm = normalizeRelPath(s?.filePath);
+    if (!norm) return false;
+    if (replacedAiFilePaths.has(norm)) return false;
+    if (
+      !isTargetedBatch &&
+      force &&
+      /(?:^|\/)api-integration(?:-\d+)?\.(?:test|spec)\.[cm]?[jt]s$/i.test(norm)
+    ) {
+      replacedAiFilePaths.add(norm);
+      return false;
+    }
+    return true;
+  });
   const existingReqs = existingSuites.flatMap((s) =>
     (s.requests || []).map((r) => ({ ...r, filePath: s.filePath })),
   );
 
   endpointsToGenerate = endpointsToGenerate.map((ep) => {
     const epMethod = String(ep.method || "GET").toUpperCase();
-    const epPath = (ep.fullPath || ep.path || "/").replace(/\/+$/, "") || "/";
-    const epRegex = new RegExp("^" + epPath.replace(/:[^\/]+/g, "[^/]+") + "$");
+    const epRegex = routePathRegex(ep.fullPath || ep.path);
     const matchedExisting = existingReqs.filter((r) => {
       if (String(r.method || "").toUpperCase() !== epMethod) return false;
       const cleanReq =
@@ -574,21 +761,63 @@ export const runIntegrationGenerationPipeline = async ({
       ep.missingCoverageRequested.length > 0,
   );
   if (endpointsNeedingGeneration.length === 0) {
-    await addJobLog(
-      jobId,
-      "INFO",
-      "[Integration AI] All required endpoint cases are already covered by existing project tests. No duplicate AI scenarios were generated.",
-    ).catch(() => {});
-    await updateJobStatus({ jobId, progress: 100, status: "SUCCESS" }).catch(
-      () => {},
-    );
-    return {
-      aiTestId: null,
-      filePath: null,
-      scenariosCount: 0,
-      telemetry: null,
-      skipped: true,
-    };
+    let alreadyMeetsCoverageGoal = false;
+    if (!force && prisma.testRun?.findFirst) {
+      const latestSupertestRun = await prisma.testRun
+        .findFirst({
+          where: { snapshotId, type: "SUPERTEST" },
+          orderBy: { createdAt: "desc" },
+          select: {
+            passedTests: true,
+            failedTests: true,
+            coverageLinesPct: true,
+            coverageBranchesPct: true,
+            coverageFunctionsPct: true,
+            coverageStatementsPct: true,
+          },
+        })
+        .catch(() => null);
+      if (
+        latestSupertestRun &&
+        (latestSupertestRun.passedTests || 0) > 0 &&
+        (latestSupertestRun.failedTests || 0) === 0
+      ) {
+        const runAvg =
+          ((Number(latestSupertestRun.coverageLinesPct) || 0) +
+            (Number(latestSupertestRun.coverageBranchesPct) || 0) +
+            (Number(latestSupertestRun.coverageFunctionsPct) || 0) +
+            (Number(latestSupertestRun.coverageStatementsPct) || 0)) /
+          4;
+        alreadyMeetsCoverageGoal = runAvg >= COVERAGE_TARGET_AVG_PCT;
+      }
+    }
+    if (!force && alreadyMeetsCoverageGoal) {
+      await addJobLog(
+        jobId,
+        "INFO",
+        "[Integration AI] All required endpoint cases and >=90% backend code coverage are already satisfied by existing project tests. No duplicate AI scenarios were generated.",
+      ).catch(() => {});
+      await updateJobStatus({ jobId, progress: 100, status: "SUCCESS" }).catch(
+        () => {},
+      );
+      return {
+        aiTestId: null,
+        filePath: null,
+        scenariosCount: 0,
+        telemetry: null,
+        skipped: true,
+      };
+    }
+    endpointsToGenerate = endpointsToGenerate.map((ep) => ({
+      ...ep,
+      missingCoverageRequested:
+        Array.isArray(ep.missingCoverageRequested) &&
+        ep.missingCoverageRequested.length > 0
+          ? ep.missingCoverageRequested
+          : [
+              "Supplemental branch, validation, edge-case, and error-path HTTP scenarios to achieve >90% backend code coverage without duplicating existing scenario titles",
+            ],
+    }));
   }
 
   // 2.5 Build multi-scenario prompt
@@ -619,109 +848,74 @@ export const runIntegrationGenerationPipeline = async ({
     return { path: s.filePath, content };
   });
 
-  const isTargetedBatch =
-    Array.isArray(targetEndpoints) && targetEndpoints.length > 0;
-  const backendSubdir =
-    resolvedSnapshotRoot && fs.existsSync(resolvedSnapshotRoot)
-      ? ["server", "backend", "api"].find(
-          (sub) =>
-            fs.existsSync(
-              path.join(resolvedSnapshotRoot, sub, "package.json"),
-            ) || fs.existsSync(path.join(resolvedSnapshotRoot, sub, "src")),
-        ) || ""
-      : "";
-  const baseTargetFilePath =
-    normFramework === "PLAYWRIGHT_API"
-      ? "tests/api/api-integration.spec.js"
-      : "tests/integration/api-integration.test.js";
-  const defaultTargetFilePath = backendSubdir
-    ? `${backendSubdir}/${baseTargetFilePath}`
-    : baseTargetFilePath;
+  const targetFilePath = pickNonCollidingTargetFilePath(
+    defaultTargetFilePath,
+    isTargetedBatch ? keptFilePaths : new Set(),
+    resolvedSnapshotRoot,
+    replacedAiFilePaths,
+  );
 
-  const previousIntegrationRows = await prisma.aiTest
-    .findMany({
-      where: { snapshotId },
-      select: { id: true, metaJson: true, filePath: true, content: true },
-    })
-    .catch(() => []);
-  const previousIntegrationAiTests =
-    previousIntegrationRows.filter(isIntegrationAiRow);
-  const previousIdsToDelete = [];
-  const previousRowsToPrune = [];
-  const keptFilePaths = new Set();
-  const staleTitleSet = new Set();
-  const normalizeRelPath = (p) =>
-    String(p || "")
-      .replace(/\\/g, "/")
-      .replace(/^\/+/, "")
-      .toLowerCase();
-
-  for (const row of previousIntegrationAiTests) {
-    let parsedMeta = {};
-    try {
-      parsedMeta = row?.metaJson ? JSON.parse(row.metaJson) : {};
-    } catch (_) {}
-    const rowReqs = Array.isArray(parsedMeta.requests)
-      ? parsedMeta.requests
-      : [];
-
-    if (!isTargetedBatch) {
-      previousIdsToDelete.push(row.id);
-      for (const r of rowReqs) {
-        const title = String(r.testName || r.title || "").trim();
-        if (title) staleTitleSet.add(title);
-      }
-      continue;
-    }
-
-    const matchingReqs = rowReqs.filter((r) =>
-      Boolean(findMatchingEndpoint(endpointsToGenerate, r)),
-    );
-    const nonMatchingReqs = rowReqs.filter(
-      (r) => !findMatchingEndpoint(endpointsToGenerate, r),
-    );
-
-    if (rowReqs.length === 0 || nonMatchingReqs.length === 0) {
-      if (rowReqs.length > 0) {
-        previousIdsToDelete.push(row.id);
-        for (const r of matchingReqs) {
-          const title = String(r.testName || r.title || "").trim();
-          if (title) staleTitleSet.add(title);
+  const moduleSystem = detectProjectModuleSystem(
+    resolvedSnapshotRoot,
+    (sourceCode || []).map((f) => String(f?.content || "")),
+  );
+  const targetedAllowedFiles = isTargetedBatch
+    ? (() => {
+        const files = new Set();
+        const addRel = (raw) => {
+          const clean = String(raw || "")
+            .replace(/\\/g, "/")
+            .replace(/^\/+/, "")
+            .trim();
+          if (clean) files.add(clean);
+        };
+        for (const ep of endpointsToGenerate) {
+          addRel(ep?.file);
+          addRel(ep?.sourceFile);
+          addRel(ep?.routerFile);
+          addRel(ep?.controllerFile);
+          addRel(ep?.service?.file);
+          try {
+            const deep = harvestApiDeepContext({ endpoint: ep, sourceCode });
+            addRel(deep?.controllerFile);
+            for (const mod of deep?.importedModules || []) {
+              addRel(mod?.filePath || mod?.path);
+            }
+          } catch (_) {}
         }
-      } else if (row.filePath) {
-        keptFilePaths.add(normalizeRelPath(row.filePath));
-      }
-      continue;
-    }
+        return files.size > 0 ? [...files] : null;
+      })()
+    : null;
 
-    if (matchingReqs.length > 0) {
-      let updatedContent = String(row.content || "");
-      try {
-        updatedContent = pruneScenariosFromCode(
-          updatedContent,
-          rowReqs,
-          matchingReqs,
-        );
-      } catch (_) {}
-      const updatedMeta = { ...parsedMeta, requests: nonMatchingReqs };
-      previousRowsToPrune.push({
-        id: row.id,
-        content: updatedContent,
-        metaJson: JSON.stringify(updatedMeta),
-      });
-      for (const r of matchingReqs) {
-        const title = String(r.testName || r.title || "").trim();
-        if (title) staleTitleSet.add(title);
+  const pruneOutOfScopeTargetedScenarios = (
+    code,
+    { allowEmptyResult = false } = {},
+  ) => {
+    if (!isTargetedBatch || !code || typeof code !== "string") return code;
+    try {
+      const parsedReqs = extractTestRequests(code, targetFilePath);
+      if (!Array.isArray(parsedReqs) || parsedReqs.length === 0) return code;
+      const outOfScope = [];
+      const inScope = [];
+      for (const req of parsedReqs) {
+        if (findMatchingEndpoint(endpointsToGenerate, req)) {
+          inScope.push(req);
+        } else {
+          outOfScope.push(req);
+        }
       }
+      if (outOfScope.length === 0) return code;
+      if (inScope.length === 0 && !allowEmptyResult) return code;
+      const pruned = pruneScenariosFromCode(code, parsedReqs, outOfScope);
+      return pruned && pruned.trim() ? pruned : allowEmptyResult ? "" : code;
+    } catch (pruneErr) {
+      console.warn(
+        "[Integration AI] Targeted out-of-scope scenario pruning warning:",
+        pruneErr?.message || pruneErr,
+      );
+      return code;
     }
-    if (row.filePath) {
-      keptFilePaths.add(normalizeRelPath(row.filePath));
-    }
-  }
-
-  const targetFilePath = isTargetedBatch
-    ? pickNonCollidingTargetFilePath(defaultTargetFilePath, keptFilePaths)
-    : defaultTargetFilePath;
+  };
 
   const prompt = buildIntegrationTestPrompt({
     endpoints: endpointsToGenerate,
@@ -729,6 +923,9 @@ export const runIntegrationGenerationPipeline = async ({
     testFiles: hydratedTestFiles,
     framework: normFramework.toLowerCase(),
     targetFilePath,
+    moduleSystem,
+    isTargetedBatch,
+    testRunner: detectedTestRunner,
   });
 
   // 3. Call LLM
@@ -775,6 +972,9 @@ export const runIntegrationGenerationPipeline = async ({
     console.warn("[Integration AI] Could not write provider deadline log:", logError?.message || logError);
   });
 
+  // One prompt covers every endpoint and returns a very long file. The fast Gemini
+  // pool answers it well within the deadline; the OpenAI slots time out first.
+  const preferGeminiPool = !model || /^gemini/i.test(String(model));
   const callStart = Date.now();
   const aiResponse = await generateText(prompt, model || null, {
     taskType: "integration",
@@ -784,6 +984,8 @@ export const runIntegrationGenerationPipeline = async ({
     totalTimeoutMs: integrationAiTotalTimeoutMs,
     maxAttempts: integrationAiMaxAttempts,
     retryBaseDelayMs: 500,
+    preferGeminiPool,
+    allowOpenAiFallback: !preferGeminiPool,
     signal: abortSignal,
     returnTelemetry: true,
   });
@@ -871,6 +1073,7 @@ export const runIntegrationGenerationPipeline = async ({
     let extracted = extractRawGeneratedCode(rawResponseText);
 
     if (extracted) {
+      extracted = safeSingletonSpies(extracted);
       try {
         const deduped = deduplicateAstDeclarations(extracted, {
           filePath: targetFilePath,
@@ -910,6 +1113,7 @@ export const runIntegrationGenerationPipeline = async ({
       );
       if (
         projectUsesGenAi &&
+        detectedTestRunner !== "vitest" &&
         /\bawait\s+import\s*\(/.test(extracted) &&
         !/(?:unstable_mockModule|mock)\s*\(\s*['"]@google\/generative-ai['"]/.test(
           extracted,
@@ -931,13 +1135,26 @@ export const runIntegrationGenerationPipeline = async ({
           `${genAiMockSnippet}$1`,
         );
       }
+      extracted = ensureEsmJestGlobalsImports(extracted);
+      extracted = pruneOutOfScopeTargetedScenarios(extracted);
     }
 
     validateIntegrationTestCode(extracted, normFramework.toLowerCase());
+    // A CommonJS project cannot load an ESM test file under Jest; send it
+    // through the syntax-repair pass instead of saving a suite that never runs.
+    if (
+      moduleSystem === "commonjs" &&
+      detectedTestRunner !== "vitest" &&
+      !normFramework.toLowerCase().includes("playwright")
+    ) {
+      assertCommonJsCompatibleTest(extracted);
+    }
     return extracted;
   };
 
   let cleanedCode;
+  const coverageScenarioNames = new Set();
+  let suiteLoadError = null;
   try {
     cleanedCode = parseAndDeduplicateResponse(aiResponseText);
   } catch (initialParseErr) {
@@ -976,6 +1193,11 @@ export const runIntegrationGenerationPipeline = async ({
       taskType: "integration",
       temperature: 0.1,
       maxOutputTokens: 16384,
+      requestTimeoutMs: integrationAiRequestTimeoutMs,
+      totalTimeoutMs: integrationAiTotalTimeoutMs,
+      preferGeminiPool,
+      allowOpenAiFallback: !preferGeminiPool,
+      signal: abortSignal,
       returnTelemetry: true,
     });
     const repairedText =
@@ -1024,7 +1246,13 @@ export const runIntegrationGenerationPipeline = async ({
       const epMethod = String(ep.method || "GET").toUpperCase();
       const epPath = ep.fullPath || ep.path || "/";
       const epKey = `${epMethod} ${epPath}`;
-      const requiredCases = getEndpointRequiredCases(ep);
+      // Cases that existing project tests already cover were not requested, so they are not missing here.
+      const ownedCases = new Set(
+        (ep.existingScenarios || []).map((existing) => existing.caseKey),
+      );
+      const requiredCases = getEndpointRequiredCases(ep).filter(
+        (rc) => !ownedCases.has(rc.key),
+      );
       totalRequiredCases += requiredCases.length;
       const present = coveredByEpKey.get(epKey) || new Set();
       const missing = [];
@@ -1056,19 +1284,32 @@ export const runIntegrationGenerationPipeline = async ({
 
   // 4.5 Verify generated scenarios against real Jest/Supertest runner & auto-repair failures
   let verificationSummary = null;
+  // Use Node's own lookup: the runner also resolves packages hoisted to a parent
+  // folder, so checking only <root>/node_modules skipped verification needlessly.
+  const canResolveFrom = (dir, packageName) => {
+    try {
+      createRequire(path.join(dir, "package.json")).resolve(
+        `${packageName}/package.json`,
+      );
+      return true;
+    } catch (resolveErr) {
+      if (resolveErr?.code === "ERR_PACKAGE_PATH_NOT_EXPORTED") return true;
+      if (resolveErr?.code === "MODULE_NOT_FOUND") return false;
+      throw resolveErr;
+    }
+  };
   const checkHasRunnableJestAndSupertest = () =>
     Boolean(
       resolvedSnapshotRoot &&
       fs.existsSync(resolvedSnapshotRoot) &&
-      ["", "server", "backend", "api"].some(
-        (sub) =>
-          fs.existsSync(
-            path.join(resolvedSnapshotRoot, sub, "node_modules", "jest"),
-          ) &&
-          fs.existsSync(
-            path.join(resolvedSnapshotRoot, sub, "node_modules", "supertest"),
-          ),
-      ),
+      ["", ...BACKEND_SUBDIR_CANDIDATES]
+        .map((sub) => path.join(resolvedSnapshotRoot, sub))
+        .some(
+          (dir) =>
+            fs.existsSync(dir) &&
+            ((canResolveFrom(dir, "jest") && canResolveFrom(dir, "supertest")) ||
+              canResolveFrom(dir, "vitest")),
+        ),
     );
   let hasRunnableJestAndSupertest = checkHasRunnableJestAndSupertest();
   if (
@@ -1086,7 +1327,11 @@ export const runIntegrationGenerationPipeline = async ({
       await ensureProjectDependencies(jobId, resolvedSnapshotRoot);
       hasRunnableJestAndSupertest = checkHasRunnableJestAndSupertest();
       if (!hasRunnableJestAndSupertest) {
-        await installIntegrationDependencies(resolvedSnapshotRoot, "supertest");
+        await installIntegrationDependencies({
+          rootDir: resolvedSnapshotRoot,
+          framework: "supertest",
+          jobId,
+        });
         hasRunnableJestAndSupertest = checkHasRunnableJestAndSupertest();
       }
     } catch (depErr) {
@@ -1117,19 +1362,29 @@ export const runIntegrationGenerationPipeline = async ({
     let bestPassed = -1;
     let bestFailed = Number.POSITIVE_INFINITY;
     let bestFailureSummary = null;
+    let bestFailures = [];
+    let bestCoverage = null;
+    const withheldScenarios = [];
 
     try {
       restoreEntries =
         await prepareExpressEntriesForSupertest(resolvedSnapshotRoot);
       const configuredPasses = Number.parseInt(
-        process.env.COVAI_INTEGRATION_GENERATION_VERIFY_PASSES || "1",
+        process.env.COVAI_INTEGRATION_GENERATION_VERIFY_PASSES || "3",
         10,
       );
-      const maxVerifyPasses = validationMode === "full"
-        ? (Number.isFinite(configuredPasses)
-          ? Math.max(1, Math.min(3, configuredPasses))
-          : 1)
-        : 1;
+      const maxVerifyPasses = Number.isFinite(configuredPasses)
+        ? Math.max(1, Math.min(4, configuredPasses))
+        : 3;
+      // A repair costs another AI call plus another run; allow enough budget
+      // so missing required contract cases and failing tests can be completed.
+      const configuredRepairBudget = Number.parseInt(
+        process.env.COVAI_INTEGRATION_REPAIR_START_BUDGET_MS || "90000",
+        10,
+      );
+      const repairStartBudgetMs = Number.isFinite(configuredRepairBudget)
+        ? Math.max(0, configuredRepairBudget)
+        : 90000;
       const configuredRunnerTimeout = Number.parseInt(
         process.env.COVAI_INTEGRATION_GENERATION_RUNNER_TIMEOUT_MS || "45000",
         10,
@@ -1138,27 +1393,30 @@ export const runIntegrationGenerationPipeline = async ({
         ? Math.max(30000, Math.min(120000, configuredRunnerTimeout))
         : 45000;
 
-      for (let pass = 1; pass <= maxVerifyPasses; pass++) {
-        if (abortSignal?.aborted) break;
-        await updateJobStatus({
-          jobId,
-          progress: Math.min(92, 72 + pass * 5),
-        }).catch(() => {});
-        await addJobLog(
-          jobId,
-          "INFO",
-          `[Integration AI] Chạy kiểm thử xác minh kịch bản sinh ra (lượt ${pass}/${maxVerifyPasses})...`,
-        ).catch(() => {});
+      const existingRunnableSupertestPaths = (existingSuites || [])
+        .map((s) =>
+          s?.filePath
+            ? path.isAbsolute(s.filePath)
+              ? s.filePath
+              : path.resolve(resolvedSnapshotRoot, s.filePath)
+            : null,
+        )
+        .filter(
+          (absP) =>
+            absP &&
+            fs.existsSync(absP) &&
+            path.resolve(absP) !== path.resolve(absCandidatePath),
+        );
 
+      const runCandidate = async (code, { extraTestFiles = [] } = {}) => {
         const adaptedForExec =
-          normFramework === "PLAYWRIGHT_API" ||
-          /@playwright\/test/.test(cleanedCode)
+          normFramework === "PLAYWRIGHT_API" || /@playwright\/test/.test(code)
             ? adaptPlaywrightApiCodeForJest(
-                cleanedCode,
+                code,
                 resolvedSnapshotRoot,
                 absCandidatePath,
               )
-            : cleanedCode;
+            : code;
         const execCode = await transformTestCodeForProject(
           adaptedForExec,
           resolvedSnapshotRoot,
@@ -1167,11 +1425,12 @@ export const runIntegrationGenerationPipeline = async ({
         fs.mkdirSync(path.dirname(absCandidatePath), { recursive: true });
         fs.writeFileSync(absCandidatePath, execCode, "utf8");
 
+        const filesToRun = [absCandidatePath, ...extraTestFiles];
         const runResult = await runSupertest(
           jobId,
           resolvedSnapshotRoot,
           null,
-          [absCandidatePath],
+          filesToRun,
           {
             useLiveDatabase: false,
             signal: abortSignal,
@@ -1189,9 +1448,140 @@ export const runIntegrationGenerationPipeline = async ({
               rootDir: resolvedSnapshotRoot,
             })
           : null;
-        const scenarios = Array.isArray(parsedJest?.scenarios)
-          ? parsedJest.scenarios
-          : [];
+        const reportPath =
+          runResult?.coverageDir &&
+          path.join(runResult.coverageDir, "test-results.json");
+        const report =
+          reportPath && fs.existsSync(reportPath)
+            ? JSON.parse(fs.readFileSync(reportPath, "utf8"))
+            : null;
+        const allSuites = report?.testResults || [];
+        const resolvedCandidateNorm = path
+          .resolve(absCandidatePath)
+          .replace(/\\/g, "/")
+          .toLowerCase();
+        const candidateSuites =
+          extraTestFiles.length > 0 && allSuites.length > 0
+            ? allSuites.filter(
+                (s) =>
+                  s?.name &&
+                  path
+                    .resolve(s.name)
+                    .replace(/\\/g, "/")
+                    .toLowerCase() === resolvedCandidateNorm,
+              )
+            : allSuites;
+        const effectiveSuites =
+          candidateSuites.length > 0 ? candidateSuites : allSuites;
+
+        const candidateScenarios =
+          extraTestFiles.length > 0
+            ? effectiveSuites.flatMap((suite) =>
+                (suite.assertionResults || []).map((item) => ({
+                  title: item.title,
+                  status: item.status,
+                  failureMessages: item.failureMessages || [],
+                })),
+              )
+            : Array.isArray(parsedJest?.scenarios)
+              ? parsedJest.scenarios
+              : [];
+
+        return {
+          runResult,
+          // Set when the candidate file itself could not be loaded, so that none of its tests ran.
+          loadError:
+            effectiveSuites.length > 0 &&
+            !effectiveSuites.some((suite) => suite.assertionResults?.length)
+              ? String(
+                  effectiveSuites[0].message ||
+                    "The test file could not be loaded.",
+                )
+              : null,
+          // The next run writes to the same folder, so the numbers are read now.
+          coverage: readRunCoverage(runResult?.coverageDir),
+          scenarios: candidateScenarios,
+          // Raw titles keep their describe() ancestors, which is what maps a failure back to its source.
+          failures: effectiveSuites
+            .flatMap((suite) => suite.assertionResults || [])
+            .filter((item) => item.status === "failed"),
+        };
+      };
+
+      const withExistingImports = (code) =>
+        ensureEsmJestGlobalsImports(
+          ensureJestMockHygiene(
+            sanitizeEsmNamespaceMutations(
+              ensureAutoVivifyingPrismaMock(
+                repairLocalSpecifiers(code, {
+                  rootDir: resolvedSnapshotRoot,
+                  testFile: targetFilePath,
+                }),
+              ),
+            ),
+          ),
+        );
+
+      const mergeIstanbulCoverage = (baseCov, candidateCov) => {
+        if (!baseCov) return candidateCov;
+        if (!candidateCov) return baseCov;
+        const merged = {};
+        const keyByNorm = new Map();
+        const normKey = (k) => String(k || "").replace(/\\/g, "/").toLowerCase();
+        for (const [k, entry] of Object.entries(candidateCov)) {
+          if (!entry || typeof entry !== "object") continue;
+          merged[k] = {
+            ...entry,
+            s: { ...(entry.s || {}) },
+            f: { ...(entry.f || {}) },
+            b: Object.fromEntries(
+              Object.entries(entry.b || {}).map(([bk, arr]) => [
+                bk,
+                Array.isArray(arr) ? [...arr] : arr,
+              ]),
+            ),
+          };
+          keyByNorm.set(normKey(k), k);
+        }
+        for (const [k, extra] of Object.entries(baseCov)) {
+          if (!extra || typeof extra !== "object") continue;
+          const targetKey = keyByNorm.get(normKey(k)) || k;
+          if (!merged[targetKey]) {
+            merged[targetKey] = extra;
+            keyByNorm.set(normKey(k), targetKey);
+            continue;
+          }
+          const cur = merged[targetKey];
+          for (const [sk, sv] of Object.entries(extra.s || {})) {
+            cur.s[sk] = (Number(cur.s[sk]) || 0) + (Number(sv) || 0);
+          }
+          for (const [fk, fv] of Object.entries(extra.f || {})) {
+            cur.f[fk] = (Number(cur.f[fk]) || 0) + (Number(fv) || 0);
+          }
+          for (const [bk, barr] of Object.entries(extra.b || {})) {
+            if (!Array.isArray(barr)) continue;
+            const curArr = Array.isArray(cur.b[bk]) ? cur.b[bk] : [];
+            cur.b[bk] = barr.map((v, idx) => (Number(curArr[idx]) || 0) + (Number(v) || 0));
+          }
+        }
+        return merged;
+      };
+
+      for (let pass = 1; pass <= maxVerifyPasses; pass++) {
+        if (abortSignal?.aborted) break;
+        cleanedCode = withExistingImports(cleanedCode);
+        await updateJobStatus({
+          jobId,
+          progress: Math.min(92, 72 + pass * 5),
+        }).catch(() => {});
+        await addJobLog(
+          jobId,
+          "INFO",
+          `[Integration AI] Chạy kiểm thử xác minh kịch bản sinh ra (lượt ${pass}/${maxVerifyPasses})...`,
+        ).catch(() => {});
+
+        const { runResult, scenarios, failures, coverage, loadError } =
+          await runCandidate(cleanedCode);
         const totalTests = scenarios.length;
         const passedTests = scenarios.filter(
           (s) => s.status === "passed",
@@ -1208,16 +1598,23 @@ export const runIntegrationGenerationPipeline = async ({
           completeness.missingCases.length === 0 &&
           completeness.unexpectedRequests.length === 0;
 
+        const candidateLoaded = !loadError && totalTests > 0;
+        const bestWasUnloadable = Boolean(suiteLoadError) && bestPassed <= 0;
         const isBetterCandidate =
-          coveredCasesCount > bestCoveredCases ||
-          (coveredCasesCount === bestCoveredCases &&
-            ((totalTests > 0 && passedTests > bestPassed) ||
-              (passedTests === bestPassed && failedTests < bestFailed)));
+          (candidateLoaded && bestWasUnloadable) ||
+          (!(Boolean(loadError) && bestPassed > 0) &&
+            (coveredCasesCount > bestCoveredCases ||
+              (coveredCasesCount === bestCoveredCases &&
+                ((totalTests > 0 && passedTests > bestPassed) ||
+                  (passedTests === bestPassed && failedTests < bestFailed)))));
         if (isBetterCandidate) {
           bestCode = cleanedCode;
           bestCoveredCases = coveredCasesCount;
           bestPassed = passedTests;
           bestFailed = failedTests;
+          bestFailures = failures;
+          bestCoverage = coverage;
+          suiteLoadError = loadError;
         }
 
         verificationSummary = {
@@ -1243,12 +1640,48 @@ export const runIntegrationGenerationPipeline = async ({
           break;
         }
 
-        if (pass === maxVerifyPasses) {
+        const hasMissingRequiredCases = completeness.missingCases.length > 0;
+        const hasRepairableFailure =
+          failedTests > 0 ||
+          totalTests === 0 ||
+          runResult.exitCode !== 0 ||
+          hasMissingRequiredCases;
+        // Rewriting the whole file takes 35-45s. When >=55% of scenarios already pass, skip full-file rewrite:
+        // failing tests are pruned cleanly below and both withheld failures + missing cases + uncovered branches
+        // are resolved in parallel by extendIntegrationSuite in ~10s.
+        const isMostlyPassing =
+          totalTests > 0 &&
+          passedTests >= Math.max(1, Math.floor(totalTests * 0.55));
+        if (
+          pass === maxVerifyPasses ||
+          !hasRepairableFailure ||
+          isMostlyPassing ||
+          Date.now() - callStart > repairStartBudgetMs
+        ) {
           cleanedCode = bestCode;
+          verificationSummary = {
+            ...verificationSummary,
+            totalTests: bestPassed + bestFailed,
+            passedTests: bestPassed,
+            failedTests: bestFailed,
+            coveredCases: bestCoveredCases,
+          };
+          await addJobLog(
+            jobId,
+            bestFailed > 0 || bestPassed === 0 ? "WARN" : "INFO",
+            `[Integration AI] Verified by running the generated suite: ${bestPassed}/${bestPassed + bestFailed} scenarios passed.`,
+          ).catch((logError) => {
+            console.warn("[Integration AI] Could not write verification log:", logError?.message || logError);
+          });
           break;
         }
 
         const failureDetails = [];
+        if (loadError) {
+          failureDetails.push(
+            `SUITE MODULE LOAD ERROR (FIX THIS FIRST):\n${String(loadError).slice(0, 1500)}`,
+          );
+        }
         let saw500Got400 = false;
         let sawPaymentOrStripeFailure = false;
         let sawNotAConstructor = false;
@@ -1302,7 +1735,7 @@ export const runIntegrationGenerationPipeline = async ({
         }
         if (sawNotAConstructor) {
           failureDetails.push(
-            `DIAGNOSTIC HINT (Singleton Service — is not a constructor): The imported service module exports a singleton INSTANCE (export default new XxxService()), NOT a class! NEVER write 'new serviceModule.default()'. Instead spy directly on the exported instance: 'jest.spyOn(serviceModule.default, "methodName").mockImplementationOnce(() => { throw new Error("Simulated failure"); })'.`,
+            `DIAGNOSTIC HINT (Singleton Service — is not a constructor): The imported service module exports a singleton INSTANCE (export default new XxxService()), NOT a class! NEVER write 'new serviceModule.default()'. Trigger 500 errors via mocked leaf DB/SDK '.mockRejectedValueOnce(...)', or if no leaf DB/SDK exists, wrap 'const spy = jest.spyOn(serviceModule.default, "methodName").mockRejectedValueOnce(new Error("Simulated failure")); try { ... } finally { spy.mockRestore(); }'.`,
           );
         }
         if (saw400Got404) {
@@ -1377,11 +1810,18 @@ export const runIntegrationGenerationPipeline = async ({
           targetFilePath,
           missingCases: completeness.missingCases,
           unexpectedPaths: completeness.unexpectedRequests,
+          isTargetedBatch,
+          testRunner: detectedTestRunner,
         });
         const repairResponse = await generateText(repairPrompt, model || null, {
           taskType: "integration",
           temperature: 0.15,
           maxOutputTokens: 16384,
+          requestTimeoutMs: integrationAiRequestTimeoutMs,
+          totalTimeoutMs: integrationAiTotalTimeoutMs,
+          preferGeminiPool,
+          allowOpenAiFallback: !preferGeminiPool,
+          signal: abortSignal,
           returnTelemetry: true,
         });
         const repairText =
@@ -1399,6 +1839,312 @@ export const runIntegrationGenerationPipeline = async ({
             );
           }
         }
+      }
+
+      // A scenario that still fails after the repair would fail again after Apply. Keep the ones proven to
+      // pass, confirm them in a run of their own, and report the rest with the reason they were left out.
+      for (
+        let round = 0;
+        round < 2 &&
+        bestFailed > 0 &&
+        bestPassed > 0 &&
+        bestFailures.length > 0 &&
+        !abortSignal?.aborted;
+        round++
+      ) {
+        const pruned = removeFailedTests(bestCode, bestFailures);
+        if (!pruned) break;
+        const confirmation = await runCandidate(pruned.code);
+        const confirmedPassed = confirmation.scenarios.filter(
+          (item) => item.status === "passed",
+        ).length;
+        if (confirmedPassed === 0) break;
+        withheldScenarios.push(
+          ...bestFailures.map((item) => ({
+            title: [...(item.ancestorTitles || []), item.title].join(" "),
+            reason: String(item.failureMessages?.[0] || "The test failed.")
+              .replace(/\u001b\[[0-9;]*m/g, "")
+              .slice(0, 400),
+          })),
+        );
+        bestCode = pruned.code;
+        bestFailures = confirmation.failures;
+        bestFailed = confirmation.failures.length;
+        bestPassed = confirmedPassed;
+        bestCoverage = confirmation.coverage;
+        cleanedCode = bestCode;
+        const completeness = evaluateGeneratedCompleteness(
+          cleanedCode,
+          targetFilePath,
+          endpointsToGenerate,
+        );
+        verificationSummary = {
+          ...verificationSummary,
+          passed:
+            bestFailed === 0 &&
+            completeness.missingCases.length === 0 &&
+            completeness.unexpectedRequests.length === 0,
+          totalTests: bestPassed + bestFailed,
+          passedTests: bestPassed,
+          failedTests: bestFailed,
+          coveredCases: completeness.coveredCasesCount,
+        };
+      }
+      // Measure baseline coverage of existing project integration tests ONCE if present,
+      // then merge in memory during parallel coverage-booster rounds for maximum speed.
+      let extraSuitesCoverage = null;
+      if (
+        bestPassed > 0 &&
+        bestFailed === 0 &&
+        existingRunnableSupertestPaths.length > 0 &&
+        !abortSignal?.aborted
+      ) {
+        const combinedBaseline = await runCandidate(bestCode, {
+          extraTestFiles: existingRunnableSupertestPaths,
+        });
+        if (combinedBaseline.coverage) {
+          extraSuitesCoverage = combinedBaseline.coverage;
+          bestCoverage = mergeIstanbulCoverage(extraSuitesCoverage, bestCoverage);
+        }
+      }
+
+      const coveragePhaseStart = Date.now();
+      const maxCoverageRounds = 6;
+      const effectiveCoverageBudgetMs = Math.max(COVERAGE_ROUND_BUDGET_MS, 115_000);
+      for (
+        let extension = 0, gained = true;
+        extension < maxCoverageRounds &&
+        gained &&
+        bestPassed > 0 &&
+        bestFailed === 0 &&
+        !abortSignal?.aborted &&
+        Date.now() - coveragePhaseStart < effectiveCoverageBudgetMs;
+        extension++
+      ) {
+        gained = false;
+        const coveredBefore = coveredStatements(bestCoverage);
+        const hitBefore = coverageHitMetrics(bestCoverage, resolvedSnapshotRoot, {
+          allowedFiles: targetedAllowedFiles,
+        });
+        if (!coveredBefore && !hitBefore) break;
+        const currentCompleteness = evaluateGeneratedCompleteness(
+          bestCode,
+          targetFilePath,
+          endpointsToGenerate,
+        );
+        if (
+          hitBefore &&
+          hitBefore.avgPct >= COVERAGE_TARGET_AVG_PCT &&
+          currentCompleteness.missingCases.length === 0 &&
+          (extension > 0 || withheldScenarios.length === 0)
+        ) {
+          break;
+        }
+        await addJobLog(
+          jobId,
+          "INFO",
+          `[Integration AI] Boosting backend HTTP code coverage (round ${extension + 1}/${maxCoverageRounds}, current avg: ${hitBefore?.avgPct ?? 0}%)...`,
+        ).catch(() => {});
+        let roundGroups = [];
+        const extended = await extendIntegrationSuite({
+          code: bestCode,
+          failures: extension ? [] : withheldScenarios,
+          missingCases: currentCompleteness.missingCases,
+          coverage: bestCoverage,
+          rootDir: resolvedSnapshotRoot,
+          testFile: targetFilePath,
+          allowedFiles: targetedAllowedFiles,
+          strictEndpointsOnly: isTargetedBatch,
+          endpoints: endpointsToGenerate.map(
+            (item) => `${item.method} ${item.fullPath || item.path}`,
+          ),
+          onGroupSnippets: (groups) => {
+            roundGroups = Array.isArray(groups) ? groups : [];
+          },
+          ask: (text, config) =>
+            generateText(text, model || null, {
+              ...config,
+              taskType: "integration",
+              preferGeminiPool,
+              allowOpenAiFallback: !preferGeminiPool,
+              signal: abortSignal,
+            }),
+        });
+
+        const tryAcceptBoosterCandidate = async (rawCandidate) => {
+          let candidate =
+            rawCandidate &&
+            withExistingImports(pruneOutOfScopeTargetedScenarios(rawCandidate));
+          if (!candidate) return { accepted: false, unrecoverable: false };
+          const curCoveredBefore = coveredStatements(bestCoverage);
+          const curHitBefore = coverageHitMetrics(
+            bestCoverage,
+            resolvedSnapshotRoot,
+            { allowedFiles: targetedAllowedFiles },
+          );
+          const curCompleteness = evaluateGeneratedCompleteness(
+            bestCode,
+            targetFilePath,
+            endpointsToGenerate,
+          );
+          for (
+            let round = 0;
+            round < 3 && candidate && !abortSignal?.aborted;
+            round++
+          ) {
+            const attempt = await runCandidate(candidate);
+            if (attempt.loadError) {
+              return { accepted: false, unrecoverable: true };
+            }
+            const mergedAttemptCoverage = mergeIstanbulCoverage(
+              extraSuitesCoverage,
+              attempt.coverage,
+            );
+            const passed = attempt.scenarios.filter(
+              (item) => item.status === "passed",
+            ).length;
+            if (attempt.failures.length > 0) {
+              const stripped = removeFailedTests(
+                candidate,
+                attempt.failures,
+              )?.code;
+              if (!stripped) {
+                return { accepted: false, unrecoverable: true };
+              }
+              candidate = withExistingImports(
+                pruneOutOfScopeTargetedScenarios(stripped),
+              );
+              continue;
+            }
+            const coveredNow = coveredStatements(mergedAttemptCoverage);
+            const hitNow = coverageHitMetrics(
+              mergedAttemptCoverage,
+              resolvedSnapshotRoot,
+              { allowedFiles: targetedAllowedFiles },
+            );
+            const improvedCoverage = Boolean(
+              (hitNow &&
+                curHitBefore &&
+                (hitNow.totalCoveredUnits > curHitBefore.totalCoveredUnits ||
+                  hitNow.avgPct > curHitBefore.avgPct)) ||
+                (!isTargetedBatch &&
+                  coveredNow &&
+                  curCoveredBefore &&
+                  coveredNow.covered > curCoveredBefore.covered),
+            );
+            const nextCompleteness = evaluateGeneratedCompleteness(
+              candidate,
+              targetFilePath,
+              endpointsToGenerate,
+            );
+            const improvedContractCases =
+              nextCompleteness.coveredCasesCount >
+              curCompleteness.coveredCasesCount;
+            const withinTargetedScope =
+              !isTargetedBatch ||
+              nextCompleteness.unexpectedRequests.length === 0;
+            if (
+              passed > bestPassed &&
+              withinTargetedScope &&
+              (improvedCoverage || improvedContractCases)
+            ) {
+              await addJobLog(
+                jobId,
+                "INFO",
+                `[Integration AI] Added ${passed - bestPassed} verified scenario(s): backend HTTP coverage ${curHitBefore?.avgPct ?? 0}% → ${hitNow?.avgPct ?? 0}% (${curCoveredBefore?.covered ?? 0} → ${coveredNow?.covered ?? 0} statements).`,
+              ).catch((logError) => {
+                console.warn(
+                  "[Integration AI] Could not write the coverage log:",
+                  logError?.message || logError,
+                );
+              });
+              const known = scenarioNames(bestCode, targetFilePath);
+              for (const name of scenarioNames(candidate, targetFilePath)) {
+                if (!known.has(name)) coverageScenarioNames.add(name);
+              }
+              // A corrected scenario is no longer left out.
+              const corrected = attempt.scenarios.map((item) => item.title);
+              withheldScenarios.splice(
+                0,
+                withheldScenarios.length,
+                ...withheldScenarios.filter(
+                  (item) =>
+                    !corrected.some(
+                      (title) => title && item.title.endsWith(title),
+                    ),
+                ),
+              );
+              bestCode = candidate;
+              bestPassed = passed;
+              bestCoverage = mergedAttemptCoverage;
+              gained = true;
+              verificationSummary = {
+                ...verificationSummary,
+                passed:
+                  nextCompleteness.missingCases.length === 0 &&
+                  nextCompleteness.unexpectedRequests.length === 0,
+                totalTests: passed,
+                passedTests: passed,
+                failedTests: 0,
+                coveredCases: nextCompleteness.coveredCasesCount,
+              };
+              return { accepted: true, unrecoverable: false };
+            }
+            return { accepted: false, unrecoverable: false };
+          }
+          return { accepted: false, unrecoverable: false };
+        };
+
+        const fullAttempt = await tryAcceptBoosterCandidate(extended);
+        if (
+          !fullAttempt.accepted &&
+          fullAttempt.unrecoverable &&
+          roundGroups.length > 1 &&
+          !abortSignal?.aborted
+        ) {
+          const mid = Math.ceil(roundGroups.length / 2);
+          const halves = [roundGroups.slice(0, mid), roundGroups.slice(mid)];
+          for (const half of halves) {
+            if (!half.length || abortSignal?.aborted) continue;
+            const halfCandidate = buildExtendedIntegrationCandidate(
+              bestCode,
+              half.flat(),
+            );
+            const halfRes = await tryAcceptBoosterCandidate(halfCandidate);
+            if (
+              !halfRes.accepted &&
+              halfRes.unrecoverable &&
+              half.length > 1 &&
+              !abortSignal?.aborted
+            ) {
+              for (const singleGroup of half) {
+                if (abortSignal?.aborted) break;
+                const singleCandidate = buildExtendedIntegrationCandidate(
+                  bestCode,
+                  singleGroup,
+                );
+                await tryAcceptBoosterCandidate(singleCandidate);
+              }
+            }
+          }
+        }
+        cleanedCode = bestCode;
+      }
+      if (withheldScenarios.length > 0) {
+        verificationSummary = { ...verificationSummary, withheldScenarios };
+        await addJobLog(
+          jobId,
+          "WARN",
+          `[Integration AI] Kept ${bestPassed} passing scenario(s) and left out ${withheldScenarios.length} that failed. They may point to a real defect in the API:\n` +
+            withheldScenarios
+              .map((item) => `- ${item.title}: ${item.reason.split("\n")[0]}`)
+              .join("\n"),
+        ).catch((logError) => {
+          console.warn(
+            "[Integration AI] Could not write the left-out scenarios log:",
+            logError?.message || logError,
+          );
+        });
       }
     } catch (verifyErr) {
       console.warn(
@@ -1429,17 +2175,53 @@ export const runIntegrationGenerationPipeline = async ({
     }
   }
 
+  // A suite that cannot even be loaded is useless. Saving it would replace a working one and report success.
+  if (suiteLoadError && !abortSignal?.aborted) {
+    const [reason] = suiteLoadError
+      .replace(/\u001b\[[0-9;]*m/g, "")
+      .split("\n")
+      .map((line) => line.replace(/^\s*●\s*/, "").trim())
+      .filter((line) => line && !/^Test suite failed to run$/i.test(line));
+    throw new ServiceError(
+      `The generated integration tests could not be loaded (${reason || "unknown reason"}). Your existing tests were left unchanged. Please generate again.`,
+      422,
+    );
+  }
+
   // 5. Extract scenarios and save to database
   await updateJobStatus({ jobId, progress: 95 }).catch(() => {});
 
   const originalTestRequests = extractTestRequests(cleanedCode, targetFilePath);
+  const suiteWasVerifiedGreen = Boolean(
+    verificationSummary &&
+      verificationSummary.passedTests > 0 &&
+      verificationSummary.failedTests === 0,
+  );
+  const existingTitleLookup = new Set(
+    existingReqs
+      .map((r) => String(r.testName || r.title || "").trim())
+      .filter(Boolean),
+  );
   const seenGeneratedCaseKeys = new Map();
   const keptRequests = [];
   const prunedRequests = [];
   for (const r of originalTestRequests) {
+    if (r.testName && existingTitleLookup.has(String(r.testName).trim())) {
+      prunedRequests.push(r);
+      continue;
+    }
+    // Coverage-booster scenarios and verified green scenarios that cover extra branches/static/404/405 paths are preserved.
+    if (coverageScenarioNames.has(r.testName)) {
+      keptRequests.push(r);
+      continue;
+    }
     const matchedEp = findMatchingEndpoint(endpointsToGenerate, r);
     if (!matchedEp) {
-      prunedRequests.push(r);
+      if (suiteWasVerifiedGreen) {
+        keptRequests.push(r);
+      } else {
+        prunedRequests.push(r);
+      }
       continue;
     }
     const epKey = `${String(matchedEp.method || "GET").toUpperCase()} ${matchedEp.fullPath || matchedEp.path || "/"}`;
@@ -1456,6 +2238,10 @@ export const runIntegrationGenerationPipeline = async ({
         .map((existing) => existing.caseKey)
         .filter(Boolean),
     );
+    if (suiteWasVerifiedGreen) {
+      keptRequests.push(r);
+      continue;
+    }
     if (existingCaseKeys.has(caseKey)) {
       prunedRequests.push(r);
       continue;
@@ -1593,6 +2379,11 @@ export const runIntegrationGenerationPipeline = async ({
               typeof analysisRow.resultJson === "string"
                 ? JSON.parse(analysisRow.resultJson)
                 : analysisRow.resultJson;
+            let analysisChanged = false;
+            if (!isTargetedBatch && parsedAnalysis?.peakIntegrationReport) {
+              delete parsedAnalysis.peakIntegrationReport;
+              analysisChanged = true;
+            }
             if (
               Array.isArray(parsedAnalysis?.deletedIntegrationScenarios) &&
               parsedAnalysis.deletedIntegrationScenarios.length > 0
@@ -1620,11 +2411,14 @@ export const runIntegrationGenerationPipeline = async ({
                 parsedAnalysis.deletedIntegrationScenarios.length
               ) {
                 parsedAnalysis.deletedIntegrationScenarios = remainingDeletes;
-                await tx.projectStructureAnalysis.update({
-                  where: { snapshotId },
-                  data: { resultJson: JSON.stringify(parsedAnalysis) },
-                });
+                analysisChanged = true;
               }
+            }
+            if (analysisChanged) {
+              await tx.projectStructureAnalysis.update({
+                where: { snapshotId },
+                data: { resultJson: JSON.stringify(parsedAnalysis) },
+              });
             }
           } catch (_) {}
         }
@@ -1641,12 +2435,16 @@ export const runIntegrationGenerationPipeline = async ({
           content: cleanedCode,
           metaJson: JSON.stringify({
             framework: normFramework,
-            status: verificationSummary?.passed ? "VERIFIED" : "DRAFT",
-            verificationStatus: verificationSummary?.passed
-              ? "VERIFIED"
-              : verificationSummary
-                ? "NEEDS_REVIEW"
-                : "NOT_RUN",
+            status:
+              verificationSummary?.passed || suiteWasVerifiedGreen
+                ? "VERIFIED"
+                : "DRAFT",
+            verificationStatus:
+              verificationSummary?.passed || suiteWasVerifiedGreen
+                ? "VERIFIED"
+                : verificationSummary
+                  ? "NEEDS_REVIEW"
+                  : "NOT_RUN",
             isValid: true,
             requests: requestsMeta,
             telemetry,

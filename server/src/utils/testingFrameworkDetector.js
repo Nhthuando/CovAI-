@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { isUnitLayerPath } from './unitTestLayer.js';
 import { classifyUnitTestPath, unitTestInventory } from '../services/unitTestFilePolicy.service.js';
 
 const FRAMEWORKS = [
@@ -22,7 +23,11 @@ const FRAMEWORKS = [
 
 const DEPENDENCY_SECTIONS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 const IGNORED_DIRECTORIES = new Set(["node_modules", ".git", "coverage", "dist", "build", ".next", ".vite", ".vitest"]);
+const DOMAIN_SOURCE_SUFFIX_PATTERN = /\.(?:service|services|repository|repositories|repo|controller|controllers|routes?|router|mapper|mappers|schema|schemas|model|models|middleware|middlewares|adapter|adapters|entity|entities|dto|provider|providers|plugin|plugins|validator|validators|helper|helpers|util|utils|handler|handlers)\.[cm]?[jt]sx?$/i;
 const TEST_FILE_PATTERN = /(?:^|\.)(?:test|spec|steps?)\.[cm]?[jt]sx?$|^(?:tests?|specs?)[-_.]|[-_.](?:tests?|specs?)\.[cm]?[jt]sx?$|^tests?[A-Z]|[a-z0-9](?:Tests?|Specs?)\.[cm]?[jt]sx?$/i;
+const isMatchingTestFileName = (name) =>
+    TEST_FILE_PATTERN.test(name) &&
+    (!DOMAIN_SOURCE_SUFFIX_PATTERN.test(name) || /\.(?:test|spec|steps?)\.[cm]?[jt]sx?$/i.test(name));
 
 const readPackageJson = (packagePath, errors) => {
     if (!fs.existsSync(packagePath)) return null;
@@ -38,15 +43,17 @@ const HELPER_FILE_PATTERN = /^(setup|global-?setup|setup-?tests|teardown|helpers
 
 export const classifyTestFile = (content, filePath = "", detectedUnitFrameworks = []) => {
     const lowerContent = (content || "").toLowerCase();
-    const lowerPath = (filePath || "").toLowerCase();
+    // Folder names only tell the layer outside a unit test folder; the content still decides inside it.
+    const lowerPath = (isUnitLayerPath(filePath) ? path.basename(filePath) : filePath || "").toLowerCase();
 
-    // Integration tests (supertest, api routes)
+    // Integration tests (supertest, api routes). Do not treat monorepo package names like `apps/api/tests/...` as integration by folder name alone.
     if (
         lowerPath.includes("supertest") ||
         lowerContent.includes("supertest") ||
         lowerContent.includes("request(app)") ||
         lowerContent.includes("request(server)") ||
-        /(^|[/\\])(?:integration|api|routes)([/\\]|$)/i.test(lowerPath) ||
+        /(^|[/\\])(?:integration|routes)([/\\]|$)/i.test(lowerPath) ||
+        /(?:tests?|__tests__|specs?)[/\\]api([/\\]|$)/i.test(lowerPath) ||
         /\b(integration|api)\.(test|spec)\.[cm]?[jt]s$/i.test(lowerPath)
     ) return "supertest";
 
@@ -110,14 +117,16 @@ const discoverTestFiles = (rootDir, errors, detectedUnitFrameworks = []) => {
         for (const entry of entries) {
             if (entry.isDirectory()) {
                 const inTestDir = isTestDirectory || /^(tests?|__tests__|specs?|unit)$/i.test(entry.name);
-                if (!IGNORED_DIRECTORIES.has(entry.name) && !entry.name.startsWith('.covai') && !['storage','uploads'].includes(entry.name)) visit(path.join(directory, entry.name), inTestDir);
+                const relDir = path.relative(rootDir, path.join(directory, entry.name)).replace(/\\/g, "/");
+                const isRootRuntimeUploadDir = ["storage", "uploads"].includes(entry.name) && !/(?:^|\/)(?:src|lib|modules|services|controllers|packages)\//i.test(relDir);
+                if (!IGNORED_DIRECTORIES.has(entry.name) && !entry.name.startsWith('.covai') && !isRootRuntimeUploadDir) visit(path.join(directory, entry.name), inTestDir);
                 continue;
             }
             if (!entry.isFile()) continue;
             if (!/\.[cm]?[jt]sx?$/i.test(entry.name)) continue;
             if (HELPER_FILE_PATTERN.test(entry.name)) continue;
 
-            const isTestFileName = TEST_FILE_PATTERN.test(entry.name);
+            const isTestFileName = isMatchingTestFileName(entry.name);
             const isTestFile = isTestDirectory || isTestFileName;
             if (!isTestFile) continue;
 

@@ -196,8 +196,10 @@ export function useCoverageDashboard(snapshotId, type, projectId) {
     },
     enabled: Boolean(snapshotId),
     placeholderData: (previous, query) => query?.queryKey[1] === snapshotId && query?.queryKey.at(-1) === userId ? previous : undefined,
-    staleTime: 10 * 60 * 1000, // 10 minutes cache freshness
+    staleTime: 15 * 1000, // 15s cache freshness so tab switches sync latest runs quickly
     gcTime: 60 * 60 * 1000,    // 1 hour in memory
+    refetchOnWindowFocus: true,
+    refetchOnMount: true,
     // Ingest now queues discovery in the background. Poll only while the
     // snapshot has not produced its unit inventory, then stop completely.
     // This keeps large projects from generating a permanent request loop.
@@ -255,21 +257,30 @@ export function invalidateCoverageQueries(snapshotId = null) {
           if (!Array.isArray(key) || key.length < 2) return false;
           const [domain, snap] = key;
           return (
-            (domain === "coverageDashboard" ||
+            ((domain === "coverageDashboard" ||
               domain === "fileCoverage" ||
               domain === "integrationWorkspace" ||
-              domain === "unifiedDashboard") &&
-            snap === snapshotId
+              domain === "unifiedDashboard" ||
+              domain === "systemWorkspace") &&
+              snap === snapshotId) ||
+            (domain === "systemFrameworks" && key[2] === snapshotId)
           );
         },
         cancelRefetch: false,
       })
       .catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ["projectsPortfolio"], cancelRefetch: false }).catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ["projects"], cancelRefetch: false }).catch(() => {});
+    queryClient.removeQueries({ queryKey: ["systemWorkspace", snapshotId] });
   } else {
     queryClient.invalidateQueries({ queryKey: ["coverageDashboard"], cancelRefetch: false }).catch(() => {});
     queryClient.invalidateQueries({ queryKey: ["fileCoverage"], cancelRefetch: false }).catch(() => {});
     queryClient.invalidateQueries({ queryKey: ["integrationWorkspace"], cancelRefetch: false }).catch(() => {});
     queryClient.invalidateQueries({ queryKey: ["unifiedDashboard"], cancelRefetch: false }).catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ["projectsPortfolio"], cancelRefetch: false }).catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ["projects"], cancelRefetch: false }).catch(() => {});
+    queryClient.removeQueries({ queryKey: ["systemWorkspace"] });
+    queryClient.removeQueries({ queryKey: ["systemFrameworks"] });
   }
 }
 

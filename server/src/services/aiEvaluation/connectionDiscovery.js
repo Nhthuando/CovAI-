@@ -174,7 +174,7 @@ function resolveReply(candidate, error) {
         const answer = findAnswerPointer(error.targetRaw);
         if (answer !== null) {
             response.answer = answer;
-            if (candidate.conversationMode === 'session' && !usableAnswer(getPointer(error.targetRaw, response.conversationId))) {
+            if (candidate.conversationMode === 'session' && !candidate.session && !usableAnswer(getPointer(error.targetRaw, response.conversationId))) {
                 return resolveReply({ ...candidate, response }, { code: 'SESSION_UNAVAILABLE', targetRaw: error.targetRaw });
             }
             return {
@@ -183,7 +183,8 @@ function resolveReply(candidate, error) {
             };
         }
     }
-    if (error.code === 'SESSION_UNAVAILABLE') {
+    // With a create-conversation step the id comes from that call, so a missing id in the reply is not a mapping problem.
+    if (error.code === 'SESSION_UNAVAILABLE' && !candidate.session) {
         const conversationId = ['', '/data'].flatMap(base => sessionFields.map(field => base + '/' + field))
             .find(pointer => {
                 const value = getPointer(error.targetRaw, pointer);

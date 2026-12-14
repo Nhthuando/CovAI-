@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" width="1000" height="700">
+<rect x="250" y="12" width="500" height="650" rx="18" fill="#EEF3FB" stroke="#94A3B8" stroke-width="2"/>
+<text x="500" y="50" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="24" font-weight="800" fill="#0B2545">CovAI system</text>
+<g stroke="#64748B" stroke-width="1.8"><line x1="136" y1="214" x2="300" y2="100"/><line x1="136" y1="214" x2="300" y2="172"/><line x1="136" y1="214" x2="300" y2="244"/><line x1="136" y1="214" x2="300" y2="316"/><line x1="136" y1="214" x2="300" y2="388"/><line x1="136" y1="214" x2="300" y2="460"/><line x1="136" y1="214" x2="300" y2="604"/><line x1="136" y1="424" x2="300" y2="532"/><line x1="136" y1="424" x2="300" y2="604"/><line x1="136" y1="594" x2="300" y2="532"/><line x1="136" y1="594" x2="300" y2="604"/><line x1="864" y1="134" x2="700" y2="100"/><line x1="864" y1="134" x2="700" y2="172"/><line x1="864" y1="134" x2="700" y2="460"/><line x1="864" y1="284" x2="700" y2="244"/><line x1="864" y1="434" x2="700" y2="388"/><line x1="864" y1="434" x2="700" y2="532"/><line x1="864" y1="584" x2="700" y2="532"/></g>
+<ellipse cx="500" cy="100" rx="200" ry="30" fill="#fff" stroke="#1D4ED8" stroke-width="2.2"/><text x="500" y="107" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="21" font-weight="600" fill="#0B2545">Sign in · Register</text>
+<ellipse cx="500" cy="172" rx="200" ry="30" fill="#fff" stroke="#1D4ED8" stroke-width="2.2"/><text x="500" y="179" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="21" font-weight="600" fill="#0B2545">Import project</text>
+<ellipse cx="500" cy="244" rx="200" ry="30" fill="#fff" stroke="#1D4ED8" stroke-width="2.2"/><text x="500" y="251" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="21" font-weight="600" fill="#0B2545">Run tests &amp; coverage</text>
+<ellipse cx="500" cy="316" rx="200" ry="30" fill="#fff" stroke="#1D4ED8" stroke-width="2.2"/><text x="500" y="323" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="21" font-weight="600" fill="#0B2545">Simulate tests (CFG)</text>
+<ellipse cx="500" cy="388" rx="200" ry="30" fill="#fff" stroke="#1D4ED8" stroke-width="2.2"/><text x="500" y="395" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="21" font-weight="600" fill="#0B2545">Generate tests with AI</text>
+<ellipse cx="500" cy="460" rx="200" ry="30" fill="#fff" stroke="#1D4ED8" stroke-width="2.2"/><text x="500" y="467" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="21" font-weight="600" fill="#0B2545">Auto pull request</text>
+<ellipse cx="500" cy="532" rx="200" ry="30" fill="#fff" stroke="#1D4ED8" stroke-width="2.2"/><text x="500" y="539" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="21" font-weight="600" fill="#0B2545">Evaluate chatbot</text>
+<ellipse cx="500" cy="604" rx="200" ry="30" fill="#fff" stroke="#1D4ED8" stroke-width="2.2"/><text x="500" y="611" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="21" font-weight="600" fill="#0B2545">Dashboards · export</text>
+<g stroke="#0B2545" stroke-width="3" fill="none" stroke-linecap="round"><circle cx="110" cy="188" r="14" fill="#fff"/><path d="M110 202V240M86 214H134M110 240L90 266M110 240L130 266"/></g>
+<text x="110" y="292" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="20" font-weight="700" fill="#0B2545">Developer /</text>
+<text x="110" y="314" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="20" font-weight="700" fill="#0B2545">QA Engineer</text>
+<g stroke="#0B2545" stroke-width="3" fill="none" stroke-linecap="round"><circle cx="110" cy="398" r="14" fill="#fff"/><path d="M110 412V450M86 424H134M110 450L90 476M110 450L130 476"/></g>
+<text x="110" y="502" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="20" font-weight="700" fill="#0B2545">AI Engineer</text>
+<g stroke="#0B2545" stroke-width="3" fill="none" stroke-linecap="round"><circle cx="110" cy="568" r="14" fill="#fff"/><path d="M110 582V620M86 594H134M110 620L90 646M110 620L130 646"/></g>
+<text x="110" y="672" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="20" font-weight="700" fill="#0B2545">Domain Expert</text>
+<g stroke="#1D4ED8" stroke-width="3" fill="none" stroke-linecap="round"><circle cx="890" cy="108" r="14" fill="#fff"/><path d="M890 122V160M866 134H914M890 160L870 186M890 160L910 186"/></g>
+<text x="890" y="210" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="15" fill="#64748B">«system»</text>
+<text x="890" y="232" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="20" font-weight="700" fill="#1D4ED8">GitHub</text>
+<g stroke="#1D4ED8" stroke-width="3" fill="none" stroke-linecap="round"><circle cx="890" cy="258" r="14" fill="#fff"/><path d="M890 272V310M866 284H914M890 310L870 336M890 310L910 336"/></g>
+<text x="890" y="360" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="15" fill="#64748B">«system»</text>
+<text x="890" y="382" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="20" font-weight="700" fill="#1D4ED8">Docker sandbox</text>
+<g stroke="#1D4ED8" stroke-width="3" fill="none" stroke-linecap="round"><circle cx="890" cy="408" r="14" fill="#fff"/><path d="M890 422V460M866 434H914M890 460L870 486M890 460L910 486"/></g>
+<text x="890" y="510" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="15" fill="#64748B">«system»</text>
+<text x="890" y="532" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="20" font-weight="700" fill="#1D4ED8">Google Gemini</text>
+<g stroke="#1D4ED8" stroke-width="3" fill="none" stroke-linecap="round"><circle cx="890" cy="558" r="14" fill="#fff"/><path d="M890 572V610M866 584H914M890 610L870 636M890 610L910 636"/></g>
+<text x="890" y="660" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="15" fill="#64748B">«system»</text>
+<text x="890" y="682" text-anchor="middle" font-family="'Be Vietnam Pro',Arial,sans-serif" font-size="20" font-weight="700" fill="#1D4ED8">Target chatbot</text>
+</svg>

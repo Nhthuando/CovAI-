@@ -11,6 +11,7 @@ import {
 import { saveJobOutput } from "./jobOutput.service.js";
 import { runSupertest } from "./supertestRunner.service.js";
 import { parseCoverageSummary } from "./coverageSummaryParser.service.js";
+import { computeFilteredIntegrationCoverage } from "./integrationFileCoverage.service.js";
 import { storeCoverageOutputs } from "./coverageStorage.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import { detectSupertest } from "./supertestDetection.service.js";
@@ -32,6 +33,8 @@ import {
   operationSnapshot,
   withOperationPublishGuard,
   stagePreparedPublication,
+  deferPreparedCommit,
+  runDetachedFromOperation,
 } from "./projectOperationWorkspace.service.js";
 import { resolveContainedProjectPath } from "./projectFileVersion.service.js";
 import {
@@ -76,23 +79,46 @@ export const ensureProjectDependencies = async (jobId, rootDir) => {
           "INFO",
           `[SUPERTEST] Installing dependencies for ${label}...`,
         ).catch(() => {});
-        const prefixFlag = rel ? ` --prefix ${rel}` : "";
-        const lockfilePath = path.join(dir, "package-lock.json");
-        const packageManagerCommand = fs.existsSync(lockfilePath) ? "npm ci" : "npm install";
-        const installCmd = `${packageManagerCommand}${prefixFlag} --include=dev --prefer-offline --ignore-scripts --legacy-peer-deps --no-audit --no-fund --progress=false`;
-        const result = await dockerRunner.run({
-          snapshotPath: rootDir,
-          command: installCmd,
-          timeoutMs: 5 * 60 * 1000,
-          jobId,
-          env: { NODE_ENV: "development" },
-        });
-        if (!result?.success) {
-          const detail = String(result?.stderr || result?.stdout || "").trim();
-          throw new ServiceError(
-            `Dependency installation failed for ${label}${detail ? `: ${detail.slice(-600)}` : "."}`,
-            422,
-          );
+        if (process.env.NODE_ENV !== "test") {
+          const { prepareProjectDependencies } =
+            await import("./projectDependencies.service.js");
+          await prepareProjectDependencies({
+            directory: dir,
+            repositoryRoot: rootDir,
+            jobId,
+            env: { NODE_ENV: "development" },
+          });
+          const origRoot = currentProjectOperation()?.originalRootDir;
+          if (origRoot && path.resolve(origRoot) !== path.resolve(rootDir)) {
+            const { publishInstalledNodeModulesAtomically } =
+              await import("./dependencyResolution.service.js");
+            const targetModules = rel
+              ? path.join(origRoot, rel, "node_modules")
+              : path.join(origRoot, "node_modules");
+            publishInstalledNodeModulesAtomically(
+              path.join(dir, "node_modules"),
+              targetModules,
+            );
+          }
+        } else {
+          const prefixFlag = rel ? ` --prefix ${rel}` : "";
+          const lockfilePath = path.join(dir, "package-lock.json");
+          const packageManagerCommand = fs.existsSync(lockfilePath) ? "npm ci" : "npm install";
+          const installCmd = `${packageManagerCommand}${prefixFlag} --include=dev --prefer-offline --ignore-scripts --legacy-peer-deps --no-audit --no-fund --progress=false`;
+          const result = await dockerRunner.run({
+            snapshotPath: rootDir,
+            command: installCmd,
+            timeoutMs: 5 * 60 * 1000,
+            jobId,
+            env: { NODE_ENV: "development" },
+          });
+          if (!result?.success) {
+            const detail = String(result?.stderr || result?.stdout || "").trim();
+            throw new ServiceError(
+              `Dependency installation failed for ${label}${detail ? `: ${detail.slice(-600)}` : "."}`,
+              422,
+            );
+          }
         }
         installedPackages.push(label);
       }
@@ -141,6 +167,13 @@ const isEsmProject = (rootDir) => {
 export const transformTestCodeForProject = async (code, rootDir, filePath) => {
   try {
     let transformedCode = resolveAppImportPath(code, rootDir, filePath);
+    const {
+      ensureAutoVivifyingPrismaMock,
+      sanitizeEsmNamespaceMutations,
+    } = await import("./integrationAiTestGenerator.service.js");
+    transformedCode = sanitizeEsmNamespaceMutations(
+      ensureAutoVivifyingPrismaMock(transformedCode),
+    );
 
     const isEsm = isEsmProject(rootDir);
 
@@ -325,9 +358,9 @@ module.exports = {
 };
 
 /**
- * Temporarily prepare Express entry files for isolated Supertest runs when
- * a project creates `const app = express()` and calls `app.listen(...)`
- * without exporting `app` or guarding `.listen()` under Jest.
+ * Temporarily prepare Express or native Node HTTP entry files for isolated Supertest runs when
+ * a project creates `const app = express()` or `const server = http.createServer(...)`
+ * and calls `.listen(...)` without exporting the app/server or guarding `.listen()` under Jest.
  * Returns a `restore()` callback to revert any temporary edits in `finally`.
  */
 export const prepareExpressEntriesForSupertest = async (rootDir) => {
@@ -410,6 +443,7 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
     if (!Array.isArray(body) || body.length === 0) continue;
 
     let expressAppName = null;
+    let httpServerName = null;
     let hasDefaultExport = false;
     let hasNamedAppExport = false;
     let hasCjsExport = false;
@@ -457,11 +491,19 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
         for (const decl of node.declarations || []) {
           if (
             decl.id?.type === "Identifier" &&
-            decl.init?.type === "CallExpression" &&
-            decl.init.callee?.type === "Identifier" &&
-            decl.init.callee.name === "express"
+            decl.init?.type === "CallExpression"
           ) {
-            expressAppName = decl.id.name;
+            const callee = decl.init.callee;
+            if (callee?.type === "Identifier" && callee.name === "express") {
+              expressAppName = decl.id.name;
+            } else if (
+              (callee?.type === "Identifier" && callee.name === "createServer") ||
+              (callee?.type === "MemberExpression" &&
+                callee.property?.type === "Identifier" &&
+                callee.property.name === "createServer")
+            ) {
+              httpServerName = decl.id.name;
+            }
           }
         }
       } else if (node.type === "ExpressionStatement") {
@@ -497,11 +539,12 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
       }
     }
 
+    const entryExportName = expressAppName || httpServerName;
     const needsAppExport =
-      Boolean(expressAppName) &&
+      Boolean(entryExportName) &&
       (hasEsm ? !hasDefaultExport && !hasNamedAppExport : !hasCjsExport);
 
-    if (!expressAppName || (!needsAppExport && guardIndices.length === 0)) {
+    if (!entryExportName || (!needsAppExport && guardIndices.length === 0)) {
       continue;
     }
 
@@ -516,6 +559,15 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
           directives: [],
         },
         alternate: null,
+        leadingComments: [
+          { type: "CommentBlock", value: " istanbul ignore next " },
+          { type: "CommentBlock", value: " c8 ignore start " },
+          { type: "CommentBlock", value: " v8 ignore start " },
+        ],
+        trailingComments: [
+          { type: "CommentBlock", value: " v8 ignore stop " },
+          { type: "CommentBlock", value: " c8 ignore stop " },
+        ],
       };
     }
 
@@ -524,17 +576,17 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
         if (!hasDefaultExport) {
           body.push({
             type: "ExportDefaultDeclaration",
-            declaration: { type: "Identifier", name: expressAppName },
+            declaration: { type: "Identifier", name: entryExportName },
           });
         }
-        if (!hasNamedAppExport && expressAppName === "app") {
+        if (!hasNamedAppExport && entryExportName === "app") {
           body.push({
             type: "ExportNamedDeclaration",
             declaration: null,
             specifiers: [
               {
                 type: "ExportSpecifier",
-                local: { type: "Identifier", name: expressAppName },
+                local: { type: "Identifier", name: entryExportName },
                 exported: { type: "Identifier", name: "app" },
               },
             ],
@@ -553,14 +605,56 @@ export const prepareExpressEntriesForSupertest = async (rootDir) => {
               property: { type: "Identifier", name: "exports" },
               computed: false,
             },
-            right: { type: "Identifier", name: expressAppName },
+            right: { type: "Identifier", name: entryExportName },
           },
         });
       }
     }
 
     try {
-      const { code: patchedCode } = generate(ast);
+      let patchedCode = null;
+      const rawGuardRanges = [];
+      // Re-collect original AST node byte spans from consequent.body[0] to splice originalContent without shifting line numbers
+      for (const idx of guardIndices) {
+        const origStmt = body[idx]?.consequent?.body?.[0];
+        if (
+          origStmt &&
+          typeof origStmt.start === "number" &&
+          typeof origStmt.end === "number"
+        ) {
+          rawGuardRanges.push({ start: origStmt.start, end: origStmt.end });
+        }
+      }
+      if (rawGuardRanges.length === guardIndices.length) {
+        let nextSrc = originalContent;
+        rawGuardRanges.sort((a, b) => b.start - a.start);
+        for (const r of rawGuardRanges) {
+          const slice = nextSrc.slice(r.start, r.end);
+          nextSrc =
+            nextSrc.slice(0, r.start) +
+            `/* istanbul ignore next */ /* c8 ignore start */ /* v8 ignore start */ if (!process.env.JEST_WORKER_ID) { ${slice} } /* v8 ignore stop */ /* c8 ignore stop */` +
+            nextSrc.slice(r.end);
+        }
+        if (needsAppExport) {
+          const tailLines = [];
+          if (hasEsm) {
+            if (!hasDefaultExport) {
+              tailLines.push(`export default ${entryExportName};`);
+            }
+            if (!hasNamedAppExport && entryExportName === "app") {
+              tailLines.push(`export { ${entryExportName} as app };`);
+            }
+          } else {
+            tailLines.push(`module.exports = ${entryExportName};`);
+          }
+          if (tailLines.length > 0) {
+            nextSrc = `${nextSrc}\n/* istanbul ignore next */\n${tailLines.join("\n")}\n`;
+          }
+        }
+        patchedCode = nextSrc;
+      } else {
+        patchedCode = generate(ast, { comments: true, retainLines: true }).code;
+      }
       backups.set(filePath, originalContent);
       fs.writeFileSync(filePath, patchedCode, "utf8");
     } catch (writeErr) {
@@ -714,7 +808,35 @@ export const processSupertestCoverageJob = async (jobId) => {
           );
         },
       );
-      if (!hasJestAndSupertest) {
+      const covaiHostRunnerReady =
+        fs.existsSync(path.resolve(process.cwd(), "node_modules", "jest")) &&
+        fs.existsSync(path.resolve(process.cwd(), "node_modules", "supertest"));
+      const areDeclaredDepsSatisfied = (() => {
+        let checkedAny = false;
+        for (const sub of ["", "server", "backend", "api"]) {
+          const base = sub ? path.join(rootDir, sub) : rootDir;
+          const pkgPath = path.join(base, "package.json");
+          if (!fs.existsSync(pkgPath)) continue;
+          try {
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+            const deps = Object.keys(pkg.dependencies || {});
+            if (deps.length === 0) continue;
+            checkedAny = true;
+            const localNm = path.join(base, "node_modules");
+            const rootNm = path.join(rootDir, "node_modules");
+            const allPresent = deps.every(
+              (dep) =>
+                fs.existsSync(path.join(localNm, dep)) ||
+                fs.existsSync(path.join(rootNm, dep)),
+            );
+            if (!allPresent) return false;
+          } catch {
+            return false;
+          }
+        }
+        return checkedAny;
+      })();
+      if (!hasJestAndSupertest && !(covaiHostRunnerReady && areDeclaredDepsSatisfied)) {
         const { runNpmInstall } = await import("./runTestsJob.service.js");
         const { publishInstalledNodeModulesAtomically } =
           await import("./dependencyResolution.service.js");
@@ -847,8 +969,36 @@ export const processSupertestCoverageJob = async (jobId) => {
       if (fwUpper !== "SUPERTEST" && fwUpper !== "PLAYWRIGHT_API") continue;
       if (meta.status === "REJECTED" || meta.status === "DISABLED") continue;
 
-      const filePath = (await resolveContainedProjectPath(snapshot, t.filePath))
+      let filePath = (await resolveContainedProjectPath(snapshot, t.filePath))
         .target;
+      if (
+        rootDir &&
+        snapshot?.rootDir &&
+        path.resolve(rootDir) !== path.resolve(snapshot.rootDir)
+      ) {
+        const subRel = path
+          .relative(snapshot.rootDir, rootDir)
+          .replace(/\\/g, "/");
+        const cleanAiRel = String(t.filePath || "")
+          .replace(/\\/g, "/")
+          .replace(/^\/+/, "");
+        if (
+          subRel &&
+          !subRel.startsWith("..") &&
+          cleanAiRel &&
+          !cleanAiRel.startsWith(`${subRel}/`)
+        ) {
+          try {
+            const subScoped = (
+              await resolveContainedProjectPath(
+                { ...snapshot, rootDir },
+                cleanAiRel,
+              )
+            ).target;
+            if (subScoped) filePath = subScoped;
+          } catch (_) {}
+        }
+      }
 
       const testCode =
         t.content ||
@@ -1074,56 +1224,10 @@ export const processSupertestCoverageJob = async (jobId) => {
       }
 
       if (matchedFiles.length === 0) {
-        await stagePreparedPublication(async (tx) => {
-          await tx.testRun.create({
-            data: {
-              id: randomUUID(),
-              snapshotId,
-              type: "SUPERTEST",
-              totalTests: 0,
-              passedTests: 0,
-              failedTests: 0,
-              skippedTests: 0,
-              durationMs: 0,
-              status: "PASSED",
-              startedAt: job.startedAt || new Date(),
-              finishedAt: new Date(),
-            },
-          });
-        });
-
-        await markJobSuccess(jobId, {
-          coverage: { lines: 0, branches: 0, functions: 0, statements: 0 },
-          supertest: {
-            version: supertestInfo.version,
-            testFileCount: 0,
-            configFile: supertestInfo.configFile,
-            exitCode: 0,
-          },
-          analyzedEndpoints: targetEndpoints,
-        });
-
-        await addJobLog(
-          jobId,
-          "INFO",
-          JSON.stringify({
-            stage: "COMPLETE",
-            label:
-              "Selected endpoints analyzed (0 test scenarios found; marked Uncovered).",
-            progress: 100,
-          }),
+        throw new ServiceError(
+          "Selected API endpoint(s) have no integration test scenarios yet. Generate or add tests before running.",
+          422,
         );
-
-        try {
-          const { invalidateCoverageCache } =
-            await import("../controllers/coverage.controller.js");
-          invalidateCoverageCache(snapshotId);
-          const { invalidateEndpointCache } =
-            await import("./integrationWorkspace.service.js");
-          invalidateEndpointCache(snapshotId);
-        } catch (_) {}
-
-        return;
       }
 
       supertestFiles.splice(0, supertestFiles.length, ...matchedFiles);
@@ -1295,6 +1399,14 @@ export const processSupertestCoverageJob = async (jobId) => {
         422,
       );
     }
+    let rawSummaryJson = null;
+    try {
+      rawSummaryJson = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
+    } catch (_) {}
+    const filteredIntegrationCov = computeFilteredIntegrationCoverage(
+      rawSummaryJson,
+      rootDir,
+    );
     const summaryResult = await withOperationPublishGuard((tx) =>
       parseCoverageSummary(coverageDir, snapshotId, {
         rootDir,
@@ -1303,6 +1415,8 @@ export const processSupertestCoverageJob = async (jobId) => {
         skipFileUpsert: true,
       }),
     );
+    const effectiveTotal =
+      filteredIntegrationCov?.total || summaryResult?.total || null;
 
     // Parse test results
     const supertestResults = parseJestResults(coverageDir, {
@@ -1336,10 +1450,10 @@ export const processSupertestCoverageJob = async (jobId) => {
         status: failedCount > 0 ? "FAILED" : "PASSED",
         startedAt: job.startedAt || new Date(),
         finishedAt: new Date(),
-        coverageLinesPct: summaryResult?.total?.lines?.pct ?? null,
-        coverageBranchesPct: summaryResult?.total?.branches?.pct ?? null,
-        coverageStatementsPct: summaryResult?.total?.statements?.pct ?? null,
-        coverageFunctionsPct: summaryResult?.total?.functions?.pct ?? null,
+        coverageLinesPct: effectiveTotal?.lines?.pct ?? null,
+        coverageBranchesPct: effectiveTotal?.branches?.pct ?? null,
+        coverageStatementsPct: effectiveTotal?.statements?.pct ?? null,
+        coverageFunctionsPct: effectiveTotal?.functions?.pct ?? null,
       };
       if (formattedScenarios) {
         dataPayload.scenarios = formattedScenarios;
@@ -1354,11 +1468,19 @@ export const processSupertestCoverageJob = async (jobId) => {
         scenarios: dataPayload.scenarios?.create || [],
       };
       await stagePreparedPublication(async (tx) => {
-        const stored = await tx.testRun.create({
-          data: dataPayload,
-          include: { scenarios: true },
-        });
-        if (stored?.id) createdTestRun = stored;
+        // Nested creates insert scenarios one by one; on a remote database that
+        // is one round trip per test. Insert the run, then all scenarios at once.
+        const { scenarios: _nestedScenarios, ...runData } = dataPayload;
+        await tx.testRun.create({ data: runData, select: { id: true } });
+        if (createdTestRun.scenarios.length > 0) {
+          await tx.testScenario.createMany({
+            data: createdTestRun.scenarios.map((row) => ({
+              ...row,
+              responseData: row.responseData ?? undefined,
+              testRunId: dataPayload.id,
+            })),
+          });
+        }
       });
       await addJobLog(
         jobId,
@@ -1573,17 +1695,81 @@ export const processSupertestCoverageJob = async (jobId) => {
       );
     }
 
+    const effectiveFileCoverages =
+      filteredIntegrationCov?.files?.length > 0
+        ? filteredIntegrationCov.files
+        : (integrationFiles?.files || []).map(
+            ({ filePath, linesPct, branchesPct, funcsPct, stmtsPct }) => ({
+              filePath,
+              linesPct,
+              branchesPct,
+              funcsPct,
+              stmtsPct,
+            }),
+          );
+
+    let integrationCoverageGaps = null;
+    try {
+      const { explainIstanbulCoverageGaps } =
+        await import("./coverageGapExplainer.service.js");
+      integrationCoverageGaps = explainIstanbulCoverageGaps({
+        coverageFinal: coverageReport,
+        rootDir: job?.snapshot?.rootDir || rootDir,
+        pillar: "integration",
+        allowedFiles:
+          effectiveFileCoverages.length > 0 ? effectiveFileCoverages : null,
+      });
+    } catch (gapErr) {
+      console.warn(
+        "[SupertestCoverageJob] Non-fatal coverage gap analysis warning:",
+        gapErr?.message,
+      );
+    }
+
+    // Persist isolated integration coverage artifacts back to snapshot rootDir/coverage/integration
+    try {
+      const snapshotOrigRoot = job?.snapshot?.rootDir;
+      if (snapshotOrigRoot && fs.existsSync(snapshotOrigRoot)) {
+        const destIntCovDir = path.join(
+          snapshotOrigRoot,
+          "coverage",
+          "integration",
+        );
+        fs.mkdirSync(destIntCovDir, { recursive: true });
+        if (fs.existsSync(finalPath)) {
+          fs.copyFileSync(
+            finalPath,
+            path.join(destIntCovDir, "coverage-final.json"),
+          );
+        }
+        if (fs.existsSync(summaryPath)) {
+          fs.copyFileSync(
+            summaryPath,
+            path.join(destIntCovDir, "coverage-summary.json"),
+          );
+        }
+      }
+    } catch (syncIntErr) {
+      console.warn(
+        "[SupertestCoverageJob] Non-fatal integration coverage sync warning:",
+        syncIntErr?.message,
+      );
+    }
+
     await markJobSuccess(jobId, {
-      fileCoverages: (integrationFiles?.files || []).map(
-        ({ filePath, linesPct, branchesPct, funcsPct, stmtsPct }) =>
-          ({ filePath, linesPct, branchesPct, funcsPct, stmtsPct }),
-      ),
+      fileCoverages: effectiveFileCoverages,
+      ...(integrationCoverageGaps
+        ? { coverageGaps: integrationCoverageGaps }
+        : {}),
       coverage: {
-        lines: summaryResult.total.lines.pct,
-        branches: summaryResult.total.branches.pct,
-        functions: summaryResult.total.functions.pct,
-        statements: summaryResult.total.statements.pct,
+        lines: effectiveTotal?.lines?.pct ?? 0,
+        branches: effectiveTotal?.branches?.pct ?? 0,
+        functions: effectiveTotal?.functions?.pct ?? 0,
+        statements: effectiveTotal?.statements?.pct ?? 0,
       },
+      ...(filteredIntegrationCov?.total
+        ? { rawTotals: filteredIntegrationCov.total }
+        : {}),
       supertest: {
         version: supertestInfo.version,
         testFileCount: supertestFiles.length,
@@ -1634,20 +1820,28 @@ export const processSupertestCoverageJob = async (jobId) => {
       invalidateEndpointCache(snapshotId, rootDir);
     } catch (_) {}
 
-    try {
-      const { capturePeakIntegrationReportIfHigher } =
-        await import("./integrationReport.service.js");
-      await capturePeakIntegrationReportIfHigher(snapshotId, {
-        projectId,
-        testRunId: createdTestRun?.id || null,
-        coverageTotal: summaryResult?.total || null,
-      });
-    } catch (peakErr) {
-      console.warn(
-        "[SupertestCoverageJob] Non-fatal peak report capture warning:",
-        peakErr?.message,
+    // The peak report rebuilds the whole integration workspace from the
+    // database (~20 s on a remote DB). It is not part of the job result, so it
+    // runs after the results are committed instead of holding the job open.
+    const capturePeakReport = () =>
+      runDetachedFromOperation(() =>
+        import("./integrationReport.service.js")
+          .then(({ capturePeakIntegrationReportIfHigher }) =>
+            capturePeakIntegrationReportIfHigher(snapshotId, {
+              projectId,
+              testRunId: createdTestRun?.id || null,
+              coverageTotal: effectiveTotal,
+              coverageGaps: integrationCoverageGaps,
+            }))
+          .catch((peakErr) => {
+            console.warn(
+              "[SupertestCoverageJob] Non-fatal peak report capture warning:",
+              peakErr?.message,
+            );
+          }),
       );
-    }
+    if (currentProjectOperation()?.preparedPublications) deferPreparedCommit(capturePeakReport);
+    else capturePeakReport();
   } catch (error) {
     if (
       isJobCanceled(jobId, abortController.signal) ||

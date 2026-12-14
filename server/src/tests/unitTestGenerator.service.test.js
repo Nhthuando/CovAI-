@@ -283,6 +283,8 @@ export function calculateTax(income, options = {}) {
         });
 
         test("seamlessly falls back to Isolation Mock fallback when AI generation fails", async () => {
+            // The generator asks a second time before it gives up on the AI.
+            mockGenerateText.mockRejectedValueOnce(new Error("AI Network Timeout"));
             mockGenerateText.mockRejectedValueOnce(new Error("AI Network Timeout"));
 
             const snapshot = {

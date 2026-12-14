@@ -14,11 +14,13 @@ import {
   Printer,
 } from "lucide-react";
 import IntegrationGuidancePanel from "./IntegrationGuidancePanel.jsx";
+import CoverageGapInsightsPanel from "../shared/CoverageGapInsightsPanel.jsx";
 import {
   getEndpointCaseCoverage,
   summarizeIntegrationFailure,
 } from "./integrationCaseCoverage.js";
 import { downloadIntegrationReportApi } from "../../../services/report.service.js";
+import { computeFourMetricAveragePct } from "../../../../../shared/coverageAverage.js";
 
 const METHOD_STYLES = {
   GET: "bg-[var(--color-bg)] text-[var(--color-text-secondary)] border-[var(--color-border)]",
@@ -83,6 +85,7 @@ export default function IntegrationReportEmbed({
 
   const usePeakReport = Boolean(
     report?.isPeakCoverageReport &&
+    report?.peakMeta?.schemaVersion === 2 &&
     Array.isArray(report?.routeMatrix) &&
     report.routeMatrix.length > 0,
   );
@@ -421,6 +424,8 @@ export default function IntegrationReportEmbed({
             0,
         }
       : null);
+
+  const avgCodeCovPct = computeFourMetricAveragePct(codeCov);
 
   const layerHealth = report?.layerHealth || [
     {
@@ -805,8 +810,8 @@ export default function IntegrationReportEmbed({
                 title="Preserves the highest coverage snapshot achieved for audit reporting."
               >
                 Peak snapshot · {coverageRate}% routes
-                {codeCov?.line != null
-                  ? ` · ${Number(codeCov.line).toFixed(1)}% line cov`
+                {avgCodeCovPct != null
+                  ? ` · ${avgCodeCovPct.toFixed(1)}% avg (B·L·F·S)`
                   : ""}
               </span>
             )}
@@ -949,7 +954,25 @@ export default function IntegrationReportEmbed({
           )}
         </div>
 
-        <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--color-border)]">
+        <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-[var(--color-border)]">
+          <div className="p-3.5 flex flex-col justify-between gap-1.5">
+            <span className="text-[11px] font-medium text-[var(--color-text-secondary)]">
+              Code cov (B·L·F·S)
+            </span>
+            <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+              <span className="text-lg font-bold text-[var(--color-text)]">
+                {effectiveHasExecuted && avgCodeCovPct != null
+                  ? `${avgCodeCovPct.toFixed(1)}%`
+                  : "—"}
+              </span>
+            </div>
+            <div className="text-[10px] text-[var(--color-text-muted)] font-mono tabular-nums truncate">
+              {codeCov
+                ? `B ${Number(codeCov.branch ?? 0).toFixed(0)} · L ${Number(codeCov.line ?? 0).toFixed(0)} · F ${Number(codeCov.function ?? 0).toFixed(0)} · S ${Number(codeCov.statement ?? 0).toFixed(0)}`
+                : "Not measured"}
+            </div>
+          </div>
+
           <div className="p-3.5 flex flex-col justify-between gap-1.5">
             <span className="text-[11px] font-medium text-[var(--color-text-secondary)]">
               Endpoint coverage
@@ -1060,6 +1083,26 @@ export default function IntegrationReportEmbed({
           </div>
         </div>
       </div>
+
+      {/* ── 2b. UNCOVERED CODE & COVERAGE GAP EXPLANATIONS ── */}
+      <CoverageGapInsightsPanel
+        pillarLabel="Integration Test"
+        hasExecuted={effectiveHasExecuted && avgCodeCovPct != null}
+        avgCoveragePct={avgCodeCovPct}
+        coverageGaps={
+          (usePeakReport && report?.coverageGaps) ||
+          workspace?.summary?.coverageGaps ||
+          report?.coverageGaps ||
+          null
+        }
+        fallbackFiles={
+          (usePeakReport && Array.isArray(report?.fileCoverages) && report.fileCoverages.length > 0
+            ? report.fileCoverages
+            : workspace?.summary?.fileCoverages) ||
+          report?.fileCoverages ||
+          []
+        }
+      />
 
       {/* ── 3. FAILURE LOCALIZATION (Prominent only when failures exist) ── */}
       {failureLogs.length > 0 ? (

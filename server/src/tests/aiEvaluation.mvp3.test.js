@@ -270,9 +270,13 @@ describe('Chatbot Evaluation MVP-3: 2-Pass Generator, K=2 Batched Judge, Statist
 
         await processEvaluationPrepare(proposalJob.jobId, { db, provider: mockGeneratorProvider });
 
-        expect(generatorCalls).toEqual([
-            { purpose: 'topic_map', model: 'gemini-3.5-flash-lite' },
+        // The five generation calls start concurrently, so compare them regardless of order.
+        expect([...generatorCalls].sort((a, b) => a.purpose.localeCompare(b.purpose))).toEqual([
             { purpose: 'scenario_suite', model: 'gemini-3.5-flash-lite' },
+            { purpose: 'scenario_suite', model: 'gemini-3.5-flash-lite' },
+            { purpose: 'scenario_suite', model: 'gemini-3.5-flash-lite' },
+            { purpose: 'scenario_suite', model: 'gemini-3.5-flash-lite' },
+            { purpose: 'topic_map', model: 'gemini-3.5-flash-lite' },
         ]);
 
         const prepStatus = await management.getPreparationStatus(db, project.id, proposalJob.jobId);
@@ -400,12 +404,12 @@ describe('Chatbot Evaluation MVP-3: 2-Pass Generator, K=2 Batched Judge, Statist
             }
         }
 
-        // Verify quota consumption: 2 generator passes + 16 judge calls = 18 total requests
+        // Verify quota consumption: 5 generator calls (topic map + four parallel per-category scenario groups) + 16 judge calls = 21 total requests
         const updatedUser = await db.user.findUnique({
             where: { id: user.id },
             select: { aiUsageCount: true },
         });
-        expect(updatedUser.aiUsageCount).toBe(18);
+        expect(updatedUser.aiUsageCount).toBe(21);
 
         // Verify Socket.IO evaluation:progress phases were emitted to user room
         const evalPhases = socketEvents

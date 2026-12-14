@@ -31,7 +31,7 @@ import { reviewSystemProposal, proposalReviewHash } from '../services/systemProp
 import { clearUnifiedDashboardCache } from '../services/unifiedQualityDashboard.service.js';
 import { projectSystemAssessment } from '../services/systemReportProjection.service.js';
 
-export const assessmentCapabilities = () => ({ enabled: systemAssessmentEnabled(), coverageEnabled: systemMeasuredCoverageEnabled(), improvementEnabled: systemAiImprovementEnabled(), mutationEnabled: systemMutationEnabled(), supported: { runners: ['playwright'], frontend: 'Vite JS/JSX/TS/TSX source instrumentation', backend: 'Node JS ESM/CJS source instrumentation', requirementEvidence: 'Owner-reviewed direct awaited Playwright assertions' } });
+export const assessmentCapabilities = () => ({ enabled: systemAssessmentEnabled(), coverageEnabled: systemMeasuredCoverageEnabled(), improvementEnabled: systemAiImprovementEnabled(), mutationEnabled: systemMutationEnabled(), supported: { runners: ['playwright'], frontend: 'Vite or Create React App JS/JSX/TS/TSX source instrumentation', backend: 'Node JS ESM/CJS source instrumentation', requirementEvidence: 'Owner-reviewed direct awaited Playwright assertions' } });
 export const createAssessmentControllers = ({ client = prisma, queue = async () => import('../services/queue.service.js'), createJob = createSnapshotJob } = {}) => {
     const owned = async req => {
         const snapshot = await client.projectSnapshot.findFirst({ where: { id: req.params.snapshotId, project: membershipWhere(req.user.id) } });
@@ -123,7 +123,7 @@ export const createAssessmentControllers = ({ client = prisma, queue = async () 
         readiness: handler(async (req, res) => { const snapshot = await owned(req); const testFiles = typeof req.query.testFiles === 'string' ? req.query.testFiles.split(',').filter(Boolean) : []; const scenarioIds = typeof req.query.scenarioIds === 'string' ? req.query.scenarioIds.split(',').filter(Boolean) : []; if (testFiles.length > 20 || testFiles.some(file => !/\.(spec|test)\.[cm]?[jt]s$/.test(file))) throw new ServiceError('Select supported Playwright JS/TS spec files', 400); if (scenarioIds.length > 100) throw new ServiceError('Select at most 100 scenarios', 400); const reviewMode = ['scenario','execution'].includes(req.query.reviewMode) ? req.query.reviewMode : 'legacy'; res.json({ success: true, data: await evaluateRunReadiness({ client, snapshotId: snapshot.id, rootDir: snapshot.rootDir, revisionId: req.query.revisionId, testFiles, reviewMode, scenarioIds, executionMode:'full' }) }); }),
         discovery: handler(async (req, res) => { const snapshot = await owned(req); if (!snapshot.rootDir) throw new ServiceError('Snapshot source is not ready', 409); const executionMode = requireFullStackMode(req.query.executionMode); res.json({ success: true, data: discoverSystemAssessment({ rootDir: snapshot.rootDir, executionMode }) }); }),
         latest: handler(async (req, res) => {
-            await owned(req);
+            const snapshot = await owned(req);
             const filters = {};
             for (const [field, allowed] of Object.entries({runner:['playwright','cypress'],executionMode:['frontend','full'],status:['COMPLETED','RUNNING','QUEUED','FAILED','CANCELED']})) {
                 if (req.query?.[field] !== undefined) {
@@ -132,7 +132,7 @@ export const createAssessmentControllers = ({ client = prisma, queue = async () 
                 }
             }
             const record = await client.systemTestAssessment.findFirst({ where: { snapshotId: req.params.snapshotId, ...filters }, orderBy: { createdAt: 'desc' } });
-            const projected = projectSystemAssessment(record);
+            const projected = projectSystemAssessment(record, { rootDir: snapshot?.rootDir || null });
             const liveFrame = record?.id ? getLatestSystemLiveFrame(record.id) : null;
             if (projected && liveFrame) {
                 projected.liveFrame = liveFrame.frame;
@@ -192,7 +192,7 @@ export const createAssessmentControllers = ({ client = prisma, queue = async () 
             if (!record) throw new ServiceError('Assessment not found', 404);
             const identity = snapshotIdentity(resolveSystemRepositoryRoot(snapshot.rootDir));
             const latestRevision = await client.systemRequirementRevision.findFirst({where:{snapshotId:snapshot.id,status:'CONFIRMED'},orderBy:{revisionNumber:'desc'}});
-            const projected = projectSystemAssessment(record,{artifacts:client.systemRunArtifact?await client.systemRunArtifact.findMany({where:{assessmentId:record.id},take:500}):[]});
+            const projected = projectSystemAssessment(record,{artifacts:client.systemRunArtifact?await client.systemRunArtifact.findMany({where:{assessmentId:record.id},take:500}):[], rootDir: snapshot?.rootDir || null});
             const liveFrame = getLatestSystemLiveFrame(record.id);
             if (projected && liveFrame) {
                 projected.liveFrame = liveFrame.frame;
@@ -213,6 +213,123 @@ export const createAssessmentControllers = ({ client = prisma, queue = async () 
             const pdf = await renderSystemTestPdf({ assessment, artifacts, images });
             res.setHeader('Content-Type', 'application/pdf');
             res.setHeader('Content-Disposition', `attachment; filename="covai-system-test-${assessment.id.replace(/[^A-Za-z0-9_-]/g, '')}.pdf"`);
+            res.setHeader('Cache-Control', 'private, no-store');
+            res.send(pdf);
+        }),
+        latestReportPdf: handler(async (req, res) => {
+            const snapshot = await owned(req);
+            const [latestAssessment, latestRun] = await Promise.all([
+                client.systemTestAssessment
+                    ? client.systemTestAssessment.findFirst({
+                        where: { snapshotId: snapshot.id, status: 'COMPLETED' },
+                        orderBy: { createdAt: 'desc' },
+                    }).catch(() => null)
+                    : Promise.resolve(null),
+                client.testRun.findFirst({
+                    where: { snapshotId: snapshot.id, type: { in: ['PLAYWRIGHT', 'CYPRESS'] } },
+                    orderBy: { createdAt: 'desc' },
+                    select: {
+                        id: true,
+                        snapshotId: true,
+                        type: true,
+                        executionMode: true,
+                        status: true,
+                        startedAt: true,
+                        finishedAt: true,
+                        createdAt: true,
+                        systemMeasurement: true,
+                        scenarios: {
+                            orderBy: { createdAt: 'asc' },
+                            select: {
+                                id: true,
+                                title: true,
+                                suiteName: true,
+                                status: true,
+                                durationMs: true,
+                                failureMessages: true,
+                                testFile: true,
+                                executionDetails: true,
+                            },
+                        },
+                    },
+                }),
+            ]);
+
+            const useAssessment = latestAssessment && (!latestRun || new Date(latestAssessment.createdAt) >= new Date(latestRun.createdAt));
+            let assessmentToRender;
+            let artifacts = [];
+            const images = [];
+
+            if (useAssessment) {
+                assessmentToRender = latestAssessment;
+                artifacts = client.systemRunArtifact
+                    ? await client.systemRunArtifact.findMany({ where: { assessmentId: latestAssessment.id }, orderBy: { createdAt: 'asc' }, take: 500 })
+                    : [];
+                for (const artifact of artifacts.filter(row => row.kind === 'SCREENSHOT' && !row.expiredAt).slice(0, 4)) {
+                    try {
+                        images.push({ ...artifact, bytes: readOwnedRunArtifact({ rootDir: snapshot.rootDir, artifact }).bytes });
+                    } catch (error) {
+                        if (!error.statusCode && error.code !== 'ENOENT') throw error;
+                    }
+                }
+            } else if (latestRun) {
+                const runnerName = String(latestRun.type || 'PLAYWRIGHT').toLowerCase();
+                const execMode = latestRun.executionMode || 'full';
+                assessmentToRender = {
+                    id: latestRun.id,
+                    snapshotId: snapshot.id,
+                    runner: runnerName,
+                    executionMode: execMode,
+                    createdAt: latestRun.createdAt,
+                    reportJson: {
+                        input: { repeatRuns: 1 },
+                        runner: runnerName,
+                        executionMode: execMode,
+                        coverage: latestRun.systemMeasurement || null,
+                        runs: [
+                            {
+                                index: 1,
+                                testRunId: latestRun.id,
+                                testRun: {
+                                    id: latestRun.id,
+                                    startedAt: latestRun.startedAt,
+                                    finishedAt: latestRun.finishedAt,
+                                    scenarios: (latestRun.scenarios || []).map(sc => ({
+                                        id: sc.id,
+                                        title: sc.title,
+                                        testFile: sc.testFile || 'tests/e2e/suite.spec.js',
+                                        status: String(sc.status || 'notRun').toLowerCase(),
+                                        durationMs: sc.durationMs,
+                                        failureMessages: Array.isArray(sc.failureMessages) ? sc.failureMessages : [],
+                                        apiCalls: Array.isArray(sc.executionDetails?.apiCalls) ? sc.executionDetails.apiCalls : [],
+                                        executionDetails: sc.executionDetails || null,
+                                    })),
+                                },
+                            },
+                        ],
+                    },
+                };
+            } else {
+                assessmentToRender = {
+                    id: snapshot.id,
+                    snapshotId: snapshot.id,
+                    runner: 'playwright',
+                    executionMode: 'full',
+                    createdAt: snapshot.createdAt || new Date(),
+                    reportJson: {
+                        input: { repeatRuns: 1 },
+                        runner: 'playwright',
+                        executionMode: 'full',
+                        coverage: null,
+                        runs: [],
+                    },
+                };
+            }
+
+            const pdf = await renderSystemTestPdf({ assessment: assessmentToRender, artifacts, images });
+            const safeSlug = String(assessmentToRender.id || snapshot.id).replace(/[^A-Za-z0-9_-]/g, '');
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `attachment; filename="covai-system-test-${safeSlug}.pdf"`);
             res.setHeader('Cache-Control', 'private, no-store');
             res.send(pdf);
         }),

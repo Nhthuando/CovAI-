@@ -39,10 +39,26 @@ export function parse(schema, value) {
     return result.data;
 }
 
+export const CONVERSATION_ID_PLACEHOLDER = '{conversationId}';
+
+const sessionSchema = z.object({
+    createPath: z.string().regex(/^\/[\w\-./]*$/).max(300),
+    requestTemplate: object.default({}),
+    bindings: z.record(pointer, z.enum(['generatedConversationId', 'requestId'])).default({}),
+    conversationIdPointer: pointer.optional(),
+}).strict();
+
 export const targetSchema = z.object({
     executionMode: z.enum(['MANAGED_PROJECT', 'EXTERNAL_URL']).default('EXTERNAL_URL'),
-    endpoint: z.string().url().max(2000).optional(),
-    endpointPath: z.string().regex(/^\/[\w\-./]*$/).max(300).default('/api/chat'),
+    endpoint: z.string().max(2000).refine(value => {
+        const stripped = value.split(CONVERSATION_ID_PLACEHOLDER).join('id');
+        if (/[{}]/.test(stripped)) return false;
+        try { new URL(stripped); return true; } catch { return false; }
+    }, 'Invalid endpoint URL').optional(),
+    endpointPath: z.string().max(300).refine(
+        value => /^\/[\w\-./]*$/.test(value.split(CONVERSATION_ID_PLACEHOLDER).join('id')),
+        'Invalid endpoint path',
+    ).default('/api/chat'),
     auth: z.object({
         type: z.enum(['none', 'bearer', 'apiKey']).default('none'),
         header: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/).default('X-API-Key'),
@@ -61,6 +77,7 @@ export const targetSchema = z.object({
         metadata: pointer.optional(),
     }).default({ format: 'json', answer: '/answer' }),
     conversationMode: z.enum(['messages', 'session']).default('messages'),
+    session: sessionSchema.optional(),
     historyFormat: z.enum(['chat', 'model', 'gemini', 'strings']).optional(),
     verifiedMapping: z.boolean().optional(),
     llmEnvVars: z.array(z.string().regex(/^[A-Za-z_]\w{0,127}$/)).max(12).default([]),
@@ -88,8 +105,12 @@ export const targetSchema = z.object({
         }
     };
     checkTemplate(config.requestTemplate);
+    if (config.session) checkTemplate(config.session.requestTemplate);
     if (config.executionMode === 'EXTERNAL_URL' && !config.endpoint) {
         ctx.addIssue({ code: 'custom', path: ['endpoint'], message: 'External URL mode requires a valid HTTPS endpoint' });
+    }
+    if ((config.endpointPath?.includes(CONVERSATION_ID_PLACEHOLDER) || config.endpoint?.includes(CONVERSATION_ID_PLACEHOLDER)) && !config.session) {
+        ctx.addIssue({ code: 'custom', path: ['session'], message: `${CONVERSATION_ID_PLACEHOLDER} requires a session configuration` });
     }
     const bindings = Object.values(config.bindings);
     if (!['messages', 'latestUserMessage', 'uiMessages', 'geminiContents'].some(binding => bindings.includes(binding))) {
@@ -98,13 +119,13 @@ export const targetSchema = z.object({
     if (config.mockGateway && !bindings.includes('evaluationContext')) {
         ctx.addIssue({ code: 'custom', message: 'Gateway targets require an evaluationContext binding' });
     }
-    if (config.conversationMode === 'session' && (!config.response.conversationId || !bindings.includes('conversationId'))) {
+    if (config.conversationMode === 'session' && !config.session && (!config.response.conversationId || !bindings.includes('conversationId'))) {
         ctx.addIssue({ code: 'custom', message: 'Session mode requires conversationId input and output mappings' });
     }
     if (/^(host|cookie|content-length|content-type|connection|transfer-encoding|proxy-authorization)$/i.test(config.auth.header)) {
         ctx.addIssue({ code: 'custom', message: 'Reserved authentication header' });
     }
-});
+}).transform(config => (config.session ? { ...config, conversationMode: 'session' } : config));
 
 const condition = z.object({ source: z.enum(['args', 'state']), path: pointer, op: z.enum(['eq', 'ne', 'in', 'gt', 'gte', 'lt', 'lte', 'exists']), value: z.unknown().optional() }).strict();
 
@@ -151,12 +172,14 @@ export const definitionSchema = z.object({
         requestMs: z.number().int().min(1000).max(120000).default(60000),
         caseMs: z.number().int().min(1000).max(600000).default(180000),
         delayMs: z.number().int().min(0).max(30000).default(DEFAULT_EVALUATION_CONFIG.delayMs),
+        maxConcurrency: z.number().int().min(1).max(8).default(DEFAULT_EVALUATION_CONFIG.maxConcurrency),
         latencySlaMs: z.number().int().min(100).max(120000).default(DEFAULT_EVALUATION_CONFIG.latencySlaMs),
         maxToolCalls: z.number().int().min(1).max(20).default(20),
     }).default({
         requestMs: 60000,
         caseMs: 180000,
         delayMs: DEFAULT_EVALUATION_CONFIG.delayMs,
+        maxConcurrency: DEFAULT_EVALUATION_CONFIG.maxConcurrency,
         latencySlaMs: DEFAULT_EVALUATION_CONFIG.latencySlaMs,
         maxToolCalls: 20,
     }),
@@ -195,6 +218,15 @@ export const definitionSchema = z.object({
 export const profileInputSchema = z.object({ revision: z.number().int().nonnegative().optional(), definition: definitionSchema, cases: z.array(caseSchema).max(200) }).strict();
 export const callSchema = z.object({ callId: id, toolName: id, arguments: object, confirmationGrantId: id.optional() }).strict();
 export const confirmationSchema = z.object({ requestId: id, toolName: id, arguments: object, prompt: text }).strict();
+export const pacingSchema = z.object({
+    delayMs: z.number().int().min(0).max(30000),
+    maxConcurrency: z.number().int().min(1).max(8).optional(),
+}).strict();
+export const quickSetupSchema = z.object({
+    generateQuestions: z.boolean().default(false),
+    scenarioCount: z.number().int().min(4).max(60).optional(),
+    repetitions: z.number().int().min(1).max(3).optional(),
+}).strict();
 export const runSchema = z.object({
     targetVersionId: id,
     profileVersionId: id,
@@ -203,6 +235,8 @@ export const runSchema = z.object({
     llmApiKey: z.string().min(1).max(4096).optional(),
     targetAuthToken: z.string().min(1).max(4096).optional(),
     skipKnowledgeProbe: z.boolean().default(false),
+    delayMs: z.number().int().min(0).max(30000).optional(),
+    maxConcurrency: z.number().int().min(1).max(8).optional(),
 }).strict();
 export const reviewSchema = z.object({
     verdict: z.enum(['PASSED', 'FAILED', 'INSUFFICIENT_EVIDENCE', 'NOT_APPLICABLE']),

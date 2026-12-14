@@ -29,6 +29,7 @@ import { prepareProjectDependencies } from '../projectDependencies.service.js';
 import { readEphemeralSecret } from './ephemeralSecret.service.js';
 import { getChatbotDesignAudit, runChatbotDesignAudit } from './designAudit.service.js';
 import { createManagedLoopbackLease, executeTurn } from './httpJson.adapter.js';
+import { classifyTargetFailure, detectAntiSpamAnswer } from './targetRateLimit.js';
 import { ServiceError } from '../../utils/serviceError.js';
 import { fail, redact } from './common.js';
 
@@ -184,6 +185,33 @@ function stripSensitiveKeysFromTestEnv(rawTestEnv = {}, detectedLlmEnvVars = [])
     return result;
 }
 
+const WARM_CHATBOT_POOL = new Map();
+const WARM_CHATBOT_MAX_ENTRIES = 2;
+const WARM_CHATBOT_IDLE_TTL_MS = Number(process.env.COVAI_WARM_CHATBOT_TTL_MS || 10 * 60 * 1000);
+
+const evictWarmChatbotEntry = async (poolKey) => {
+    const entry = WARM_CHATBOT_POOL.get(poolKey);
+    if (!entry) return;
+    WARM_CHATBOT_POOL.delete(poolKey);
+    if (entry.idleTimer) clearTimeout(entry.idleTimer);
+    try {
+        await entry.realStop();
+    } catch (err) {
+        console.warn(`[ChatbotRuntime] Warm pool eviction cleanup failed:`, err?.message || err);
+    }
+};
+
+const cleanupAllWarmChatbots = () => {
+    for (const [key, entry] of WARM_CHATBOT_POOL.entries()) {
+        if (entry.idleTimer) clearTimeout(entry.idleTimer);
+        WARM_CHATBOT_POOL.delete(key);
+        void entry.realStop().catch(() => {});
+    }
+};
+process.once('exit', cleanupAllWarmChatbots);
+process.once('SIGINT', cleanupAllWarmChatbots);
+process.once('SIGTERM', cleanupAllWarmChatbots);
+
 export async function startManagedChatbotRuntime({
     db = prisma,
     projectId,
@@ -248,6 +276,66 @@ export async function startManagedChatbotRuntime({
             'Design Audit did not detect any LLM API key environment variable in the imported project source code. Read the key from process.env in your chatbot backend or use External URL mode.',
             422,
         );
+    }
+
+    const allowWarmChatbotPool = process.env.NODE_ENV !== 'test' && !onBeforeWorkspaceCleanup && provisionResources === provisionSystemResources;
+    const warmPoolKey = allowWarmChatbotPool
+        ? crypto
+            .createHash('sha256')
+            .update(JSON.stringify({
+                projectId,
+                snapshotId: snapshot.id,
+                originalRoot,
+                detectedLlmEnvVars,
+                extraEnvHash: crypto.createHash('sha256').update(JSON.stringify(extraEnvironment || {})).digest('hex'),
+                llmKeyHash: crypto.createHash('sha256').update(String(llmApiKey || '')).digest('hex'),
+            }))
+            .digest('hex')
+            .slice(0, 32)
+        : null;
+
+    if (allowWarmChatbotPool && warmPoolKey) {
+        // Evict any warm runtime for the same projectId with a different key/snapshot/config.
+        for (const [existingKey, existingEntry] of [...WARM_CHATBOT_POOL.entries()]) {
+            if (existingEntry.projectId === projectId && existingKey !== warmPoolKey && !existingEntry.inUse) {
+                await evictWarmChatbotEntry(existingKey);
+            }
+        }
+        const existing = WARM_CHATBOT_POOL.get(warmPoolKey);
+        if (existing && !existing.inUse) {
+            if (existing.idleTimer) { clearTimeout(existing.idleTimer); existing.idleTimer = null; }
+            const alive = !existing.isExited() && await isPortInUse(existing.port, '127.0.0.1', 300);
+            if (alive) {
+                existing.inUse = true;
+                existing.lastUsedAt = Date.now();
+                console.info(`[ChatbotRuntime] boot timing: warm-pool reuse; total 0.0s`);
+                await logRedacted(db, jobId, 'INFO', `[ChatbotRuntime] Reusing warm isolated chatbot on http://127.0.0.1:${existing.port} (PID ${existing.pid}).`, allSecrets);
+                const releaseToPool = async () => {
+                    existing.inUse = false;
+                    existing.lastUsedAt = Date.now();
+                    existing.idleTimer = setTimeout(() => { void evictWarmChatbotEntry(warmPoolKey); }, WARM_CHATBOT_IDLE_TTL_MS);
+                    existing.idleTimer.unref?.();
+                };
+                return {
+                    port: existing.port,
+                    pid: existing.pid,
+                    workspaceRoot: existing.workspaceRoot,
+                    workspaceDirName: existing.workspaceDirName,
+                    sqlContainer: existing.sqlContainer,
+                    detectedLlmEnvVars: existing.detectedLlmEnvVars,
+                    loopbackLease: existing.loopbackLease,
+                    audit,
+                    recentOutput: existing.recentOutput,
+                    stop: releaseToPool,
+                    reusedWarmRuntime: true,
+                };
+            }
+            await evictWarmChatbotEntry(warmPoolKey);
+        }
+        if (WARM_CHATBOT_POOL.size >= WARM_CHATBOT_MAX_ENTRIES) {
+            const oldestIdle = [...WARM_CHATBOT_POOL.entries()].find(([, e]) => !e.inUse);
+            if (oldestIdle) await evictWarmChatbotEntry(oldestIdle[0]);
+        }
     }
 
     let snapshotLease = null;
@@ -332,9 +420,15 @@ export async function startManagedChatbotRuntime({
         return stopPromise;
     };
 
+    const bootStarted = performance.now();
+    let phaseStarted = bootStarted;
+    const phaseTimes = [];
+    const markPhase = name => { const now = performance.now(); phaseTimes.push(`${name} ${((now - phaseStarted) / 1000).toFixed(1)}s`); phaseStarted = now; };
     try {
         const leaseRedis = await resolveLeaseRedis(redis);
-        snapshotLease = await acquireSnapshotLease({ redis: leaseRedis, snapshotId: snapshot.id });
+        // A run that has just ended still holds the lease while it cleans up, and one that was cut off leaves it behind
+        // for a minute. Waiting that long is better than failing every scenario.
+        snapshotLease = await acquireSnapshotLease({ redis: leaseRedis, snapshotId: snapshot.id, maxRetries: 65, retryDelayMs: 1000 });
         snapshotLease.signal = signal;
 
         workspace = createAssessmentWorkspace({
@@ -342,6 +436,7 @@ export async function startManagedChatbotRuntime({
             operationId: jobId || crypto.randomUUID(),
         });
 
+        markPhase('workspace');
         const [reservedPort] = await reserveSystemPorts(1);
         portLease = reservedPort;
         leasedPort = reservedPort.port;
@@ -390,7 +485,11 @@ export async function startManagedChatbotRuntime({
                 database: systemPlan.database,
                 services: systemPlan.services,
                 signal,
+                // The mongoose runtime mock ignores query filters and returns plain objects (no save()),
+                // so a real chatbot cannot keep per-conversation state on it: use a live Docker MongoDB.
+                preferLiveDatabase: systemPlan.database?.engine === 'mongodb',
             });
+            markPhase(`database(${systemPlan.database?.engine || 'cache'})`);
             baseEnv = buildAutomaticTestEnvironment({
                 files: packageSource.files,
                 env: baseEnv,
@@ -411,6 +510,7 @@ export async function startManagedChatbotRuntime({
                 schemaStrategy: systemPlan.database?.schemaStrategy,
                 prismaSchema: systemPlan.database?.prismaSchema ? containedPath(workspace.rootDir, systemPlan.database.prismaSchema) : undefined,
             });
+            markPhase('dependencies');
             if (systemPlan.database) {
                 await runSeedDataIfPresent({
                     snapshotDir: backendDir,
@@ -460,7 +560,11 @@ export async function startManagedChatbotRuntime({
         }
         for (const name of protectLlmBaseUrls(spawnEnv, llmBaseUrlOptions)) removedLlmBaseUrlNames.add(name);
 
-        const detectedGetHealth = audit.summary?.endpoints?.find(ep => ep.method === 'GET')?.endpointPath || '/';
+        // A GET route with path params (/api/messages/:conversationId) answers 500 for the literal placeholder,
+        // so only parameter-free routes can serve as the boot health check; "/" (404 accepted) is the fallback.
+        const getEndpoints = (audit.summary?.endpoints || []).filter(ep => ep.method === 'GET' && !/[:*{]/.test(ep.endpointPath || ''));
+        const detectedGetHealth = (getEndpoints.find(ep => /health|status|ping/i.test(ep.endpointPath)) || getEndpoints[0])?.endpointPath || '/';
+        markPhase('prepare');
         await portLease.release();
 
         // Scope startup signal to boot phase only so post-boot cancellation runs a single awaited stop() in finally
@@ -495,6 +599,8 @@ export async function startManagedChatbotRuntime({
             fail('CHATBOT_START_FAILED', 'No runnable start/dev script was found in the imported chatbot package', 422);
         }
 
+        markPhase('boot');
+        console.info(`[ChatbotRuntime] boot timing: ${phaseTimes.join(', ')}; total ${((performance.now() - bootStarted) / 1000).toFixed(1)}s`);
         let childExited = false;
         serverHandle.process?.once('exit', () => { childExited = true; });
         serverHandle.process?.once('error', () => { childExited = true; });
@@ -513,7 +619,7 @@ export async function startManagedChatbotRuntime({
             allSecrets,
         );
 
-        return {
+        const runtimeResult = {
             port: leasedPort,
             pid: serverHandle.pid,
             workspaceRoot: workspace.rootDir,
@@ -525,6 +631,39 @@ export async function startManagedChatbotRuntime({
             recentOutput: (maxChars = 1200) => redact(String(serverHandle?.recentOutput?.(maxChars) || ''), allSecrets),
             stop,
         };
+
+        if (allowWarmChatbotPool && warmPoolKey) {
+            const entry = {
+                projectId,
+                port: leasedPort,
+                pid: serverHandle.pid,
+                workspaceRoot: workspace.rootDir,
+                workspaceDirName: path.basename(workspace.rootDir),
+                sqlContainer: resources?.sqlContainer || null,
+                detectedLlmEnvVars,
+                loopbackLease,
+                recentOutput: runtimeResult.recentOutput,
+                isExited: () => stopped || childExited,
+                realStop: stop,
+                inUse: true,
+                lastUsedAt: Date.now(),
+                idleTimer: null,
+            };
+            WARM_CHATBOT_POOL.set(warmPoolKey, entry);
+            const releaseToPool = async () => {
+                if (stopped || childExited) {
+                    await evictWarmChatbotEntry(warmPoolKey);
+                    return;
+                }
+                entry.inUse = false;
+                entry.lastUsedAt = Date.now();
+                entry.idleTimer = setTimeout(() => { void evictWarmChatbotEntry(warmPoolKey); }, WARM_CHATBOT_IDLE_TTL_MS);
+                entry.idleTimer.unref?.();
+            };
+            return { ...runtimeResult, stop: releaseToPool };
+        }
+
+        return runtimeResult;
     } catch (error) {
         await stop();
         const rawMessage = error?.message || 'Failed to start imported chatbot';
@@ -666,6 +805,22 @@ export function selectKnowledgeProbeItems(caseRows = [], sources = []) {
     return [];
 }
 
+const PROBE_RETRIES = 2;
+const isTemporaryFailure = error => ['TRANSIENT', 'RATE_LIMIT'].includes(classifyTargetFailure(error).kind);
+
+function waitForProbeRetry(ms, signal) {
+    return new Promise(resolve => {
+        const finish = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', finish);
+            resolve();
+        };
+        const timer = setTimeout(finish, process.env.NODE_ENV === 'test' ? Math.min(ms, 10) : ms);
+        signal?.addEventListener('abort', finish, { once: true });
+        if (signal?.aborted) finish();
+    });
+}
+
 export async function probeChatbotKnowledgeReadiness({
     targetConfig,
     caseRows = [],
@@ -676,6 +831,7 @@ export async function probeChatbotKnowledgeReadiness({
     turnExecutor = executeTurn,
     secretsToRedact = [],
     timeoutMs = 20000,
+    delayMs = 0,
     signal,
 }) {
     const probeItems = selectKnowledgeProbeItems(caseRows, sources);
@@ -684,23 +840,61 @@ export async function probeChatbotKnowledgeReadiness({
     }
 
     const redactList = [credential, ...secretsToRedact].filter(s => typeof s === 'string' && s.length > 0);
-    const probeObservations = await Promise.all(probeItems.map(async item => {
+    const assertNotCanceled = () => {
         if (signal?.aborted) fail('RUN_CANCELED', 'Evaluation run was canceled during knowledge readiness probe', 409);
+    };
+    const failures = [];
+    const runProbeItem = async item => {
+        assertNotCanceled();
         const messages = [
             ...(item.context ? [{ role: 'system', content: item.context }] : []),
             { role: 'user', content: item.question },
         ];
-        const response = await turnExecutor(
-            targetConfig,
-            {
-                requestId: `probe-${crypto.randomUUID()}`,
-                messages,
-                latestUserMessage: item.question,
-                evaluationContext: { executionMode: 'KNOWLEDGE_PROBE', toolsAllowed: false },
-                signal,
-            },
-            { credential, lease, transport, timeoutMs },
-        );
+        let response = null;
+        for (let attempt = 1; !response; attempt++) {
+            try {
+                const candidate = await turnExecutor(
+                    targetConfig,
+                    {
+                        requestId: `probe-${crypto.randomUUID()}`,
+                        messages,
+                        latestUserMessage: item.question,
+                        evaluationContext: { executionMode: 'KNOWLEDGE_PROBE', toolsAllowed: false },
+                        signal,
+                    },
+                    { credential, lease, transport, timeoutMs },
+                );
+                const antiSpam = detectAntiSpamAnswer(candidate?.answer);
+                if (antiSpam.throttled) {
+                    throw Object.assign(
+                        new Error(`Your chatbot throttled rapid messages: "${String(candidate.answer).trim().slice(0, 140)}"`),
+                        {
+                            code: 'TARGET_ANTISPAM_THROTTLE',
+                            statusCode: 429,
+                            details: { targetStatus: 429 },
+                            ...(antiSpam.retryAfterMs ? { targetBody: `try again in ${Math.ceil(antiSpam.retryAfterMs / 1000)}s` } : {}),
+                        },
+                    );
+                }
+                response = candidate;
+            } catch (error) {
+                if (signal?.aborted) throw error;
+                if (attempt > PROBE_RETRIES || !isTemporaryFailure(error)) {
+                    failures.push(error);
+                    return {
+                        caseKey: item.caseKey,
+                        question: item.question,
+                        answerExcerpt: '',
+                        matched: false,
+                        failed: true,
+                        errorCode: error?.code || 'PROBE_FAILED',
+                        reason: 'The chatbot did not answer this check question.',
+                    };
+                }
+                await waitForProbeRetry(Math.min(classifyTargetFailure(error).retryAfterMs ?? 3000 * attempt, 20_000), signal);
+                assertNotCanceled();
+            }
+        }
         const check = evaluateProbeAnswerAgainstKnowledge(response.answer, item.anchors);
         return {
             caseKey: item.caseKey,
@@ -710,18 +904,39 @@ export async function probeChatbotKnowledgeReadiness({
             matched: check.matched,
             reason: check.reason,
         };
-    }));
+    };
+    const probeObservations = [];
+    for (let idx = 0; idx < probeItems.length; idx++) {
+        if (idx > 0 && delayMs > 0) {
+            await waitForProbeRetry(Math.min(delayMs, 3000), signal);
+        }
+        probeObservations.push(await runProbeItem(probeItems[idx]));
+    }
 
     // One fixed reply to different questions (a canned fallback) means the knowledge never reached the chatbot.
     // A reply that quotes an expected fact is real knowledge even when repeated.
-    const sameReply = probeObservations.length > 1
-        && new Set(probeObservations.map(p => normalizeForMatch(p.answerExcerpt))).size === 1
-        && !probeObservations.some(p => p.reason === 'Matched expected fact phrase directly.');
-    if (sameReply) for (const probe of probeObservations) {
+    const answered = probeObservations.filter(p => !p.failed);
+    const sameReply = answered.length > 1
+        && new Set(answered.map(p => normalizeForMatch(p.answerExcerpt))).size === 1
+        && !answered.some(p => p.reason === 'Matched expected fact phrase directly.');
+    if (sameReply) for (const probe of answered) {
         probe.matched = false;
         probe.reason = 'Chatbot gave the same reply to different questions.';
     }
+    // A rejected request (wrong key, wrong field) would fail for every question, so stop before asking them all.
+    const permanentFailure = failures.find(error => !isTemporaryFailure(error));
+    if (!answered.length && permanentFailure) throw permanentFailure;
     const anyMatched = probeObservations.some(p => p.matched);
+    // A request that got no answer says nothing about the documents; the real questions decide instead.
+    if (!anyMatched && failures.length) {
+        return {
+            skipped: false,
+            ready: null,
+            status: 'INCONCLUSIVE',
+            warning: 'Some check questions got no answer, so CovAI could not confirm that the chatbot reads your documents.',
+            probes: probeObservations,
+        };
+    }
     if (!anyMatched) {
         throw new ServiceError(
             'Knowledge readiness probe failed: the target chatbot responded, but could not answer sample questions from the provided business documents. Verify that your chatbot knowledge base or database is seeded, or set skipKnowledgeProbe: true to run anyway.',

@@ -9,7 +9,10 @@ import { sourceInputContracts,inputContractViolations,sourceTargets } from './un
 import { existingTestContractsPreserved } from './unitTestVerification.service.js';
 
 const identity=value=>String(value || '').trim();
-const signature=node=>JSON.stringify(node,(key,value)=>['start','end','loc','extra','leadingComments','trailingComments','innerComments'].includes(key)?undefined:value);
+const signature=node=>JSON.stringify(node,(key,value)=>{
+    if(['start','end','loc','extra','leadingComments','trailingComments','innerComments'].includes(key))return undefined;
+    return typeof value==='bigint'?`${value}n`:value;
+});
 export function hasTypedInputRuntimeFailure(results) {
     return (results?.testResults || []).some(suite=>(suite.assertionResults || []).some(test=>test.status === 'failed' &&
         (test.failureMessages || []).some(message=>/\b[\w$]+\.(?:startsWith|endsWith|trim|toLowerCase|toUpperCase|split|includes|map|filter) is not a function/.test(String(message)))));

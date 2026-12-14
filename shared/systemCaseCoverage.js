@@ -218,11 +218,18 @@ export function annotateSystemGroupScenarios(group = {}, scenarios = []) {
   return { annotations, redundantCount, extraCount };
 }
 
-function getPlanCaseCoverage(items, scenarios) {
-  return items.map((item) => {
-    const matched = scenarios.find((sc) => sc.planItemId === item.id) ??
-      scenarios.find((sc) => item.testTitle && sc.title === item.testTitle);
+function getPlanCaseCoverage(items, scenarios, { allowExecutedScreenFallback = false } = {}) {
+  const claimedScenarioIndices = new Set();
+  const initial = items.map((item) => {
+    let matchedIdx = scenarios.findIndex((sc) => sc.planItemId === item.id);
+    if (matchedIdx < 0 && item.testTitle) {
+      matchedIdx = scenarios.findIndex((sc) => sc.title === item.testTitle);
+    }
+    const matched = matchedIdx >= 0 ? scenarios[matchedIdx] : undefined;
+    if (matchedIdx >= 0) claimedScenarioIndices.add(matchedIdx);
     return {
+      item,
+      matched,
       key: item.id,
       category: item.caseKey,
       label: item.title,
@@ -232,6 +239,35 @@ function getPlanCaseCoverage(items, scenarios) {
       failed: isSystemScenarioFailed(matched) || item.status === "FAILED",
     };
   });
+
+  if (allowExecutedScreenFallback && scenarios.length > 0) {
+    const unclaimedPassing = scenarios
+      .map((sc, idx) => ({ sc, idx, catKey: classifySystemScenario(sc).key }))
+      .filter(({ sc, idx }) => {
+        if (claimedScenarioIndices.has(idx) || !isSystemScenarioPassed(sc)) return false;
+        const origin = String(sc?.origin || "").toUpperCase();
+        return !sc?.isDraft && origin !== "AI_DRAFT";
+      });
+    if (unclaimedPassing.length > 0) {
+      for (const entry of initial) {
+        if (entry.covered && entry.passed) continue;
+        // Allow an executed, passing project/user E2E scenario on this screen to satisfy
+        // an uncovered route-level or matching-category plan item on the same screen.
+        const exactCat = unclaimedPassing.find((u) => u.catKey === entry.category);
+        const routeLevelHappy =
+          !exactCat && entry.category === "HAPPY" && !entry.item?.component && !entry.item?.endpoint
+            ? unclaimedPassing[0]
+            : null;
+        if (exactCat || routeLevelHappy) {
+          entry.covered = true;
+          entry.passed = true;
+          entry.failed = false;
+        }
+      }
+    }
+  }
+
+  return initial.map(({ item: _item, matched: _matched, ...rest }) => rest);
 }
 
 export function getSystemGroupCaseCoverage(group = {}, scenarios = []) {
@@ -255,7 +291,9 @@ export function getSystemGroupCaseCoverage(group = {}, scenarios = []) {
   }
 
   const cases = group.testPlan?.items?.length > 0
-    ? getPlanCaseCoverage(group.testPlan.items, scenarios || [])
+    ? getPlanCaseCoverage(group.testPlan.items, scenarios || [], {
+        allowExecutedScreenFallback: Boolean(group.isScreenRow),
+      })
     : required.map((c) => ({
         ...c,
         covered: coveredKeys.has(c.key),
@@ -280,6 +318,14 @@ export function getSystemGroupCaseCoverage(group = {}, scenarios = []) {
   };
 }
 
+/** A fast draft may be applied once a real run of it proved at least one scenario. */
+export const canApplySystemDraftRun = (verification) => {
+  const status = String(verification?.status || "").toUpperCase();
+  return status === "PASSED" || (status === "FAILED" && Number(verification?.passedTests) > 0);
+};
+
+export const APP_CRASH_PREFIX = "The tested application crashed (blank page):";
+
 /**
  * Strips ANSI codes & Playwright/Cypress call-log boilerplate into a concise failure summary.
  */
@@ -292,6 +338,10 @@ export function summarizeSystemFailure(rawInput, parsedFailure = null) {
     .replace(/\u001b/g, "")
     .replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, "")
     .trim();
+
+  // The tested page crashed: that is the root cause, not the locator that timed out afterwards.
+  const crashLine = clean.split("\n").find((line) => line.startsWith(APP_CRASH_PREFIX));
+  if (crashLine) return crashLine.trim();
 
   if (!clean) {
     return "E2E assertion or browser step failed during System Test execution.";

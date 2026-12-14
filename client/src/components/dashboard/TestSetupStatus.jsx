@@ -36,7 +36,11 @@ export default function TestSetupStatus({ setup, compact = false }) {
   const displayFramework = setup.framework === "supertest" && setup.runner === "jest"
     ? "JEST + SUPERTEST"
     : framework;
-  const title = setup.readyForExecution
+  const usesCovaiRuntime = setup.provider === "covai" && setup.readyForExecution;
+  const label = usesCovaiRuntime ? "CovAI runtime" : state.label;
+  const title = usesCovaiRuntime
+    ? `${displayFramework} is not installed in this project. CovAI runs tests with its bundled ${displayFramework}; your package.json is not modified.`
+    : setup.readyForExecution
     ? `${displayFramework} is ready for execution`
     : setup.status === "MISSING_DEPENDENCY"
       ? `${displayFramework} scenarios exist, but the required test setup is missing`
@@ -49,7 +53,7 @@ export default function TestSetupStatus({ setup, compact = false }) {
     >
       <Icon size={compact ? 10 : 12} />
       <span>{displayFramework}</span>
-      <span className="opacity-80">· {state.label}</span>
+      <span className="opacity-80">· {label}</span>
     </span>
   );
 }

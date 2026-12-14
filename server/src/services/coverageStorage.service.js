@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { currentProjectOperation } from "./projectOperationWorkspace.service.js";
+import { currentProjectOperation, deferPreparedCommit } from "./projectOperationWorkspace.service.js";
 import { getBucket } from "../config/firebase.js";
 import { ServiceError } from "../utils/serviceError.js";
 
@@ -23,6 +23,7 @@ export const ensureCoverageOutputDir = (rootDir) => {
  * @param {string} mimeType
  */
 const uploadBufferToFirebase = async (buffer, destPath, mimeType) => {
+    let timer;
     try {
         const uploadPromise = new Promise((resolve, reject) => {
             const blob = getBucket().file(destPath);
@@ -31,14 +32,17 @@ const uploadBufferToFirebase = async (buffer, destPath, mimeType) => {
             stream.on("finish", resolve);
             stream.end(buffer);
         });
-        const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Firebase upload timeout (10s) for ${destPath}`)), 10000)
-        );
+        const timeoutPromise = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`Firebase upload timeout (10s) for ${destPath}`)), 10000);
+            timer.unref?.();
+        });
         await Promise.race([uploadPromise, timeoutPromise]);
         return destPath;
     } catch (err) {
         console.warn(`[CoverageStorage] Firebase upload warning for ${destPath}: ${err.message}`);
         return null;
+    } finally {
+        if (timer) clearTimeout(timer);
     }
 };
 
@@ -65,7 +69,7 @@ export const storeCoverageOutputs = async (snapshotId, projectId, coverageDir) =
     const operation = currentProjectOperation();
     const baseStoragePath = `projects/${projectId}/snapshots/${snapshotId}${operation ? `/operations/${operation.operationId}` : ""}/coverage`;
     const results = {};
-    const uploadTasks = [];
+    const uploadJobs = [];
 
     // ── SCRUM-114: Upload coverage-summary.json ───────────────────────────
     const summaryFile = path.join(coverageDir, "coverage-summary.json");
@@ -73,7 +77,7 @@ export const storeCoverageOutputs = async (snapshotId, projectId, coverageDir) =
         const buf = fs.readFileSync(summaryFile);
         const dest = `${baseStoragePath}/coverage-summary.json`;
         results.summaryStoragePath = dest;
-        uploadTasks.push(
+        uploadJobs.push(() =>
             uploadBufferToFirebase(buf, dest, "application/json").then(() => {
                 console.log(`[CoverageStorage] Uploaded coverage-summary.json → ${dest}`);
             })
@@ -88,7 +92,7 @@ export const storeCoverageOutputs = async (snapshotId, projectId, coverageDir) =
         const buf = fs.readFileSync(finalFile);
         const dest = `${baseStoragePath}/coverage-final.json`;
         results.finalStoragePath = dest;
-        uploadTasks.push(
+        uploadJobs.push(() =>
             uploadBufferToFirebase(buf, dest, "application/json").then(() => {
                 console.log(`[CoverageStorage] Uploaded coverage-final.json → ${dest}`);
             })
@@ -103,7 +107,7 @@ export const storeCoverageOutputs = async (snapshotId, projectId, coverageDir) =
         const buf = fs.readFileSync(lcovFile);
         const dest = `${baseStoragePath}/lcov.info`;
         results.lcovStoragePath = dest;
-        uploadTasks.push(
+        uploadJobs.push(() =>
             uploadBufferToFirebase(buf, dest, "text/plain").then(() => {
                 console.log(`[CoverageStorage] Uploaded lcov.info → ${dest}`);
             })
@@ -118,7 +122,7 @@ export const storeCoverageOutputs = async (snapshotId, projectId, coverageDir) =
         const buf = fs.readFileSync(scenariosFile);
         const dest = `${baseStoragePath}/integration-scenarios.json`;
         results.scenariosStoragePath = dest;
-        uploadTasks.push(
+        uploadJobs.push(() =>
             uploadBufferToFirebase(buf, dest, "application/json").then(() => {
                 console.log(`[CoverageStorage] Uploaded integration-scenarios.json → ${dest}`);
             })
@@ -131,15 +135,25 @@ export const storeCoverageOutputs = async (snapshotId, projectId, coverageDir) =
         const buf = fs.readFileSync(evidenceFile);
         const dest = `${baseStoragePath}/runtime-evidence.json`;
         results.evidenceStoragePath = dest;
-        uploadTasks.push(
+        uploadJobs.push(() =>
             uploadBufferToFirebase(buf, dest, "application/json").then(() => {
                 console.log(`[CoverageStorage] Uploaded runtime-evidence.json → ${dest}`);
             })
         );
     }
 
-    if (uploadTasks.length > 0) {
-        await Promise.allSettled(uploadTasks);
+    if (uploadJobs.length > 0) {
+        if (operation && process.env.NODE_ENV !== "test") {
+            // Buffers are already read into memory; upload asynchronously after
+            // commit so Firebase latency does not block job completion.
+            deferPreparedCommit(() => {
+                void Promise.allSettled(uploadJobs.map((fn) => fn())).catch((err) => {
+                    console.warn("[CoverageStorage] Deferred Firebase upload error:", err?.message || err);
+                });
+            });
+        } else {
+            await Promise.allSettled(uploadJobs.map((fn) => fn()));
+        }
     }
 
     // Snapshot.storagePath identifies its original uploaded archive/Git source.

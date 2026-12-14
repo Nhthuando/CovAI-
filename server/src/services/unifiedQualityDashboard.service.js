@@ -9,6 +9,7 @@ import { cleanStoragePath, cleanStorageText } from "../utils/pathSanitizer.js";
 import { isApiFilePath } from "../utils/apiFileDetector.js";
 import {
   isBusinessLogicSourceFile,
+  isUnitScanSourceFile,
   extractProjectCoverageExclusions,
 } from "../utils/businessLogicFileDetector.js";
 import {
@@ -22,6 +23,7 @@ import {
   computeFixedWeightProjectHealth,
   safeParseMetaJson,
 } from "../../../shared/portfolioGovernance.js";
+import { computeFourMetricAveragePct } from "../../../shared/coverageAverage.js";
 import {
   aggregateFeatureExecutionDurations,
   aggregateLayerResourceUsage,
@@ -1154,6 +1156,10 @@ export function aggregateSystemLayer({ latestSystemRun, detectedFrameworks }) {
 
   let sysFlowCoveragePct = null;
   let sysCoverageAvailable = false;
+  let sysBranchesPct = null;
+  let sysLinesPct = null;
+  let sysFuncsPct = null;
+  let sysStmtsPct = null;
   if (sysTotal > 0 && latestSystemRun?.systemMeasurement) {
     try {
       const sysCovSummary = coverageSummaryFor(latestSystemRun.systemMeasurement);
@@ -1161,8 +1167,24 @@ export function aggregateSystemLayer({ latestSystemRun, detectedFrameworks }) {
         sysCovSummary?.frontend?.counters?.lines?.pct ??
         sysCovSummary?.tiers?.frontend?.counters?.lines?.pct ??
         sysCovSummary?.linesPct;
-      if (feLinesPct !== undefined && feLinesPct !== null && Number.isFinite(Number(feLinesPct))) {
-        sysFlowCoveragePct = toFixedNum(feLinesPct);
+      sysLinesPct = sysCovSummary?.linesPct ?? (feLinesPct !== undefined && feLinesPct !== null ? toFixedNum(feLinesPct) : null);
+      sysBranchesPct = sysCovSummary?.branchesPct ?? null;
+      sysFuncsPct = sysCovSummary?.functionsPct ?? null;
+      sysStmtsPct = sysCovSummary?.statementsPct ?? null;
+      const hasAllFour =
+        sysLinesPct !== null &&
+        (sysBranchesPct !== null || sysFuncsPct !== null || sysStmtsPct !== null);
+      const computedAvg = hasAllFour
+        ? computeFourMetricAveragePct({
+            branches: sysBranchesPct ?? 0,
+            lines: sysLinesPct,
+            functions: sysFuncsPct ?? 0,
+            statements: sysStmtsPct ?? 0,
+          })
+        : null;
+      const resolvedPct = computedAvg ?? feLinesPct;
+      if (resolvedPct !== undefined && resolvedPct !== null && Number.isFinite(Number(resolvedPct))) {
+        sysFlowCoveragePct = toFixedNum(resolvedPct);
         sysCoverageAvailable = true;
       }
     } catch (err) {
@@ -1259,7 +1281,10 @@ export function aggregateSystemLayer({ latestSystemRun, detectedFrameworks }) {
     flowCoveragePct: sysFlowCoveragePct,
     coverageAvailable: sysCoverageAvailable,
     coverageMetrics: {
-      lines: sysFlowCoveragePct,
+      lines: sysLinesPct ?? sysFlowCoveragePct,
+      branches: sysBranchesPct,
+      functions: sysFuncsPct,
+      statements: sysStmtsPct,
       flow: sysFlowCoveragePct,
     },
     lowCoverageItems: [],
@@ -1658,25 +1683,48 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     ? await extractThresholdExceptions(resolvedRootDir, snapshot.jestConfigPath || null)
     : new Set();
 
-  const isAllowedUnitFile = (filePath) => {
-    if (!filePath || isApiFilePath(filePath)) return false;
-    const can = resolvedRootDir
-      ? resolveProjectRelativePath(filePath, resolvedRootDir) || filePath
-      : filePath;
-    const norm = String(can).replace(/\\/g, "/").toLowerCase();
-    if (
-      thresholdExceptions.size > 0 &&
-      Array.from(thresholdExceptions).some((exc) => norm === exc || norm.endsWith(exc))
-    ) {
-      return false;
+  const filterAllowedUnitFiles = (filesList = [], { allowBroadFallback = false } = {}) => {
+    const normalizeAndCheckThreshold = (filePath) => {
+      const can = resolvedRootDir
+        ? resolveProjectRelativePath(filePath, resolvedRootDir) || filePath
+        : filePath;
+      const norm = String(can).replace(/\\/g, "/").toLowerCase();
+      if (
+        thresholdExceptions.size > 0 &&
+        Array.from(thresholdExceptions).some((exc) => norm === exc || norm.endsWith(exc))
+      ) {
+        return null;
+      }
+      return can;
+    };
+
+    const strict = [];
+    const broad = [];
+    for (const file of filesList) {
+      if (!file?.filePath) continue;
+      const can = normalizeAndCheckThreshold(file.filePath);
+      if (!can) continue;
+      if (!isApiFilePath(file.filePath) && isBusinessLogicSourceFile(can, configExclusions)) {
+        strict.push(file);
+      } else if (allowBroadFallback && isUnitScanSourceFile(can, configExclusions)) {
+        broad.push(file);
+      }
     }
-    return isBusinessLogicSourceFile(can, configExclusions);
+    return strict.length > 0 ? strict : broad;
   };
 
   const allCoverageFiles = (rawCoverageFiles || []).filter(
     (f) => !isExcludedCoverageFilePath(f.filePath)
   );
-  let unitFiles = allCoverageFiles.filter((f) => isAllowedUnitFile(f.filePath));
+  const hasAnyStrictUnit = allCoverageFiles.some((f) => {
+    const can = resolvedRootDir
+      ? resolveProjectRelativePath(f.filePath, resolvedRootDir) || f.filePath
+      : f.filePath;
+    return !isApiFilePath(f.filePath) && isBusinessLogicSourceFile(can, configExclusions);
+  });
+  let unitFiles = filterAllowedUnitFiles(allCoverageFiles, {
+    allowBroadFallback: !hasAnyStrictUnit,
+  });
   const unitFwRaw =
     detectedFrameworks?.supported?.unit?.[0] ||
     (latestUnitRun?.type === "VITEST" ? "Vitest" : "Jest");
@@ -1708,8 +1756,15 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     for (const df of unitFiles) {
       dbByKey.set(getNormalizedMatchKey(df.filePath), df);
     }
-    const mergedFiles = canonicalUnit.files
-      .filter((f) => isAllowedUnitFile(f.filePath))
+    const hasCanonicalStrict = canonicalUnit.files.some((f) => {
+      const can = resolvedRootDir
+        ? resolveProjectRelativePath(f.filePath, resolvedRootDir) || f.filePath
+        : f.filePath;
+      return !isApiFilePath(f.filePath) && isBusinessLogicSourceFile(can, configExclusions);
+    });
+    const mergedFiles = filterAllowedUnitFiles(canonicalUnit.files, {
+      allowBroadFallback: !hasCanonicalStrict && !hasAnyStrictUnit,
+    })
       .map((f) => {
         const dbMatch = dbByKey.get(getNormalizedMatchKey(f.filePath));
         return {

@@ -3,8 +3,16 @@ import os from "os";
 import path from "path";
 import { jest } from "@jest/globals";
 
+const mockProjectFindFirst = jest.fn().mockResolvedValue(null);
+const mockSnapshotFindFirst = jest.fn().mockResolvedValue(null);
+const mockCoverageFileFindMany = jest.fn().mockResolvedValue([]);
+
 await jest.unstable_mockModule("../config/prisma.js", () => ({
-    default: { project: { findFirst: jest.fn().mockResolvedValue(null) } },
+    default: {
+        project: { findFirst: mockProjectFindFirst, findUnique: mockProjectFindFirst },
+        projectSnapshot: { findFirst: mockSnapshotFindFirst, findUnique: mockSnapshotFindFirst },
+        coverageFile: { findMany: mockCoverageFileFindMany },
+    },
 }));
 
 const {
@@ -184,6 +192,7 @@ describe("unitTestSuggestion.service unit tests", () => {
 
     describe("suggestUnitTestcases test file support", () => {
         test("does not reject test files with 400 error, proceeds to project lookup", async () => {
+            mockProjectFindFirst.mockResolvedValueOnce(null);
             // When projectId does not exist, it throws 404 Project not found, proving it did not reject with 400
             await expect(suggestUnitTestcases({
                 projectId: "proj-nonexistent",
@@ -191,6 +200,46 @@ describe("unitTestSuggestion.service unit tests", () => {
                 filePath: "tests/calculator.test.js",
                 userId: "user-123"
             })).rejects.toThrow("Project not found");
+        }, 15000);
+
+        test("loads batch coverage candidates cleanly without ReferenceError when filePath is 'all'", async () => {
+            const emptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), "covai-batch-empty-"));
+            try {
+                mockProjectFindFirst.mockResolvedValue({
+                    id: "proj-1",
+                    ownerId: "user-123",
+                    members: [],
+                    snapshots: [
+                        {
+                            id: "snap-1",
+                            projectId: "proj-1",
+                            rootDir: emptyRoot,
+                            supportedFrameworks: ["jest"],
+                        },
+                    ],
+                });
+                mockSnapshotFindFirst.mockResolvedValue({
+                    id: "snap-1",
+                    projectId: "proj-1",
+                    rootDir: emptyRoot,
+                    supportedFrameworks: ["jest"],
+                });
+                mockCoverageFileFindMany.mockResolvedValueOnce([
+                    { filePath: "client/src/App.jsx", linesPct: 0, branchesPct: 0, funcsPct: 0, stmtsPct: 0 },
+                ]);
+                const res = await suggestUnitTestcases({
+                    projectId: "proj-1",
+                    snapshotId: "snap-1",
+                    filePath: "all",
+                    userId: "user-123",
+                });
+                expect(res.isBatch).toBe(true);
+                expect(Array.isArray(res.suggestions)).toBe(true);
+            } finally {
+                mockProjectFindFirst.mockResolvedValue(null);
+                mockSnapshotFindFirst.mockResolvedValue(null);
+                fs.rmSync(emptyRoot, { recursive: true, force: true });
+            }
         }, 15000);
     });
 

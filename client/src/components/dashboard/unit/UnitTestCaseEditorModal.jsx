@@ -97,7 +97,7 @@ export default function UnitTestCaseEditorModal({
     }
     setSaving(true);
     try {
-      if (!andRun && onSaved) {
+      if (onSaved) {
         await onSaved(
           {
             staged: true,
@@ -111,7 +111,7 @@ export default function UnitTestCaseEditorModal({
           },
           {
             staged: true,
-            andRun: false,
+            andRun: Boolean(andRun),
             testFile,
             testName: title.trim() || testCase?.title || "",
           },

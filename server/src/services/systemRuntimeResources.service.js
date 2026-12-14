@@ -59,11 +59,38 @@ const CONTAINER_CPU_LIMIT = process.env.COVAI_EPHEMERAL_DB_CPUS || '1';
 const CONTAINER_PIDS_LIMIT = process.env.COVAI_EPHEMERAL_DB_PIDS || '256';
 const POSTGRES_TMPFS_SIZE = process.env.COVAI_EPHEMERAL_POSTGRES_TMPFS || '512m';
 
-const isLocalPortFree = port => new Promise(resolve => {
+const probeActiveTcpListener = (host, port, timeoutMs = 200) => new Promise(resolve => {
+    const socket = net.createConnection({ host, port });
+    let settled = false;
+    const finish = (inUse) => {
+        if (settled) return;
+        settled = true;
+        try { socket.destroy(); } catch {}
+        resolve(inUse);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', (err) => {
+        // ECONNREFUSED means nothing is actively accepting connections on this host:port
+        finish(err?.code !== 'ECONNREFUSED');
+    });
+});
+
+const canBindHostPort = (host, port) => new Promise(resolve => {
     const server = net.createServer();
     server.once('error', () => resolve(false));
-    server.listen({host:'127.0.0.1',port}, () => server.close(error => resolve(!error)));
+    server.listen({ host, port, exclusive: true }, () => server.close(error => resolve(!error)));
 });
+
+const isLocalPortFree = async (port) => {
+    // On Windows Winsock, binding 127.0.0.1:5432 can succeed even while Docker Desktop's
+    // wslrelay/com.docker.backend is already listening on 0.0.0.0:5432 (e.g. covai_postgres_prod / redis-covai).
+    // Always verify no active TCP listener responds AND both 0.0.0.0 and 127.0.0.1 bind exclusively.
+    if (await probeActiveTcpListener('127.0.0.1', port)) return false;
+    if (!(await canBindHostPort('0.0.0.0', port))) return false;
+    return await canBindHostPort('127.0.0.1', port);
+};
 
 export const isOwnedIsolatedDatabaseHost = (hostname = '') =>
     ['127.0.0.1', 'localhost', '[::1]'].includes(hostname) ||
@@ -85,7 +112,32 @@ const resolveDockerNetworkMode = async (docker, dependencies = {}) => {
     return null;
 };
 
-export const provisionSystemResources = async ({rootDir,database,services,signal,dependencies={}}) => {
+const SERVICE_IMAGES = {mysql:'mysql:8.4',postgres:'postgres:17',mongodb:'mongo:7',redis:'redis:7'};
+const LIVE_CHECK_TTL_MS = 60000;
+const liveChecks = new Map();
+
+/**
+ * Whether the isolated database can start right now: the engine answers and every image is
+ * already on this machine, so a run never waits for a download. COVAI_USE_DOCKER_DB=false opts out.
+ */
+export const isLiveDatabaseReady = async ({engine,services,docker=dockerExec,now=Date.now}) => {
+    if (process.env.COVAI_USE_DOCKER_DB === 'false') return false;
+    const images = [SERVICE_IMAGES[engine], services?.redis && SERVICE_IMAGES.redis].filter(Boolean);
+    if (!images.length) return false;
+    const key = images.join(',');
+    const known = liveChecks.get(key);
+    if (known && now() - known.at < LIVE_CHECK_TTL_MS) return known.ready;
+    let ready = true;
+    try { await docker(['image','inspect','--format','{{.Id}}',...images], {timeout:4000}); }
+    catch (error) {
+        ready = false;
+        console.info(`[System Test] Using the built-in database emulation: ${key} cannot start here (${String(error.stderr || error.message).trim().split('\n')[0].slice(0,160)}).`);
+    }
+    liveChecks.set(key, {ready, at:now()});
+    return ready;
+};
+
+export const provisionSystemResources = async ({rootDir,database,services,signal,dependencies={},preferLiveDatabase=false}) => {
     const docker=dependencies.docker || dockerExec;
     const isPortFree=dependencies.isPortFree || isLocalPortFree;
     const owned=[],environment={},secrets=[];
@@ -112,7 +164,8 @@ export const provisionSystemResources = async ({rootDir,database,services,signal
         owned.length=0;
     };
     const check=()=>{if(signal?.aborted)throw operationAbortReason(signal);};
-    const useLiveDockerDb = Boolean(dependencies.docker) || process.env.COVAI_USE_DOCKER_DB === 'true';
+    // preferLiveDatabase: callers that run a real app (Chatbot Evaluation) need real query semantics, not the file-backed mock.
+    const useLiveDockerDb = Boolean(dependencies.docker) || preferLiveDatabase || process.env.COVAI_USE_DOCKER_DB === 'true';
     if (!useLiveDockerDb && ((engine && engine !== 'sqlite') || services?.redis)) {
         check();
         let mockRoot = rootDir;
@@ -256,7 +309,7 @@ export const provisionSystemResources = async ({rootDir,database,services,signal
             const password=crypto.randomBytes(24).toString('hex');
             secrets.push(password);
             const mysql=engine==='mysql';
-            const result=await start({kind:engine,port:mysql?3306:5432,image:mysql?'mysql:8.4':'postgres:17',
+            const result=await start({kind:engine,port:mysql?3306:5432,image:SERVICE_IMAGES[engine],
                 tmpfs:mysql ? null : `/var/lib/postgresql/data:rw,noexec,nosuid,size=${POSTGRES_TMPFS_SIZE}`,
                 env:mysql?['-e',`MYSQL_ROOT_PASSWORD=${password}`,'-e','MYSQL_DATABASE=covai_test','-e','MYSQL_USER=covai','-e',`MYSQL_PASSWORD=${password}`]:['-e','POSTGRES_DB=covai_test','-e','POSTGRES_USER=covai','-e',`POSTGRES_PASSWORD=${password}`],
                 command:mysql?['--innodb-buffer-pool-size=32M','--performance-schema=OFF','--skip-log-bin','--max-connections=50']:[],
@@ -266,7 +319,7 @@ export const provisionSystemResources = async ({rootDir,database,services,signal
             const dbUrl=`${mysql?'mysql':'postgresql'}://covai:${password}@${dbHost}:${result.port}/covai_test`;
             const portStr=String(result.port);
             Object.assign(environment,{
-                DATABASE_URL:dbUrl,DB_URI:dbUrl,DB_URL:dbUrl,DB_CONNECTION_STRING:dbUrl,
+                DATABASE_URL:dbUrl,DIRECT_URL:dbUrl,DIRECT_DATABASE_URL:dbUrl,SHADOW_DATABASE_URL:dbUrl,DB_URI:dbUrl,DB_URL:dbUrl,DB_CONNECTION_STRING:dbUrl,
                 DB_HOST:dbHost,DB_PORT:portStr,DB_USER:'covai',DB_USERNAME:'covai',DB_PASSWORD:password,DB_PASS:password,DB_PASSWD:password,DB_NAME:'covai_test',DB_DATABASE:'covai_test',DB_DIALECT:mysql?'mysql':'postgres',DB_CLIENT:mysql?'mysql2':'pg',
                 MYSQL_HOST:dbHost,MYSQL_PORT:portStr,MYSQL_USER:'covai',MYSQL_USER_NAME:'covai',MYSQL_PASSWORD:password,MYSQL_PASS:password,MYSQL_ROOT_PASSWORD:password,MYSQL_DATABASE:'covai_test',MYSQL_DB:'covai_test',MYSQL_URL:dbUrl,MYSQL_URI:dbUrl,
                 PGHOST:dbHost,PGPORT:portStr,PGUSER:'covai',PGPASSWORD:password,PGDATABASE:'covai_test',
@@ -274,7 +327,7 @@ export const provisionSystemResources = async ({rootDir,database,services,signal
                 TYPEORM_CONNECTION:mysql?'mysql':'postgres',TYPEORM_HOST:dbHost,TYPEORM_PORT:portStr,TYPEORM_USERNAME:'covai',TYPEORM_PASSWORD:password,TYPEORM_DATABASE:'covai_test',
             });
         } else if(engine==='mongodb') {
-            const result=await start({kind:'mongodb',port:27017,image:'mongo:7',command:['--replSet','covai_test','--bind_ip_all','--wiredTigerCacheSizeGB','0.25'],
+            const result=await start({kind:'mongodb',port:27017,image:SERVICE_IMAGES.mongodb,command:['--replSet','covai_test','--bind_ip_all','--wiredTigerCacheSizeGB','0.25'],
                 probe:name=>['exec',name,'mongosh','--quiet','--eval','if(!db.adminCommand({ping:1}).ok)quit(1)'],
                 initialize:(name, connectHost)=>['exec',name,'mongosh','--quiet','--eval',`rs.initiate({_id:"covai_test",members:[{_id:0,host:"${connectHost}:27017"}]});while(!db.hello().isWritablePrimary){sleep(100)}`]});
             const url=`mongodb://${result.host}:${result.port}/covai_test?directConnection=true`;
@@ -288,7 +341,7 @@ export const provisionSystemResources = async ({rootDir,database,services,signal
             Object.assign(environment,{DATABASE_URL:'file:'+file,SQLITE_DB_PATH:file,DB_FILE:file,DB_PATH:file,SQLITE_PATH:file,SQLITE_FILE:file,DATABASE_PATH:file,DATABASE_FILE:file,STORAGE_PATH:file,DB_STORAGE:file,DB_NAME:file,DB_DATABASE:file});
         } else if(engine)throw new ServiceError(`No isolated runtime adapter exists for database engine ${engine}`,422);
         if(services?.redis) {
-            const result=await start({kind:'redis',port:6379,image:'redis:7',tmpfs:'/data:rw,noexec,nosuid,size=128m',command:['redis-server','--save','','--appendonly','no'],probe:name=>['exec',name,'redis-cli','ping']});
+            const result=await start({kind:'redis',port:6379,image:SERVICE_IMAGES.redis,tmpfs:'/data:rw,noexec,nosuid,size=128m',command:['redis-server','--save','','--appendonly','no'],probe:name=>['exec',name,'redis-cli','ping']});
             const redisUrl=`redis://${result.host}:${result.port}`;
             Object.assign(environment,{REDIS_URL:redisUrl,REDIS_URI:redisUrl,CACHE_URL:redisUrl,REDIS_HOST:result.host,REDIS_PORT:String(result.port)});
         }

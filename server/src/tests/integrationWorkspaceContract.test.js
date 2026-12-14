@@ -53,6 +53,7 @@ const mockValidateContextSize = jest.fn().mockReturnValue({ valid: true });
 const mockBuildAiPayload = jest.fn().mockResolvedValue({});
 
 jest.unstable_mockModule('../services/aiContextBuilder.service.js', () => ({
+    clearSourceCodeCache: jest.fn(),
     loadSourceCode: mockLoadSourceCode,
     loadTestFiles: mockLoadTestFiles,
     loadComplexityMetrics: mockLoadComplexityMetrics,
@@ -152,7 +153,7 @@ describe('Integration Workspace & Endpoint Contracts (Task 2 & 3)', () => {
             expect(workspace.endpoints).toHaveLength(1);
             expect(workspace.endpoints[0].path).toBe('/items');
             expect(workspace.summary.discoveredApis).toBe(1);
-            expect(workspace.generation.hasAnalysis).toBe(false);
+            expect(workspace.generation.hasAnalysis).toBe(true);
         });
 
         it('handles snapshot with zero endpoints and zero tests gracefully', async () => {

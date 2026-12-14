@@ -84,7 +84,8 @@ export default function SystemTestDashboard(props) {
   );
 }
 
-function SystemTestDashboardWorkspace({
+// Legacy dashboard entry point. The default export mounts the snapshot-scoped workspace.
+export function SystemTestDashboardWorkspace({
   projectId,
   snapshotId,
   focusScenario = null,

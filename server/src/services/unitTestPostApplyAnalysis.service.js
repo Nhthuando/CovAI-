@@ -12,6 +12,7 @@ export async function scheduleUnitTestPostApplyAnalysis({result,projectId,snapsh
     const analysisRequestId = identity ? `unit-apply-analysis-${createHash('sha256').update(`${snapshotId}:${identity}`).digest('hex')}` : undefined;
     const job = await createRunTestsJob({projectId,snapshotId,userId,mode:'FULL',testType:'unit',chainBuildCfg:true,
         verifyPublishedUnitTests: baselineVerified || result.qualityGate?.status === 'ACCEPTED',
+        ...(result.preExistingFailures?.length ? { knownFailures: result.preExistingFailures } : {}),
         ...(analysisRequestId ? {requestId:analysisRequestId} : {})});
     const status = job.status || 'QUEUED';
     // Retried HTTP requests reuse the same operation, including completed runs.

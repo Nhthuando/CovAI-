@@ -35,7 +35,171 @@ const failureCategory = matches => {
   return 'REQUEST_REJECTED';
 };
 
-export const classifyExternalCalls = ({ report, egressEvents, environment = [] }) => {
+const CATEGORY_TOKENS = {
+  ai: ['ai', 'chat', 'llm', 'prompt', 'model', 'gemini', 'openai', 'anthropic', 'claude', 'gpt', 'summarize', 'assistant'],
+  payments: ['payment', 'payments', 'pay', 'checkout', 'charge', 'card', 'stripe', 'payos', 'vnpay', 'billing', 'invoice'],
+  email: ['email', 'mail', 'smtp', 'resend', 'sendgrid', 'postmark', 'newsletter'],
+  sms: ['sms', 'otp', 'phone', 'twilio', 'vonage'],
+  storage: ['upload', 'storage', 's3', 'cloudinary', 'bucket', 'media', 'avatar'],
+  maps: ['map', 'maps', 'geocode', 'location', 'mapbox'],
+  search: ['search', 'algolia', 'meilisearch', 'typesense'],
+};
+
+const extractServiceKeywords = (service) => {
+  const words = new Set();
+  const pushWords = (text) => {
+    for (const token of String(text || '')
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)) {
+      if (token.length >= 2 && !['src', 'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'api', 'env', 'key', 'secret', 'test', 'panel', 'page', 'service', 'controller', 'route', 'routes', 'client', 'server', 'json', 'package'].includes(token)) {
+        words.add(token);
+      }
+    }
+  };
+  pushWords(service.id?.replace(/^env:/, ''));
+  pushWords(service.label);
+  for (const catWord of CATEGORY_TOKENS[service.category] || []) words.add(catWord);
+  for (const v of service.variables || []) pushWords(v.name);
+  for (const f of service.features || []) pushWords(f.path);
+  for (const sf of service.sourceFiles || []) {
+    const base = String(sf).split('/').pop() || '';
+    if (!/^package\.json$/i.test(base)) pushWords(base.replace(/\.[^.]+$/, ''));
+  }
+  return [...words];
+};
+
+const classifyUnconfiguredServiceBlocks = ({
+  report,
+  credentialFailures,
+  externalServices = [],
+  feedback = [],
+  candidateCode = '',
+}) => {
+  const unconfigured = (Array.isArray(externalServices) ? externalServices : [])
+    .map((service) => {
+      const unsetVars = (service?.variables || [])
+        .filter((v) => v?.name && !['PRESENT', 'MANAGED'].includes(v.status))
+        .map((v) => v.name);
+      return unsetVars.length > 0
+        ? { service, unsetVars, keywords: extractServiceKeywords(service) }
+        : null;
+    })
+    .filter(Boolean);
+  if (!unconfigured.length || !report?.suites) return;
+
+  const snapshotByTitle = new Map();
+  for (const item of Array.isArray(feedback) ? feedback : []) {
+    if (item?.title && item?.pageSnapshot && !snapshotByTitle.has(item.title)) {
+      snapshotByTitle.set(item.title, String(item.pageSnapshot));
+    }
+  }
+
+  const visit = (suite, parentFile) => {
+    const suiteFile = suite.file || parentFile;
+    for (const spec of suite.specs || []) {
+      if (credentialFailures.has(spec.title)) continue;
+      for (const test of spec.tests || []) {
+        const result = test.results?.at(-1);
+        if (!result || result.status === 'passed' || result.status === 'skipped') continue;
+        const apiFailureNotes = (result.annotations || [])
+          .filter((a) => a?.type === 'api-failure' && a?.description)
+          .map((a) => String(a.description));
+        const errorText = [
+          ...apiFailureNotes,
+          result.error?.message,
+          ...(result.errors || []).map((e) => e?.message),
+        ].filter(Boolean).join('\n');
+        if (!errorText || /strict mode violation/i.test(errorText)) continue;
+
+        const pageSnapshot = snapshotByTitle.get(spec.title) || '';
+        const isDisabledControlError =
+          /element is not enabled|Expected:\s*enabled|Received:\s*disabled/i.test(errorText);
+        const isUnconfiguredBadgeAssertion =
+          /Received(?:\s+string)?:\s*["']?(?:[A-Za-z0-9_-]+\s+){0,2}(?:Key\s+Missing|Missing|Not\s+Configured|Unconfigured)\b/i.test(
+            errorText,
+          );
+        const hasMissingKeySignal =
+          isUnconfiguredBadgeAssertion ||
+          /(?:\b[A-Za-z0-9_]*(?:api[_ -]?key|secret[_ -]?key|access[_ -]?token)\b|\b(?:stripe|gemini|openai|anthropic|resend|sendgrid|twilio|payos)\b)[^\n]{0,80}\b(?:missing|not configured|unconfigured|required|invalid api key)\b|\b(?:key|stripe|gemini|openai)\s+missing\b/i.test(
+            `${errorText}\n${pageSnapshot}`,
+          );
+        const isPostDisabledTimeout =
+          hasMissingKeySignal &&
+          /Timeout \d+ms exceeded|toBeVisible\(\) failed/i.test(errorText) &&
+          /\[disabled\]/i.test(pageSnapshot);
+        const isUnconfiguredApiFailure =
+          hasMissingKeySignal &&
+          apiFailureNotes.some((note) => /\bHTTP (?:401|403|500|502|503)\b/i.test(note));
+
+        if (
+          !isDisabledControlError &&
+          !isUnconfiguredBadgeAssertion &&
+          !isPostDisabledTimeout &&
+          !isUnconfiguredApiFailure
+        ) {
+          continue;
+        }
+
+        let scenarioSlice = '';
+        if (candidateCode && spec.title) {
+          const escaped = spec.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const match = new RegExp(`(?:test|it)\\s*\\(\\s*['"\`]${escaped}['"\`][\\s\\S]{0,2500}`).exec(candidateCode);
+          if (match) scenarioSlice = match[0];
+        }
+        const haystack = `${spec.title}\n${errorText}\n${scenarioSlice}`.toLowerCase();
+
+        let best = null;
+        let bestScore = 0;
+        for (const entry of unconfigured) {
+          let score = 0;
+          const idToken = String(entry.service.id || '').replace(/^env:/, '').toLowerCase();
+          const labelToken = String(entry.service.label || '').toLowerCase();
+          if (idToken && haystack.includes(idToken)) score += 5;
+          if (labelToken && labelToken !== idToken && haystack.includes(labelToken)) score += 5;
+          for (const kw of entry.keywords) {
+            if (new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(haystack)) {
+              score += 2;
+            }
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            best = entry;
+          }
+        }
+
+        if (!best && unconfigured.length === 1 && isDisabledControlError) {
+          best = unconfigured[0];
+          bestScore = 1;
+        }
+        if (!best || bestScore <= 0) continue;
+
+        const failure = {
+          services: [{ id: best.service.id, label: best.service.label }],
+          hosts: [],
+          calls: [],
+          variables: best.unsetVars,
+          configured: false,
+          reason: 'MISSING_ENV_KEY',
+        };
+        if (spec.file) credentialFailures.set(`${spec.file}::${spec.title}`, failure);
+        if (suiteFile && suiteFile !== spec.file) credentialFailures.set(`${suiteFile}::${spec.title}`, failure);
+        credentialFailures.set(spec.title, failure);
+      }
+    }
+    for (const child of suite.suites || []) visit(child, suiteFile);
+  };
+  for (const suite of report.suites || []) visit(suite);
+};
+
+export const classifyExternalCalls = ({
+  report,
+  egressEvents = [],
+  environment = [],
+  externalServices = [],
+  feedback = [],
+  candidateCode = '',
+}) => {
   const credentialFailures = new Map();
   const callFailures = new Map();
   const calls = new Map();
@@ -48,7 +212,16 @@ export const classifyExternalCalls = ({ report, egressEvents, environment = [] }
   }
   const failed = [...calls.values()].filter(({ start, end, error }) =>
     typeof start?.host === 'string' && (error || !end || end.status >= 400));
-  if (!failed.length) return { credentialFailures, callFailures };
+  if (!failed.length) {
+    classifyUnconfiguredServiceBlocks({
+      report,
+      credentialFailures,
+      externalServices,
+      feedback,
+      candidateCode,
+    });
+    return { credentialFailures, callFailures };
+  }
 
   const visit = (suite, parentFile) => {
     const suiteFile = suite.file || parentFile;
@@ -116,6 +289,13 @@ export const classifyExternalCalls = ({ report, egressEvents, environment = [] }
     for (const child of suite.suites || []) visit(child, suiteFile);
   };
   for (const suite of report.suites || []) visit(suite);
+  classifyUnconfiguredServiceBlocks({
+    report,
+    credentialFailures,
+    externalServices,
+    feedback,
+    candidateCode,
+  });
   return { credentialFailures, callFailures };
 };
 

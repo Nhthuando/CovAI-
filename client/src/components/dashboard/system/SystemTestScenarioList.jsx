@@ -257,7 +257,7 @@ export default function SystemTestScenarioList({
                                 <div>{formatMs(sc.executionTimeMs || sc.durationMs)}</div>
                                 {(sc.tokens || sc.telemetry?.tokens) && (
                                   <div className="text-[11px] text-[var(--color-text-muted)] font-mono mt-0.5">
-                                    <span>{(sc.tokens || sc.telemetry?.tokens?.total || sc.telemetry?.tokens).toLocaleString()} tok</span>
+                                    <span>{(sc.tokens ?? sc.telemetry?.tokens?.total ?? sc.telemetry?.tokens ?? 0).toLocaleString()} tok</span>
                                   </div>
                                 )}
                               </td>

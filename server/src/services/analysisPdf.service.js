@@ -1,5 +1,6 @@
 import PDFDocument from "pdfkit";
 import { fileURLToPath } from "node:url";
+import { computeFourMetricAveragePct } from "../../../shared/coverageAverage.js";
 
 const fonts = new URL("../assets/fonts/", import.meta.url);
 const colors = { ink: "#172B46", muted: "#62748A", teal: "#087F8C", rule: "#DFE7ED", paper: "#F4F7FA", danger: "#B54745" };
@@ -101,10 +102,11 @@ export const renderAnalysisPdf = (report) => new Promise((resolve, reject) => {
         section("01", "Coverage at a glance", "Persisted snapshot coverage. N/A means the analysis has not produced a saved result; it does not mean 0% coverage.");
         ensure(100);
         const coverage = analysis.coverage.summary;
+        const avgCoveragePct = computeFourMetricAveragePct(coverage);
         [ ["Lines", coverage?.linesPct], ["Branches", coverage?.branchesPct], ["Functions", coverage?.funcsPct], ["Statements", coverage?.stmtsPct] ]
             .forEach(([label, value], i) => metric(label, value, left + i * 128, y, 115));
         y += 101;
-        paragraph(`Coverage files: ${analysis.coverage.files.length}   |   Functions measured: ${analysis.coverage.functions.length}   |   Complexity records: ${analysis.complexity.length}`, { size: 9 });
+        paragraph(`Average (B·L·F·S): ${number(avgCoveragePct, "%")}   |   Coverage files: ${analysis.coverage.files.length}   |   Functions measured: ${analysis.coverage.functions.length}   |   Complexity records: ${analysis.complexity.length}`, { size: 9 });
         if (coverage?.createdAt) paragraph(`Coverage recorded: ${timestamp(coverage.createdAt)}`, { size: 8 });
         paragraph("Report scope: saved analysis for the selected snapshot at export time. This document does not run tests or recalculate scores. Export JSON for complete coverage functions, control-flow graphs, performance metrics, quality recommendations and test history.", { size: 8 });
         for (const warning of report.warnings || []) paragraph(warning, { size: 9, color: colors.danger });
@@ -135,11 +137,11 @@ export const renderAnalysisPdf = (report) => new Promise((resolve, reject) => {
             ["External dependencies", (summary.externalDependencies || []).join(", ") || "None discovered"],
         ] : [], [180, width - 180]);
 
-        section("05", "File coverage", "Files with the lowest line coverage appear first to help prioritize testing. Values are percentages.");
-        const files = [...analysis.coverage.files].sort((a, b) => a.linesPct - b.linesPct || a.filePath.localeCompare(b.filePath));
+        section("05", "File coverage", "Unit business-logic source files sorted by measured coverage. Values are percentages.");
+        const files = [...analysis.coverage.files].sort((a, b) => (Number(b.linesPct || 0) - Number(a.linesPct || 0)) || a.filePath.localeCompare(b.filePath));
         table(["SOURCE FILE", "LINES", "BRANCH", "FUNCS", "STMTS"], files.map((file) => [
-            file.filePath, number(file.linesPct), number(file.branchesPct), number(file.funcsPct), number(file.stmtsPct),
-        ]), [263, 59, 59, 59, width - 440], { limit: 60 });
+            file.filePath, number(file.linesPct, "%"), number(file.branchesPct, "%"), number(file.funcsPct, "%"), number(file.stmtsPct, "%"),
+        ]), [263, 59, 59, 59, width - 440], { limit: 100 });
         section("06", "Complexity hotspots", "Cyclomatic complexity counts independent execution paths. The highest recorded values appear first; high values identify functions worth reviewing.");
         table(["SOURCE FILE", "FUNCTION", "COMPLEXITY"], analysis.complexity.map((item) => [item.filePath, item.functionName, item.value]), [230, 180, width - 410], { limit: 40 });
         section("07", "Security findings", "Saved findings from this snapshot. An empty list means no saved findings are available, rather than a security certification.");

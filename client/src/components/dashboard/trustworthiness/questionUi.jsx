@@ -58,7 +58,7 @@ export function QuestionDetailHeader({ item, index, editing, onToggleEdit, canEd
           <span className="font-mono tabular-nums">#{index + 1}</span>
           <Badge variant="outline"><GroupIcon type={item.taskType} aria-hidden="true" />{questionTypes[item.taskType] || item.taskType}</Badge>
         </div>
-        <h3 className="text-base font-medium leading-snug ">{item.title}</h3>
+        <h3 className="text-base font-medium leading-snug">{item.title}</h3>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {actions}

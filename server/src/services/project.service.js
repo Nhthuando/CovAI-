@@ -61,6 +61,33 @@ import {
   LIFECYCLE_MANAGE_CAPABILITY,
   validateLifecycleTransition,
 } from "../../../shared/portfolioGovernance.js";
+import {
+  detectProjectVcsMode,
+  VC_MODES,
+  VCS_MODE_CONFLICT_CODE,
+} from "../../../shared/versionControlMode.js";
+
+function assertSnapshotEndpointsAllowedForProject(project, snapshot = null) {
+  const wsRoot = snapshot ? snapshotWorkspaceRoot(snapshot) : null;
+  const hasGitDir = Boolean(wsRoot && fs.existsSync(path.join(wsRoot, ".git")));
+  const projectVcMode = detectProjectVcsMode({
+    repoUrl: project?.repoUrl,
+    hasGitDir,
+    activeVcsBranchId: project?.activeVcsBranchId,
+    casMaterialized: Boolean(snapshot?.casMaterialized),
+  });
+  if (projectVcMode === VC_MODES.GIT_GITHUB) {
+    throw new ServiceError(
+      "This project is managed by Git & GitHub. Sign in with GitHub to access its version control.",
+      409,
+      VCS_MODE_CONFLICT_CODE,
+      {
+        projectVcMode: VC_MODES.GIT_GITHUB,
+        sessionVcMode: VC_MODES.SNAPSHOT_VCS,
+      },
+    );
+  }
+}
 
 export { ServiceError };
 export { cleanupProjectStorageAsync, buildTree };
@@ -345,6 +372,7 @@ export const listProjects = async (userId) => {
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
+      ownerId: true,
       name: true,
       description: true,
       repoUrl: true,
@@ -694,6 +722,7 @@ export const activateProjectSnapshot = async ({
   if (!snapshot) {
     throw new ServiceError("Target snapshot not found in this project", 404);
   }
+  assertSnapshotEndpointsAllowedForProject(project, snapshot);
 
   await prisma.project.update({
     where: { id: projectId },
@@ -845,6 +874,7 @@ export const createProjectCheckpoint = async ({
     throw new ServiceError("Project not found or unauthorized", 404);
 
   const activeSnapshot = await resolveWorkingSnapshot(projectId);
+  assertSnapshotEndpointsAllowedForProject(project, activeSnapshot);
   const latestSnapshot = await prisma.projectSnapshot.findFirst({
     where: { projectId },
     orderBy: { createdAt: "desc" },
@@ -1146,6 +1176,7 @@ export const restoreProjectCheckpoint = async ({
   if (!activeSnapshot || !activeSnapshot.rootDir) {
     throw new ServiceError("Current project working directory not found", 400);
   }
+  assertSnapshotEndpointsAllowedForProject(project, activeSnapshot);
 
   const targetWorkspace = projectEditableWorkspaceRoot(targetSnapshot);
   const targetAnalysisRelative = path.relative(
@@ -2067,6 +2098,7 @@ export const updateProjectLifecycleStatus = async ({
     data: dataToUpdate,
     select: {
       id: true,
+      ownerId: true,
       name: true,
       lifecycleStatus: true,
       lifecycleUpdatedAt: true,

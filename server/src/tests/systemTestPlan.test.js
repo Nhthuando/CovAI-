@@ -169,6 +169,31 @@ describe('buildSystemTestPlan', () => {
     expect(buildSystemTestPlan(evidence)).toEqual(plan);
     expect(buildSystemTestPlan({ ...evidence, routes: ['/todos/?x=1', ...[...routes].reverse()] })).toEqual(plan);
   });
+
+  test('plans uncovered non-auth backend API endpoints when includeUncoveredEndpoints is enabled', () => {
+    const plan = buildSystemTestPlan({
+      routes: ['/'],
+      clientApiCalls: ['http://localhost:5000/api/articles', '/api/sessions'],
+      backendEndpoints: [
+        { method: 'GET', path: '/api/articles', sourceFile: 'server/src/routes/article.routes.js' },
+        { method: 'POST', path: '/api/events', sourceFile: 'server/src/routes/event.routes.js', controllerFile: 'server/src/controllers/event.controller.js' },
+        { method: 'POST', path: '/summarize', sourceFile: 'server/src/routes/ai.routes.js', controllerFile: 'server/src/controllers/ai.controller.js' },
+        { method: 'POST', path: '/api/login', sourceFile: 'server/src/routes/auth.routes.js' },
+        { method: 'GET', path: '/api/health', sourceFile: 'server/src/routes/health.routes.js' },
+      ],
+      includeUncoveredEndpoints: true,
+    });
+    expect(plan.items.map(item => item.id)).toEqual([
+      '/#HAPPY',
+      'api:POST:/api/events#HAPPY',
+      'api:POST:/summarize#HAPPY',
+      'api:POST:/api/events#EDGE',
+      'api:POST:/summarize#EDGE',
+    ]);
+    const formatted = formatSystemPlanForPrompt(plan);
+    expect(formatted).toContain('Backend API items: destructure { page, request }');
+    expect(formatted).toContain('id: api:POST:/api/events#HAPPY HAPPY on endpoint POST /api/events');
+  });
 });
 
 test.each([

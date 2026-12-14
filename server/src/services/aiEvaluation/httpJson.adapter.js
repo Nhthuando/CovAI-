@@ -3,7 +3,7 @@ import https from 'node:https';
 import dns from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { fail, getPointer, safeJson, setPointer } from './common.js';
-import { parse, targetSchema } from './contracts.js';
+import { CONVERSATION_ID_PLACEHOLDER, parse, targetSchema } from './contracts.js';
 
 const MANAGED_LOOPBACK_CAP = Symbol('covai.managedLoopbackLease');
 
@@ -318,6 +318,41 @@ function formatHistory(messages, format) {
     return messages.map(m => ({ role: format === 'model' ? modelRole(m.role) : m.role, content: m.content, text: m.content }));
 }
 
+const SESSION_ID_FALLBACK_POINTERS = ['/conversation/_id', '/conversation/id', '/conversationId', '/sessionId', '/threadId', '/chatId',
+    '/id', '/_id', '/data/id', '/data/_id', '/data/conversationId', '/data/sessionId'];
+
+function readConversationId(raw, pointers) {
+    if (!raw || typeof raw !== 'object') return undefined;
+    for (const pointer of pointers) {
+        const value = getPointer(raw, pointer);
+        const text = typeof value === 'number' && Number.isFinite(value) ? String(value) : value;
+        if (typeof text === 'string' && text.trim() && text.length <= 1000) return text;
+    }
+    return undefined;
+}
+
+// Public-transport URL of the create-conversation call: createPath resolved against the endpoint's origin.
+function resolveSessionCreateUrl(config) {
+    let url;
+    try { url = new URL(config.endpoint); } catch { fail('INVALID_ENDPOINT', 'Enter a valid HTTPS endpoint'); }
+    return new URL(config.session.createPath, url.origin).toString();
+}
+
+async function bootstrapConversation(config, input, resolvedInput, { headers, lease, transport, timeoutMs }) {
+    const { session } = config;
+    let body = structuredClone(session.requestTemplate);
+    const values = { generatedConversationId: resolvedInput.generatedConversationId, requestId: input.requestId };
+    for (const [pointer, binding] of Object.entries(session.bindings)) if (values[binding] !== undefined) body = setPointer(body, pointer, values[binding]);
+    const managed = config.executionMode === 'MANAGED_PROJECT';
+    const activeTransport = transport || (managed ? requestManagedLoopbackJson : requestPublicJson);
+    const raw = await activeTransport(managed
+        ? { lease, endpointPath: session.createPath, responseFormat: 'json', answerPointer: '/answer', body, headers, signal: input.signal, timeoutMs }
+        : { endpoint: resolveSessionCreateUrl(config), responseFormat: 'json', answerPointer: '/answer', body, headers, signal: input.signal, timeoutMs });
+    const id = readConversationId(raw, [...(session.conversationIdPointer ? [session.conversationIdPointer] : []), ...SESSION_ID_FALLBACK_POINTERS]);
+    if (id === undefined) failWithRaw('SESSION_UNAVAILABLE', 'Could not read the conversation ID from the create-conversation response', raw);
+    return id;
+}
+
 export async function executeTurn(configInput, input, { credential, authHeaders, lease = null, transport, timeoutMs = 60000 } = {}) {
     const config = parse(targetSchema, configInput);
     const messages = Array.isArray(input.messages) ? input.messages : undefined;
@@ -333,8 +368,6 @@ export async function executeTurn(configInput, input, { credential, authHeaders,
         })),
         geminiContents: messages ? geminiMessages(messages) : undefined,
     };
-    let body = structuredClone(config.requestTemplate);
-    for (const [pointer, binding] of Object.entries(config.bindings)) if (resolvedInput[binding] !== undefined) body = setPointer(body, pointer, resolvedInput[binding]);
     const headers = {};
     // authHeaders: session cookies/CSRF from CovAI's automatic sign-in (Managed Project only).
     if (authHeaders && typeof authHeaders === 'object') Object.assign(headers, authHeaders);
@@ -343,27 +376,42 @@ export async function executeTurn(configInput, input, { credential, authHeaders,
         else if (!authHeaders) fail('CREDENTIAL_REQUIRED', 'Configure an active target credential');
     }
     const start = performance.now();
+    // Bootstrap (create conversation) counts inside the same turn: same signal and the same overall time budget.
+    let sessionConversationId = typeof input.conversationId === 'string' && input.conversationId ? input.conversationId : undefined;
+    if (config.session && !sessionConversationId) {
+        sessionConversationId = await bootstrapConversation(config, input, resolvedInput, { headers, lease, transport, timeoutMs });
+        resolvedInput.conversationId = sessionConversationId;
+    } else if (sessionConversationId) {
+        resolvedInput.conversationId = sessionConversationId;
+    }
+    const substitute = value => typeof value === 'string' && sessionConversationId
+        ? value.split(CONVERSATION_ID_PLACEHOLDER).join(encodeURIComponent(sessionConversationId)) : value;
+    const endpointPath = substitute(config.endpointPath);
+    const endpoint = substitute(config.endpoint);
+    let body = structuredClone(config.requestTemplate);
+    for (const [pointer, binding] of Object.entries(config.bindings)) if (resolvedInput[binding] !== undefined) body = setPointer(body, pointer, resolvedInput[binding]);
+    const remainingMs = Math.max(1, timeoutMs - Math.round(performance.now() - start));
     const activeTransport = transport || (config.executionMode === 'MANAGED_PROJECT' ? requestManagedLoopbackJson : requestPublicJson);
     const raw = config.executionMode === 'MANAGED_PROJECT'
         ? await activeTransport({
             lease,
-            endpointPath: config.endpointPath,
-            endpoint: config.endpoint,
+            endpointPath,
+            endpoint,
             responseFormat: config.response.format,
             answerPointer: config.response.answer,
             body,
             headers,
             signal: input.signal,
-            timeoutMs,
+            timeoutMs: config.session ? remainingMs : timeoutMs,
         })
         : await activeTransport({
-            endpoint: config.endpoint,
+            endpoint,
             responseFormat: config.response.format,
             answerPointer: config.response.answer,
             body,
             headers,
             signal: input.signal,
-            timeoutMs,
+            timeoutMs: config.session ? remainingMs : timeoutMs,
         });
     const answer = typeof raw === 'string' ? raw : getPointer(raw, config.response.answer);
     if (typeof answer !== 'string') failWithRaw('INVALID_ANSWER_MAPPING', 'Response answer mapping must resolve to a string', raw);
@@ -374,7 +422,9 @@ export async function executeTurn(configInput, input, { credential, authHeaders,
         result.evidenceAvailability[key] = { availability: config.response[key] === undefined ? 'UNSUPPORTED' : value === undefined ? 'MISSING' : valid ? 'AVAILABLE' : 'INVALID', completeness: 'UNKNOWN', provenance: 'TARGET_REPORTED' };
         if (valid) result[key] = value;
     }
-    if (config.conversationMode === 'session' && !result.conversationId) failWithRaw('SESSION_UNAVAILABLE', 'Target did not return a valid conversation ID', raw);
+    if (config.session) {
+        if (!result.conversationId && sessionConversationId) result.conversationId = sessionConversationId;
+    } else if (config.conversationMode === 'session' && !result.conversationId) failWithRaw('SESSION_UNAVAILABLE', 'Target did not return a valid conversation ID', raw);
     Object.defineProperty(result, 'raw', { value: raw });
     return result;
 }

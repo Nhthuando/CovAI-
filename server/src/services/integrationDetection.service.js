@@ -18,7 +18,13 @@ const TEST_FILE_RE = /(?:^|[._-])(test|spec)\.(?:[cm]?[jt]sx?)$/i;
 const SUPERTEST_IMPORT_RE =
   /(?:from\s*["']supertest["']|require\(\s*["']supertest["']\s*\)|import\s*\(\s*["']supertest["']\s*\))/;
 const SUPERTEST_USAGE_RE =
-  /(?:request\s*\(\s*(?:app|server|expressApp|baseURL|api)\s*\)\s*\.(?:get|post|put|delete|patch|head|options)|supertest\s*\(\s*(?:app|server)\s*\))/i;
+  /(?:request\s*\(\s*(?:app(?:\.server)?|server|expressApp|baseURL|api)\s*\)\s*\.(?:get|post|put|delete|patch|head|options)|supertest\s*\(\s*(?:app(?:\.server)?|server)\s*\)|\b(?:app|fastify|server)\.inject\s*\(\s*\{)/i;
+const INTEGRATION_HELPER_REQUEST_RE =
+  /\b(?:server\.)?request\s*\.\s*(?:get|post|put|delete|patch|head|options)\s*\(\s*['"`]\//i;
+const BROWSER_E2E_USAGE_RE =
+  /\bpage\s*\.\s*(?:goto|locator|getByRole|getByText|getByLabel|getByTestId|waitForURL|click|fill)\s*\(/;
+const NON_INTEGRATION_LAYER_PATH_RE =
+  /(?:^|\/)(?:tests?\/(?:system|e2e|unit)|__tests__\/(?:system|e2e|unit)|e2e|system|cypress|playwright|helpers?|fixtures?|support)\//i;
 
 const PLAYWRIGHT_IMPORT_RE =
   /(?:from\s*["']@playwright\/test["']|require\(\s*["']@playwright\/test["']\s*\)|from\s*["']playwright["']|require\(\s*["']playwright["']\s*\))/;
@@ -117,18 +123,34 @@ export const isTestFilePath = (rootDir, filePath) => {
  * @param {string} fileContent - Source content of test file
  * @returns {{"isSupertest": boolean, "isPlaywrightApi": boolean}}
  */
-export const analyzeTestFileContent = (fileContent = "") => {
+export const analyzeTestFileContent = (fileContent = "", relativeFilePath = "") => {
   if (!fileContent || typeof fileContent !== "string") {
     return { isSupertest: false, isPlaywrightApi: false };
   }
-
-  const hasSupertestImport = SUPERTEST_IMPORT_RE.test(fileContent);
-  const hasSupertestUsage = SUPERTEST_USAGE_RE.test(fileContent);
-  const isSupertest = hasSupertestImport || hasSupertestUsage;
+  const normRel = String(relativeFilePath || "").replace(/\\/g, "/");
+  if (normRel && NON_INTEGRATION_LAYER_PATH_RE.test(normRel)) {
+    return { isSupertest: false, isPlaywrightApi: false };
+  }
 
   const hasPlaywrightImport = PLAYWRIGHT_IMPORT_RE.test(fileContent);
+  const hasBrowserE2eUsage = BROWSER_E2E_USAGE_RE.test(fileContent);
+  if (hasPlaywrightImport && hasBrowserE2eUsage) {
+    return { isSupertest: false, isPlaywrightApi: false };
+  }
+
+  const isInsideIntegrationFolder =
+    /(?:^|\/)(?:tests?|__tests__)\/(?:integration|api)\//i.test(normRel);
+  const hasSupertestImport = SUPERTEST_IMPORT_RE.test(fileContent);
+  const hasSupertestUsage =
+    SUPERTEST_USAGE_RE.test(fileContent) ||
+    (!hasPlaywrightImport &&
+      isInsideIntegrationFolder &&
+      INTEGRATION_HELPER_REQUEST_RE.test(fileContent));
+  const isSupertest = hasSupertestImport || hasSupertestUsage;
+
   const hasPlaywrightApiUsage = PLAYWRIGHT_API_USAGE_RE.test(fileContent);
-  const isPlaywrightApi = hasPlaywrightImport && hasPlaywrightApiUsage;
+  const isPlaywrightApi =
+    !isSupertest && hasPlaywrightImport && hasPlaywrightApiUsage && !hasBrowserE2eUsage;
 
   return { isSupertest, isPlaywrightApi };
 };
@@ -182,6 +204,10 @@ export const detectIntegrationFrameworks = async (rootDir) => {
     path.join(effectiveRootDir, "server"),
     path.join(effectiveRootDir, "backend"),
     path.join(effectiveRootDir, "api"),
+    path.join(effectiveRootDir, "apps", "api"),
+    path.join(effectiveRootDir, "apps", "server"),
+    path.join(effectiveRootDir, "apps", "backend"),
+    path.join(effectiveRootDir, "packages", "api"),
   ];
   let pkg = null;
   const dependencies = {};
@@ -234,6 +260,7 @@ export const detectIntegrationFrameworks = async (rootDir) => {
   const supertestFiles = [];
   const playwrightApiFiles = [];
   const otherTestFiles = [];
+  let hasVitestIntegrationSyntax = false;
 
   const scanDirectory = (currentDir) => {
     let entries = [];
@@ -258,15 +285,23 @@ export const detectIntegrationFrameworks = async (rootDir) => {
       if (!entry.isFile() || !isTestFilePath(effectiveRootDir, fullPath))
         continue;
 
+      const relPath = path
+        .relative(effectiveRootDir, fullPath)
+        .replace(/\\/g, "/");
+      if (NON_INTEGRATION_LAYER_PATH_RE.test(relPath)) continue;
+
       allTestFiles.push(fullPath);
 
       try {
         const content = fs.readFileSync(fullPath, "utf8");
         const { isSupertest, isPlaywrightApi } =
-          analyzeTestFileContent(content);
+          analyzeTestFileContent(content, relPath);
 
         if (isSupertest) {
           supertestFiles.push(fullPath);
+          if (/\bfrom\s+['"]vitest['"]/.test(content)) {
+            hasVitestIntegrationSyntax = true;
+          }
         } else if (isPlaywrightApi) {
           playwrightApiFiles.push(fullPath);
         } else {
@@ -302,7 +337,10 @@ export const detectIntegrationFrameworks = async (rootDir) => {
   ) {
     runner = "playwright";
     configPath = playwrightConfigPath;
-  } else if (vitestVersion && vitestConfigPath) {
+  } else if (
+    hasVitestIntegrationSyntax ||
+    (vitestVersion && (vitestConfigPath || (!jestVersion && !jestConfigPath)))
+  ) {
     runner = "vitest";
     configPath = vitestConfigPath;
   } else if (
@@ -333,7 +371,11 @@ export const detectIntegrationFrameworks = async (rootDir) => {
 
   const hasSupertestDep = Boolean(supertestVersion);
   const hasPlaywrightDep = Boolean(playwrightVersion);
-  const hasDependencies = hasSupertestDep || hasPlaywrightDep;
+  const hasFastifyVitestDep = Boolean(
+    vitestVersion && (dependencies.fastify || hasVitestIntegrationSyntax),
+  );
+  const hasDependencies =
+    hasSupertestDep || hasPlaywrightDep || hasFastifyVitestDep;
   const hasTestFiles =
     supertestFiles.length > 0 || playwrightApiFiles.length > 0;
 

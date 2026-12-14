@@ -8,6 +8,7 @@ import {
   Loader2,
   GitBranch,
   FileCode,
+  FileText,
   AlertTriangle,
 } from "lucide-react";
 import {
@@ -16,6 +17,8 @@ import {
   summarizeUnitFailure,
 } from "./unitTestCaseCoverage.js";
 import { TEST_UI, calmProgressFillClass } from "../shared/testingUiTokens.js";
+import CoverageGapInsightsPanel from "../shared/CoverageGapInsightsPanel.jsx";
+import { computeFourMetricAveragePct } from "../../../../../shared/coverageAverage.js";
 
 function computeGrade(score) {
   if (score >= 90) return { grade: "A", color: "text-[var(--color-text)] border-[var(--color-border-strong)] bg-[var(--color-surface-secondary)]" };
@@ -29,12 +32,15 @@ export default function UnitReportEmbed({
   coverageSummary,
   rawTotals,
   fileEntries = [],
+  coverageGaps = null,
   executedScenarios = [],
   testStats = { total: 0, passed: 0, failed: 0, durationMs: 0 },
   hasExecuted = false,
   isPeakReport = false,
   peakMeta = null,
   onRunCoverage,
+  onExportPdf,
+  exportingPdf = false,
   onOpenExportModal,
   onAIFixTestCase,
   onRunTestCase,
@@ -47,13 +53,23 @@ export default function UnitReportEmbed({
   const branchesPct = Number(coverageSummary?.branches ?? 0);
   const funcsPct = Number(coverageSummary?.functions ?? 0);
   const stmtsPct = Number(coverageSummary?.statements ?? 0);
+  const avgCoveragePct =
+    computeFourMetricAveragePct({
+      lines: linesPct,
+      branches: branchesPct,
+      functions: funcsPct,
+      statements: stmtsPct,
+    }) ?? 0;
+  const peakAvgCoveragePct = peakMeta
+    ? computeFourMetricAveragePct(peakMeta) ?? avgCoveragePct
+    : avgCoveragePct;
 
   const weightedScore = useMemo(() => {
     if (!hasExecuted && testStats.total === 0) return 0;
-    const covPart = linesPct * 0.4 + branchesPct * 0.3 + funcsPct * 0.2 + stmtsPct * 0.1;
+    const covPart = avgCoveragePct;
     const passRate = testStats.total > 0 ? (testStats.passed / testStats.total) * 100 : 100;
     return Math.round(covPart * 0.7 + passRate * 0.3);
-  }, [hasExecuted, linesPct, branchesPct, funcsPct, stmtsPct, testStats]);
+  }, [hasExecuted, avgCoveragePct, testStats]);
 
   const gradeMeta = computeGrade(weightedScore);
 
@@ -129,27 +145,47 @@ export default function UnitReportEmbed({
                   className="px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"
                   title="Preserves the highest unit coverage snapshot achieved after analysis runs."
                 >
-                  Peak snapshot · {Number(peakMeta?.linesPct ?? linesPct).toFixed(1)}% lines
+                  Peak snapshot · {peakAvgCoveragePct.toFixed(1)}% avg (B·L·F·S)
                 </span>
               )}
             </div>
             <div className="flex items-baseline gap-2 font-mono tabular-nums">
               <span className="text-3xl font-bold text-[var(--color-text)]">{weightedScore}</span>
               <span className="text-xs text-[var(--color-text-muted)]">/ 100</span>
+              <span className="ml-2 text-xs text-[var(--color-text-secondary)]">
+                · {avgCoveragePct.toFixed(1)}% avg cov
+              </span>
             </div>
             <p className="text-[11px] text-[var(--color-text-muted)] m-0">
-              Weighted: 70% Code Cov (L/B/F/S) · 30% Pass Rate
+              Weighted: 70% Avg Cov (B·L·F·S) · 30% Pass Rate
             </p>
-            {onOpenExportModal && (
-              <button
-                type="button"
-                onClick={onOpenExportModal}
-                className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-hover)] text-[11px] font-medium text-[var(--color-text)] cursor-pointer"
-              >
-                <Download size={12} />
-                <span>Export Report</span>
-              </button>
-            )}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {onExportPdf && (
+                <button
+                  type="button"
+                  onClick={onExportPdf}
+                  disabled={exportingPdf}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-hover)] text-[11px] font-medium text-[var(--color-text)] transition-colors duration-150 disabled:opacity-50 cursor-pointer"
+                >
+                  {exportingPdf ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <FileText size={12} />
+                  )}
+                  <span>{exportingPdf ? "Generating PDF..." : "Export PDF"}</span>
+                </button>
+              )}
+              {onOpenExportModal && (
+                <button
+                  type="button"
+                  onClick={onOpenExportModal}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-hover)] text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors duration-150 cursor-pointer"
+                >
+                  <Download size={12} />
+                  <span>More Formats</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div
@@ -181,6 +217,15 @@ export default function UnitReportEmbed({
           ))}
         </div>
       </div>
+
+      {/* ── Uncovered Code & Why Coverage Is Below 100% ── */}
+      <CoverageGapInsightsPanel
+        pillarLabel="Unit Test"
+        hasExecuted={hasExecuted || testStats.total > 0}
+        avgCoveragePct={avgCoveragePct}
+        coverageGaps={coverageGaps}
+        fallbackFiles={fileEntries}
+      />
 
       {/* ── Failing Unit Tests & Clean Root Causes ── */}
       <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
@@ -296,7 +341,7 @@ export default function UnitReportEmbed({
                       <summary className="cursor-pointer hover:text-[var(--color-text-secondary)]">
                         Technical details
                       </summary>
-                      <pre className="mt-1.5 p-2.5 rounded bg-[#0B0F14] border border-[var(--color-border)] overflow-x-auto font-mono text-[10px] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words max-h-48">
+                      <pre className="mt-1.5 p-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] overflow-x-auto font-mono text-[10px] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words max-h-48">
                         {rawErr}
                       </pre>
                     </details>
@@ -333,11 +378,20 @@ export default function UnitReportEmbed({
                 <th className="py-2 px-3 text-right">Branches</th>
                 <th className="py-2 px-3 text-right">Functions</th>
                 <th className="py-2 px-3 text-right">Lines</th>
+                <th className="py-2 px-3 text-right">Avg (B·L·F·S)</th>
                 <th className="py-2 px-4 text-right">Analysis</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--color-border)]/60 font-mono tabular-nums">
-              {sortedLowCoverageFiles.slice(0, 30).map((f) => (
+              {sortedLowCoverageFiles.slice(0, 30).map((f) => {
+                const fileAvgPct =
+                  computeFourMetricAveragePct({
+                    statements: f.stmtsPct ?? 0,
+                    branches: f.branchesPct ?? 0,
+                    functions: f.funcsPct ?? 0,
+                    lines: f.linesPct ?? 0,
+                  }) ?? 0;
+                return (
                 <tr key={f.filePath} className="hover:bg-[var(--color-surface-secondary)]/35">
                   <td className="py-2 px-4 text-[var(--color-text)] truncate max-w-[340px]">
                     <span className="inline-flex items-center gap-1.5">
@@ -348,7 +402,8 @@ export default function UnitReportEmbed({
                   <td className="py-2 px-3 text-right">{Number(f.stmtsPct ?? 0).toFixed(1)}%</td>
                   <td className="py-2 px-3 text-right">{Number(f.branchesPct ?? 0).toFixed(1)}%</td>
                   <td className="py-2 px-3 text-right">{Number(f.funcsPct ?? 0).toFixed(1)}%</td>
-                  <td className="py-2 px-3 text-right font-semibold">{Number(f.linesPct ?? 0).toFixed(1)}%</td>
+                  <td className="py-2 px-3 text-right">{Number(f.linesPct ?? 0).toFixed(1)}%</td>
+                  <td className="py-2 px-3 text-right font-semibold">{fileAvgPct.toFixed(1)}%</td>
                   <td className="py-2 px-4 text-right">
                     {onOpenFileAnalysis && (
                       <button
@@ -362,7 +417,8 @@ export default function UnitReportEmbed({
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -202,16 +202,103 @@ export async function snapshotKnowledge(db, projectId, snapshotId, filePath, { e
     return { ...await extractKnowledge(await fs.readFile(filename), filePath), provenance: { type: 'SNAPSHOT', snapshotId, filePath } };
 }
 
+const SAVED_SOURCE_SELECT = {
+    id: true,
+    projectId: true,
+    name: true,
+    sourceKey: true,
+    version: true,
+    format: true,
+    status: true,
+    contentHash: true,
+    provenance: true,
+    createdAt: true,
+};
+const MAX_PROFILE_SOURCES = 30;
+
+/** One current row per document: the newest READY version, plus newer uploads that are processing or failed. */
+export function currentSources(rows = []) {
+    const newestReady = new Map();
+    for (const row of rows) {
+        if (!row.sourceKey || row.status !== 'READY') continue;
+        if (!newestReady.has(row.sourceKey) || row.version > newestReady.get(row.sourceKey)) newestReady.set(row.sourceKey, row.version);
+    }
+    return rows.filter(row => {
+        if (!row.sourceKey || !newestReady.has(row.sourceKey)) return true;
+        const version = newestReady.get(row.sourceKey);
+        return row.status === 'READY' ? row.version === version : row.version > version;
+    });
+}
+
+/** Archives the versions a READY document replaces. Approved test sets and past runs keep their own copy in sourceManifest. */
+export async function supersedeOlderSources(db, projectId, { sourceKey, version }) {
+    return db.aiEvaluationKnowledgeSource.updateMany({
+        where: { projectId, sourceKey, status: 'READY', version: { lt: version } },
+        data: { status: 'ARCHIVED' },
+    });
+}
+
+/**
+ * A draft that has no questions yet uses every document, including one added after the draft was created.
+ * Best effort: the document is already saved, so a failure here only means the user picks it by hand.
+ */
+export async function addSourceToEmptyDrafts(db, projectId, sourceId) {
+    try {
+        const drafts = await db.aiEvaluationProfileVersion.findMany({
+            where: { status: 'DRAFT', cases: { none: {} }, profile: { projectId, archivedAt: null } },
+            select: { id: true, revision: true, definition: true },
+        });
+        for (const { id, revision, definition } of drafts) {
+            const sourceIds = definition?.sourceIds || [];
+            if (sourceIds.includes(sourceId) || sourceIds.length >= MAX_PROFILE_SOURCES) continue;
+            // Questions being written belong to this exact revision; changing it now would discard them.
+            const writing = await db.job.findFirst({
+                where: {
+                    projectId,
+                    type: 'AI_EVALUATION_PREPARE',
+                    status: { in: ['QUEUED', 'RUNNING'] },
+                    payloadJson: { contains: `"profileVersionId":"${id}"` },
+                },
+                select: { id: true },
+            });
+            if (writing) continue;
+            await db.aiEvaluationProfileVersion.updateMany({
+                where: { id, status: 'DRAFT', revision },
+                data: { definition: { ...definition, sourceIds: [...sourceIds, sourceId] }, revision: { increment: 1 } },
+            });
+        }
+    } catch (error) {
+        console.warn('[Evaluation] Could not add the document to open drafts:', error?.message || error);
+    }
+}
+
 export async function saveKnowledge(db, projectId, input) {
-    return serial(db, async tx => {
+    const ready = (input.status || 'READY') === 'READY';
+    const saved = await serial(db, async tx => {
         await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR UPDATE`;
         const sourceKey = input.sourceKey || input.name;
+        let current = null;
+        if (ready) {
+            current = await tx.aiEvaluationKnowledgeSource.findFirst({
+                where: { projectId, sourceKey, status: 'READY' },
+                orderBy: { version: 'desc' },
+                select: { id: true, contentHash: true },
+            });
+            // Adding the same text again is not a new version of the document.
+            if (current?.contentHash && current.contentHash === input.contentHash) {
+                return tx.aiEvaluationKnowledgeSource.update({
+                    where: { id: current.id },
+                    data: { provenance: input.provenance },
+                    select: SAVED_SOURCE_SELECT,
+                });
+            }
+        }
         const latest = await tx.aiEvaluationKnowledgeSource.findFirst({
             where: { projectId, sourceKey },
             orderBy: { version: 'desc' },
             select: { version: true },
         });
-        return tx.aiEvaluationKnowledgeSource.create({
+        const created = await tx.aiEvaluationKnowledgeSource.create({
             data: {
                 projectId,
                 name: input.name,
@@ -223,18 +310,11 @@ export async function saveKnowledge(db, projectId, input) {
                 contentHash: input.contentHash,
                 provenance: input.provenance,
             },
-            select: {
-                id: true,
-                projectId: true,
-                name: true,
-                sourceKey: true,
-                version: true,
-                format: true,
-                status: true,
-                contentHash: true,
-                provenance: true,
-                createdAt: true,
-            },
+            select: SAVED_SOURCE_SELECT,
         });
+        if (current) await supersedeOlderSources(tx, projectId, created);
+        return created;
     });
+    if (ready) await addSourceToEmptyDrafts(db, projectId, saved.id);
+    return saved;
 }

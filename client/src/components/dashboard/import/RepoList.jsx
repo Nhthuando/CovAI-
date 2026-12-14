@@ -16,6 +16,8 @@ import {
   deleteProjectApi,
 } from "../../../services/project.service";
 import { useToast } from "../ToastContext";
+import { resolveImportProjectTarget } from "../../../services/githubImportHelpers";
+import { useAuth } from "../../../hooks/useAuth";
 
 function getLangColor(lang) {
   const colors = {
@@ -32,7 +34,7 @@ function getLangColor(lang) {
   return colors[lang] || "#71717a";
 }
 
-function RepoItem({ repo, onClose, onSuccess, showToast }) {
+function RepoItem({ repo, onClose, onSuccess, showToast, currentUserId }) {
   const [importing, setImporting] = useState(false);
   const isSupported = Boolean(
     repo.hasJsOrTs ??
@@ -65,39 +67,24 @@ function RepoItem({ repo, onClose, onSuccess, showToast }) {
     let createdNewProject = false;
 
     try {
-      try {
-        const repoUrl = `https://github.com/${repo.owner}/${repo.name}`;
-        const projRes = await createProjectApi({
-          name: repo.name,
-          repoUrl,
-        });
-        projectId = projRes.data.id;
-        createdNewProject = true;
-      } catch (createErr) {
-        if (
-          createErr.message?.includes("already exists") ||
-          createErr.message?.includes("Duplicate")
-        ) {
-          const { projects } = await getProjectsApi();
-          const existing = projects?.find((p) => p.name === repo.name);
-          if (existing) {
-            projectId = existing.id;
-          } else {
-            throw new Error("Project already exists but could not be found.", {
-              cause: createErr,
-            });
-          }
-        } else {
-          throw createErr;
-        }
-      }
+      const repoUrl = `https://github.com/${repo.owner}/${repo.name}`;
+      const target = await resolveImportProjectTarget({
+        createProject: createProjectApi,
+        getProjects: getProjectsApi,
+        currentUserId,
+        owner: repo.owner,
+        repoName: repo.name,
+        repoUrl,
+      });
+      projectId = target.projectId;
+      createdNewProject = target.createdNewProject;
 
       await importGithubRepoApi(projectId, repo.owner, repo.name);
 
       showToast({
         type: "info",
         title: "Processing started",
-        message: `"${repo.name}" is being imported. Track progress in Job Queue.`,
+        message: `"${target.resolvedName}" is being imported. Track progress in Job Queue.`,
       });
 
       if (onSuccess) onSuccess();
@@ -225,6 +212,7 @@ export default function RepoList({
   const [currentPage, setCurrentPage] = useState(1);
   const reposPerPage = 10;
   const { showToast } = useToast();
+  const { user } = useAuth();
 
   const mapRepositories = useCallback((data) => {
     if (!Array.isArray(data)) return [];
@@ -444,6 +432,7 @@ export default function RepoList({
               onClose={onClose}
               onSuccess={onSuccess}
               showToast={showToast}
+              currentUserId={user?.id || null}
             />
           ))
         ) : (

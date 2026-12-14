@@ -986,6 +986,39 @@ export default function QualityDashboard({ projectId, onClose }) {
                           : "—"}
                       </span>
                     </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                      }}
+                    >
+                      <span>Statement Coverage:</span>
+                      <span
+                        style={{ color: "var(--color-text)", fontWeight: 600 }}
+                      >
+                        {report.coverageDetails?.stmtsPct != null
+                          ? `${report.coverageDetails.stmtsPct.toFixed(1)}%`
+                          : "—"}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        borderTop: "1px solid var(--color-border)",
+                        paddingTop: 4,
+                        marginTop: 2,
+                      }}
+                    >
+                      <span>Average (B·L·F·S):</span>
+                      <span
+                        style={{ color: "var(--color-text)", fontWeight: 700 }}
+                      >
+                        {report.coverageScore != null
+                          ? `${Number(report.coverageScore).toFixed(1)}%`
+                          : "—"}
+                      </span>
+                    </div>
                   </div>
                 </ScoreCard>
 

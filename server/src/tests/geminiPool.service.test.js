@@ -173,3 +173,51 @@ describe('Gemini shared key pool', () => {
         expect(notices[0].message).toMatch(/Grading AI is busy/i);
     });
 });
+
+describe('requests per minute', () => {
+    test('a key that reached the limit named by the provider rests until its minute is over', async () => {
+        const pool = await import('../services/geminiPool.service.js');
+        pool.resetGeminiPoolState();
+        const model = 'gemini-3.5-flash-lite';
+        const now = Date.now();
+        const select = at => pool.selectHealthyPoolSlots({ keys: ['key-a', 'key-b'], models: [model], now: at });
+        for (let index = 0; index < 3; index++) pool.markPoolSlotUsed('key-a', model, now - 30_000);
+        expect(select(now).healthy.map(slot => slot.apiKey)).toEqual(['key-b', 'key-a']);
+        pool.markPoolSlotRateLimited('key-b', model, Object.assign(new Error('429'), {
+            status: 429, errorDetails: [{ violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier', quotaValue: '3' }] }],
+        }));
+        expect(select(now)).toMatchObject({ healthy: [], minWaitMs: expect.any(Number) });
+        expect(select(now + 31_000).healthy.map(slot => slot.apiKey)).toContain('key-a');
+        pool.resetGeminiPoolState();
+    });
+});
+
+describe('a model that is down', () => {
+    test('is left out after several refusals in a row and returns after an answer or a minute', async () => {
+        const pool = await import('../services/geminiPool.service.js');
+        pool.resetGeminiPoolState();
+        const now = Date.now();
+        const select = at => pool.selectHealthyPoolSlots({ keys: ['key-a'], models: ['first', 'second'], now: at }).healthy.map(slot => slot.model);
+        for (let index = 0; index < 4; index++) {
+            pool.markPoolSlotOverloaded('key-a', 'first', 0);
+            pool.markPoolSlotOverloaded('key-a', 'second', 0);
+        }
+        expect(select(now + 5_000)).toEqual(['first']);
+        expect(select(now + 70_000)).toEqual(['first', 'second']);
+        pool.markPoolModelAnswered('second');
+        expect(select(now + 5_000)).toEqual(['first', 'second']);
+        pool.resetGeminiPoolState();
+    });
+});
+
+test('a jam without a named quota rests the key for seconds, a named quota for longer', async () => {
+    const pool = await import('../services/geminiPool.service.js');
+    pool.resetGeminiPoolState();
+    const jam = Object.assign(new Error('[429 Too Many Requests] Resource has been exhausted (e.g. check quota).'), { status: 429 });
+    const quota = Object.assign(new Error('[429 Too Many Requests] You exceeded your current quota'), { status: 429 });
+    expect(pool.markPoolSlotRateLimited('key-a', 'gemini-3.5-flash-lite', jam, {}).cooldownMs).toBeLessThan(10_000);
+    const { geminiQuotaError } = await import('../utils/geminiQuota.js');
+    expect(pool.markPoolSlotRateLimited('key-c', 'gemini-3.5-flash-lite', geminiQuotaError(jam, 'gemini-3.5-flash-lite'), {}).cooldownMs).toBeLessThan(10_000);
+    expect(pool.markPoolSlotRateLimited('key-b', 'gemini-3.5-flash-lite', quota, {}).cooldownMs).toBeGreaterThanOrEqual(15_000);
+    pool.resetGeminiPoolState();
+});

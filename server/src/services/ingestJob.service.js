@@ -320,33 +320,50 @@ export const processUploadAndIngestJob = async (
     // Upload to Firebase with progress tracking (0% -> 50%)
     const bucket = getBucket();
     const file = bucket.file(storagePath);
-    const blobStream = file.createWriteStream({
-      metadata: { contentType: mimeType },
-      resumable: false,
-    });
-
-    const passThrough = new PassThrough();
     const totalBytes = fileBuffer.length;
-    let uploadedBytes = 0;
     let lastReportedProgress = 0;
+    const uploadOnce = () =>
+      new Promise((resolve, reject) => {
+        const blobStream = file.createWriteStream({
+          metadata: { contentType: mimeType },
+          resumable: false,
+        });
+        const passThrough = new PassThrough();
+        let uploadedBytes = 0;
+        passThrough.on("data", (chunk) => {
+          uploadedBytes += chunk.length;
+          const progress = Math.floor((uploadedBytes / totalBytes) * 50);
+          if (progress >= lastReportedProgress + 5) {
+            lastReportedProgress = progress;
+            updateJobProgress(jobId, progress).catch(() => {});
+          }
+        });
+        blobStream.on("error", reject);
+        blobStream.on("finish", resolve);
+        passThrough.pipe(blobStream);
+        passThrough.end(fileBuffer);
+      });
 
-    passThrough.on("data", (chunk) => {
-      uploadedBytes += chunk.length;
-      const progress = Math.floor((uploadedBytes / totalBytes) * 50);
-      if (progress >= lastReportedProgress + 5) {
-        lastReportedProgress = progress;
-        updateJobProgress(jobId, progress).catch(() => {});
+    const uploadPromise = (async () => {
+      // A dropped connection must not cost the user the whole import.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await uploadOnce();
+          break;
+        } catch (error) {
+          const dropped =
+            /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|EAI_AGAIN|ENOTFOUND|socket hang up|network/i.test(
+              `${error?.code || ""} ${error?.message || ""}`,
+            );
+          if (!dropped || attempt === 3 || isJobCanceled(jobId, abortController.signal)) throw error;
+          console.warn(
+            `[Job ${jobId}] Upload attempt ${attempt} lost its connection (${error.code || error.message}). Trying again.`,
+          );
+          await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+        }
       }
-    });
-
-    const uploadPromise = new Promise((resolve, reject) => {
-      blobStream.on("error", reject);
-      blobStream.on("finish", resolve);
-      passThrough.pipe(blobStream);
-      passThrough.end(fileBuffer);
-    }).then(() => {
       updateJobProgress(jobId, 50).catch(() => {});
-    });
+    })();
 
     // Extract Zip directly from buffer (50% -> 90%)
     const extractPromise = extractZipSnapshot(

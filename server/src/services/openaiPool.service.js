@@ -4,6 +4,7 @@ import { isRateLimitOrBusyError, notifyAiBusy } from './geminiPool.service.js';
 const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_OPENAI_MODEL = 'gpt-4.1-mini';
 const DEFAULT_COOLDOWN_MS = 60_000;
+const TIMEOUT_COOLDOWN_MS = 5 * 60_000;
 const EXHAUSTED_COOLDOWN_MS = 15 * 60_000;
 const INVALID_KEY_COOLDOWN_MS = 30 * 60_000;
 const MAX_POOL_KEY_INDEX = 10;
@@ -120,9 +121,18 @@ export function markOpenAiSlotFailed(apiKey, model, error, env = process.env) {
     const retryAfterMs = Number(error?.retryAfterMs);
     const configured = Number.parseInt(env.OPENAI_POOL_COOLDOWN_MS || '', 10);
     const baseCooldown = Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_COOLDOWN_MS;
+    // A key that timed out usually keeps timing out, and every retry burns the
+    // whole request timeout (~45s) before failover. Park it longer.
+    const isTimeout = error?.code === 'AI_REQUEST_TIMEOUT' || /timed out|timeout/i.test(message);
+    const configuredTimeoutCooldown = Number.parseInt(env.OPENAI_POOL_TIMEOUT_COOLDOWN_MS || '', 10);
+    const timeoutCooldown = Number.isFinite(configuredTimeoutCooldown) && configuredTimeoutCooldown > 0
+        ? configuredTimeoutCooldown
+        : TIMEOUT_COOLDOWN_MS;
     const cooldownMs = Number.isFinite(retryAfterMs) && retryAfterMs > 0
         ? Math.min(120_000, Math.max(5_000, retryAfterMs))
-        : baseCooldown;
+        : isTimeout
+            ? Math.max(baseCooldown, timeoutCooldown)
+            : baseCooldown;
     slotCooldownUntil.set(id, Date.now() + cooldownMs);
     return { cooldownMs, permanent: false };
 }

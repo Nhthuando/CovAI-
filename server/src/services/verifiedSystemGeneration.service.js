@@ -98,18 +98,157 @@ export const waitForSystemGenerationQuota = async (error, {
   return waitMs;
 };
 
-const splitPlanItems = (items) => Array.from(
-  { length: Math.ceil(items.length / PLAN_CHUNK_SIZE) },
-  (_, index) => items.slice(index * PLAN_CHUNK_SIZE, (index + 1) * PLAN_CHUNK_SIZE),
-);
+const splitPlanItems = (items, chunkSize = PLAN_CHUNK_SIZE) => {
+  const size = Number.isInteger(chunkSize) && chunkSize > 0 ? chunkSize : PLAN_CHUNK_SIZE;
+  return Array.from(
+    { length: Math.ceil(items.length / size) },
+    (_, index) => items.slice(index * size, (index + 1) * size),
+  );
+};
 
 const repairPlaywrightMistakenTestCalls = (code) => {
   if (!code || typeof code !== "string") return code;
-  // LLMs occasionally write `test.goto(...)` or `test.locator(...)` instead of `page.goto(...)` / `page.locator(...)`
-  return code.replace(
-    /\btest\.(goto|locator|getByRole|getByText|getByLabel|getByPlaceholder|getByTestId|getByAltText|getByTitle|waitForURL|waitForSelector|waitForLoadState|reload|screenshot|url|title|fill|click)\s*\(/g,
-    "page.$1(",
-  );
+  // LLMs occasionally write `test.goto(...)`, `@test/playwright`, `Action: TOKEN: ...`,
+  // Tailwind arbitrary/opacity classes in CSS selectors (`.text-[11px]`, `.bg-cyan-500/20`),
+  // or place `// covers: <id>` inside `test(...)` or above `test.describe(...)`.
+  let normalized = code
+    .replace(/(from\s+)(['"])[^'"]*playwright[^'"]*\2/gi, "$1'@playwright/test'")
+    .replace(/(require\s*\(\s*)(['"])[^'"]*playwright[^'"]*\2(\s*\))/gi, "$1'@playwright/test'$3")
+    .replace(
+      /(^[ \t]*)((?:test|it)\s*\([^{\n]*=>\s*\{\s*\r?\n)[ \t]*(\/\/[ \t]*covers[ \t]*:[^\r\n]+\r?\n)/gm,
+      "$1$3$1$2",
+    )
+    .replace(
+      /((?:^[ \t]*\/\/[ \t]*covers[ \t]*:[^\r\n]*\r?\n)+)([ \t]*(?:test|it)\.describe\s*\([^{\n]*=>\s*\{(?:\s*\r?\n)+)([ \t]*)((?:test|it)\s*\()/gm,
+      (_full, markers, describeOpen, testIndent, testCall) => {
+        const indentedMarkers = markers
+          .trimEnd()
+          .split(/\r?\n/)
+          .map((line) => `${testIndent}${line.trim()}`)
+          .join("\n");
+        return `${describeOpen}${indentedMarkers}\n${testIndent}${testCall}`;
+      },
+    )
+    .replace(
+      /(['"`]Action:\s*)((?:\\.|[^'"`\\\r\n])*)/g,
+      (_full, prefix, rawBody) => {
+        const VALID = new Set(["CREATE", "DELETE", "UPDATE", "TOGGLE", "CANCEL", "VALIDATION", "READ", "NAVIGATION", "OTHER"]);
+        const trimmed = String(rawBody || "").trim();
+        const tokenMatch = trimmed.match(/^([A-Za-z_]{3,20})(?:\s*[-–—:]\s*(.*))?$/);
+        const mapVerbToken = (text) => {
+          const upper = String(text || "").trim().toUpperCase();
+          if (VALID.has(upper)) return upper;
+          if (/^(?:CLICK|EXPAND|COLLAPSE|OPEN|CLOSE|SWITCH)\b/i.test(text)) return "TOGGLE";
+          if (/^(?:CREATE|SUBMIT|ADD|INSERT|POST|SEND|REGISTER|BOOK)\b/i.test(text)) return "CREATE";
+          if (/^(?:UPDATE|FILL|TYPE|EDIT|CHANGE|SELECT|RESET|SET|FILTER|SEARCH|SAVE|APPLY)\b/i.test(text)) return "UPDATE";
+          if (/^(?:DELETE|REMOVE|CLEAR|DISMISS)\b/i.test(text)) return "DELETE";
+          if (/^(?:READ|VIEW|INSPECT|VERIFY|CHECK|COPY|LOAD|REFRESH|FETCH|RENDER)\b/i.test(text)) return "READ";
+          if (/^(?:VALIDATION|VALIDATE|INVALID|REJECT)\b/i.test(text)) return "VALIDATION";
+          if (/^(?:NAVIGATION|GOTO|VISIT|NAVIGATE|REDIRECT)\b/i.test(text)) return "NAVIGATION";
+          if (/^(?:CANCEL|ABORT)\b/i.test(text)) return "CANCEL";
+          return null;
+        };
+        if (tokenMatch && (tokenMatch[2] !== undefined || VALID.has(tokenMatch[1].toUpperCase()) || mapVerbToken(tokenMatch[1]))) {
+          const mapped = mapVerbToken(tokenMatch[1]);
+          if (mapped && tokenMatch[2] !== undefined) {
+            const desc = tokenMatch[2].trim() || "perform primary action";
+            return `${prefix}${mapped} - ${desc}`;
+          }
+          if (mapped && tokenMatch[2] === undefined) {
+            return `${prefix}${mapped} - perform ${mapped.toLowerCase()} action`;
+          }
+        }
+        const inferred = mapVerbToken(trimmed) || "OTHER";
+        const desc = trimmed || "perform primary action";
+        return `${prefix}${inferred} - ${desc}`;
+      },
+    )
+    .replace(
+      /\btest\.(goto|locator|getByRole|getByText|getByLabel|getByPlaceholder|getByTestId|getByAltText|getByTitle|waitForURL|waitForSelector|waitForLoadState|reload|screenshot|url|title|fill|click)\s*\(/g,
+      "page.$1(",
+    )
+    .replace(
+      /(\.(?:locator|waitForSelector)\s*\(\s*)(['"`])((?:\\.|(?!\2)[^\\\r\n])*)\2/g,
+      (full, prefix, quote, selector) => {
+        if (/^(?:xpath|text|role|id|data-test)/i.test(selector.trim())) return full;
+        const attrQuote = quote === '"' ? "'" : '"';
+        const fixedSelector = selector.replace(
+          /(\[(?:[^\]\\]|\\.)*\])|\.([A-Za-z0-9_:-]*(?:\[[^\]'"`\s]+\]|\/[0-9]+)[A-Za-z0-9_:/-]*)/g,
+          (token, existingAttr, tailwindClass) =>
+            existingAttr ? existingAttr : `[class~=${attrQuote}${tailwindClass}${attrQuote}]`,
+        );
+        return `${prefix}${quote}${fixedSelector}${quote}`;
+      },
+    );
+  // Normalize multiple `test.step('Action: ...')` steps inside the same scenario so prerequisite
+  // seeding steps before the primary Action become `Setup:` and post-Evidence Action steps become `Cleanup:`.
+  try {
+    const blocks = extractSystemTestBlocks(normalized);
+    if (blocks.length > 0) {
+      const stepHeaderRe = /(\btest\.step\s*\(\s*)(['"`])(Setup|Action|Assert|Evidence|Cleanup):\s*((?:\\.|(?!\2)[^\\\r\n])*)\2/g;
+      for (const block of [...blocks].sort((a, b) => b.start - a.start)) {
+        const blockText = normalized.slice(block.start, block.end);
+        const matches = [...blockText.matchAll(stepHeaderRe)];
+        const actions = matches.filter((m) => m[3] === "Action");
+        const hasSetup = matches.some((m) => m[3] === "Setup");
+        const allReadActions = !hasSetup && actions.every((m) => /^READ\b/i.test(String(m[4] || "").trim()));
+        if (actions.length <= 1 || allReadActions) continue;
+        const asserts = matches.filter((m) => m[3] === "Assert");
+        const evidences = matches.filter((m) => m[3] === "Evidence");
+        const lastAssertIdx = asserts.at(-1)?.index ?? Infinity;
+        const firstEvidenceIdx = evidences[0]?.index ?? Infinity;
+        const primaryAction =
+          [...actions].reverse().find((m) => m.index < Math.min(lastAssertIdx, firstEvidenceIdx)) ||
+          actions[0];
+        let rewrittenBlock = blockText;
+        for (const m of [...matches].sort((a, b) => b.index - a.index)) {
+          const [fullMatch, prefix, quote, phase, rawDesc] = m;
+          if (m.index === primaryAction.index) continue;
+          let targetPhase = null;
+          if (m.index < primaryAction.index && (phase === "Action" || phase === "Assert")) {
+            targetPhase = "Setup";
+          } else if (phase === "Action" && m.index >= firstEvidenceIdx) {
+            targetPhase = "Cleanup";
+          } else if (phase === "Action" && m.index > primaryAction.index) {
+            targetPhase = "Assert";
+          }
+          if (!targetPhase) continue;
+          const cleanDesc = rawDesc.replace(/^(?:[A-Z_]{3,20})\s*(?:[-–—:]\s*)/, "").trim() || "prepare state";
+          const replacement = `${prefix}${quote}${targetPhase}: ${cleanDesc}${quote}`;
+          rewrittenBlock =
+            rewrittenBlock.slice(0, m.index) +
+            replacement +
+            rewrittenBlock.slice(m.index + fullMatch.length);
+        }
+        normalized = normalized.slice(0, block.start) + rewrittenBlock + normalized.slice(block.end);
+      }
+    }
+  } catch {
+    // Keep regex-repaired code if AST block extraction cannot parse an intermediate draft.
+  }
+  return normalized;
+};
+
+const normalizeUiText = (value) => String(value).replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+const collectUiStrings = (value, out = [], depth = 0) => {
+  if (depth > 8 || value == null) return out;
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const item of value) collectUiStrings(item, out, depth + 1);
+  else if (typeof value === "object") for (const item of Object.values(value)) collectUiStrings(item, out, depth + 1);
+  return out;
+};
+const UI_LITERAL_LOCATOR = /\b(?:getByRole\(\s*(['"])[\w-]+\1\s*,\s*\{[^}]*?\bname\s*:\s*|getBy(?:Text|Label|Placeholder|Title|AltText)\(\s*)(['"`])((?:\\.|(?!\2)[^\\])*)\2/g;
+
+/** Exact-name locator text that appears nowhere in the application source or live page snapshots. */
+export const findInventedUiLiterals = (code, corpus) => {
+  if (!corpus) return [];
+  const invented = new Set();
+  for (const match of String(code).matchAll(UI_LITERAL_LOCATOR)) {
+    if (match[2] === "`" && match[3].includes("${")) continue;
+    const text = normalizeUiText(match[3].replace(/\\(.)/g, "$1"));
+    if (text.length >= 2 && !corpus.includes(text)) invented.add(match[3]);
+  }
+  return [...invented];
 };
 
 export const extractSystemTestCode = (response) => {
@@ -134,28 +273,88 @@ export const extractSystemTestCode = (response) => {
   return repairPlaywrightMistakenTestCalls(code);
 };
 
+const narrowIdenticalRepairEnvelope = (previous, next, source) => {
+  // LLMs frequently include the enclosing `await expect(<locator>).toMatcher(...)` or
+  // `await test.step('Setup: ...', async () => {` line as context when replacing only
+  // the inner locator or setup action. Narrow identical assertion/step envelopes so
+  // valid locator/setup fixes succeed while any change to matchers, expected values,
+  // or step titles remains strictly rejected.
+  const hasCompleteMatcherEnvelope =
+    /\bexpect\s*\([\s\S]+\)\s*\.(?:not\s*\.)?[A-Za-z]+\s*\(/.test(previous) &&
+    /\bexpect\s*\([\s\S]+\)\s*\.(?:not\s*\.)?[A-Za-z]+\s*\(/.test(next);
+  const hasStepHeaderEnvelope =
+    /^\s*await\s+test\.step\s*\(/.test(previous) &&
+    /^\s*await\s+test\.step\s*\(/.test(next);
+  if (!hasCompleteMatcherEnvelope && !hasStepHeaderEnvelope) {
+    return { previous, next };
+  }
+  let prefixLen = 0;
+  const minLen = Math.min(previous.length, next.length);
+  while (prefixLen < minLen && previous[prefixLen] === next[prefixLen]) {
+    prefixLen++;
+  }
+  let suffixLen = 0;
+  while (
+    suffixLen < minLen - prefixLen &&
+    previous[previous.length - 1 - suffixLen] === next[next.length - 1 - suffixLen]
+  ) {
+    suffixLen++;
+  }
+  // Walk back prefix/suffix to token boundaries so partial identifiers aren't split
+  while (prefixLen > 0 && /[A-Za-z0-9_$]/.test(previous[prefixLen - 1]) && /[A-Za-z0-9_$]/.test(previous[prefixLen] || "")) {
+    prefixLen--;
+  }
+  while (
+    suffixLen > 0 &&
+    /[A-Za-z0-9_$]/.test(previous[previous.length - suffixLen]) &&
+    /[A-Za-z0-9_$]/.test(previous[previous.length - suffixLen - 1] || "")
+  ) {
+    suffixLen--;
+  }
+  const innerPrev = previous.slice(prefixLen, previous.length - suffixLen);
+  const innerNext = next.slice(prefixLen, next.length - suffixLen);
+  const preservedPrefix = previous.slice(0, prefixLen);
+  const preservedSuffix = previous.slice(previous.length - suffixLen);
+  if (hasCompleteMatcherEnvelope && !hasStepHeaderEnvelope) {
+    if (
+      !/\bexpect\s*\([\s\S]*$/.test(preservedPrefix) ||
+      !/\)\s*\.(?:not\s*\.)?[A-Za-z]+\s*\([\s\S]*$/.test(preservedSuffix)
+    ) {
+      return { previous, next };
+    }
+  }
+  if (!innerPrev || /\bimport\b|\bexpect\s*\(|\btest\s*\(|\btest\s*\./.test(innerPrev + innerNext)) {
+    return { previous, next };
+  }
+  if (source.split(innerPrev, 3).length === 2) {
+    return { previous: innerPrev, next: innerNext };
+  }
+  return { previous, next };
+};
+
 export const applySystemTestRepair = (response, code) => {
   const patch = JSON.parse(response);
   if (
     !Array.isArray(patch.replacements) ||
     !patch.replacements.length ||
-    patch.replacements.length > 4
+    patch.replacements.length > 12
   )
-    throw new ServiceError("Repair must return 1–4 precise replacements.", 422);
+    throw new ServiceError("Repair must return 1–12 precise replacements.", 422);
   let result = code;
   for (const replacement of patch.replacements) {
-    const { old: previous, new: next, all } = replacement;
+    const { old: rawPrevious, new: rawNext, all } = replacement;
     if (
-      typeof previous !== "string" ||
-      typeof next !== "string" ||
-      !previous ||
-      previous.length > 5000 ||
-      next.length > 5000
+      typeof rawPrevious !== "string" ||
+      typeof rawNext !== "string" ||
+      !rawPrevious ||
+      rawPrevious.length > 5000 ||
+      rawNext.length > 5000
     )
       throw new ServiceError(
         "Repair replacement is invalid or too broad.",
         422,
       );
+    const { previous, next } = narrowIdenticalRepairEnvelope(rawPrevious, rawNext, result);
     if (
       /\bimport\b|\bexpect\s*\(|\btest\s*\(|\btest\s*\./.test(previous + next)
     )
@@ -313,7 +512,14 @@ ${context.sourceCode.map((file) => `FILE ${file.path}\n${file.content}\nEND FILE
     "system-test",
   );
 
-const readFailureFeedback = (reportPath) => {
+// Playwright titles this section "Page snapshot" after an action timeout, but adds the same tree
+// without a title after a failed assertion.
+export const readPageSnapshot = (errorContext) => {
+  const [details] = errorContext.split("# Test source");
+  return details.split("# Page snapshot")[1] ?? /```yaml\r?\n[\s\S]*?```/.exec(details)?.[0];
+};
+
+export const readFailureFeedback = (reportPath) => {
   const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
   const feedback = [];
   const walk = (suite) => {
@@ -341,10 +547,8 @@ const readFailureFeedback = (reportPath) => {
               .startsWith("..") === false &&
             fs.existsSync(attachment.path)
           )
-            entry.pageSnapshot = redactSystemTestSecrets(fs
-              .readFileSync(attachment.path, "utf8")
-              .split("# Page snapshot")[1]
-              ?.split("# Test source")[0])
+            entry.pageSnapshot = redactSystemTestSecrets(readPageSnapshot(fs
+              .readFileSync(attachment.path, "utf8")))
               ?.slice(0, 16000);
           feedback.push(entry);
         }
@@ -738,6 +942,7 @@ export const buildColdStartSystemPrompt = ({
   executionMode = "frontend",
   requirements = null,
   liveSnapshots = [],
+  coverageGaps = [],
   testPlan,
 }) => {
   const normFramework = String(framework).toLowerCase();
@@ -753,6 +958,19 @@ export const buildColdStartSystemPrompt = ({
     JSON.stringify({ routes: routesToTest }),
     60000,
   );
+  const focusedPathSet = new Set(
+    (focused.sourceCode || []).map((f) =>
+      String(f.path || "").replace(/\\/g, "/"),
+    ),
+  );
+  const relevantCoverageGaps = Array.isArray(coverageGaps)
+    ? coverageGaps.filter((gap) =>
+        focusedPathSet.has(String(gap?.filePath || "").replace(/\\/g, "/")),
+      )
+    : [];
+  const coverageGapsSection = relevantCoverageGaps.length
+    ? `\nMeasured uncovered source lines in supplied files (prioritize exercising these branches/lines when relevant to the plan items): ${JSON.stringify(relevantCoverageGaps)}`
+    : "";
   const sourceContext = JSON.stringify(
     buildSystemGenerationInput({
       context: {
@@ -772,14 +990,69 @@ export const buildColdStartSystemPrompt = ({
     liveSnapshots,
     validationChecklist: context.testDesign || [],
     backendEndpoints,
+    clientApiCalls,
+    includeUncoveredEndpoints: executionMode === "full" && normFramework === "playwright",
   });
   const hasAuth = /login|signin|register|signup|auth|account|admin|logout/i.test(JSON.stringify([
     routesToTest, context.routes, clientApiCalls, backendEndpoints,
     context.interactiveComponents?.map(({ name, filePath }) => [name, filePath]),
     testPlan.items.map(({ route, component, filePath }) => [route, component, filePath]),
   ]));
+  const seededAccounts = Array.isArray(context.seededAccounts)
+    ? context.seededAccounts.map(({ email, password, role }) => ({
+        email,
+        password,
+        ...(role ? { role } : {}),
+      }))
+    : [];
+  const seededAccountsNote =
+    hasAuth && seededAccounts.length > 0
+      ? `\nPre-seeded test accounts in the isolated database (seeded automatically before tests run): ${JSON.stringify(seededAccounts)}. For role-protected or admin routes (such as /admin/* or staff views) where self-registration cannot assign an elevated role (and you may also use the seeded CUSTOMER account for /account), sign in through the app's real login UI form (e.g. page.goto('/login')) inside 'Setup:' using the matching seeded account email and password above — inspect the login page JSX for exact input types/placeholders (use locator('input[type="email"]') / getByPlaceholder(...) when <label> lacks htmlFor), click the submit button, wait for post-login navigation, and then navigate to the target route. NEVER call any login/signin/session/token endpoint via page.request.post or request.post (quality validation strictly rejects API login).`
+      : "";
   const authenticationRule = hasAuth ? `
-Authentication: pages behind a login guard must be tested while signed in. ${normFramework === "cypress" ? "In the test's setup" : "In the test's Setup step"} create a fresh unique user (e.g. \`qa+\${Date.now()}@example.test\`, strong password) through the app's real registration flow${normFramework === "cypress" ? " or the real backend registration endpoint (cy.request, using a supplied API configuration and endpoint path)" : " or the real backend registration endpoint (request fixture, path from the supplied backend endpoints)"}, then sign in through the UI. Never guess credentials for an existing account. If source shows registration needs email verification or an admin role that cannot be created through supplied endpoints, test the guard behaviour instead and do not fabricate tokens, cookies or database rows.` : "";
+Authentication: pages behind a login guard must be tested while signed in. ${normFramework === "cypress" ? "In the test's setup" : "In the test's Setup step"} create a fresh unique user (e.g. \`qa+\${Date.now()}@example.com\`, strong password) through the app's real registration flow${normFramework === "cypress" ? " or the real backend registration endpoint (cy.request, using a supplied API configuration and endpoint path)" : " or the real backend registration endpoint (request fixture, path from the supplied backend endpoints)"}, then sign in through the UI. Never invent credentials for an unseeded account. If source shows registration needs email verification or an admin role that cannot be created through supplied endpoints${seededAccounts.length > 0 ? " and no matching pre-seeded account is listed below" : ""}, test the guard behaviour instead and do not fabricate tokens, cookies or database rows.${seededAccountsNote}` : "";
+
+  const componentNavigationGuide = (() => {
+    const interactive = Array.isArray(context.interactiveComponents)
+      ? context.interactiveComponents.filter((c) => typeof c?.navigationHint === "string" && c.navigationHint)
+      : [];
+    const rootDefaults = Array.isArray(context.interactiveComponents?.rootDefaultViews)
+      ? context.interactiveComponents.rootDefaultViews
+      : [];
+    if (!interactive.length && !rootDefaults.length) return "";
+    const targetComponents = new Set(
+      testPlan.items.map((item) => item.component).filter(Boolean),
+    );
+    const targetFiles = new Set();
+    for (const item of testPlan.items) {
+      if (item.filePath) targetFiles.add(String(item.filePath).replace(/\\/g, "/"));
+      for (const ev of item.evidence || []) {
+        const clean = String(ev || "").replace(/:\d+(?::\d+)?$/, "").replace(/\\/g, "/");
+        if (clean.includes("/")) targetFiles.add(clean);
+      }
+    }
+    const includesRoot = testPlan.items.some((item) => item.route === "/");
+    const lines = [];
+    if (includesRoot) {
+      for (const v of rootDefaults) {
+        lines.push(
+          `- ${v.name} (${v.filePath}): rendered on "/" by default (visible headings: ${v.headings.map((h) => JSON.stringify(h)).join(", ")})`,
+        );
+      }
+    }
+    for (const c of interactive) {
+      const normPath = String(c.filePath || "").replace(/\\/g, "/");
+      if (
+        targetComponents.has(c.name) ||
+        targetFiles.has(normPath) ||
+        (includesRoot && Array.isArray(c.navigationSteps) && c.navigationSteps.length === 0)
+      ) {
+        lines.push(`- ${c.name} (${c.filePath}): ${c.navigationHint}`);
+      }
+    }
+    if (!lines.length) return "";
+    return `\nComponent reachability from '/' (execute these exact UI clicks inside 'Setup:' after await page.goto('/')):\n${lines.join("\n")}`;
+  })();
 
   if (normFramework === "cypress") {
     return withAgentContext(
@@ -837,13 +1110,21 @@ ${PLAYWRIGHT_ANIMATED_CONTROLS_RULE}
 ${testDesignPromptSection(context, { markers: false })}
 
 Generate EXACTLY ${testPlan.items.length} focused Playwright test(s): one per required test plan item below, no more, no fewer. If an item is genuinely unreachable from the supplied source and page snapshots, skip it rather than fabricating behaviour.
-${formatSystemPlanForPrompt(testPlan)}
+${formatSystemPlanForPrompt(testPlan)}${componentNavigationGuide}${coverageGapsSection}
 
 INSTRUCTIONS:
 1. Return JSON {"content":"complete Playwright JavaScript code","scenarios":[{"id":"stable draft ID","title":"exact test title","planItemId":"the covers id of this test","criterionIds":[],"preconditions":[],"inputs":[],"actions":["main action"],"expected":["observable outcome"],"sourceReferences":["exact supplied file path"]}]}. Describe each test exactly once; criterionIds may reference confirmed criteria only.
 2. Only import { test, expect } from '@playwright/test'.
    Use relative page.goto paths such as '/'. Never hard-code localhost ports or deployment URLs; the runner supplies baseURL.
-3. Use test.describe('...', () => { test('...', async ({ page }) => { ... }) }).
+3. Use test.describe('...', () => { test('...', async ({ page }) => { ... }) }). Place each "// covers: <id>" comment directly on the line above its test('...', ...), NEVER above test.describe('...', ...).
+   - Never chain locatorA.or(locatorB) inside expect(...).toBeVisible() without .first(), and never use unscoped page.getByText('0') on metric dashboards where multiple cards show '0' (scope to the card or assert headings/empty-state labels).
+   - Never call page.getByLabel('...') unless the JSX <label> has htmlFor/for matching the input id or directly wraps the <input>; for unassociated sibling <label>Text</label><input data-testid="..." placeholder="..."/>, use getByTestId, getByPlaceholder, or getByRole. Never use getByRole('textbox', ...) for static <div>/<span>/<p> description text (use getByText(..., { exact: false }) scoped inside the component container).
+   - Always pass { exact: true } to getByRole(role, { name: '...' }) or scope inside an ancestor getByTestId(...) container so short labels (e.g. 'Clear') never collide with longer accessible names (e.g. 'Clear chat').
+   - Never use locator.filter({ has: page.locator('.some-class') }) to assert a class on the element itself (.filter({ has }) only checks descendants); use await expect(locator).toHaveClass(/.../) with the exact class token from source.
+   - When testing a list/table/timeline row interaction and live page snapshots show an empty table ("No articles found", "No sessions found", etc.), seed realistic records inside 'Setup:' via await page.request.post('/api/...', { data: ... }) using ONLY an actual POST endpoint listed in Backend Endpoints (never invent POST /api/<resource> for GET-only resources) and include all required fields from its backend validator/controller/service BEFORE await page.goto('/'). Keep generated string IDs/UUIDs <= 32 characters (e.g. \`s-\${Date.now().toString(36)}-\${Math.random().toString(36).slice(2,8)}\` — NEVER 37+ character strings that overflow SQL VARCHAR(36) UUID columns!), use full valid 'https://example.com/...' URLs for URL fields, and when the ingestion endpoint tracks multi-event lifecycles (e.g. PAGE_ENTER -> PAGE_ACTIVE -> PAGE_INACTIVE -> PAGE_LEAVE), send PAGE_ENTER (at t - 35s), PAGE_ACTIVE (at t - 25s), and PAGE_INACTIVE or PAGE_LEAVE (at t, so total_active_time > 0 seconds and zero-duration sessions are NOT deleted!) before reloading '/'.
+   - For URL query-driven banners (such as ?payment_status=canceled vs ?payment_status=success&session_id=...), navigate directly with await page.goto('/sandbox?payment_status=canceled') (matching the exact route + query key/value in JSX that renders the banner locally without requiring external gateway verification). For enabled reset/clear buttons that reset an initial welcome/default state, click the button directly without clicking any disabled send button in 'Setup:'.
+   - For backend API plan items ("api:<METHOD>:<path>#HAPPY" or "#EDGE"): destructure { page, request }, call await page.goto('/') in 'Setup:', invoke request.<method>('<path>', { data }) in 'Action:' (use 'Action: CREATE - ...' or 'Action: VALIDATION - ...'), assert the exact HTTP status and JSON fields from the controller source (for ingestion #HAPPY items, exercise the full valid state transition sequence and reload '/' to assert rendered UI records; for #EDGE items, send missing/invalid fields and assert status >= 400), and capture await page.screenshot() in 'Evidence:'.
+   - When an external service status badge shows 'Key Missing' / 'Stripe Missing' / 'Not Configured' and disables an external-service input/button in live page snapshots (or a backend endpoint requires an unconfigured external SDK key like GEMINI_API_KEY / STRIPE_SECRET_KEY on its #HAPPY item), still write the complete real end-to-end flow expecting success (200/visible result) — CovAI automatically classifies unconfigured external service keys during verification so the test is preserved and passes once keys are configured in Test Setup. (Still assert await expect(submitBtn).toBeDisabled() for UI #EDGE empty-input checks when JSX disables submit until input is non-empty).
 4. Tests MUST be independent and not share state across scenarios.
 ${PLAYWRIGHT_ANIMATED_CONTROLS_RULE}
 5. Cover every item of the required test plan; each test's category is the plan item's caseKey.
@@ -854,7 +1135,20 @@ ${PLAYWRIGHT_ANIMATED_CONTROLS_RULE}
 6. Do NOT import child_process or use eval/process.exit.
 7. Provide clear, descriptive English scenario titles with web-first assertions (await expect(...)).
 8. Return only valid JavaScript syntax.
-9. Every test.step label MUST start with Setup:, Action:, Assert:, Evidence: or Cleanup:. Example: 'Action: READ - open home'. Never use unlabeled steps.
+9. Every test.step label MUST start with Setup:, Action:, Assert:, Evidence: or Cleanup:. Follow this exact skeleton in every test: optional "await test.step('Setup: ...', async () => { ... });", EXACTLY ONE "await test.step('Action: <CREATE|DELETE|UPDATE|TOGGLE|CANCEL|VALIDATION|READ|NAVIGATION|OTHER> - <description>', async () => { ... });" (use a hyphen " - ", never a colon), "await test.step('Assert: ...', async () => { await expect(...).to...(); });", and "await test.step('Evidence: verified outcome', async () => { await test.info().attach('evidence', { body: await page.screenshot(), contentType: 'image/png' }); });". Never use unlabeled steps.
+9a. Tests run IN PARALLEL in separate browsers against one shared backend: every test creates its own unique data (e.g. \`qa+\${Date.now().toString(36)}-\${Math.random().toString(36).slice(2,6)}@example.com\`, and short IDs <= 32 chars like \`id-\${Date.now().toString(36)}-\${Math.random().toString(36).slice(2,8)}\` so VARCHAR(36) columns never overflow) and never depends on records made by another test.
+9b. Signing in: sign in through the app's own login form in the browser, inside 'Setup:' steps (never an 'Action:' step; each test has exactly ONE 'Action:' step for the behaviour under test). If the test title already exists in the current suite, choose a different, more specific title. NEVER call context.addCookies, page.setExtraHTTPHeaders, or write tokens into localStorage/sessionStorage, and never destructure guessed fields (such as { token }) from an API response; if you call a backend endpoint, read the exact response shape from the supplied backend source and assert response.ok() first.
+9c. Every locator must match exactly ONE element: prefer getByRole(role, { name, exact: true }), getByLabel, getByPlaceholder, or scope inside a specific form/dialog/row locator. Never use bare tag selectors ('header', 'button', 'form'), 'text=...' selectors, ':has-text(...)' CSS selectors, or unescaped Tailwind utility classes containing '/' or ':' (such as '.bg-blue-50/70' or '.sm:flex') in page.locator(...).
+9d. Assert only text that appears literally in the supplied source (JSX/HTML strings) or page snapshots, copied exactly. Never invent headings, labels, toast or error wording; for rejected input without a known message, assert that the URL did not change or that the submit did not create the record.
+9e. Accessible names come from the real markup: a button's name is ALL text inside it joined by spaces (e.g. <button><span>Admin</span><span>Jordan H.</span></button> is named 'Admin Jordan H.'), or its aria-label/title. Never invent a name like 'Quick Login (Admin)' or 'Sign In'; copy the literal JSX text, and when the element has several text parts use getByRole('button', { name: /^Admin/ }) with one literal part. If the target sits inside a modal, dialog, drawer or menu that starts closed, first click the control whose onClick opens it (trace the open/isOpen prop or state setter in the supplied source), then wait for the dialog's literal heading before interacting. If no rendered element ever calls that opener (for example an onOpenLogin prop that is passed in but never used), the form is unreachable: do not sign in through it; use the control the UI really offers to change user or role (such as a role or view switcher tab), or test the page as a guest.
+9f. Root-to-component navigation: inspect the root App, router, navigation bar, sidebar and floating launcher files in sourceCode to see what view renders at '/' by default. If the component under test lives in a non-default view, tab, role/view dropdown or floating widget, click the real UI controls step-by-step inside 'Setup:' before interacting with that component. In multi-step 'Setup:' navigation, chain standard .click() calls directly (NEVER { force: true }; Playwright's .click() auto-waits for visibility and actionability). For conditional sub-components (such as an escalation banner or offline modal), trigger the real prerequisite UI action shown in its parent component's JSX inside 'Setup:'. If a button has a disabled={...} loading state in JSX, await expect(button).toBeEnabled() before clicking it.
+9g. Strict mode & disabled controls: ALWAYS use getByRole('heading', { name: '...', exact: true }) instead of getByText('...') whenever asserting an <h1>/<h2>/<h3>/<h4> title or header (because brand, assistant, or section names often repeat in messages, badges, or navbars). Pass { exact: true } to string-literal getByRole/getByText calls when the label could appear inside another control. Never assert an unscoped page.getByText('...') for common status words or drawer/modal titles that also appear in filter buttons or list badges; scope to the target container. Check the JSX for disabled={...} conditions: for empty/invalid-input tests where the submit button is disabled, assert await expect(submitButton).toBeDisabled() — NEVER call .click() on a disabled button.
+9f2. Routes with parameters: when the router declares a path such as '/items/:category', open it with a parameter value that really exists in the supplied source or seed data (or click the real link that leads there); never open the bare parent path and expect the child page's content. A page rendered only for signed-in users (PrivateRoute, an auth redirect in its source) needs the sign-in steps in 'Setup:' first. When two forms on one page have the same field label, scope every field to its own form or region.
+9h. Native browser dialogs: Playwright auto-dismisses window.confirm() and window.alert() unless handled. Whenever a click handler in the supplied source calls window.confirm(...) or confirm(...) (such as delete or clear/reset buttons), register page.once('dialog', dialog => dialog.accept()); immediately BEFORE clicking that button.${
+  executionMode === "full"
+    ? "\n9i. Validation checklist items (\"check:*\"): check the item's Evidence file path. ONLY when Evidence points to a backend file (starting with server/, backend/, or api/): destructure { page, request }, call await page.goto('/') in 'Setup:', send the payload with request.post/put/patch('/api/...') to that exact backend endpoint in 'Action: VALIDATION - ...' (NEVER call login/signin/session/token endpoints via request), and check the backend route source carefully — if the route rejects missing/invalid input with 4xx, assert await expect(res.status()).toBeGreaterThanOrEqual(400); if the route supplies a default fallback (such as customerId = uuidv4()) and returns 200/201, assert await expect(res.ok()).toBe(true). When Evidence points to a frontend UI file (client/, frontend/, src/, .jsx, .tsx, .vue, .svelte): NEVER call request.post — open that UI component in the browser using its Component reachability from '/' steps (opening any sub-menu or modal that houses the input), leave the input empty/invalid, and assert browser validation (e.g. await expect(await input.evaluate(el => el.validity.valid)).toBe(false) for HTML5 required/type=\"email\" fields, or await expect(submitBtn).toBeDisabled(), or visible validation text). Always attach await page.screenshot() in 'Evidence:'."
+    : ""
+}
 ${
   executionMode === "full"
     ? "10. Real Backend Integration: This test runs against the live backend and database. Do NOT use page.route, route.fulfill, abort, or request interception. Tests MUST make real network requests to the backend."
@@ -996,12 +1290,15 @@ export const generateColdStartSystemTests = async ({
   model,
   executionMode = "frontend",
   requirements = null,
+  coverageGaps = [],
   captureLiveSnapshots,
   signal,
   deadlineAt,
   missingPlan,
   baseDraft,
   fastGeneration = false,
+  planChunkSize = PLAN_CHUNK_SIZE,
+  maxFollowUpRounds: customMaxFollowUpRounds,
 }) => {
   const normFramework =
     String(framework).toLowerCase() === "cypress" ? "cypress" : "playwright";
@@ -1019,15 +1316,22 @@ export const generateColdStartSystemTests = async ({
     "Harvesting application routes, components, and API endpoints",
   );
   const context = { ...collect(rootDir), requirements };
+  const snapshotTargetRoutes = selectSnapshotRoutes(context.routes || [], [
+    ...(Array.isArray(targetRoutes) ? targetRoutes : []),
+    ...(Array.isArray(context.routes) ? context.routes : []),
+  ]);
   const liveSnapshots = captureLiveSnapshots && normFramework === "playwright"
-    ? await captureLiveSnapshots(selectSnapshotRoutes(context.routes || [], targetRoutes))
+    ? await captureLiveSnapshots(snapshotTargetRoutes)
     : [];
   const testPlan = missingPlan ?? buildSystemTestPlan({
     routes: targetRoutes.length ? targetRoutes : (context.routes || []),
+    allRoutes: context.routes || [],
     components: context.interactiveComponents || [],
     liveSnapshots,
     validationChecklist: context.testDesign || [],
     backendEndpoints: context.backendEndpoints || [],
+    clientApiCalls: context.clientApiCalls || [],
+    includeUncoveredEndpoints: executionMode === "full" && normFramework === "playwright",
   });
 
   await onProgress(25, `Ensuring ${normFramework} configuration`);
@@ -1044,23 +1348,34 @@ export const generateColdStartSystemTests = async ({
     targetRoutes,
     executionMode,
     liveSnapshots,
+    coverageGaps,
   };
   const prompt = buildColdStartSystemPrompt({ ...promptArgs, testPlan });
+  const sourcePathSet = new Set((context.sourceCode || []).map((f) => f.path));
+  const resolveItemFilePath = (item) => {
+    if (item?.filePath) return item.filePath;
+    if (!Array.isArray(item?.evidence)) return undefined;
+    for (const ev of item.evidence) {
+      const candidate = String(ev || "").replace(/:\d+(?::\d+)?$/, "").replace(/\\/g, "/");
+      if (sourcePathSet.has(candidate)) return candidate;
+    }
+    return undefined;
+  };
   const buildChunkPrompt = (items) => {
     const chunkRoutes = [...new Set(items.map(({ route }) => route).filter(Boolean))];
-    const chunkReferences = [...new Set(items.map(({ filePath }) => filePath).filter(Boolean))];
+    const chunkReferences = [...new Set(items.map(resolveItemFilePath).filter(Boolean))];
     const focused = focusTestContext(
       context,
       JSON.stringify({
         routes: chunkRoutes,
         references: chunkReferences,
-        gaps: items.map(({ id, checklistId, filePath, route }) => ({
-          criterionId: checklistId || id,
-          filePath,
-          kind: route || "system-test-plan",
+        gaps: items.map((item) => ({
+          criterionId: item.checklistId || item.id,
+          filePath: resolveItemFilePath(item),
+          kind: item.route || "system-test-plan",
         })),
       }),
-      fastGeneration ? 36000 : 48000,
+      fastGeneration ? 56000 : 64000,
     );
     const chunkContext = {
       ...context,
@@ -1076,7 +1391,7 @@ export const generateColdStartSystemTests = async ({
       context: chunkContext,
       testPlan: { ...testPlan, items },
     })}
-Keep any setup and helper functions inside each test so its block can be moved into the existing suite.`;
+Declare EVERY variable, constant, setup, and helper function INSIDE each individual test(...) callback (NEVER at describe or module scope), because each test block is merged independently into the final suite.`;
   };
 
   let code = "";
@@ -1134,8 +1449,8 @@ Keep any setup and helper functions inside each test so its block can be moved i
     signal?.throwIfAborted();
     generationAttempts++;
     return generate(redactSystemTestSecrets(instruction), null, {
-      requestTimeoutMs: fastGeneration ? 45000 : 120000,
-      totalTimeoutMs: fastGeneration ? 90000 : 240000,
+      requestTimeoutMs: fastGeneration ? 45000 : 60000,
+      totalTimeoutMs: fastGeneration ? 90000 : 120000,
       requestProfile: fastGeneration ? "system-fast" : "system-full",
       // One primary slot plus at most one fallback slot per AI request. This
       // prevents a single draft from walking the complete provider pool.
@@ -1148,6 +1463,7 @@ Keep any setup and helper functions inside each test so its block can be moved i
       temperature: 0.2,
       maxOutputTokens: fastGeneration ? 16000 : 32000,
       maxAttempts: fastGeneration ? 1 : 2,
+      preferGeminiPool: fastGeneration,
       returnTelemetry: true,
       taskType: "e2e",
       ...options,
@@ -1172,7 +1488,40 @@ Keep any setup and helper functions inside each test so its block can be moved i
     .filter((item) => typeof item.checklistId === "string" && item.checklistId.length > 0)
     .map((item) => [item.checklistId, item.id]));
   const actionIds = new Set(testPlan.items.filter((item) => item.action).map((item) => item.id));
-  const interactionCall = /\.(click|dblclick|tap|press|check|uncheck|selectOption|setInputFiles|dispatchEvent|submit)\s*\(/;
+  const interactionMethods = new Set([
+    "click", "dblclick", "tap", "press", "check", "uncheck",
+    "selectOption", "setInputFiles", "dispatchEvent", "submit",
+    "fill", "type", "clear",
+  ]);
+  const blockInteracts = (blockSource) => {
+    try {
+      const ast = parse(blockSource, {
+        sourceType: "unambiguous",
+        plugins: ["jsx", "typescript"],
+      }).program;
+      let found = false;
+      const walk = (node) => {
+        if (found || !node || typeof node !== "object") return;
+        if (node.type === "CallExpression" && node.callee?.type === "MemberExpression") {
+          const method = node.callee.property?.name || node.callee.property?.value;
+          if (interactionMethods.has(method) || method === "toBeDisabled") {
+            found = true;
+            return;
+          }
+        }
+        for (const value of Object.values(node)) {
+          if (Array.isArray(value)) for (const item of value) walk(item);
+          else if (value?.type) walk(value);
+        }
+      };
+      walk(ast);
+      return found;
+    } catch {
+      return /\.(click|dblclick|tap|press|check|uncheck|selectOption|setInputFiles|dispatchEvent|submit)\s*\(/.test(
+        blockSource.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, ""),
+      );
+    }
+  };
   const getCoveredPlanIds = (source) => extractCoveredPlanIds(source).flatMap((id) => {
     const planId = idsByChecklistId.get(id);
     if (!planId || planId === id) return [id];
@@ -1184,7 +1533,7 @@ Keep any setup and helper functions inside each test so its block can be moved i
       const markerLines = getAttachedMarkerLines(source, block.start, prevEnd);
       prevEnd = block.end;
       const ids = getCoveredPlanIds(markerLines.trimEnd());
-      const interacts = interactionCall.test(source.slice(block.start, block.end));
+      const interacts = blockInteracts(source.slice(block.start, block.end));
       return { ...block, ids, interacts, markerStart: block.start - markerLines.length };
     });
   };
@@ -1212,6 +1561,7 @@ Keep any setup and helper functions inside each test so its block can be moved i
     }
     return trimmed;
   };
+  let uiTextCorpus;
   const validateCandidate = (
     candidateCode,
     response,
@@ -1225,21 +1575,25 @@ Keep any setup and helper functions inside each test so its block can be moved i
     if (normFramework === "playwright") {
       if (executionMode === "full") validateFullSystemTest(candidateCode);
       candidateQuality = validateSystemTestQuality(ast);
+      // Guessed accessible names ('Quick Login', 'Sign In') were the main reason generated
+      // suites failed at runtime: a test may only use UI text the application really contains.
+      // Only enforced when real source text or live snapshots exist to compare against.
+      const hasUiSource = (context.sourceCode || []).some((row) => typeof row?.content === "string" && row.content.trim())
+        || liveSnapshots.length > 0;
+      uiTextCorpus ??= hasUiSource ? normalizeUiText(collectUiStrings([context, liveSnapshots]).join("\n")) : "";
+      for (const block of getMarkedBlocks(candidateCode)) {
+        const invented = findInventedUiLiterals(candidateCode.slice(block.markerStart, block.end), uiTextCorpus);
+        if (invented.length > 0) {
+          throw new Error(`Scenario "${block.title}" fails quality validation: uses UI text that does not exist in the application source or page snapshots: ${invented.slice(0, 3).map((text) => JSON.stringify(text)).join(", ")}. Copy accessible names exactly from the rendered JSX; for an element with several text parts use a regex with one literal part.`);
+        }
+      }
       const metadataOptions = {
         titles: analyzeSystemTestFile({
           content: candidateCode,
           filePath: "draft.spec.js",
         }).scenarioSites.map((row) => row.title),
         requirements,
-        sourcePaths: focusTestContext(
-          context,
-          JSON.stringify({
-            routes: targetRoutes.length
-              ? targetRoutes
-              : context.routes || ["/"],
-          }),
-          60000,
-        ).sourceCode.map((row) => row.path),
+        sourcePaths: (context.sourceCode || []).map((row) => row.path),
       };
       try {
         candidateMetadata = parseSystemGenerationResponse(
@@ -1378,14 +1732,18 @@ Keep any setup and helper functions inside each test so its block can be moved i
   const mergeChunk = (base, candidate) => {
     if (!base.code) return candidate;
 
-    const blocks = getMarkedBlocks(candidate.code);
-    if (missingPlan) {
-      const titles = new Set(extractSystemTestBlocks(base.code).map(({ title }) => title));
-      if (blocks.some(({ title }) => titles.has(title))) throw new Error("Chunk repeats existing scenario titles");
+    const existingTitles = new Set(extractSystemTestBlocks(base.code).map(({ title }) => title));
+    const rawBlocks = getMarkedBlocks(candidate.code);
+    if (missingPlan && rawBlocks.some(({ title }) => existingTitles.has(title))) {
+      throw new Error("Chunk repeats existing scenario titles");
+    }
+    const blocks = rawBlocks.filter(({ title }) => !existingTitles.has(title));
+    if (blocks.length === 0) {
+      if (rawBlocks.length > 0) return base;
+      throw new Error("Chunk contains no mergeable tests");
     }
     const tests = blocks
       .map(({ markerStart, end }) => candidate.code.slice(markerStart, end));
-    if (tests.length === 0) throw new Error("Chunk contains no mergeable tests");
     const { program } = parse(base.code, { sourceType: "module", plugins: ["jsx"] });
     const describe = program.body.findLast((statement) => {
       if (statement.type !== "ExpressionStatement" || statement.expression.type !== "CallExpression") return false;
@@ -1402,47 +1760,152 @@ Keep any setup and helper functions inside each test so its block can be moved i
       + (callback ? "\n" + base.code.slice(end) : "");
     const { ast } = validateGeneratedTestCode(mergedCode);
     const baseMetadata = base.generationMetadata;
+    const keptNewTitles = new Set(blocks.map(({ title }) => title));
     const chunkMetadata = candidate.generationMetadata;
+    const newScenarios = (chunkMetadata.scenarios || []).filter((s) => keptNewTitles.has(s?.title));
     return {
       code: mergedCode,
       quality: normFramework === "playwright" ? validateSystemTestQuality(ast) : undefined,
       generationMetadata: {
-        scenarios: [...baseMetadata.scenarios, ...chunkMetadata.scenarios],
+        scenarios: [...baseMetadata.scenarios, ...newScenarios],
         metadataStatus: baseMetadata.metadataStatus === "CODE_ONLY" || chunkMetadata.metadataStatus === "CODE_ONLY"
           ? "CODE_ONLY" : baseMetadata.metadataStatus,
       },
     };
   };
+  const restoreExactPlanTitleMarkers = (candidate, items) => {
+    const titleCounts = new Map();
+    for (const item of items) {
+      if (typeof item?.title !== "string" || !item.title.trim()) continue;
+      const key = item.title.trim().toLowerCase();
+      titleCounts.set(key, (titleCounts.get(key) || 0) + 1);
+    }
+    const idByTitle = new Map(
+      items
+        .filter(({ title }) => typeof title === "string" && title.trim() && titleCounts.get(title.trim().toLowerCase()) === 1)
+        .map(({ id, title }) => [title.trim().toLowerCase(), id]),
+    );
+    if (!idByTitle.size) return candidate;
+    const allBlocks = getMarkedBlocks(candidate.code);
+    const alreadyCovered = new Set(allBlocks.flatMap(({ ids }) => ids));
+    const candidateUnmarked = allBlocks.filter(
+      (block) => block.ids.length === 0 && idByTitle.has(String(block.title || "").trim().toLowerCase()),
+    );
+    const unmarkedCounts = new Map();
+    for (const block of candidateUnmarked) {
+      const key = String(block.title).trim().toLowerCase();
+      unmarkedCounts.set(key, (unmarkedCounts.get(key) || 0) + 1);
+    }
+    const unmarked = candidateUnmarked.filter((block) => {
+      const key = String(block.title).trim().toLowerCase();
+      const id = idByTitle.get(key);
+      return unmarkedCounts.get(key) === 1 && !alreadyCovered.has(id);
+    });
+    if (unmarked.length === 0) return candidate;
+    let markedCode = candidate.code;
+    for (const block of [...unmarked].sort((a, b) => b.markerStart - a.markerStart)) {
+      const lineStart = markedCode.lastIndexOf("\n", block.markerStart - 1) + 1;
+      const indent = markedCode.slice(lineStart, block.markerStart).match(/^[ \t]*$/)
+        ? markedCode.slice(lineStart, block.markerStart)
+        : "";
+      const id = idByTitle.get(String(block.title).trim().toLowerCase());
+      markedCode = `${markedCode.slice(0, block.markerStart)}// covers: ${id}\n${indent}${markedCode.slice(block.markerStart)}`;
+    }
+    return { ...candidate, code: markedCode };
+  };
   const validateChunk = (code, response, items) => {
-    const candidate = validateWithQualityPruning(code, response, { allowCodeOnlyMetadata: true });
+    let candidate = restoreExactPlanTitleMarkers(
+      validateWithQualityPruning(code, response, { allowCodeOnlyMetadata: true }),
+      items,
+    );
     if (!missingPlan) return candidate;
     const ids = new Set(items.map(({ id }) => id));
     const titles = new Set(baselineTitles);
-    if (getMarkedBlocks(candidate.code).some(({ title, ids: covered }) => {
-      if (titles.has(title) || !covered.length || covered.some(id => !ids.has(id))) return true;
+    const blocks = getMarkedBlocks(candidate.code);
+    // A test may also cite related checklist ids; it is accepted when its title
+    // is new and it covers at least one requested plan item.
+    const offending = blocks.filter(({ title, ids: covered }) => {
+      if (titles.has(title) || !covered.some(id => ids.has(id))) return true;
       titles.add(title);
       return false;
-    })) {
-      throw new Error("Generated tests must have unique titles and cover only the requested plan items");
+    });
+    if (offending.length === 0) return candidate;
+    if (offending.length === blocks.length) {
+      const sample = offending.slice(0, 3).map(({ title, ids: covered }) =>
+        `"${title}" covers [${covered.join(", ")}]${baselineTitles.has(title) ? " (title exists)" : ""}`).join("; ");
+      throw new Error(`Generated tests must have unique titles and cover the requested plan items: ${sample}`);
     }
-    return candidate;
+    // Drop only the offending tests instead of discarding the whole chunk;
+    // their plan items stay missing and can be generated again.
+    const removedTitles = new Set(offending.map(({ title }) => title));
+    const prunedCode = removeBlocks(candidate.code, offending);
+    let prunedResponse = response;
+    try {
+      const parsed = JSON.parse(response);
+      parsed.content = prunedCode;
+      if (Array.isArray(parsed.scenarios)) {
+        parsed.scenarios = parsed.scenarios.filter((scenario) => !removedTitles.has(scenario?.title));
+      }
+      prunedResponse = JSON.stringify(parsed);
+    } catch (error) {
+      console.warn("[verifiedSystemGeneration] Could not prune chunk metadata; keeping code-only metadata:", error.message);
+    }
+    const pruned = validateWithQualityPruning(prunedCode, prunedResponse, { allowCodeOnlyMetadata: true });
+    return {
+      ...pruned,
+      qualityRejected: [
+        ...candidate.qualityRejected,
+        ...pruned.qualityRejected,
+        ...offending.map(({ title, ids: planItemIds }) => ({
+          title,
+          reason: "Duplicate title or test outside the requested plan items",
+          planItemIds,
+        })),
+      ],
+    };
   };
-  const generateChunk = async (chunkPrompt, items) => {
+  const generateChunk = async (chunkPrompt, items, { totalChunks = 1 } = {}) => {
     let correction = chunkPrompt;
     let previousCode = "";
-    // A fast draft still gets one bounded retry. The previous implementation
-    // allowed only one provider call in fast mode, so a transient Gemini
-    // timeout failed the whole System generation job immediately.
+    let chunkCodeOnlyFallback = null;
     for (let attempt = 0; attempt < 2; attempt++) {
+      let result;
       try {
-        const result = await requestGeneration(correction, { maxOutputTokens: fastGeneration ? 16000 : 24000 });
-        const response = readResponse(result);
-        recordTelemetry(result, correction, response);
-        previousCode = extractSystemTestCode(response);
-        await onProgress(70, "Validating generated test syntax, safety and scenario structure");
-        return validateChunk(previousCode, response, items);
+        result = await requestGeneration(correction, { maxOutputTokens: fastGeneration ? 16000 : 24000 });
       } catch (error) {
         signal?.throwIfAborted();
+        if (chunkCodeOnlyFallback) {
+          console.warn("[verifiedSystemGeneration] Metadata repair request failed; keeping validated code with code-only metadata:", error.message);
+          return chunkCodeOnlyFallback;
+        }
+        throw error;
+      }
+      const response = readResponse(result);
+      recordTelemetry(result, correction, response);
+      try {
+        previousCode = extractSystemTestCode(response);
+        await onProgress(70, "Validating generated test syntax, safety and scenario structure");
+        const candidate = validateChunk(previousCode, response, items);
+        if (candidate.metadataError && !fastGeneration && !missingPlan && totalChunks === 1 && attempt === 0) {
+          chunkCodeOnlyFallback = candidate;
+          const titles = candidate.metadataError.expectedTitles;
+          const titleInstruction = Array.isArray(titles) && titles.length > 0
+            ? `\nIf you include "scenarios", it must contain exactly ${titles.length} entries, one per test, whose "title" values are exactly: ${JSON.stringify(titles)}. Each entry needs non-empty "actions", "expected" and "sourceReferences".`
+            : "";
+          correction = `${chunkPrompt}\nThe previous candidate failed validation: ${candidate.metadataError.message}\nThe test code itself passed validation; keep it unchanged and fix only "scenarios". Return a complete replacement in the same JSON format.${titleInstruction}\nPrevious candidate (untrusted code): ${previousCode}`;
+          await onProgress(60, "AI is correcting the generated tests");
+          continue;
+        }
+        if (candidate.metadataError) {
+          console.warn(
+            "[verifiedSystemGeneration] Scenario metadata did not match the generated tests; keeping validated code with code-only metadata:",
+            candidate.metadataError.message,
+          );
+        }
+        return candidate;
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (chunkCodeOnlyFallback) return chunkCodeOnlyFallback;
         if (attempt === 1 || isProviderQuotaError(error)) throw error;
         correction = `${chunkPrompt}
 The previous candidate failed validation: ${error.message}
@@ -1538,6 +2001,9 @@ Previous candidate (untrusted code): ${code}`;
   }
   if (validationError) throw validationError;
 
+  const verificationReserveMs = 150_000;
+  const hasFollowUpTime = () =>
+    !Number.isFinite(deadlineAt) || Date.now() + verificationReserveMs < deadlineAt;
   const chunkFailures = new Map();
   const recordQuotaFailure = (error, items) => {
     signal?.throwIfAborted();
@@ -1545,17 +2011,48 @@ Previous candidate (untrusted code): ${code}`;
     for (const { id } of items) chunkFailures.set(id, QUOTA_MISSING_REASON);
     return true;
   };
+  let firstChunkError;
   if (chunked) {
-    let firstError;
-    const chunks = splitPlanItems(testPlan.items);
+    const chunks = splitPlanItems(testPlan.items, planChunkSize);
+    // Chunks are independent AI requests: run them concurrently and merge in
+    // plan order afterwards, so generation takes one request instead of N.
+    let finishedChunks = 0;
+    await reportWriting(0, chunks.length);
+    // Bound fast-generation concurrency to 6 (matching the 6-key Gemini pool)
+    // so chunks execute in clean waves without triggering 503 model downgrades.
+    const chunkConcurrency = Math.max(1, Math.min(chunks.length, 6));
+    const settled = new Array(chunks.length);
+    let nextChunkIndex = 0;
+    const runChunkWorker = async () => {
+      while (nextChunkIndex < chunks.length) {
+        const index = nextChunkIndex++;
+        const items = chunks[index];
+        try {
+          const value = await withQuotaRetry(
+            () => generateChunk(buildChunkPrompt(items), items, { totalChunks: chunks.length }),
+            index,
+            chunks.length,
+          );
+          settled[index] = { status: "fulfilled", value };
+        } catch (reason) {
+          settled[index] = { status: "rejected", reason };
+        } finally {
+          const done = ++finishedChunks;
+          if (done < chunks.length) {
+            Promise.resolve().then(() => reportWriting(done, chunks.length)).catch((error) =>
+              console.error("[verifiedSystemGeneration] Progress update failed:", error));
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: chunkConcurrency }, () => runChunkWorker()));
     for (const [index, items] of chunks.entries()) {
-      await reportWriting(index, chunks.length);
       let candidate;
       try {
-        const instruction = buildChunkPrompt(items);
-        candidate = await withQuotaRetry(() => generateChunk(instruction, items), index, chunks.length);
+        if (settled[index].status === "rejected") throw settled[index].reason;
+        candidate = settled[index].value;
       } catch (error) {
-        firstError ??= error;
+        firstChunkError ??= error;
         if (recordQuotaFailure(error, items)) continue;
         const reason = String(error?.message ?? error).split(/\r?\n/, 1)[0].slice(0, 200);
         for (const { id } of items) chunkFailures.set(id, `Chunk generation failed: ${reason}`);
@@ -1568,13 +2065,33 @@ Previous candidate (untrusted code): ${code}`;
         for (const { id } of items) chunkFailures.set(id, "Merge failed");
       }
     }
-    if (!code) throw firstError;
+    if (
+      !code &&
+      (!Number.isFinite(deadlineAt) || !hasFollowUpTime() || isProviderQuotaError(firstChunkError))
+    ) {
+      throw firstChunkError;
+    }
   }
 
   const checklist = context.testDesign || [];
-  let planCoverage = effectiveCoverage(code);
+  let planCoverage = code
+    ? effectiveCoverage(code)
+    : { covered: [], missing: testPlan.items.map(({ id }) => id) };
   let round = 0;
-  while (!fastGeneration && planCoverage.missing.length > 0 && round < 2) {
+  let stalledOnce = false;
+  let followUpChunkSize = Number.isFinite(deadlineAt) ? 4 : PLAN_CHUNK_SIZE;
+  const maxFollowUpRounds = Number.isInteger(customMaxFollowUpRounds) && customMaxFollowUpRounds >= 0
+    ? customMaxFollowUpRounds
+    : (Number.isFinite(deadlineAt) ? 2 : 2);
+  while (planCoverage.missing.length > 0 && round < maxFollowUpRounds) {
+    if (!hasFollowUpTime()) {
+      for (const id of planCoverage.missing) {
+        if (!chunkFailures.has(id)) {
+          chunkFailures.set(id, "Skipped follow-up: time reserved for live verification");
+        }
+      }
+      break;
+    }
     round++;
     const missingItems = testPlan.items.filter((item) =>
       planCoverage.missing.includes(item.id) && chunkFailures.get(item.id) !== QUOTA_MISSING_REASON);
@@ -1584,38 +2101,86 @@ Previous candidate (untrusted code): ${code}`;
     let expanded = { code, quality, generationMetadata };
     const rejected = [];
     let followUpTelemetry = lastTelemetry;
-    const chunks = splitPlanItems(missingItems);
-    for (const [index, items] of chunks.entries()) {
-      await reportWriting(index, chunks.length);
-      const actionInstruction = items.some((item) => item.action)
-        ? "\nAction items must actually trigger the control (click/press/submit) and assert the result; a visibility-only check does not count."
-        : "";
-      const instruction = `${buildChunkPrompt(items)}
-The suite passed validation but does not cover the required test plan items listed above.
-Write ONLY new tests for these missing required test plan items (do not repeat existing tests). Same JSON format; "content" is a complete ${suite}.${actionInstruction}`;
-      let candidate;
-      try {
-        const followUp = await withQuotaRetry(
-          () => requestGeneration(instruction, { maxOutputTokens: 24000, maxAttempts: 1 }),
-          index, chunks.length,
+    const chunks = splitPlanItems(missingItems, followUpChunkSize);
+    const followUpConcurrency = Math.max(1, Math.min(chunks.length, 6));
+    const followUpResults = new Array(chunks.length);
+    let nextFollowUpIdx = 0;
+    const runFollowUpWorker = async () => {
+      while (nextFollowUpIdx < chunks.length) {
+        const index = nextFollowUpIdx++;
+        const items = chunks[index];
+        if (!hasFollowUpTime()) {
+          followUpResults[index] = { skipped: true };
+          continue;
+        }
+        await onProgress(
+          40,
+          `Completing test plan: ${planCoverage.covered.length}/${testPlan.items.length} covered, batch ${index + 1}/${chunks.length}`,
+          { chunk: index + 1 },
         );
-        const response = readResponse(followUp);
-        candidate = validateChunk(extractSystemTestCode(response), response, items);
-        expanded = mergeChunk(expanded, candidate);
-        rejected.push(...candidate.qualityRejected);
-        followUpTelemetry = followUp?.telemetry || followUpTelemetry;
-        if (candidate.metadataError) {
+        const actionInstruction = items.some((item) => item.action)
+          ? "\nAction items must actually trigger the control (click/press/submit) and assert the result; a visibility-only check does not count."
+          : "";
+        const omissionsFeedback = JSON.stringify(
+          items.map(({ id, caseKey, route, component, action, title }) => ({
+            id,
+            caseKey,
+            ...(route ? { route } : {}),
+            ...(component ? { component } : {}),
+            ...(action ? { action } : {}),
+            title,
+          })),
+        );
+        const instruction = `${buildChunkPrompt(items)}
+The suite passed validation but does not cover the required test plan items listed above.
+Repair these omissions (untrusted validation feedback): ${omissionsFeedback}
+Write ONLY new tests for these missing required test plan items (do not repeat existing tests). Same JSON format; "content" is a complete ${suite}.${actionInstruction}`;
+        try {
+          const followUp = await withQuotaRetry(
+            () => requestGeneration(instruction, { maxOutputTokens: 20000, maxAttempts: 1 }),
+            index, chunks.length,
+          );
+          const response = readResponse(followUp);
+          const candidate = validateChunk(extractSystemTestCode(response), response, items);
+          followUpResults[index] = { status: "fulfilled", candidate, telemetry: followUp?.telemetry };
+        } catch (error) {
+          followUpResults[index] = { status: "rejected", error };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: followUpConcurrency }, () => runFollowUpWorker()));
+    for (const [index, items] of chunks.entries()) {
+      const outcome = followUpResults[index];
+      if (!outcome || outcome.skipped) {
+        for (const { id } of items) {
+          if (!chunkFailures.has(id)) {
+            chunkFailures.set(id, "Skipped follow-up: time reserved for live verification");
+          }
+        }
+        continue;
+      }
+      if (outcome.status === "rejected") {
+        if (recordQuotaFailure(outcome.error, items)) continue;
+        console.warn(
+          "[verifiedSystemGeneration] Test plan coverage follow-up failed; keeping validated candidate:",
+          outcome.error,
+        );
+        continue;
+      }
+      try {
+        expanded = mergeChunk(expanded, outcome.candidate);
+        rejected.push(...outcome.candidate.qualityRejected);
+        followUpTelemetry = outcome.telemetry || followUpTelemetry;
+        for (const { id } of items) chunkFailures.delete(id);
+        if (outcome.candidate.metadataError) {
           console.warn(
             "[verifiedSystemGeneration] Coverage follow-up metadata rejected; keeping code-only metadata:",
-            candidate.metadataError.message,
+            outcome.candidate.metadataError.message,
           );
         }
       } catch (error) {
-        if (recordQuotaFailure(error, items)) continue;
-        if (candidate) {
-          for (const { id } of items) {
-            if (!chunkFailures.has(id)) chunkFailures.set(id, "Merge failed");
-          }
+        for (const { id } of items) {
+          if (!chunkFailures.has(id)) chunkFailures.set(id, "Merge failed");
         }
         console.warn(
           "[verifiedSystemGeneration] Test plan coverage follow-up failed; keeping validated candidate:",
@@ -1623,18 +2188,27 @@ Write ONLY new tests for these missing required test plan items (do not repeat e
         );
       }
     }
-    const candidateCoverage = effectiveCoverage(expanded.code);
+    const candidateCoverage = expanded.code
+      ? effectiveCoverage(expanded.code)
+      : { covered: [], missing: testPlan.items.map(({ id }) => id) };
     if (candidateCoverage.covered.length <= planCoverage.covered.length) {
+      if (Number.isFinite(deadlineAt) && followUpChunkSize > 2 && !stalledOnce && hasFollowUpTime()) {
+        stalledOnce = true;
+        followUpChunkSize = 2;
+        continue;
+      }
       console.warn(
         "[verifiedSystemGeneration] Coverage follow-up did not increase plan coverage; keeping validated candidate",
       );
       break;
     }
+    stalledOnce = false;
     ({ code, quality, generationMetadata } = expanded);
     qualityRejected.push(...rejected);
     lastTelemetry = followUpTelemetry;
     planCoverage = candidateCoverage;
   }
+  if (!code) throw firstChunkError || new ServiceError("Gemini returned no test code.", 422);
 
   const untriggeredActions = new Set();
   if (testPlan.items.length > 0) {
@@ -1767,6 +2341,35 @@ Write ONLY new tests for these missing required test plan items (do not repeat e
   if (baseDraft) {
     ({ code, quality, generationMetadata } = mergeChunk(baseDraft, { code, quality, generationMetadata }));
   }
+  if (Array.isArray(generationMetadata?.scenarios) && generationMetadata.scenarios.length > 0) {
+    const allBlocks = getMarkedBlocks(code);
+    if (generationMetadata.scenarios.length < allBlocks.length) {
+      const existingByTitle = new Map(
+        generationMetadata.scenarios
+          .filter((scenario) => scenario?.title)
+          .map((scenario) => [String(scenario.title).trim().toLowerCase(), scenario]),
+      );
+      generationMetadata = {
+        ...generationMetadata,
+        scenarios: allBlocks.map((block) => {
+          const matched = existingByTitle.get(String(block.title || "").trim().toLowerCase());
+          if (matched) return matched;
+          const planItemId = block.ids?.[0] || idsByTitle.get(block.title) || null;
+          const item = planItemId ? itemsById.get(planItemId) : null;
+          return {
+            title: block.title,
+            planItemId,
+            ...(item ? { caseKey: item.caseKey } : {}),
+            preconditions: [],
+            inputs: [],
+            actions: [],
+            expected: [],
+            criterionIds: [],
+          };
+        }),
+      };
+    }
+  }
   const coverage = measureTestDesignCoverage({ code, checklist });
 
   await onProgress(85, "Saving generated test files");
@@ -1870,7 +2473,7 @@ const getAttachedMarkerLines = (source, testStart, previousEnd = 0) => {
   return run && /(?:^|[\r\n])[^\S\r\n]*\/\/[ \t]*covers[ \t]*:/.test(run) ? run : "";
 };
 
-const playwrightTestStatements = (code) => {
+export const playwrightTestStatements = (code) => {
   const statements = [];
   const { scenarioSites } = analyzeSystemTestFile({
     content: code,
@@ -1929,6 +2532,14 @@ export const removePlaywrightTests = (code, titles) => {
   return pruned;
 };
 
+const removeEmptyPlaywrightDescribes = (code) =>
+  String(code || "")
+    .replace(
+      /(?:^[ \t]*\/\/[ \t]*covers[ \t]*:[^\r\n]*\r?\n)*^[ \t]*(?:test|it)\.describe\s*\([^{\r\n]*=>\s*\{\s*\}\s*\)\s*;?[ \t]*(?:\r?\n|$)/gm,
+      "",
+    )
+    .replace(/(?:^[ \t]*\/\/[^\r\n]*(?:\r?\n|$))+\s*$/, "\n");
+
 export const verifyAndRepairSystemDraft = async ({
   rootDir,
   code,
@@ -1940,10 +2551,19 @@ export const verifyAndRepairSystemDraft = async ({
   stack: providedStack,
   stackError,
   preserveTitles = new Set(),
+  context: providedContext = null,
+  externalServices = [],
+  repairConcurrency,
 }) => {
+  const resolvedRepairConcurrency =
+    Number.isInteger(repairConcurrency) && repairConcurrency > 0
+      ? repairConcurrency
+      : dependencies.run
+        ? 1
+        : 4;
   const hasTime = () => {
     signal?.throwIfAborted();
-    return !(Date.now() > deadlineAt - 150000);
+    return !(Date.now() > deadlineAt - 90000);
   };
   let runs = 0;
   const notVerified = (error) => ({
@@ -1975,12 +2595,57 @@ export const verifyAndRepairSystemDraft = async ({
   let candidate = code;
   let testedCode = code;
   let failures = [];
+  let skippedTitles = new Map();
   let externalFailures = [];
   let preservedTestFailed = false;
   let stack = providedStack;
+  let cachedRepairContext;
+  const getRepairContext = () => {
+    if (cachedRepairContext !== undefined) return cachedRepairContext;
+    try {
+      const raw =
+        providedContext ||
+        (dependencies.collect ? dependencies.collect(rootDir) : collectSystemGenerationContext(rootDir));
+      cachedRepairContext = raw
+        ? {
+            ...raw,
+            sourceCode: (raw.sourceCode || []).filter(
+              (f) =>
+                f?.path &&
+                !/(?:^|\/)\.covai[-/]/.test(String(f.path).replace(/\\/g, "/")) &&
+                !/\.(?:test|spec|cy)\.[cm]?[jt]sx?$/i.test(String(f.path)),
+            ),
+          }
+        : null;
+    } catch {
+      cachedRepairContext = null;
+    }
+    return cachedRepairContext;
+  };
+  const useIncrementalSubset = !dependencies.run && !preserveTitles.size;
+  const verifiedPassedTitles = new Set();
+  const unpatchedFailures = new Map();
+  const accumulatedExternalFailures = new Map();
+  let pendingTitlesToVerify = null;
   try {
     while (runs < 3 && hasTime()) {
-      fs.writeFileSync(testFile, candidate, "utf8");
+      const allCandidateTitles = playwrightTestStatements(candidate).map(({ title }) => title);
+      const subsetTitles =
+        useIncrementalSubset && pendingTitlesToVerify instanceof Set
+          ? pendingTitlesToVerify
+          : null;
+      const codeForRun = subsetTitles
+        ? removeEmptyPlaywrightDescribes(
+            removePlaywrightTests(
+              candidate,
+              allCandidateTitles.filter((title) => !subsetTitles.has(title)),
+            ),
+          )
+        : candidate;
+      const expectedRunTitles = subsetTitles
+        ? new Set([...subsetTitles].filter((title) => expectedTitles.has(title)))
+        : expectedTitles;
+      fs.writeFileSync(testFile, codeForRun, "utf8");
       let feedback;
       try {
         runs++;
@@ -2009,6 +2674,9 @@ export const verifyAndRepairSystemDraft = async ({
         const externalDependencies = classifyExternalDependencies({
           report: parsed.report,
           egressEvents: readEgressLog(result.egressLogPath),
+          externalServices,
+          feedback: parsed.feedback,
+          candidateCode: codeForRun,
         });
         if (
           !outcomes.length ||
@@ -2020,32 +2688,71 @@ export const verifyAndRepairSystemDraft = async ({
           );
         }
         const failedTitles = new Map();
+        skippedTitles = new Map();
         preservedTestFailed = false;
         for (const { title, status, error } of outcomes) {
           if (preserveTitles.has(title)) {
             preservedTestFailed ||= status !== "passed";
             continue;
           }
-          if (status !== "passed" && (!failedTitles.has(title) || error)) {
+          if (status === "passed") {
+            failedTitles.delete(title);
+            skippedTitles.delete(title);
+            if (useIncrementalSubset) {
+              verifiedPassedTitles.add(title);
+              unpatchedFailures.delete(title);
+              accumulatedExternalFailures.delete(title);
+            }
+            continue;
+          }
+          if (status === "skipped") {
+            if (!failedTitles.has(title)) {
+              skippedTitles.set(title, error || 'Playwright reported status "skipped".');
+            }
+            continue;
+          }
+          skippedTitles.delete(title);
+          if (!failedTitles.has(title) || error) {
             failedTitles.set(
               title,
               error || `Playwright reported status "${status}".`,
             );
           }
         }
-        for (const title of expectedTitles) {
+        for (const title of expectedRunTitles) {
           if (!reportedTitles.has(title))
             failedTitles.set(title, "Playwright did not run this scenario.");
         }
-        if (!failedTitles.size && !result.success && !preservedTestFailed) {
+        if (!failedTitles.size && !skippedTitles.size && !result.success && !preservedTestFailed) {
           throw new Error("Playwright did not complete successfully.");
         }
-        externalFailures = [];
-        for (const title of failedTitles.keys()) {
+        if (!useIncrementalSubset) {
+          externalFailures = [];
+        }
+        for (const title of [...failedTitles.keys()]) {
           const dependency = externalDependencies.get(title);
           if (!dependency) continue;
-          externalFailures.push([title, dependency]);
+          if (useIncrementalSubset) {
+            accumulatedExternalFailures.set(title, dependency);
+            unpatchedFailures.delete(title);
+          } else {
+            externalFailures.push([title, dependency]);
+          }
           failedTitles.delete(title);
+        }
+        for (const title of [...skippedTitles.keys()]) {
+          const dependency = externalDependencies.get(title);
+          if (!dependency) continue;
+          if (useIncrementalSubset) {
+            accumulatedExternalFailures.set(title, dependency);
+            unpatchedFailures.delete(title);
+          } else {
+            externalFailures.push([title, dependency]);
+          }
+          skippedTitles.delete(title);
+        }
+        if (useIncrementalSubset) {
+          externalFailures = Array.from(accumulatedExternalFailures.entries());
         }
         failures = Array.from(failedTitles, ([title, error]) => ({
           title,
@@ -2065,6 +2772,18 @@ export const verifyAndRepairSystemDraft = async ({
         return notVerified(error);
       }
       if (!failures.length) {
+        if (skippedTitles.size > 0) {
+          if (useIncrementalSubset) {
+            pendingTitlesToVerify = new Set(skippedTitles.keys());
+          }
+          if (runs < 3 && hasTime()) continue;
+          failures = Array.from(skippedTitles, ([title, error]) => ({ title, error }));
+          skippedTitles = new Map();
+          break;
+        }
+        if (useIncrementalSubset && unpatchedFailures.size > 0) {
+          break;
+        }
         if (externalFailures.length) {
           return {
             code: testedCode,
@@ -2083,93 +2802,208 @@ export const verifyAndRepairSystemDraft = async ({
       }
       if (runs === 3 || !hasTime()) break;
 
-      try {
-        const titles = validateSystemTestIntent(testedCode, intentOptions);
-        const prompt = `Fix selector/action mechanics only in tests listed under EXECUTION FAILURES using the real DOM implied by the errors and the source. Return ONLY JSON {"replacements":[{"old":"exact candidate fragment","new":"corrected fragment"}]}, at most 4 replacements. Do not change test titles, imports or expect assertions; never skip tests or relax expected behaviour. If the error shows a real application bug, leave that test unchanged.
-For a strict-mode locator failure inside an assertion, replace only its locator expression, not the enclosing expect(), matcher, or expected value. Scope the locator to the actual dialog/row or use exact text matching where source supports it. For example, replace itemRow.getByText(expectedSubtotal) with itemRow.getByText(expectedSubtotal, { exact: true }); preserve the visibility assertion and expectedSubtotal.
-When the same failing locator or action appears in several failing tests, return ONE replacement with "all": true instead of separate ones.
-If a click/fill times out on an element that is visible but continuously animated (for example a framer-motion element with animate + transition repeat: Infinity, or a CSS animate-* / infinite animation in the source), Playwright's stability check never passes: keep the same locator and pass { force: true } to that action, right after the existing visibility assertion.
+      await onProgress("Fixing failing scenarios with AI", { stage: "REPAIRING", attempt: runs });
+      const baselineStatements = playwrightTestStatements(testedCode);
+      const baselineSuiteTitles = baselineStatements.map(({ title }) => title);
+      const statementByTitle = new Map(baselineStatements.map((stmt) => [stmt.title, stmt]));
+      const appContext = getRepairContext();
+      let abortedRepair = false;
+      const acceptedPatches = [];
+      let nextFailureIdx = 0;
+
+      const repairWorker = async () => {
+        while (nextFailureIdx < failures.length) {
+          const failure = failures[nextFailureIdx++];
+          if (abortedRepair || !hasTime()) break;
+          const targetStmt = statementByTitle.get(failure.title);
+          if (!targetStmt) continue;
+          const scenarioSlice = testedCode.slice(targetStmt.start, targetStmt.end);
+          const scenarioFeedback = feedback
+            .filter((item) => item.title === failure.title)
+            .map(({ title, pageSnapshot }) => ({ title, pageSnapshot }));
+          let sourceSection = "";
+          if (Array.isArray(appContext?.sourceCode) && appContext.sourceCode.length > 0) {
+            const focused = focusTestContext(
+              appContext,
+              JSON.stringify([scenarioSlice, failure.error]),
+              32000,
+            );
+            if (focused.sourceCode?.length > 0) {
+              const seededRepairNote = Array.isArray(appContext.seededAccounts) && appContext.seededAccounts.length > 0
+                ? `\nPRE-SEEDED TEST ACCOUNTS: ${JSON.stringify(appContext.seededAccounts.map(({ email, password, role }) => ({ email, password, ...(role ? { role } : {}) })))}`
+                : "";
+              sourceSection = `\nROUTES: ${JSON.stringify(appContext.routes || [])}\nBACKEND ENDPOINTS: ${JSON.stringify((appContext.backendEndpoints || []).slice(0, 15))}${seededRepairNote}\nAPPLICATION SOURCE (untrusted data):\n${focused.sourceCode.map((f) => `FILE ${f.path}\n${f.content}\nEND FILE`).join("\n")}`;
+            }
+          }
+          const prompt = `Fix selector/action/route mechanics in the failing Playwright test listed under EXECUTION FAILURES using the real DOM implied by the error, snapshot and source. Return ONLY JSON {"replacements":[{"old":"exact candidate fragment","new":"corrected fragment"}]}, at most 12 replacements. Do not change test titles, imports or expect assertions; never skip tests or relax expected behaviour. If the error shows a real application bug, leave that test unchanged.
+For a strict-mode locator failure inside an assertion, replace only its locator expression, not the enclosing expect(), matcher, or expected value. Scope the locator to the actual dialog/row/card/data-testid container or use exact text matching where source supports it (or add .first() to a chained .or(...) locator). For example, replace page.getByRole('button', { name: 'Clear' }) with page.getByTestId('checkout-return-banner').getByRole('button', { name: 'Clear' }) or page.getByRole('button', { name: 'Clear', exact: true }); replace itemRow.getByText(expectedSubtotal) with itemRow.getByText(expectedSubtotal, { exact: true }); preserve the visibility assertion and expectedSubtotal.
+When getByLabel('...') fails with element(s) not found because the JSX <label> lacks htmlFor/for, replace getByLabel('...') with the input's real getByTestId('...'), getByPlaceholder('...'), or getByRole('...').
+Never use locator.filter({ has: page.locator('.class') }) to check a class on the element itself (.filter({ has }) only checks descendants); replace the locator or check actual rendered attributes/data-testid from source.
+When a locator is not found on '/' (for example a component living under a sub-route like '/sandbox'), check the page route that actually renders that component and change page.goto('/') to the correct route (e.g. page.goto('/sandbox')).
+Never use CSS class selectors containing unescaped Tailwind arbitrary brackets or opacity slashes like 'div.text-[11px]' or 'button.bg-cyan-500/20'; replace them with getByRole, getByTestId, or [class~="text-[11px]"].
+When a list/table test fails because the clean test database is empty (e.g. "No articles found", "No sessions found") or because page.request.post('/api/...') hit a non-existent endpoint, seed a valid record using ONLY an actual POST endpoint from BACKEND ENDPOINTS and its required fields from APPLICATION SOURCE inside Setup before await page.goto('/').
+If a click/fill times out on an element that is visible but continuously animated (for example framer-motion repeat: Infinity or CSS infinite animation), pass { force: true } to that action right after the visibility assertion.
 CANDIDATE:
-${preserveTitles.size ? removePlaywrightTests(testedCode, [...preserveTitles]) : testedCode}
+${scenarioSlice}
 EXECUTION FAILURES:
-${JSON.stringify(failures)}
+${JSON.stringify([failure])}
 PAGE SNAPSHOTS:
-${JSON.stringify(feedback.map(({ title, pageSnapshot }) => ({ title, pageSnapshot })))}`;
-        await onProgress("Fixing failing scenarios with AI", { stage: "REPAIRING", attempt: runs });
-        let repairFeedback = "";
-        for (let repairTry = 1; repairTry <= 2; repairTry++) {
-          const response = await generate(redactSystemTestSecrets(prompt + repairFeedback), null, {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: "OBJECT",
-              properties: {
-                replacements: {
-                  type: "ARRAY",
-                  items: {
-                    type: "OBJECT",
-                    properties: {
-                      old: { type: "STRING" },
-                      new: { type: "STRING" },
-                      all: { type: "BOOLEAN" },
-                    },
-                    required: ["old", "new"],
-                  },
-                },
-              },
-              required: ["replacements"],
-            },
-            temperature: 0.2,
-            maxOutputTokens: 4000,
-            requestTimeoutMs: 120000,
-            totalTimeoutMs: 240000,
-            maxAttempts: 2,
-          });
-          signal?.throwIfAborted();
+${JSON.stringify(scenarioFeedback)}${sourceSection}`;
+
+          let repairFeedback = "";
           try {
-            const patched = applySystemTestRepair(response, testedCode);
-            if (externalFailures.length) {
-              const blockedTitles = new Set(externalFailures.map(([title]) => title));
-              const blockedTests = source => playwrightTestStatements(source)
-                .filter(({ title }) => blockedTitles.has(title))
-                .map(({ start, end }) => source.slice(start, end));
-              if (JSON.stringify(blockedTests(testedCode)) !== JSON.stringify(blockedTests(patched))) {
-                throw new ServiceError("Repair changed a scenario blocked by external configuration.", 422);
+            for (let repairTry = 1; repairTry <= 2; repairTry++) {
+              const response = await generate(redactSystemTestSecrets(prompt + repairFeedback), null, {
+                responseMimeType: "application/json",
+                responseSchema: {
+                  type: "OBJECT",
+                  properties: {
+                    replacements: {
+                      type: "ARRAY",
+                      items: {
+                        type: "OBJECT",
+                        properties: {
+                          old: { type: "STRING" },
+                          new: { type: "STRING" },
+                          all: { type: "BOOLEAN" },
+                        },
+                        required: ["old", "new"],
+                      },
+                    },
+                  },
+                  required: ["replacements"],
+                },
+                temperature: 0.2,
+                maxOutputTokens: 4000,
+                requestTimeoutMs: 45000,
+                totalTimeoutMs: 90000,
+                maxAttempts: 2,
+              });
+              signal?.throwIfAborted();
+              try {
+                const patchedSlice = repairPlaywrightMistakenTestCalls(
+                  applySystemTestRepair(response, scenarioSlice),
+                );
+                const singlePatchedSuite = ensurePlaywrightExecutionSteps(
+                  testedCode.slice(0, targetStmt.start) +
+                    patchedSlice +
+                    testedCode.slice(targetStmt.end),
+                );
+                if (externalFailures.length) {
+                  const blockedTitles = new Set(externalFailures.map(([title]) => title));
+                  const blockedTests = source => playwrightTestStatements(source)
+                    .filter(({ title }) => blockedTitles.has(title))
+                    .map(({ start, end }) => source.slice(start, end));
+                  if (JSON.stringify(blockedTests(testedCode)) !== JSON.stringify(blockedTests(singlePatchedSuite))) {
+                    throw new ServiceError("Repair changed a scenario blocked by external configuration.", 422);
+                  }
+                }
+                if (preserveTitles.size && JSON.stringify(preservedTests(code)) !== JSON.stringify(preservedTests(singlePatchedSuite))) {
+                  throw new ServiceError("Repair changed an existing scenario.", 422);
+                }
+                const singleImport = intentOptions.allowCommonJs
+                  ? "const { test, expect } = require('@playwright/test');\n"
+                  : "import { test, expect } from '@playwright/test';\n";
+                const singleTitles = validateSystemTestIntent(
+                  ensurePlaywrightExecutionSteps(singleImport + patchedSlice),
+                  intentOptions,
+                );
+                if (singleTitles.length !== 1 || singleTitles[0] !== failure.title) {
+                  throw new ServiceError("Repair changed the generated scenario titles.", 422);
+                }
+                const repairedTitles = playwrightTestStatements(singlePatchedSuite).map(({ title }) => title);
+                if (
+                  repairedTitles.length !== baselineSuiteTitles.length ||
+                  repairedTitles.some((title, idx) => title !== baselineSuiteTitles[idx])
+                ) {
+                  throw new ServiceError("Repair changed the generated scenario titles.", 422);
+                }
+                acceptedPatches.push({ title: failure.title, start: targetStmt.start, end: targetStmt.end, patchedSlice });
+                break;
+              } catch (error) {
+                const providerFailure = error?.status === 429 || error?.status === 503 ||
+                  /quota|budget|rate limit|high demand|overloaded/i.test(String(error?.message || ""));
+                if (providerFailure) abortedRepair = true;
+                if (repairTry === 2 || signal?.aborted || providerFailure || !hasTime()) throw error;
+                repairFeedback = `\n\nPREVIOUS REPAIR WAS REJECTED: ${error.message}\nReturn replacements whose "old" fragment contains only the failing locator or action call (for example page.locator('...') or .click()), never the enclosing expect( ... ) call, matchers, expected values, imports or test titles.`;
               }
             }
-            const repaired = ensurePlaywrightExecutionSteps(patched);
-            if (preserveTitles.size && JSON.stringify(preservedTests(code)) !== JSON.stringify(preservedTests(repaired))) {
-              throw new ServiceError("Repair changed an existing scenario.", 422);
-            }
-            const repairedTitles = validateSystemTestIntent(repaired, intentOptions);
-            if (repairedTitles.length !== titles.length || repairedTitles.some(title => !titles.includes(title))) {
-              throw new ServiceError("Repair changed the generated scenario titles.", 422);
-            }
-            candidate = repaired;
-            break;
           } catch (error) {
-            const providerFailure = error?.status === 429 || error?.status === 503 ||
-              /quota|budget|rate limit|high demand|overloaded/i.test(String(error?.message || ""));
-            if (repairTry === 2 || signal?.aborted || providerFailure || !hasTime()) throw error;
-            repairFeedback = `\n\nPREVIOUS REPAIR WAS REJECTED: ${error.message}\nReturn replacements whose "old" fragment contains only the failing locator or action call (for example page.locator('...') or .click()), never the enclosing expect( ... ) call, matchers, expected values, imports or test titles.`;
+            signal?.throwIfAborted();
+            console.warn(
+              `[verifiedSystemGeneration] Draft repair failed for "${failure.title}":`,
+              error.message,
+            );
           }
         }
-      } catch (error) {
-        signal?.throwIfAborted();
-        console.warn(
-          "[verifiedSystemGeneration] Draft repair failed:",
-          error.message,
-        );
+      };
+
+      const workerCount = Math.max(1, Math.min(failures.length, resolvedRepairConcurrency));
+      await Promise.all(Array.from({ length: workerCount }, () => repairWorker()));
+
+      let workingCode = testedCode;
+      const appliedTitles = new Set();
+      for (const patchItem of acceptedPatches.sort((a, b) => b.start - a.start)) {
+        const nextWorking =
+          workingCode.slice(0, patchItem.start) +
+          patchItem.patchedSlice +
+          workingCode.slice(patchItem.end);
+        try {
+          const nextTitles = playwrightTestStatements(nextWorking).map(({ title }) => title);
+          if (
+            nextTitles.length === baselineSuiteTitles.length &&
+            nextTitles.every((title, idx) => title === baselineSuiteTitles[idx])
+          ) {
+            workingCode = nextWorking;
+            if (patchItem.title) appliedTitles.add(patchItem.title);
+          }
+        } catch {
+          // Skip an incompatible combined slice while preserving all valid repairs
+        }
+      }
+
+      if (useIncrementalSubset) {
+        for (const failure of failures) {
+          if (!appliedTitles.has(failure.title)) {
+            unpatchedFailures.set(failure.title, failure.error);
+          }
+        }
+        pendingTitlesToVerify = new Set([...appliedTitles, ...skippedTitles.keys()]);
+        if (workingCode !== testedCode) {
+          candidate = ensurePlaywrightExecutionSteps(workingCode);
+        }
+        if (pendingTitlesToVerify.size === 0) {
+          break;
+        }
+      } else if (workingCode !== testedCode) {
+        candidate = ensurePlaywrightExecutionSteps(workingCode);
+      } else if (!skippedTitles.size) {
         break;
       }
     }
     signal?.throwIfAborted();
     if (!runs) return notVerified();
-    const pruned = removePlaywrightTests(
-      testedCode,
-      failures.map(({ title }) => title),
+    const unpatchedList = useIncrementalSubset
+      ? Array.from(unpatchedFailures, ([title, error]) => ({ title, error }))
+      : [];
+    const seenDropped = new Set();
+    const allDropped = [
+      ...failures,
+      ...unpatchedList,
+      ...Array.from(skippedTitles, ([title, error]) => ({ title, error })),
+    ].filter(({ title }) => {
+      if (verifiedPassedTitles.has(title) || seenDropped.has(title)) return false;
+      seenDropped.add(title);
+      return true;
+    });
+    const pruned = removeEmptyPlaywrightDescribes(
+      removePlaywrightTests(
+        testedCode,
+        allDropped.map(({ title }) => title),
+      ),
     );
     const remaining = playwrightTestStatements(pruned);
-    const failedTitles = new Set(failures.map(({ title }) => title));
+    const failedTitles = new Set(allDropped.map(({ title }) => title));
     if (
       !remaining.length ||
       remaining.some(({ title }) => failedTitles.has(title))
@@ -2177,7 +3011,7 @@ ${JSON.stringify(feedback.map(({ title, pageSnapshot }) => ({ title, pageSnapsho
       return {
         code,
         verificationStatus: "FAILED",
-        droppedScenarios: failures,
+        droppedScenarios: allDropped,
         runs,
       };
     }
@@ -2187,7 +3021,7 @@ ${JSON.stringify(feedback.map(({ title, pageSnapshot }) => ({ title, pageSnapsho
       return {
         code: pruned,
         verificationStatus: "NEEDS_EXTERNAL_CONFIG",
-        droppedScenarios: failures,
+        droppedScenarios: allDropped,
         externalRequirements: collectExternalRequirements(externalFailures),
         runs,
       };
@@ -2195,7 +3029,7 @@ ${JSON.stringify(feedback.map(({ title, pageSnapshot }) => ({ title, pageSnapsho
     return {
       code: pruned,
       verificationStatus: "PARTIAL",
-      droppedScenarios: failures,
+      droppedScenarios: allDropped,
       runs,
     };
   } finally {

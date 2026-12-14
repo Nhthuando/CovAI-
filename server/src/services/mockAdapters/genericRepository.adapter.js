@@ -165,10 +165,15 @@ export const genericRepositoryAdapter = {
 
         const hasNestedDefault = Object.keys(defaultTree).length > 0;
         // Ensure every named import binding exists on the mock module to prevent MOCK_MISSING_EXPORT
+        let needsActual = false;
         for (const b of bindings) {
             if (b.importedName && b.importedName !== "default" && b.importedName !== "*" && !(b.importedName in exportTree)) {
                 if (hasNestedDefault) {
                     exportTree[b.importedName] = { ...defaultTree };
+                } else if (!isVitest && src.startsWith(".")) {
+                    // Constants, config objects and classes have no call contract: keep the project's real export.
+                    needsActual = true;
+                    exportTree[b.importedName] = `${JSON.stringify(b.importedName)} in actual ? actual[${JSON.stringify(b.importedName)}] : ${fn}()`;
                 } else {
                     exportTree[b.importedName] = `${fn}()`;
                 }
@@ -176,6 +181,12 @@ export const genericRepositoryAdapter = {
         }
 
         const lines = [];
+        if (needsActual) {
+            lines.push(
+                `  let actual = {};`,
+                `  try { actual = jest.requireActual('${src}') || {}; } catch (loadError) { console.warn(loadError.message); }`,
+            );
+        }
         const propEntries = [];
 
         if (hasNestedDefault || hasConstructedRoot || hasDirectCallRoot) {

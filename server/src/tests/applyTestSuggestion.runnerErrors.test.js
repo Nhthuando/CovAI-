@@ -179,12 +179,9 @@ describe("apply suggestion with JSON-only runner failures", () => {
 
     test("blocks a generated assertion unrelated to the source before the runner", async () => {
         const runner = jest.fn();
-        const result = await apply([{
+        await expect(apply([{
             ...suggestions[0], status: "GENERATED", generatedCode: "test('adds', () => expect(1).toBe(1));",
-        }], runner);
-        expect(result).toMatchObject({ success: false, fileUpdated: false, qualityGate: {
-            status: "REVIEW_REQUIRED", attempts: [], findings: [expect.objectContaining({ code: "D" })],
-        } });
+        }], runner)).rejects.toMatchObject({ statusCode: 422, code: "INVALID_PLACEHOLDER_ASSERTION" });
         expect(runner).not.toHaveBeenCalled();
         expect(fs.existsSync(path.join(rootDir, suggestions[0].testFile))).toBe(false);
     });

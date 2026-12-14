@@ -96,8 +96,10 @@ export function createEvaluationRouter({ db = prisma, auth = authMiddleware, enq
     router.patch('/profiles/:id', requireRun, controller.archiveProfile);
     router.post('/profiles/:id/versions', requireRun, controller.cloneProfileVersion);
     router.patch('/profile-versions/:id', requireRun, controller.saveProfileVersion);
+    router.patch('/profile-versions/:id/pacing', requireRun, controller.updateProfileVersionPacing);
     router.post('/profile-versions/:id/approve', requireRun, controller.approveProfileVersion);
     router.post('/profile-versions/:id/propose', requireRun, controller.proposeBenchmark);
+    router.post('/quick-setup', requireRun, controller.quickSetup);
     router.post('/runs', requireRun, controller.createRun);
     router.post('/runs/:id/cancel', requireRun, controller.cancelRun);
     router.post('/runs/:id/rerun', requireRun, controller.rerun);

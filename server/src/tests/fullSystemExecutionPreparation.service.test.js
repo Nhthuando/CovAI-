@@ -23,7 +23,7 @@ describe('Full Stack suite selection',()=>{
         expect(result.execution.selectedFiles).toEqual([path.join(root,realFile)]);
         expect(result.execution.selectedTitles).toEqual(['real']);
         expect(result.skippedFiles).toEqual([{
-            file:mockedFile,reason:'Uses API mocks (frontend-only test); not run in Full Stack mode.',
+            file:mockedFile,reason:'Uses API mocks (frontend-only test); not run in real-backend mode.',
         }]);
         expect(onProgress).toHaveBeenCalledTimes(1);
         expect(onProgress).toHaveBeenCalledWith(18,`Skipped 1 frontend-only spec that mocks APIs: ${mockedFile}`);
@@ -42,7 +42,7 @@ describe('Full Stack suite selection',()=>{
         const execution={rootDir:path.join(root,'client'),testFile:'tests/system/real.spec.js'};
         expect((await prepareFullSystemExecution({rootDir:root,execution})).execution.testFile).toBe(path.join(root,'tests/system/real.spec.js'));
         expect(resolveSystemTestFile(root,path.join(root,'client'),'client/e2e/mock.spec.js')).toBe(path.join(root,'client/e2e/mock.spec.js'));
-        await expect(prepareFullSystemExecution({rootDir:root,execution:{...execution,testFile:'client/e2e/mock.spec.js'}})).rejects.toThrow('Generate Full Stack tests');
+        await expect(prepareFullSystemExecution({rootDir:root,execution:{...execution,testFile:'client/e2e/mock.spec.js'}})).rejects.toThrow('Generate real-backend System Tests');
         expect(()=>resolveSystemTestFile(root,path.join(root,'client'),'missing.spec.js')).toThrow('No other suite was run');
     });
     it('reuses a verified repository suite even when discovery selects the client package',async()=>{

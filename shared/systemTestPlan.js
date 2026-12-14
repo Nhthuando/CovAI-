@@ -2,9 +2,44 @@ export const SYSTEM_PLAN_VERSION = 'system-plan-v1';
 export const SYSTEM_PLAN_MAX_ITEMS = 60;
 
 const AUTH_ROUTE = /(^|\/)(login|log-in|signin|sign-in|register|signup|sign-up|logout|auth|account|profile)(\/|$)/;
+const AUTH_OR_HEALTH_ENDPOINT = /(?:^|\/)(?:quick-?login|login|log-in|signin|sign-in|signup|sign-up|register|logout|auth|session|token|oauth|callback|health|healthz|ready|readyz|ping|live)(?:[/?]|$)/i;
 const FORM_ROUTE = /(^|\/)(new|create|edit|add|login|log-in|signin|sign-in|register|signup|sign-up|search|settings|checkout|contact)(\/|$)/;
 const INPUT_ROLE = /^\s*-\s*(textbox|searchbox|combobox|spinbutton)\b/m;
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const API_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+
+function normalizeClientApiPath(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  let cleaned = raw.trim();
+  try {
+    if (/^https?:\/\//i.test(cleaned)) cleaned = new URL(cleaned).pathname;
+  } catch {
+    const schemeStripped = cleaned.replace(/^https?:\/\/[^/]+/i, '');
+    cleaned = schemeStripped || cleaned;
+  }
+  cleaned = cleaned.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
+  return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+}
+
+function endpointMatchesClientCalls(epPath, clientPaths) {
+  if (!clientPaths.length) return false;
+  const patternSrc = '^' + epPath
+    .split('/')
+    .map(seg => (seg.startsWith(':') || /^\{.+\}$/.test(seg) ? '[^/]+' : seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    .join('/') + '$';
+  const forwardRe = new RegExp(patternSrc, 'i');
+  return clientPaths.some((cp) => {
+    if (forwardRe.test(cp)) return true;
+    if (cp.includes('${')) {
+      const clientPattern = '^' + cp
+        .replace(/\$\{[^}]+\}/g, '__PARAM__')
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/__PARAM__/g, '[^/]+') + '$';
+      return new RegExp(clientPattern, 'i').test(epPath);
+    }
+    return false;
+  });
+}
 
 function humanize(handler) {
   return handler
@@ -24,11 +59,26 @@ export function normalizePlanRoute(route) {
 }
 
 export function buildSystemTestPlan(input = {}) {
-  const { routes, liveSnapshots, validationChecklist, backendEndpoints, components = [], maxItems } = input ?? {};
+  const {
+    routes,
+    allRoutes,
+    liveSnapshots,
+    validationChecklist,
+    backendEndpoints,
+    clientApiCalls,
+    includeUncoveredEndpoints = false,
+    components = [],
+    maxItems,
+  } = input ?? {};
   const uniqueRoutes = new Set(['/']);
   for (const route of Array.isArray(routes) ? routes : []) {
     const normalized = normalizePlanRoute(route);
     if (normalized) uniqueRoutes.add(normalized);
+  }
+  const knownRoutes = new Set(uniqueRoutes);
+  for (const route of Array.isArray(allRoutes) ? allRoutes : []) {
+    const normalized = normalizePlanRoute(route);
+    if (normalized) knownRoutes.add(normalized);
   }
 
   const inputsByRoute = new Map();
@@ -51,15 +101,44 @@ export function buildSystemTestPlan(input = {}) {
   const componentError = [];
   const componentEdge = [];
 
+  const nonRootRoutes = [...knownRoutes]
+    .filter(r => r !== '/' && !r.includes(':') && !r.includes('['))
+    .sort((a, b) => {
+      const aDepth = a.split('/').filter(Boolean).length;
+      const bDepth = b.split('/').filter(Boolean).length;
+      return bDepth - aDepth || b.length - a.length || a.localeCompare(b);
+    });
+  const inferComponentRoute = (component) => {
+    const explicit = normalizePlanRoute(component?.route);
+    if (explicit) return explicit;
+    const fp = String(component?.filePath || '').replaceAll('\\', '/').toLowerCase();
+    if (!fp || !nonRootRoutes.length) return null;
+    const pathSegments = fp.replace(/\.[^.]+$/, '').split('/').filter(Boolean);
+    for (const route of nonRootRoutes) {
+      const routeSegs = route.toLowerCase().split('/').filter(Boolean);
+      if (routeSegs.length > 0 && routeSegs.every(seg => pathSegments.includes(seg))) {
+        return route;
+      }
+    }
+    for (const route of nonRootRoutes) {
+      const routeSegs = route.toLowerCase().split('/').filter(Boolean);
+      if (routeSegs.length > 0 && routeSegs.every(seg => pathSegments.some(ps => ps === seg || ps.includes(seg)))) {
+        return route;
+      }
+    }
+    return null;
+  };
+
   for (const component of Array.isArray(components) ? components : []) {
     const name = component?.name;
     if (typeof name !== 'string' || !name.trim()) continue;
     const { filePath, controls, handlers, actions, hasForm, mutationApi } = component;
+    const componentRoute = inferComponentRoute(component);
     const labels = Array.isArray(controls) ? controls.slice(0, 3).join(', ') : '';
     const evidence = [filePath, ...(Array.isArray(handlers) ? handlers.map(handler => `handler:${handler}`) : [])];
     const item = (caseKey, title, itemEvidence = evidence) => ({
       id: `ui:${name}#${caseKey}`,
-      route: null,
+      route: componentRoute,
       component: name,
       filePath,
       caseKey,
@@ -137,9 +216,58 @@ export function buildSystemTestPlan(input = {}) {
     });
   }
 
+  const apiHappy = [];
+  const apiEdge = [];
+  if (includeUncoveredEndpoints && Array.isArray(backendEndpoints) && backendEndpoints.length) {
+    const clientPaths = (Array.isArray(clientApiCalls) ? clientApiCalls : [])
+      .map(normalizeClientApiPath)
+      .filter(Boolean);
+    const seenEndpoints = new Set();
+    let addedEndpoints = 0;
+    for (const endpoint of backendEndpoints) {
+      if (addedEndpoints >= 6) break;
+      const method = typeof endpoint?.method === 'string' ? endpoint.method.trim().toUpperCase() : '';
+      const rawPath = endpoint?.fullPath || endpoint?.path;
+      const epPath = normalizePlanRoute(rawPath);
+      if (!API_METHODS.has(method) || !epPath || epPath === '/' || epPath.includes(':') || epPath.includes('[')) continue;
+      if (AUTH_OR_HEALTH_ENDPOINT.test(epPath)) continue;
+      if (method === 'GET' && knownRoutes.has(epPath)) continue;
+      if (endpointMatchesClientCalls(epPath, clientPaths)) continue;
+      const dedupeKey = `${method}:${epPath}`;
+      if (seenEndpoints.has(dedupeKey)) continue;
+      seenEndpoints.add(dedupeKey);
+      addedEndpoints++;
+
+      const primaryFile = endpoint?.controllerFile || endpoint?.sourceFile || undefined;
+      const serviceFile = endpoint?.requestProcessingChain?.service?.file || undefined;
+      const epEvidence = [...new Set([primaryFile, serviceFile, endpoint?.sourceFile, `endpoint:${method} ${epPath}`].filter(Boolean))];
+
+      apiHappy.push({
+        id: `api:${method}:${epPath}#HAPPY`,
+        route: '/',
+        endpoint: { method, path: epPath },
+        ...(primaryFile ? { filePath: primaryFile } : {}),
+        caseKey: 'HAPPY',
+        title: `Backend endpoint ${method} ${epPath} processes a valid request`,
+        evidence: epEvidence,
+      });
+      if (MUTATION_METHODS.has(method)) {
+        apiEdge.push({
+          id: `api:${method}:${epPath}#EDGE`,
+          route: '/',
+          endpoint: { method, path: epPath },
+          ...(primaryFile ? { filePath: primaryFile } : {}),
+          caseKey: 'EDGE',
+          title: `Backend endpoint ${method} ${epPath} rejects an invalid or incomplete payload`,
+          evidence: [...epEvidence, 'validation'],
+        });
+      }
+    }
+  }
+
   const ordered = [
-    ...happy, ...componentHappy, ...auth, ...error, ...componentError, ...edge, ...componentEdge,
-    ...checklist.values(), ...dynamic,
+    ...happy, ...componentHappy, ...apiHappy, ...auth, ...error, ...componentError, ...edge, ...componentEdge,
+    ...apiEdge, ...checklist.values(), ...dynamic,
   ];
   const limit = typeof maxItems === 'number' && maxItems >= 1 ? maxItems : SYSTEM_PLAN_MAX_ITEMS;
   return {
@@ -234,10 +362,15 @@ export function formatSystemPlanForPrompt(plan) {
     lines.push('Component items: find the page/route where that component is rendered (follow the source imports) and test it there.');
     lines.push('Action items: trigger exactly that handler through its visible control and assert the user-visible result it produces.');
   }
-  for (const { id, caseKey, route, component, filePath, action, title, evidence } of plan.items) {
+  if (plan.items.some(item => item.endpoint)) {
+    lines.push('Backend API items: destructure { page, request }, navigate with await page.goto("/") in Setup:, invoke request.<method>("<path>", { data }) using exact required fields from its controller/service source (for event/ingestion endpoints, send full valid lifecycle transitions and reload "/" to assert rendered data; for EDGE send missing/invalid payload and assert 4xx rejection), and capture await page.screenshot() in Evidence:.');
+  }
+  for (const { id, caseKey, route, component, endpoint, filePath, action, title, evidence } of plan.items) {
     const target = component
-      ? `component ${component} (${filePath})${action ? `, action ${action}` : ''}`
-      : route ?? 'any reachable form';
+      ? `component ${component} (${filePath})${route ? ` at route ${route}` : ''}${action ? `, action ${action}` : ''}`
+      : endpoint
+        ? `endpoint ${endpoint.method} ${endpoint.path}${filePath ? ` (${filePath})` : ''}`
+        : route ?? 'any reachable form';
     lines.push(`- id: ${id} ${caseKey} on ${target}: ${title}. Evidence: ${evidence.join(', ') || 'none'}`);
   }
   return lines.join('\n');

@@ -33,7 +33,7 @@ export function useProjectsPortfolio({ favorites = [] } = {}) {
     },
     enabled: Boolean(userId),
     staleTime: 60_000,
-    refetchOnMount: false,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
     gcTime: 15 * 60 * 1000,
   });
@@ -52,8 +52,8 @@ export function useProjectsPortfolio({ favorites = [] } = {}) {
       }
     },
     placeholderData: keepPreviousData,
-    staleTime: 15_000,
-    refetchOnMount: false,
+    staleTime: 10_000,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
     gcTime: 15 * 60 * 1000,
   });

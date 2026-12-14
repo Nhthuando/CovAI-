@@ -5,8 +5,58 @@ import {parseJavaScriptCode} from './babelParser.service.js';
 import {ServiceError} from '../utils/serviceError.js';
 import {extractExecutionDurationMs} from './testResultParser.service.js';
 
-export const VITEST_CONFIG_NAMES = ['vitest.config.ts','vitest.config.mts','vitest.config.cts','vitest.config.js','vitest.config.mjs','vitest.config.cjs','vite.config.ts','vite.config.mts','vite.config.cts','vite.config.js','vite.config.mjs','vite.config.cjs'];
-export const findVitestConfig = directory => VITEST_CONFIG_NAMES.find(name => fs.existsSync(path.join(directory,name)));
+export const VITEST_CONFIG_NAMES = [
+    'vitest.unit.config.ts','vitest.unit.config.mts','vitest.unit.config.cts','vitest.unit.config.js','vitest.unit.config.mjs','vitest.unit.config.cjs',
+    'vitest.config.ts','vitest.config.mts','vitest.config.cts','vitest.config.js','vitest.config.mjs','vitest.config.cjs',
+    'vite.config.ts','vite.config.mts','vite.config.cts','vite.config.js','vite.config.mjs','vite.config.cjs',
+];
+
+const isIntegrationOnlyVitestConfig = (configPath) => {
+    try {
+        const src = fs.readFileSync(configPath, 'utf8');
+        const includeMatch = src.match(/\binclude\s*:\s*\[([\s\S]*?)\]/);
+        if (!includeMatch) return false;
+        const literals = (includeMatch[1].match(/['"`]([^'"`]+)['"`]/g) || [])
+            .map(s => s.slice(1, -1).trim())
+            .filter(Boolean);
+        if (literals.length === 0) return false;
+        return literals.every(p => /(?:^|\/)(?:integration|e2e|system)(?:\/|\.|$)/i.test(p));
+    } catch {
+        return false;
+    }
+};
+
+export const findVitestConfig = directory => {
+    if (!directory) return undefined;
+    try {
+        const pkgPath = path.join(directory, 'package.json');
+        if (fs.existsSync(pkgPath)) {
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+            const scripts = pkg?.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
+            for (const key of ['test:unit', 'unit']) {
+                const val = scripts[key];
+                if (typeof val !== 'string' || !/\bvitest\b/.test(val)) continue;
+                const m = val.match(/(?:--config|-c)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s]+))/);
+                const relCfg = m?.[1] || m?.[2] || m?.[3];
+                if (relCfg) {
+                    const resolved = path.resolve(directory, relCfg);
+                    const relInside = path.relative(directory, resolved).replaceAll('\\', '/');
+                    if (!relInside.startsWith('..') && !path.isAbsolute(relInside) && fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+                        return relInside;
+                    }
+                }
+            }
+        }
+    } catch { /* Fall back to file-name discovery */ }
+
+    for (const name of VITEST_CONFIG_NAMES) {
+        const full = path.join(directory, name);
+        if (fs.existsSync(full) && !isIntegrationOnlyVitestConfig(full)) {
+            return name;
+        }
+    }
+    return undefined;
+};
 
 export function validateVitestSetupFiles({rootDir,directory,config=findVitestConfig(directory),autoHeal=true,createdHarnessFiles=null}) {
     if(!config)return {valid:true,healed:false,configFile:null,missingSetupFiles:[],createdStubs:[]};
@@ -134,7 +184,13 @@ export function groupVitestProjects(rootDir, files) {
         if (dir !== root && fs.existsSync(path.join(dir, 'package.json'))) {
             try {
                 const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-                if (pkg.devDependencies?.vitest || pkg.dependencies?.vitest || pkg.scripts?.test?.includes('vitest')) {
+                const hasUnitVitestScript = Object.entries(pkg.scripts || {}).some(
+                    ([k, s]) =>
+                        !/integration|e2e|system|playwright|cypress/i.test(k) &&
+                        typeof s === 'string' &&
+                        /\bvitest\b/.test(s),
+                );
+                if (pkg.devDependencies?.vitest || pkg.dependencies?.vitest || hasUnitVitestScript) {
                     return true;
                 }
             } catch { }

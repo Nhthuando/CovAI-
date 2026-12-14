@@ -1,5 +1,6 @@
 import { fmtPct, fmtCount, fmtDuration } from "./format.js";
 import { UNIFIED_DASHBOARD_CONFIG } from "./unifiedDashboard.config.js";
+import { computeFourMetricAveragePct } from "../../../../shared/coverageAverage.js";
 import {
   nfc,
   normalizeReportLanguage,
@@ -507,7 +508,7 @@ export function generateHtmlReport(
                 <td class="mono wrap-cell">${escapeHtml(
                   layers.unit.state === "NOT_RUN"
                     ? "—"
-                    : `Lines ${fmtPct(layers.unit.coverage.lines)} · Branch ${fmtPct(layers.unit.coverage.branches)} · Fn ${fmtPct(layers.unit.coverage.functions)} · Stmt ${fmtPct(layers.unit.coverage.statements)}`
+                    : `Avg ${fmtPct(computeFourMetricAveragePct(layers.unit.coverage))} · Lines ${fmtPct(layers.unit.coverage.lines)} · Branch ${fmtPct(layers.unit.coverage.branches)} · Fn ${fmtPct(layers.unit.coverage.functions)} · Stmt ${fmtPct(layers.unit.coverage.statements)}`
                 )}</td>
                 <td class="mono wrap-cell">${escapeHtml(layers.unit.state === "NOT_RUN" ? "—" : formatSuiteDuration(layers.unit.durationMs))}</td>
               </tr>
@@ -1657,7 +1658,7 @@ export function generateMarkdownReport(
     const unitCovCell =
       layers.unit.state === "NOT_RUN"
         ? "—"
-        : `Lines ${fmtPct(layers.unit.coverage.lines)}, Branches ${fmtPct(layers.unit.coverage.branches)}, Fn ${fmtPct(layers.unit.coverage.functions)}, Stmt ${fmtPct(layers.unit.coverage.statements)}`;
+        : `Avg ${fmtPct(computeFourMetricAveragePct(layers.unit.coverage))} · Lines ${fmtPct(layers.unit.coverage.lines)}, Branches ${fmtPct(layers.unit.coverage.branches)}, Fn ${fmtPct(layers.unit.coverage.functions)}, Stmt ${fmtPct(layers.unit.coverage.statements)}`;
     const intCovCell =
       layers.integration.state === "NOT_RUN"
         ? `— (Uncovered APIs: ${layers.integration.coverage.uncoveredApis})`

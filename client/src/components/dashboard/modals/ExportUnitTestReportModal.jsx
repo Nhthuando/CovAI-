@@ -14,6 +14,7 @@ import {
   XCircle,
   AlertTriangle,
   Layers,
+  Loader2,
 } from "lucide-react";
 import { Button } from "../../common/Button.jsx";
 import {
@@ -23,9 +24,20 @@ import {
   downloadUnitTestReport,
   normalizeUnitTestData,
 } from "../../../services/unitTestExport.service.js";
+import { downloadUnitTestPdfApi } from "../../../services/report.service.js";
 import { useToast } from "../ToastContext.jsx";
 
 const FORMAT_OPTIONS = [
+  {
+    key: "pdf",
+    ext: ".pdf",
+    mime: "application/pdf",
+    title: "PDF Document",
+    tag: "A4 Report",
+    icon: FileText,
+    description:
+      "Formatted A4 PDF report with unit code coverage (B·L·F·S), file coverage breakdown, test execution status, and complexity hotspots.",
+  },
   {
     key: "html",
     ext: ".html",
@@ -381,9 +393,10 @@ function SuiteHealthChart({ scenarios }) {
 
 export function ExportUnitTestReportModal({ isOpen = false, onClose, data = {} }) {
   const { showToast, addToast } = useToast();
-  const [selectedFormat, setSelectedFormat] = useState("html");
+  const [selectedFormat, setSelectedFormat] = useState("pdf");
   const [previewTab, setPreviewTab] = useState("visual");
   const [copied, setCopied] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [customFilename, setCustomFilename] = useState("");
 
   const norm = useMemo(() => normalizeUnitTestData(data), [data]);
@@ -426,13 +439,45 @@ export function ExportUnitTestReportModal({ isOpen = false, onClose, data = {} }
   const currentFormatConfig =
     FORMAT_OPTIONS.find((f) => f.key === selectedFormat) || FORMAT_OPTIONS[0];
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
+    const notify = showToast || addToast;
+    if (selectedFormat === "pdf") {
+      if (!data?.projectId) {
+        handlePrint();
+        return;
+      }
+      setExportingPdf(true);
+      try {
+        const filename = await downloadUnitTestPdfApi(data.projectId, {
+          snapshotId: data.snapshotId || null,
+          customFilename: customFilename || null,
+        });
+        if (notify) {
+          notify({
+            type: "success",
+            title: "PDF Report Exported",
+            message: `Downloaded ${filename} successfully.`,
+          });
+        }
+        onClose();
+      } catch (err) {
+        if (notify) {
+          notify({
+            type: "error",
+            title: "Export Failed",
+            message: err.message || "Could not export PDF report.",
+          });
+        }
+      } finally {
+        setExportingPdf(false);
+      }
+      return;
+    }
     try {
       const filename = customFilename || `covai-unit-test-report-${Date.now()}${currentFormatConfig.ext}`;
       const success = downloadUnitTestReport(previewContent, filename, currentFormatConfig.mime);
 
       if (success) {
-        const notify = showToast || addToast;
         if (notify) {
           notify({
             type: "success",
@@ -443,7 +488,6 @@ export function ExportUnitTestReportModal({ isOpen = false, onClose, data = {} }
         onClose();
       }
     } catch (err) {
-      const notify = showToast || addToast;
       if (notify) {
         notify({
           type: "error",
@@ -570,9 +614,9 @@ export function ExportUnitTestReportModal({ isOpen = false, onClose, data = {} }
             </span>
           </div>
           <div className="flex flex-col">
-            <span className="text-[10px] text-[var(--color-text-muted,#94A3B8)] uppercase font-semibold">Line Cov.</span>
-            <span className={`font-bold text-sm tabular-nums ${getCoverageTextClass(norm.coverage.linesPct)}`}>
-              {norm.coverage.linesPct !== null ? `${norm.coverage.linesPct}%` : "N/A"}
+            <span className="text-[10px] text-[var(--color-text-muted,#94A3B8)] uppercase font-semibold">Avg Cov. (B·L·F·S)</span>
+            <span className={`font-bold text-sm tabular-nums ${getCoverageTextClass(norm.coverage.avgPct ?? norm.coverage.linesPct)}`}>
+              {(norm.coverage.avgPct ?? norm.coverage.linesPct) !== null ? `${norm.coverage.avgPct ?? norm.coverage.linesPct}%` : "N/A"}
             </span>
           </div>
           <div className="flex flex-col">
@@ -658,41 +702,45 @@ export function ExportUnitTestReportModal({ isOpen = false, onClose, data = {} }
                   <BarChart3 className="w-3.5 h-3.5 text-[#8B7CFD]" />
                   <span>Visual Overview</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewTab("raw")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
-                    previewTab === "raw"
-                      ? "bg-[#8B7CFD]/15 text-[#F8FAFC] border border-[#8B7CFD]/40"
-                      : "text-[var(--color-text-muted,#94A3B8)] hover:text-[var(--color-text,#F8FAFC)] border border-transparent"
-                  }`}
-                >
-                  <Code2 className="w-3.5 h-3.5 text-[var(--color-text-muted,#94A3B8)]" />
-                  <span>Raw Output ({currentFormatConfig.ext})</span>
-                </button>
+                {selectedFormat !== "pdf" && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewTab("raw")}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
+                      previewTab === "raw"
+                        ? "bg-[#8B7CFD]/15 text-[#F8FAFC] border border-[#8B7CFD]/40"
+                        : "text-[var(--color-text-muted,#94A3B8)] hover:text-[var(--color-text,#F8FAFC)] border border-transparent"
+                    }`}
+                  >
+                    <Code2 className="w-3.5 h-3.5 text-[var(--color-text-muted,#94A3B8)]" />
+                    <span>Raw Output ({currentFormatConfig.ext})</span>
+                  </button>
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={handleCopyClipboard}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border border-[var(--color-border,#29313D)] bg-[var(--color-surface,#11161D)] text-[var(--color-text-secondary,#CBD5E1)] hover:text-[var(--color-text,#F8FAFC)] transition-colors cursor-pointer"
-                title="Copy formatted report to clipboard"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="text-emerald-400 font-mono text-[11px]">Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-[var(--color-text-muted,#94A3B8)]" />
-                    <span className="text-[11px]">Copy {currentFormatConfig.ext}</span>
-                  </>
-                )}
-              </button>
+              {selectedFormat !== "pdf" && (
+                <button
+                  type="button"
+                  onClick={handleCopyClipboard}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border border-[var(--color-border,#29313D)] bg-[var(--color-surface,#11161D)] text-[var(--color-text-secondary,#CBD5E1)] hover:text-[var(--color-text,#F8FAFC)] transition-colors cursor-pointer"
+                  title="Copy formatted report to clipboard"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-400 font-mono text-[11px]">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-[var(--color-text-muted,#94A3B8)]" />
+                      <span className="text-[11px]">Copy {currentFormatConfig.ext}</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
-            {previewTab === "visual" ? (
+            {previewTab === "visual" || selectedFormat === "pdf" ? (
               <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <TestOutcomeDonut totals={norm.totals} />
@@ -729,10 +777,11 @@ export function ExportUnitTestReportModal({ isOpen = false, onClose, data = {} }
               type="button"
               variant="primary"
               size="sm"
-              icon={Download}
+              icon={exportingPdf ? Loader2 : Download}
+              disabled={exportingPdf}
               onClick={handleDownload}
             >
-              Download {currentFormatConfig.ext} Report
+              {exportingPdf ? "Generating PDF..." : `Download ${currentFormatConfig.ext} Report`}
             </Button>
           </div>
         </div>

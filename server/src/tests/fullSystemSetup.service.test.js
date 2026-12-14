@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, test, expect } from '@jest/globals';
 import { jest, it, afterEach } from '@jest/globals';
-import { ensureFullSystemSetup, validateGeneratedSchema } from '../services/fullSystemSetup.service.js';
+import { ensureFullSystemSetup, inspectSystemSetupSource, validateGeneratedSchema } from '../services/fullSystemSetup.service.js';
 import { readFullSystemConfig, resolveSystemRepositoryRoot } from '../services/fullSystemConfig.service.js';
 
 const roots = [];
@@ -20,6 +20,24 @@ const fixture = () => {
 const proposal = () => ({frontend:{directory:'client'},backend:{directory:'server',healthPath:'/api/todos'},database:{engine:'mysql',initSql:'.covai/generated-schema.sql'},schemaSql:'CREATE TABLE todos(id INT PRIMARY KEY, title VARCHAR(255));',missingInformation:[]});
 const generate = value => jest.fn().mockResolvedValue(JSON.stringify(value));
 afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root,{recursive:true,force:true}); });
+
+test('setup inspection separates scan budgets and refreshes changed package metadata', () => {
+    const root = fixture();
+    write(root, 'server/routes.js', 'x'.repeat(3000));
+    const env = jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'development' });
+    try {
+        const small = inspectSystemSetupSource(root, { budgetBytes: 1000 });
+        expect(small.files.some(file => file.path === 'server/routes.js')).toBe(false);
+        const large = inspectSystemSetupSource(root, { budgetBytes: 600000 });
+        expect(large.files.some(file => file.path === 'server/routes.js')).toBe(true);
+        expect(inspectSystemSetupSource(root, { budgetBytes: 600000 })).toBe(large);
+        write(root, 'server/package.json', JSON.stringify({ scripts: { start: 'node main.js' } }));
+        const updated = inspectSystemSetupSource(root, { budgetBytes: 600000 });
+        expect(updated.packages.find(pkg => pkg.directory === 'server').scripts.start).toBe('node main.js');
+    } finally {
+        env.restore();
+    }
+});
 
 describe('automatic Full Stack setup', () => {
     test('infers a backend-only plan for Express with a server entry and no start script', async () => {
@@ -212,7 +230,7 @@ describe('automatic Full Stack setup', () => {
     });
     it('allows retry after a model failure', async () => {
         const root=fixture();
-        await expect(ensureFullSystemSetup({rootDir:root,dependencies:{generate:async()=>{throw new Error('offline');}}})).rejects.toThrow('AI is unavailable while preparing Full Stack configuration');
+        await expect(ensureFullSystemSetup({rootDir:root,dependencies:{generate:async()=>{throw new Error('offline');}}})).rejects.toThrow('AI is unavailable while preparing real-backend System Test configuration');
         expect((await ensureFullSystemSetup({rootDir:root,dependencies:{generate:generate(proposal())}})).generated).toBe(true);
     });
     it('configures a frontend-only application without requiring an invented backend', async () => {

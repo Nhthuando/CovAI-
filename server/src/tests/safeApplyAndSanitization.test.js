@@ -76,7 +76,7 @@ describe("Phase 4: Safe Apply & AST Sanitization", () => {
                     generatedCode: `import { describe, it, expect } from 'vitest';
 describe('AuthHandler', () => {
   it('authenticates valid token', () => {
-    expect(true).toBe(true);
+    expect('token'.length).toBe(5);
   });
 });`
                 };
@@ -400,7 +400,7 @@ describe('Client', () => {
                 const suggestion = {
                     sourceFile: "src/auth.js",
                     testFile: "tests/auth.test.js",
-                    generatedCode: "describe('auth in storage repo', () => { test('works', () => { expect(1).toBe(1); }); });"
+                    generatedCode: "describe('auth in storage repo', () => { test('works', () => { expect('auth'.length).toBe(4); }); });"
                 };
 
                 const result = applyCodeToTestFile(repoDir, suggestion);

@@ -16,9 +16,11 @@ import {
   Plus,
   Edit3,
   Code2,
+  Wrench,
   Trash2,
   CheckCircle2,
   XCircle,
+  Clock,
   Loader2,
   ChevronsUpDown,
   Check,
@@ -38,9 +40,11 @@ import {
   getFileUnitCaseCoverage,
   isUnitTestFailed,
   isUnitTestPassed,
+  isUnitTestPending,
   summarizeUnitFailure,
 } from "./unitTestCaseCoverage.js";
 import { TEST_UI, calmPctTextClass } from "../shared/testingUiTokens.js";
+import { computeFourMetricAveragePct } from "../../../../../shared/coverageAverage.js";
 
 const NEUTRAL_ROLE_BADGE =
   "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]";
@@ -499,11 +503,8 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
     [selectedTestCasesList],
   );
 
-  // Two-step deletion: delete AI drafts first; once only project tests remain, hide them in workspace draft view.
-  const deletableSelectedTestCases =
-    selectedDraftTestCases.length > 0
-      ? selectedDraftTestCases
-      : selectedProjectTestCases;
+  // All selected scenarios (unapplied drafts, staged items, and on-disk tests) are physically deletable with Version History rollback.
+  const deletableSelectedTestCases = selectedTestCasesList;
   const isProjectOnlyBulkDelete =
     selectedDraftTestCases.length === 0 && selectedProjectTestCases.length > 0;
 
@@ -757,20 +758,13 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                   setPendingDelete({
                     kind: "bulk",
                     items: deletableSelectedTestCases,
-                    protectedCount:
-                      selectedDraftTestCases.length > 0
-                        ? selectedProjectTestCases.length
-                        : 0,
+                    protectedCount: 0,
                     isProjectOnly: isProjectOnlyBulkDelete,
                   })
                 }
                 disabled={!onBulkDeleteTestCases || deletableSelectedTestCases.length === 0 || isRunning || isApplying}
                 className={TEST_UI.btnWhite}
-                title={
-                  isProjectOnlyBulkDelete
-                    ? `Remove ${deletableSelectedTestCases.length} project unit test(s) from draft view (source files untouched)`
-                    : `Delete ${deletableSelectedTestCases.length} AI-generated unit test draft(s)`
-                }
+                title={`Delete ${deletableSelectedTestCases.length} selected unit test scenario(s)`}
               >
                 <Trash2 size={12} />
                 <span className="tabular-nums">Delete ({deletableSelectedTestCases.length})</span>
@@ -839,10 +833,18 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                     ? fnCov.coveredFunctions
                     : fnList.filter((f) => Boolean(f.covered) || Number(f.hit || 0) > 0).length;
                   const uncoveredFns = fnCov?.uncoveredFunctions ?? fnList.filter((f) => Number(f.hit || 0) === 0);
+                  const measuredFuncsPct = Number(entry.funcsPct ?? 0);
                   const displayFuncsPct =
                     fnCov?.functions?.length && fnCount > 0
                       ? (coveredFnCount / fnCount) * 100
-                      : Number(entry.funcsPct ?? 0);
+                      : measuredFuncsPct;
+                  const fileAvgCovPct =
+                    computeFourMetricAveragePct({
+                      branches: entry.branchesPct ?? 0,
+                      lines: entry.linesPct ?? 0,
+                      functions: measuredFuncsPct,
+                      statements: entry.stmtsPct ?? 0,
+                    }) ?? 0;
 
                   return (
                     <React.Fragment key={entry.filePath}>
@@ -903,23 +905,29 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                           </div>
                         </td>
 
-                        {/* Unit Metrics (Stmts / Branches / Funcs / Lines) */}
+                        {/* Unit Metrics (B / L / F / S + Avg) */}
                         <td className="py-3 px-3 align-top text-right">
-                          <div className="inline-flex items-center gap-2.5 font-mono tabular-nums text-[11px]">
-                            <span title="Statements coverage" className={pctColorClass(entry.stmtsPct)}>
-                              S {Number(entry.stmtsPct ?? 0).toFixed(0)}%
-                            </span>
+                          <div className="inline-flex items-center gap-2 font-mono tabular-nums text-[11px]">
                             <span title="Branch coverage" className={pctColorClass(entry.branchesPct)}>
                               B {Number(entry.branchesPct ?? 0).toFixed(0)}%
                             </span>
-                            <span title="Function coverage" className={pctColorClass(displayFuncsPct)}>
-                              F {Number(displayFuncsPct ?? 0).toFixed(0)}%
+                            <span title="Line coverage" className={pctColorClass(entry.linesPct)}>
+                              L {Number(entry.linesPct ?? 0).toFixed(0)}%
                             </span>
                             <span
-                              title="Line coverage"
-                              className={`font-semibold px-1.5 py-0.5 rounded bg-[var(--color-bg)] border border-[var(--color-border)] ${pctColorClass(entry.linesPct)}`}
+                              title={`Measured function coverage: ${measuredFuncsPct.toFixed(1)}% (mapped scenarios: ${coveredFnCount}/${fnCount})`}
+                              className={pctColorClass(measuredFuncsPct)}
                             >
-                              L {Number(entry.linesPct ?? 0).toFixed(1)}%
+                              F {measuredFuncsPct.toFixed(0)}%
+                            </span>
+                            <span title="Statements coverage" className={pctColorClass(entry.stmtsPct)}>
+                              S {Number(entry.stmtsPct ?? 0).toFixed(0)}%
+                            </span>
+                            <span
+                              title="Average of B, L, F, S"
+                              className={`font-semibold px-1.5 py-0.5 rounded bg-[var(--color-bg)] border border-[var(--color-border)] ${pctColorClass(fileAvgCovPct)}`}
+                            >
+                              Avg {fileAvgCovPct.toFixed(1)}%
                             </span>
                           </div>
                         </td>
@@ -1033,7 +1041,8 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                   <span>
                                     Functions:{" "}
                                     <span className="text-[var(--color-text-secondary)]">
-                                      {coveredFnCount}/{fnCount} ({Number(displayFuncsPct ?? 0).toFixed(1)}%)
+                                      {measuredFuncsPct.toFixed(1)}%
+                                      {fnCount > 0 ? ` (${coveredFnCount}/${fnCount} unit fns)` : ""}
                                     </span>
                                   </span>
                                   <span>
@@ -1042,6 +1051,12 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                       {Number(entry.linesTotal || 0) > 0
                                         ? `${entry.linesCovered ?? 0}/${entry.linesTotal} (${Number(entry.linesPct ?? 0).toFixed(1)}%)`
                                         : `${Number(entry.linesPct ?? 0).toFixed(1)}%`}
+                                    </span>
+                                  </span>
+                                  <span>
+                                    Avg (B·L·F·S):{" "}
+                                    <span className="text-[var(--color-text)] font-semibold">
+                                      {fileAvgCovPct.toFixed(1)}%
                                     </span>
                                   </span>
                                 </div>
@@ -1308,6 +1323,7 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                     const ann = entry.caseCov.scenarioAnnotations[tc.id] || null;
                                     const passed = isUnitTestPassed(tc);
                                     const failed = isUnitTestFailed(tc);
+                                    const pending = isUnitTestPending(tc);
                                     const isDraft = tc.origin === "AI_DRAFT" && !tc.isApplied;
                                     const diag = failed ? diagnoseUnitFailure(tc) : null;
                                     const failureSummary = failed
@@ -1347,15 +1363,17 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                               className="rounded border-[var(--color-border)] accent-[var(--color-text)] cursor-pointer shrink-0"
                                             />
                                             {passed ? (
-                                              <CheckCircle2 size={14} className="text-[var(--color-text-secondary)] shrink-0" />
+                                              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--color-text-secondary)] shrink-0" />
                                             ) : failed ? (
-                                              <XCircle size={14} className="text-[var(--color-text)] shrink-0" />
+                                              <XCircle className="w-3.5 h-3.5 text-[var(--color-text)] shrink-0" />
+                                            ) : pending ? (
+                                              <Clock className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
                                             ) : isDraft ? (
-                                              <FileCode size={14} className="text-[var(--color-text-muted)] shrink-0" />
+                                              <FileCode className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
                                             ) : null}
 
                                             <div className="min-w-0 flex-1">
-                                              <div className="text-xs font-medium text-[var(--color-text)] truncate">
+                                              <div className="text-xs font-medium text-[var(--color-text)] break-words">
                                                 {tc.title || tc.testName}
                                               </div>
                                               <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-mono">
@@ -1363,19 +1381,19 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                                   <span
                                                     title={
                                                       ann.badgeType === "DUPLICATE"
-                                                        ? `Duplicate scenario intent for "${ann.functionLabel || ann.caseLabel || "this module"}" — safe to delete if redundant.`
+                                                        ? `Duplicate scenario intent for "${ann.functionLabel || ann.caseLabel || "this module"}" — safe to remove if redundant.`
                                                         : ann.functionLabel
                                                           ? `Targets unit function ${ann.functionLabel}`
                                                           : `Covers ${ann.caseLabel || "module logic"}`
                                                     }
-                                                    className={`px-1.5 py-0.5 rounded border ${
+                                                    className={`px-1.5 py-0.2 rounded border font-medium ${
                                                       ann.badgeType === "DUPLICATE"
-                                                        ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
+                                                        ? "border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]"
                                                         : ann.badgeType === "PRIMARY_FAIL"
-                                                          ? "bg-rose-500/[0.08] text-rose-400/85 border-rose-500/20"
+                                                          ? "border-rose-500/20 bg-rose-500/[0.06] text-rose-300/85"
                                                           : ann.badgeType === "OPTIONAL"
                                                             ? "border-dashed border-[var(--color-border)] bg-transparent text-[var(--color-text-muted)]"
-                                                            : "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
+                                                            : "border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]"
                                                     }`}
                                                   >
                                                     {ann.badgeLabel}
@@ -1385,16 +1403,39 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                                   ann.badgeLabel !== `Case: ${ann.techniqueLabel}` && (
                                                     <span
                                                       title={`Test design technique: ${ann.techniqueLabel}`}
-                                                      className="px-1.5 py-0.5 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text-secondary)]"
+                                                      className="px-1.5 py-0.2 rounded border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text-secondary)] font-medium"
                                                     >
                                                       {ann.techniqueLabel}
                                                     </span>
                                                   )}
-                                                <span className="px-1.5 py-0.5 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)]">
-                                                  {isDraft ? "AI_DRAFT" : tc.origin || "PROJECT_EXISTING"}
+                                                <span
+                                                  className={`px-1.5 py-0.2 rounded border font-medium ${
+                                                    passed
+                                                      ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border-[var(--color-border)]"
+                                                      : failed
+                                                        ? "bg-rose-500/[0.06] text-rose-300/85 border-rose-500/20"
+                                                        : pending
+                                                          ? "bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)] border-[var(--color-border)]"
+                                                          : "bg-[var(--color-bg)] text-[var(--color-text-muted)] border-[var(--color-border)]"
+                                                  }`}
+                                                >
+                                                  {passed
+                                                    ? "Executed · Pass"
+                                                    : failed
+                                                      ? "Executed · Fail"
+                                                      : pending
+                                                        ? "Skipped / Pending"
+                                                        : "Not run"}
+                                                </span>
+                                                <span className="px-1.5 py-0.2 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-muted)]">
+                                                  {isDraft
+                                                    ? "AI Draft"
+                                                    : tc.origin === "AI_DRAFT" || tc.origin === "AI"
+                                                      ? "AI"
+                                                      : tc.origin || "PROJECT_EXISTING"}
                                                 </span>
                                                 {(tcFramework === "JEST" || tcFramework === "VITEST") && (
-                                                  <span className="px-1.5 py-0.5 rounded bg-[var(--color-surface-secondary)] border border-[var(--color-border)] text-[var(--color-text-muted)]">
+                                                  <span className="px-1.5 py-0.2 rounded bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-muted)]">
                                                     {tcFramework}
                                                   </span>
                                                 )}
@@ -1423,9 +1464,9 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                                 title="Let AI diagnose & repair this failing unit test case"
                                               >
                                                 {fixingTestId === tc.id ? (
-                                                  <Loader2 size={11} className="animate-spin" />
+                                                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
                                                 ) : (
-                                                  <Code2 size={11} />
+                                                  <Wrench className="w-2.5 h-2.5" />
                                                 )}
                                                 <span>AI Fix</span>
                                               </button>
@@ -1435,10 +1476,10 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                               <button
                                                 type="button"
                                                 onClick={() => onOpenEditTest(tc, entry)}
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer"
                                                 title="Edit test scenario in temporary workspace"
                                               >
-                                                <Edit3 size={11} />
+                                                <Edit3 className="w-2.5 h-2.5 text-[var(--color-primary)]" />
                                                 <span>Edit</span>
                                               </button>
                                             )}
@@ -1447,15 +1488,15 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                                               <button
                                                 type="button"
                                                 onClick={() => toggleCodePreview(tcCodeKey, tc)}
-                                                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] transition-colors cursor-pointer ${
+                                                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                                                   isCodeOpen
-                                                    ? "bg-[var(--color-surface-secondary)] text-[var(--color-text)] border border-[var(--color-border-strong)]"
+                                                    ? "bg-[var(--color-surface-muted)] text-[var(--color-text)]"
                                                     : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]"
                                                 }`}
                                                 title="Toggle inline unit test code preview"
                                               >
-                                                <Code2 size={11} />
-                                                <span>Code</span>
+                                                <Code2 className="w-2.5 h-2.5" />
+                                                <span>{isCodeOpen ? "Hide" : "Code"}</span>
                                               </button>
                                             )}
 
@@ -1631,21 +1672,13 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
         }}
         title={
           pendingDelete?.kind === "bulk"
-            ? pendingDelete.isProjectOnly
-              ? `Remove ${pendingDelete.items?.length || 0} Project Test${pendingDelete.items?.length === 1 ? "" : "s"} from Draft`
-              : `Delete ${pendingDelete.items?.length || 0} Unit Test Draft${pendingDelete.items?.length === 1 ? "" : "s"}`
-            : pendingDelete?.isProjectOnly
-              ? "Remove Project Test from Draft"
-              : "Delete Unit Test Draft"
+            ? `Delete ${pendingDelete.items?.length || 0} Unit Test Scenario${pendingDelete.items?.length === 1 ? "" : "s"}`
+            : "Delete Unit Test Scenario"
         }
         message={
           pendingDelete?.kind === "bulk"
-            ? pendingDelete.isProjectOnly
-              ? `Hide ${pendingDelete.items?.length || 0} existing project unit test${pendingDelete.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository test files will NOT be modified and will reappear on Rescan.`
-              : `Delete ${pendingDelete.items?.length || 0} AI-generated unit test draft${pendingDelete.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingDelete.protectedCount ? ` (${pendingDelete.protectedCount} project test${pendingDelete.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
-            : pendingDelete?.isProjectOnly
-              ? "Hide this existing project unit test from the workspace draft? Main repository test files will NOT be modified and will reappear on Rescan."
-              : "Delete this AI-generated unit test draft?"
+            ? `Remove ${pendingDelete.items?.length || 0} selected unit test scenario${pendingDelete.items?.length === 1 ? "" : "s"} from the workspace test files? A snapshot is saved to Version History so you can roll back anytime.`
+            : "Remove this unit test scenario from the workspace test file? A snapshot is saved to Version History so you can roll back anytime."
         }
         confirmText="Delete"
         variant="danger"

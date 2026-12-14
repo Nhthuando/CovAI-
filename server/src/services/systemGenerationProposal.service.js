@@ -1,3 +1,5 @@
+import { measureSystemPlanCoverage } from '../../../shared/systemTestPlan.js';
+import { canApplySystemDraftRun } from '../../../shared/systemCaseCoverage.js';
 import { assertSystemSuiteStorage, systemSuiteError } from './systemSuiteAvailability.service.js';
 import { requireFullStackMode } from './systemExecutionPolicy.service.js';
 import fs from 'node:fs/promises';
@@ -10,6 +12,7 @@ import { stagePreparedPublication } from './projectOperationWorkspace.service.js
 import { captureSystemSuiteManifest, suiteDigest } from './systemSuiteManifest.service.js';
 import { commitSystemSuiteVersion } from './systemSuiteVersion.service.js';
 import { generateColdStartSystemTests, verifyAndRepairSystemDraft } from './verifiedSystemGeneration.service.js';
+import { generationCoverageGaps } from './systemGenerationCoverage.service.js';
 import { containedPath, resolveSystemRepositoryRoot } from './fullSystemConfig.service.js';
 import { syncSystemScenarioCatalog, updateScenarioDraft } from './systemScenarioCatalog.service.js';
 import { validateGeneratedTestCode } from '../validators/aiTestCode.validator.js';
@@ -22,6 +25,7 @@ import { currentAiJobBudget, createAiJobBudget, withAiJobBudget } from './aiJobB
 import { generateText } from './gemini.service.js';
 import { withGeminiChannel } from './geminiTokenTracker.service.js';
 import { ensureFullSystemSetup } from './fullSystemSetup.service.js';
+import { inspectSystemSetup } from './systemSetupPreflight.service.js';
 import { startFullSystem } from './fullSystemLifecycle.service.js';
 import { captureLivePageSnapshots } from './livePageSnapshot.service.js';
 import { clearAppliedSystemGenerationTask, enqueueSystemGenerationTask, startSystemGenerationTask } from './systemGenerationTask.service.js';
@@ -61,14 +65,16 @@ const positiveEnvNumber = (name, fallback) => {
 };
 
 export const createSystemGenerationDraft = async ({signal=AbortSignal.timeout(20*60*1000),onProgress=()=>{},...options}) => {
-    const fastGeneration = options.fastGeneration ?? String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? 'true').toLowerCase() !== 'false';
+    const fastGeneration = options.fastGeneration ?? String(process.env.COVAI_FAST_SCENARIO_GENERATION ?? 'false').toLowerCase() === 'true';
     const isFastFrontendDraft = fastGeneration && String(options.executionMode || 'frontend').toLowerCase() !== 'full';
     const deadlineAt = Date.now() + (isFastFrontendDraft
         ? positiveEnvNumber('SYSTEM_FAST_GENERATION_TIMEOUT_MS', 6 * 60 * 1000)
         : 15 * 60 * 1000);
     const createDraft = () => prepareSystemGenerationDraft({...options,fastGeneration,signal,deadlineAt,onProgress});
     return currentAiJobBudget() ? createDraft() : withAiJobBudget(createAiJobBudget({
-        maxRequests: isFastFrontendDraft ? positiveEnvNumber('SYSTEM_FAST_AI_MAX_REQUESTS', 6) : 30,
+        maxRequests: isFastFrontendDraft
+            ? positiveEnvNumber('SYSTEM_FAST_AI_MAX_REQUESTS', 24)
+            : positiveEnvNumber('SYSTEM_FULL_AI_MAX_REQUESTS', 180),
         signal,
     }),createDraft);
 };
@@ -140,6 +146,7 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
     let draft;
     await withPreparedProjectWorkspace({projectId:snapshot.projectId,snapshotId,userId,capability:'ai.use',expectedWorkspaceRevision:project.workspaceRevision,type:'AI_SYSTEM_DRAFT',publish:false,input:{framework,targetRoutes,executionMode,model:model||null,...(draftId && {draftId})}},async context=>{
         const rootDir = resolveSystemRepositoryRoot(path.join(context.rootDir,context.analysisRelative));
+        const coverageGaps = await generationCoverageGaps({ db, snapshotId, rootDir, framework, executionMode });
         for (const {path:setupPath,content} of previousSetup) {
             const file = containedPath(context.rootDir,setupPath);
             await fs.mkdir(path.dirname(file),{recursive:true});
@@ -159,9 +166,18 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
         // Fast generation skips starting the application and live verification,
         // but it must not skip preparing the real-backend execution contract. The generated
         // draft and its apply/run flow both depend on .covai/system-test.json.
-        const setup = executionMode === 'full'
-            ? await (dependencies.setup || ensureFullSystemSetup)({ rootDir, model, dependencies: { generate: aiGenerate } })
-            : null;
+        let setup = null;
+        let setupWarning = null;
+        if (executionMode === 'full') {
+            try {
+                setup = await (dependencies.setup || ensureFullSystemSetup)({ rootDir, model, dependencies: { generate: aiGenerate } });
+            } catch (error) {
+                // Running the draft prepares the setup again and reports what is missing, so a fast draft can go on without it.
+                if (!fastGeneration || signal?.aborted) throw error;
+                setupWarning = error.message;
+                console.warn(`[systemGeneration] Setup was not prepared before drafting: ${error.message}`);
+            }
+        }
         signal?.throwIfAborted();
         let stack;
         let stackError;
@@ -182,9 +198,25 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
             }
             const reportDrafting = () => onProgress({stage:'DRAFTING',message:'Writing test scenarios with AI',percent:15});
             if(!stack) reportDrafting();
-            generated = await (dependencies.generate || generateColdStartSystemTests)({
-                rootDir,framework,targetRoutes,executionMode,model,signal,deadlineAt,requirements:revision?.contentJson||null,
+            const generate = dependencies.generate || generateColdStartSystemTests;
+            const liveSnapshotCache = new Map();
+            let detectedExternalServices = [];
+            if (!fastGeneration && executionMode === 'full' && !dependencies.run) {
+                try {
+                    const setupInspection = await inspectSystemSetup({
+                        rootDir,
+                        workspaceRevision: project.workspaceRevision || 0,
+                        dependencies: { checkDocker: async () => ({ status: 'NOT_CHECKED', required: false }) },
+                    });
+                    detectedExternalServices = setupInspection?.externalServices || [];
+                } catch (inspectErr) {
+                    console.warn('[systemGenerationProposal] Setup external service inspection skipped:', inspectErr?.message || inspectErr);
+                }
+            }
+            const generationOptions = {
+                rootDir,framework,targetRoutes,executionMode,model,signal,deadlineAt,coverageGaps,requirements:revision?.contentJson||null,
                 fastGeneration,
+                planChunkSize: 6,
                 dependencies:{generate:dependencies.generateText,collect:dependencies.collect},
                 ...(fill && {
                     missingPlan:fill.missingPlan,
@@ -194,15 +226,52 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
                     if (chunk) onProgress({stage:'DRAFTING',message,percent:15});
                 },
                 captureLiveSnapshots: stack ? async routes => {
+                    const cacheKey = JSON.stringify(routes || []);
+                    if (liveSnapshotCache.has(cacheKey)) return liveSnapshotCache.get(cacheKey);
                     onProgress({stage:'PREPARING',message:"Reading your app's pages",percent:12});
                     const snapshots = await captureLivePageSnapshots({rootDir,stack,routes,signal});
+                    liveSnapshotCache.set(cacheKey, snapshots);
                     reportDrafting();
                     return snapshots;
                 } : undefined,
-            });
+            };
+            generated = await generate(generationOptions);
+            // Final pruning can reopen cases after the model's repair rounds.
+            // Reuse the validated suite and cached snapshots in one single parallel wave before verifying.
+            const remaining = generated.testPlan?.items?.filter(item => item.status === 'MISSING') || [];
+            const usage = currentAiJobBudget()?.snapshot();
+            const reserve = !fastGeneration && executionMode === 'full' && framework !== 'cypress' ? 6 : 0;
+            if (!fill && remaining.length && generated.code &&
+                remaining.every(item => !/quota|rate limit/i.test(item.reason || '')) &&
+                Date.now() + (reserve ? 180000 : 60000) < deadlineAt &&
+                (!usage || usage.requests + reserve < usage.maxRequests)) {
+                signal.throwIfAborted();
+                await onProgress({stage:'DRAFTING',message:`Completing ${remaining.length} remaining test cases`,percent:20});
+                try {
+                    const extra = await generate({
+                        ...generationOptions,
+                        planChunkSize: 4,
+                        maxFollowUpRounds: 0,
+                        missingPlan: {...generated.testPlan, items:remaining, total:remaining.length, covered:0},
+                        baseDraft: {code:generated.code, generationMetadata:generated.generationMetadata},
+                    });
+                    const additions = new Map(extra.testPlan.items.filter(item => item.status === 'COVERED').map(item => [item.id,item]));
+                    const items = generated.testPlan.items.map(item =>
+                        item.status === 'MISSING' ? additions.get(item.id) || item : item);
+                    if (additions.size) generated = {
+                        ...generated, code:extra.code, scenarioCount:extra.scenarioCount, generationMetadata:extra.generationMetadata,
+                        testPlan:{...generated.testPlan,items,covered:items.filter(item => item.status === 'COVERED').length},
+                    };
+                } catch (error) {
+                    signal.throwIfAborted();
+                    console.warn('[systemGenerationProposal] Could not complete the plan:',redactSystemTestSecrets(error.message));
+                }
+            }
             verification = !fastGeneration && executionMode==='full' && framework!=='cypress'
                 ? await (dependencies.verify || verifyAndRepairSystemDraft)({
-                    rootDir,code:generated.code,generate:aiGenerate,signal,deadlineAt,stack,stackError,dependencies:{run:dependencies.run},
+                    rootDir,code:generated.code,generate:aiGenerate,signal,deadlineAt,stack,stackError,
+                    externalServices: detectedExternalServices,
+                    dependencies:{run:dependencies.run},
                     ...(fill && {preserveTitles:new Set(extractSystemTestBlocks(fill.draft.content).map(({title})=>title))}),
                     onProgress: (message, meta = {}) => onProgress({
                         stage: meta.stage || 'VERIFYING',
@@ -231,10 +300,17 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
             throw error;
         }
         const droppedTitles = new Set(droppedScenarios.map(({title})=>title));
+        const survivingBlocks = extractSystemTestBlocks(code);
         let testPlan = null;
         if (generated.testPlan) {
+            const survivingCoveredIds = new Set(
+                measureSystemPlanCoverage({ code, plan: generated.testPlan }).covered,
+            );
             const updatedItems = generated.testPlan.items.map(item => {
                 if (item.status !== 'COVERED' || !droppedTitles.has(item.testTitle)) return item;
+                if (survivingCoveredIds.has(item.id)) {
+                    return { ...item, status: 'COVERED' };
+                }
                 const {error} = droppedScenarios.find(({title}) => title === item.testTitle);
                 const reason = redactSystemTestSecrets(String(error||'').split(/\r?\n/,1)[0]).slice(0,200);
                 return {...item,status:'FAILED',reason};
@@ -245,7 +321,9 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
             testPlan = {...(fill?.meta.testPlan || generated.testPlan),items,covered:items.filter(item => item.status === 'COVERED').length};
         }
         const scenarios = (generated.generationMetadata?.scenarios||[]).filter(({title})=>!droppedTitles.has(title));
-        const scenarioCount = generated.scenarioCount - droppedTitles.size;
+        const scenarioCount = survivingBlocks.length > 0
+            ? survivingBlocks.length
+            : Math.max(0, (generated.scenarioCount || 0) - droppedTitles.size);
         const filePath = framework==='cypress'?`cypress/e2e/covai-${suiteDigest(code).slice(0,12)}.cy.js`:`tests/e2e/covai-${suiteDigest(code).slice(0,12)}.spec.${systemDraftModuleExtension(code)}`;
         if(signal?.aborted)throw new ServiceError('Generation canceled',409);
         const setupChanges = [...previousSetup];
@@ -260,13 +338,16 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
                     beforeHash: null,
                 });
             } catch (error) {
-                const setupError = new ServiceError(
-                    'System Test setup completed without producing .covai/system-test.json. Retry generation or configure the real-backend test setup before generating System Tests.',
-                    500,
-                    'SYSTEM_SETUP_NOT_READY',
-                );
-                setupError.cause = error;
-                throw setupError;
+                // A fast draft is still useful when setup failed: running it prepares the setup again.
+                if (!setupWarning || error.code !== 'ENOENT') {
+                    const setupError = new ServiceError(
+                        'System Test setup completed without producing .covai/system-test.json. Retry generation or configure the real-backend test setup before generating System Tests.',
+                        500,
+                        'SYSTEM_SETUP_NOT_READY',
+                    );
+                    setupError.cause = error;
+                    throw setupError;
+                }
             }
         }
         if(generated.configCreated && !existing.has(generated.configPath)) setupChanges.push({path:path.relative(context.rootDir,path.join(rootDir,generated.configPath)).replaceAll('\\','/'),content:await fs.readFile(path.join(rootDir,generated.configPath),'utf8'),beforeHash:null});
@@ -348,8 +429,10 @@ export const applySystemGenerationDraft = async ({snapshotId,draftId,userId,inpu
     if(meta.applied)return {aiTestId:draft.id,versionId:meta.versionId,reused:true};
     if(draft.status!=='DRAFT')throw new ServiceError('This proposal is no longer a generation draft',409);
     const runtimeVerification = meta.runtimeVerification || null;
-    if(meta.generationMode === 'FAST_DRAFT' && runtimeVerification?.status !== 'PASSED') {
-        throw new ServiceError('Run the generated System Test draft successfully before applying it.',409);
+    // A failing scenario can be the suite doing its job (it found a bug in the app), so the draft
+    // must have run and proved some scenarios, not all of them. The counts stay in runtimeVerification.
+    if(meta.generationMode === 'FAST_DRAFT' && !input.autoApply && !canApplySystemDraftRun(runtimeVerification)) {
+        throw new ServiceError('Run the generated System Test draft before applying it. At least one scenario must pass.',409);
     }
     const verifiedWorkspaceRevision = runtimeVerification?.workspaceRevision ?? meta.workspaceRevision;
     if(project.workspaceRevision!==verifiedWorkspaceRevision)throw new ServiceError('Workspace changed after the last successful draft run. Run the draft again.',409);
@@ -369,7 +452,25 @@ export const applySystemGenerationDraft = async ({snapshotId,draftId,userId,inpu
     let version;
     const result = await withPreparedProjectWorkspace({projectId:snapshot.projectId,snapshotId,userId,capability:'evidence.approve',expectedWorkspaceRevision:verifiedWorkspaceRevision,type:'SYSTEM_TEST_GENERATION_APPLY',input:{draftId,expectedCandidateHash:input.expectedCandidateHash}},async context=>{
         const target = containedPath(context.rootDir,draft.filePath);
-        await fs.mkdir(path.dirname(target),{recursive:true});
+        const targetDir = path.dirname(target);
+        await fs.mkdir(targetDir,{recursive:true});
+        // Replace any previously generated covai-*.spec.* / covai-*.cy.* files in the same directory
+        // so repeated generations never accumulate duplicate AI spec files (user-written specs stay untouched).
+        const targetBase = path.basename(target);
+        if (/^covai-[a-f0-9]+\.(?:spec|cy)\.[cm]?[jt]sx?$/i.test(targetBase)) {
+            const entries = await fs.readdir(targetDir, { withFileTypes: true }).catch(() => []);
+            for (const entry of entries) {
+                if (
+                    entry.isFile() &&
+                    entry.name !== targetBase &&
+                    /^covai-[a-f0-9]+\.(?:spec|cy)\.[cm]?[jt]sx?$/i.test(entry.name)
+                ) {
+                    await fs.unlink(path.join(targetDir, entry.name)).catch((unlinkErr) => {
+                        console.warn(`[systemGenerationProposal] Could not remove previous AI spec ${entry.name}:`, unlinkErr?.message || unlinkErr);
+                    });
+                }
+            }
+        }
         try{await fs.writeFile(target,draft.content,{flag:'wx'});}catch(error){if(error.code==='EEXIST')throw new ServiceError('Generated test path already exists. Generate a new draft.',409);throw error;}
         for(const setup of meta.setupChanges){const file=containedPath(context.rootDir,setup.path);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,setup.content);}
         const repoRoot = resolveSystemRepositoryRoot(path.join(context.rootDir,context.analysisRelative));
