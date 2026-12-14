@@ -25,6 +25,7 @@ jest.unstable_mockModule("../services/gemini.service.js", () => ({
       suggestedTag: "v1.1.0",
     }),
   ),
+  withGeminiChannel: jest.fn((_, fn) => fn()),
 }));
 
 let snapshotVcsRoute;

@@ -190,6 +190,8 @@ class ProjectController {
       return res.status(200).json({
         projects: projects.map((p) => ({
           id: p.id,
+          ownerId: p.ownerId,
+          isOwner: p.ownerId === req.user.id,
           name: p.name,
           description: p.description,
           repoUrl: p.repoUrl,

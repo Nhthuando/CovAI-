@@ -25,7 +25,23 @@ function parseRepoOwnerAndName(repoUrl) {
 
 async function handleGithubApiError(response, fallbackMsg) {
   const body = await response.json().catch(() => ({}));
-  const detail = body?.message || fallbackMsg;
+  const firstValidationError = Array.isArray(body?.errors)
+    ? body.errors
+        .map(
+          (entry) =>
+            entry?.message ||
+            [entry?.resource, entry?.field, entry?.code]
+              .filter(Boolean)
+              .join(" "),
+        )
+        .find(Boolean)
+    : "";
+  const detail =
+    firstValidationError &&
+    body?.message &&
+    !String(body.message).includes(firstValidationError)
+      ? `${body.message}: ${firstValidationError}`
+      : firstValidationError || body?.message || fallbackMsg;
   if (response.status === 401) {
     throw new ServiceError(
       "GitHub token expired or was revoked. Please re-authenticate with GitHub.",

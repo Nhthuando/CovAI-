@@ -28,6 +28,7 @@ import {
   getFileDiff,
   getFileDiffPair,
   getPullRequestRemediationPreview,
+  getRemoteAccess,
   getStashDiff,
   getStatus,
   handleGitCommand,
@@ -123,6 +124,7 @@ router.get("/conflicts", getConflicts);
 router.post("/conflicts/resolve", resolveConflict);
 
 // Remote Network Operations
+router.get("/remote-access", gitRemoteLimiter, getRemoteAccess);
 router.post("/fetch", gitRemoteLimiter, fetchRemote);
 router.post("/remote-check", checkRemoteUpdates);
 router.post("/pull", gitRemoteLimiter, pullBranch);
