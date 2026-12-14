@@ -60,6 +60,19 @@ const findMatchingEndpoint = (endpoints = [], req = {}) => {
   );
 };
 
+export const isTargetedEndpointSelection = ({
+  targetEndpoints,
+  allEndpoints = [],
+  endpointsToGenerate = [],
+} = {}) =>
+  Boolean(
+    Array.isArray(targetEndpoints) &&
+      targetEndpoints.length > 0 &&
+      Array.isArray(allEndpoints) &&
+      allEndpoints.length > 0 &&
+      endpointsToGenerate.length < allEndpoints.length,
+  );
+
 // Files already in the project count as used: a new suite holds only the missing cases, and Apply writes the whole file.
 export const pickNonCollidingTargetFilePath = (
   defaultFilePath,
@@ -558,8 +571,11 @@ export const runIntegrationGenerationPipeline = async ({
       );
     }
   }
-  const isTargetedBatch =
-    Array.isArray(targetEndpoints) && targetEndpoints.length > 0;
+  const isTargetedBatch = isTargetedEndpointSelection({
+    targetEndpoints,
+    allEndpoints,
+    endpointsToGenerate,
+  });
   const BACKEND_SUBDIR_CANDIDATES = [
     "server",
     "backend",
@@ -1596,7 +1612,7 @@ export const runIntegrationGenerationPipeline = async ({
         const coveredCasesCount = completeness.coveredCasesCount;
         const isComplete =
           completeness.missingCases.length === 0 &&
-          completeness.unexpectedRequests.length === 0;
+          (!isTargetedBatch || completeness.unexpectedRequests.length === 0);
 
         const candidateLoaded = !loadError && totalTests > 0;
         const bestWasUnloadable = Boolean(suiteLoadError) && bestPassed <= 0;
@@ -1809,7 +1825,10 @@ export const runIntegrationGenerationPipeline = async ({
           sourceCode,
           targetFilePath,
           missingCases: completeness.missingCases,
-          unexpectedPaths: completeness.unexpectedRequests,
+          unexpectedPaths:
+            isTargetedBatch || completeness.missingCases.length > 0
+              ? completeness.unexpectedRequests
+              : [],
           isTargetedBatch,
           testRunner: detectedTestRunner,
         });
@@ -1883,7 +1902,7 @@ export const runIntegrationGenerationPipeline = async ({
           passed:
             bestFailed === 0 &&
             completeness.missingCases.length === 0 &&
-            completeness.unexpectedRequests.length === 0,
+            (!isTargetedBatch || completeness.unexpectedRequests.length === 0),
           totalTests: bestPassed + bestFailed,
           passedTests: bestPassed,
           failedTests: bestFailed,
@@ -2082,7 +2101,8 @@ export const runIntegrationGenerationPipeline = async ({
                 ...verificationSummary,
                 passed:
                   nextCompleteness.missingCases.length === 0 &&
-                  nextCompleteness.unexpectedRequests.length === 0,
+                  (!isTargetedBatch ||
+                    nextCompleteness.unexpectedRequests.length === 0),
                 totalTests: passed,
                 passedTests: passed,
                 failedTests: 0,

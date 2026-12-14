@@ -26,8 +26,9 @@ export function getMissingSystemEnvVariables(report) {
     const hasUnsetVar = vars.some(
       (v) => v && v.status !== "MANAGED" && v.status !== "PRESENT",
     );
-    const isRequired = ["NEEDS_CONFIG", "HARDCODED"].includes(service?.status);
-    if (!isRequired && !hasUnsetVar) continue;
+    const isHardcoded = service?.status === "HARDCODED";
+    const isNeedsConfig = service?.status === "NEEDS_CONFIG";
+    if (!isHardcoded && !isNeedsConfig && !hasUnsetVar) continue;
 
     for (const v of vars) {
       if (!v || v.status === "MANAGED" || v.status === "PRESENT") continue;
@@ -36,7 +37,10 @@ export function getMissingSystemEnvVariables(report) {
         envFile: v.envFile || ".env",
         serviceId: service.id || null,
         serviceLabel: service.label || "Service",
-        required: isRequired || Boolean(v.required) || v.status === "MISSING" && service.status !== "OPTIONAL",
+        required:
+          isHardcoded ||
+          Boolean(v.required) ||
+          (v.status === "MISSING" && service.status !== "OPTIONAL"),
       });
     }
   }
@@ -45,12 +49,14 @@ export function getMissingSystemEnvVariables(report) {
     ? report.environment
     : []) {
     if (!row || row.status === "MANAGED" || row.status === "PRESENT") continue;
+    const isRowRequired = Boolean(row.required) || row.status === "MISSING";
+    if (!isRowRequired) continue;
     add({
       name: row.name,
       envFile: row.envFile || ".env",
       serviceId: row.provider?.id || (typeof row.provider === "string" ? row.provider : null),
       serviceLabel: row.provider?.label || "Environment",
-      required: Boolean(row.required) || row.status === "MISSING",
+      required: true,
     });
   }
 

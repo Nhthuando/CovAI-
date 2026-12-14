@@ -9,6 +9,42 @@ const traverse=_traverse.default || _traverse;
 // startup imports and SDK requirements. Parse once per object; do not retain
 // source across requests or cache credentials.
 const parsedFiles=new WeakMap();
+const cachedEphemeralJwtPemPairs=new Map();
+const detectJwtAsymmetricSpec=(files=[])=>{
+    for(const file of files){
+        const content=String(file?.content || '');
+        if(!content)continue;
+        if(/['"`]ES256['"`]|\bprime256v1\b|\bP-256\b/.test(content))return 'ec:prime256v1';
+        if(/['"`]ES384['"`]|\bsecp384r1\b|\bP-384\b/.test(content))return 'ec:secp384r1';
+        if(/['"`]ES512['"`]|\bsecp521r1\b|\bP-521\b/.test(content))return 'ec:secp521r1';
+        if(/['"`]EdDSA['"`]|\bed25519\b/i.test(content))return 'ed25519';
+    }
+    return 'rsa';
+};
+const getEphemeralJwtPemPair=(files=[])=>{
+    const spec=detectJwtAsymmetricSpec(files);
+    if(!cachedEphemeralJwtPemPairs.has(spec)){
+        const encoding={
+            publicKeyEncoding:{type:'spki',format:'pem'},
+            privateKeyEncoding:{type:'pkcs8',format:'pem'},
+        };
+        const pair=spec.startsWith('ec:')
+            ? crypto.generateKeyPairSync('ec',{namedCurve:spec.slice(3),...encoding})
+            : spec==='ed25519'
+                ? crypto.generateKeyPairSync('ed25519',encoding)
+                : crypto.generateKeyPairSync('rsa',{modulusLength:2048,...encoding});
+        cachedEphemeralJwtPemPairs.set(spec,pair);
+    }
+    return cachedEphemeralJwtPemPairs.get(spec);
+};
+
+const INTERNAL_SECRET_ENV_RE=/^(?:(?:JWT(?:_[A-Z0-9]+)*|TOKEN|SESSION|COOKIE|AUTH(?:_[A-Z0-9]+)*|OAUTH(?:_[A-Z0-9]+)*|NEXTAUTH|BETTER_AUTH|PASSPORT|CSRF|SIGNING|HMAC(?:_[A-Z0-9]+)*|CRON(?:_[A-Z0-9]+)*|ENCRYPTION(?:_[A-Z0-9]+)*|MAIL_ENCRYPTION(?:_[A-Z0-9]+)*|ACCESS_TOKEN|REFRESH_TOKEN|MOCK(?:_[A-Z0-9]+)*)_(?:SECRET(?:_KEY)?|PEPPER|SIGNING_KEY|MASTER_KEY|KEY)|[A-Z0-9_]+_(?:MASTER_KEY|HMAC_SECRET|ENCRYPTION_KEY))$/;
+const INTERNAL_SECRET_EXACT_NAMES=new Set(['SECRET','SECRET_KEY','SECRET_OR_KEY','APP_SECRET','APP_KEY','JWT_KEY','JWT_PRIVATE_KEY','SESSION_KEY','COOKIE_KEY','ENCRYPTION_KEY','ENCRYPTION_MASTER_KEY','MAIL_ENCRYPTION_MASTER_KEY','TOKEN_SECRET','TOKEN_PEPPER']);
+const INTERNAL_PRIVATE_PEM_RE=/^(?:JWT|AUTH|TOKEN|SIGNING|RSA|APP)_[A-Z0-9_]*PRIVATE_KEY(?:_PEM)?$/;
+const INTERNAL_PUBLIC_PEM_RE=/^(?:JWT|AUTH|TOKEN|SIGNING|RSA|APP)_[A-Z0-9_]*PUBLIC_KEY(?:_PEM)?$/;
+const OAUTH_CALLBACK_URL_RE=/^(?:[A-Z0-9]+_)+(?:REDIRECT_URI|CALLBACK_URL)$/;
+const ORIGIN_ALLOWLIST_RE=/^(?:CORS_(?:ALLOWED_)?ORIGINS|ALLOWED_ORIGINS|(?:[A-Z0-9]+_)?APPROVED_[A-Z0-9_]*ORIGINS)$/;
+const HOST_ALLOWLIST_RE=/^(?:ALLOWED_HOSTS|(?:VITE_|NEXT_PUBLIC_|REACT_APP_)?(?:[A-Z0-9]+_)?APPROVED_[A-Z0-9_]*HOSTS)$/;
 const parseFile=file=>{
     let parsed=parsedFiles.get(file);
     if(!parsed){parsed=parseJavaScriptCode(file.content);parsedFiles.set(file,parsed);}
@@ -251,9 +287,10 @@ const resolveEnvReference=(node,scope,depth=0)=>{
 export const managedEnvironmentNames = (files,config) => [
     'NODE_ENV','CI','AUT_URL','PLAYWRIGHT_BASE_URL','CYPRESS_BASE_URL',
     'PORT','SERVER_PORT','HTTP_PORT','API_PORT','BACKEND_PORT','APP_PORT','WEB_PORT','VITE_PORT','HOST','HOSTNAME',
-    'VITE_API_URL','VITE_API_BASE_URL','VITE_BACKEND_URL','VITE_SERVER_URL','NEXT_PUBLIC_API_URL','NEXT_PUBLIC_API_BASE_URL','NEXT_PUBLIC_BACKEND_URL','NEXT_PUBLIC_SERVER_URL','REACT_APP_API_URL','REACT_APP_API_BASE_URL','REACT_APP_BACKEND_URL','REACT_APP_SERVER_URL','NUXT_PUBLIC_API_BASE','API_URL','API_BASE_URL','BACKEND_URL','SERVER_URL','CLIENT_URL','FRONTEND_URL','CORS_ORIGIN','APP_ORIGIN','APP_URL','BASE_URL','PUBLIC_URL','NEXTAUTH_URL','AUTH_URL','BETTER_AUTH_URL',
+    'TRUST_PROXY','COOKIE_SECURE','COOKIE_SAME_SITE',
+    'VITE_API_URL','VITE_API_BASE_URL','VITE_BACKEND_URL','VITE_SERVER_URL','NEXT_PUBLIC_API_URL','NEXT_PUBLIC_API_BASE_URL','NEXT_PUBLIC_BACKEND_URL','NEXT_PUBLIC_SERVER_URL','NEXT_PUBLIC_CDN_URL','REACT_APP_API_URL','REACT_APP_API_BASE_URL','REACT_APP_BACKEND_URL','REACT_APP_SERVER_URL','NUXT_PUBLIC_API_BASE','API_URL','API_BASE_URL','BACKEND_URL','SERVER_URL','CLIENT_URL','FRONTEND_URL','CORS_ORIGIN','CORS_ORIGINS','CORS_ALLOWED_ORIGIN','CORS_ALLOWED_ORIGINS','ALLOWED_ORIGIN','ALLOWED_ORIGINS','ALLOWED_HOSTS','APP_ORIGIN','APP_URL','BASE_URL','PUBLIC_URL','NEXTAUTH_URL','AUTH_URL','BETTER_AUTH_URL',
     ...(config?.database?[
-        'DATABASE_URL','DB_URI','DB_URL','DB_CONNECTION_STRING','DB_HOST','DB_PORT','DB_USER','DB_USERNAME','DB_PASSWORD','DB_PASS','DB_PASSWD','DB_NAME','DB_DATABASE','DB_DIALECT','DB_CLIENT',
+        'DATABASE_URL','DIRECT_URL','DB_CONNECTION','TEST_DB_CONNECTION','DB_URI','DB_URL','DB_CONNECTION_STRING','DB_HOST','DB_PORT','DB_USER','DB_USERNAME','DB_PASSWORD','DB_PASS','DB_PASSWD','DB_NAME','DB_DATABASE','DB_DIALECT','DB_CLIENT',
         'MYSQL_HOST','MYSQL_PORT','MYSQL_USER','MYSQL_USER_NAME','MYSQL_PASSWORD','MYSQL_PASS','MYSQL_ROOT_PASSWORD','MYSQL_DATABASE','MYSQL_DB','MYSQL_URL','MYSQL_URI',
         'PGHOST','PGPORT','PGUSER','PGPASSWORD','PGDATABASE','POSTGRES_HOST','POSTGRES_PORT','POSTGRES_USER','POSTGRES_PASSWORD','POSTGRES_DB','POSTGRES_DATABASE','POSTGRES_URL','POSTGRES_URI','POSTGRESQL_URL','POSTGRESQL_URI',
         'TYPEORM_CONNECTION','TYPEORM_HOST','TYPEORM_PORT','TYPEORM_USERNAME','TYPEORM_PASSWORD','TYPEORM_DATABASE',
@@ -359,14 +396,22 @@ export const buildAutomaticTestEnvironment = ({files=[],env={},resources={},port
         return primaryUrl;
     };
     for(const name of names) {
-        if((/^(?:JWT(?:_[A-Z0-9]+)*|TOKEN|SESSION|COOKIE|AUTH|OAUTH(?:_[A-Z0-9]+)*|NEXTAUTH|BETTER_AUTH|PASSPORT|CSRF|SIGNING|HMAC|CRON(?:_[A-Z0-9]+)*|ENCRYPTION|ACCESS_TOKEN|REFRESH_TOKEN)_(?:SECRET(?:_KEY)?|PEPPER|SIGNING_KEY)$/.test(name) || ['SECRET','SECRET_KEY','APP_SECRET','APP_KEY','JWT_KEY','JWT_PRIVATE_KEY','SESSION_KEY','COOKIE_KEY','ENCRYPTION_KEY','TOKEN_SECRET','TOKEN_PEPPER'].includes(name)) && !result[name])result[name]=crypto.randomBytes(32).toString('hex');
+        if((INTERNAL_SECRET_ENV_RE.test(name) || INTERNAL_SECRET_EXACT_NAMES.has(name)) && !result[name])result[name]=crypto.randomBytes(32).toString('hex');
+        if(INTERNAL_PRIVATE_PEM_RE.test(name) && !result[name])result[name]=getEphemeralJwtPemPair(files).privateKey;
+        if(INTERNAL_PUBLIC_PEM_RE.test(name) && !result[name])result[name]=getEphemeralJwtPemPair(files).publicKey;
         if((name==='SALT_ROUNDS' || name==='BCRYPT_ROUNDS') && !result[name])result[name]='10';
+        if(name==='TRUST_PROXY' && !result[name])result[name]='false';
+        if(name==='COOKIE_SECURE' && !result[name])result[name]='false';
+        if(name==='COOKIE_SAME_SITE' && !result[name])result[name]='lax';
         if(/^(?:PORT|SERVER_PORT|HTTP_PORT|API_PORT|BACKEND_PORT|APP_PORT|WEB_PORT|VITE_PORT)$/.test(name) && port)result[name]=String(port);
         if(/^(?:HOST|HOSTNAME|SERVER_HOST|BIND_HOST|LISTEN_HOST)$/.test(name) && !result[name])result[name]='127.0.0.1';
         if(/^(?:VITE_|REACT_APP_|NEXT_PUBLIC_|NUXT_PUBLIC_|PUBLIC_|INTERNAL_|PRIVATE_|SSR_)?(?:API|BACKEND|SERVER)_(?:BASE_)?(?:URL|URI|ORIGIN|HOST|ENDPOINT)$/.test(name) && backendUrl && !env[name])result[name]=backendUrlFor(name);
         if(/^(?:VITE_|REACT_APP_|NEXT_PUBLIC_)?(?:DEV_)?API_PROXY(?:_TARGET|_URL)?$/.test(name) && backendUrl && !env[name])result[name]=backendUrl;
-        if(/^(?:CORS_(?:ALLOWED_)?ORIGINS|ALLOWED_ORIGINS)$/.test(name) && (frontendUrl || backendUrl))result[name]=buildCorsOriginList(frontendUrl || backendUrl);
-        else if(/^(?:CLIENT_URL|FRONTEND_URL|CORS_(?:ALLOWED_)?ORIGIN|ALLOWED_ORIGIN|APP_ORIGIN|APP_URL|BASE_URL|PUBLIC_URL|NEXTAUTH_URL|AUTH_URL|BETTER_AUTH_URL)$/.test(name) && (frontendUrl || backendUrl))result[name]=frontendUrl || backendUrl;
+        if(ORIGIN_ALLOWLIST_RE.test(name) && (frontendUrl || backendUrl) && !env[name])result[name]=buildCorsOriginList(frontendUrl || backendUrl);
+        else if(HOST_ALLOWLIST_RE.test(name) && !env[name])result[name]='127.0.0.1,localhost';
+        else if(OAUTH_CALLBACK_URL_RE.test(name) && (backendUrl || frontendUrl) && !env[name])result[name]=`${(backendUrl || frontendUrl).replace(/\/+$/,'')}/api/auth/callback`;
+        else if(/^(?:CLIENT_URL|FRONTEND_URL|NEXT_PUBLIC_CDN_URL|CORS_(?:ALLOWED_)?ORIGIN|ALLOWED_ORIGIN|APP_ORIGIN|APP_URL|BASE_URL|PUBLIC_URL|NEXTAUTH_URL|AUTH_URL|BETTER_AUTH_URL)$/.test(name) && (frontendUrl || backendUrl))result[name]=frontendUrl || backendUrl;
+        if(/^(?:DIRECT_URL|DB_CONNECTION|TEST_DB_CONNECTION)$/.test(name) && resources.DATABASE_URL && !env[name])result[name]=resources.DATABASE_URL;
         if(/^(?:MONGO|MONGODB)_(?:URI|URL|CONNECTION_STRING)$/.test(name) && resources.MONGODB_URI)result[name]=resources.MONGODB_URI;
     }
     if(port)result.PORT=String(port);

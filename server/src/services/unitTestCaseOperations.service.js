@@ -4,6 +4,7 @@ import prisma from "../config/prisma.js";
 import { ServiceError } from "../utils/serviceError.js";
 import { inside, normalizeDiskPath } from "../utils/snapshotWorkspace.js";
 import { resolveProjectRoot } from "../utils/projectRootResolver.js";
+import { projectEditableWorkspaceRoot } from "./projectFileVersion.service.js";
 import { saveUnitTestFileVersions } from "./unitTestVersion.service.js";
 import { generateText, withGeminiChannel } from "./gemini.service.js";
 import { summarizeUnitFailure } from "../../../shared/unitTestCaseCoverage.js";
@@ -53,6 +54,31 @@ function resolveSafeTestFile(snapshotRootDir, relTestFile, { mustExist = true } 
     exists: fs.existsSync(absPath),
     relPath: path.relative(path.resolve(diskRoot), absPath).replace(/\\/g, "/"),
   };
+}
+
+function mirrorToEditableWorkspace(snapshot, relTestFile, updatedContent, { unlink = false } = {}) {
+  try {
+    if (!snapshot || !relTestFile) return;
+    const editableRoot = projectEditableWorkspaceRoot(snapshot);
+    if (!editableRoot || !fs.existsSync(editableRoot)) return;
+    const cleanRel = String(relTestFile).replace(/\\/g, "/").replace(/^\/+/, "").trim();
+    if (!cleanRel) return;
+    const targetAbs = path.resolve(editableRoot, cleanRel);
+    if (!inside(path.resolve(editableRoot), targetAbs)) return;
+    const snapDiskRoot = normalizeDiskPath(snapshot.rootDir) || path.resolve(snapshot.rootDir || "");
+    const snapDirect = snapDiskRoot ? path.resolve(snapDiskRoot, cleanRel) : "";
+    if (snapDirect && path.resolve(targetAbs).toLowerCase() === path.resolve(snapDirect).toLowerCase()) {
+      return;
+    }
+    if (unlink) {
+      if (fs.existsSync(targetAbs)) fs.unlinkSync(targetAbs);
+    } else if (typeof updatedContent === "string") {
+      fs.mkdirSync(path.dirname(targetAbs), { recursive: true });
+      fs.writeFileSync(targetAbs, updatedContent, "utf8");
+    }
+  } catch (mirrorErr) {
+    console.warn("[unitTestCaseOperations] Editable workspace mirror warning:", mirrorErr?.message || mirrorErr);
+  }
 }
 
 function findMatchingBlock(blocks, targetTitle) {
@@ -162,6 +188,7 @@ export async function updateUnitTestCase({ snapshot, sourceFile, testFile, testN
 
   assertValidTestSyntax(updatedContent, relPath);
   fs.writeFileSync(absPath, updatedContent, "utf8");
+  mirrorToEditableWorkspace(snapshot, relPath, updatedContent);
 
   persistWithVersion({
     snapshotId: snapshot.id,
@@ -234,6 +261,7 @@ export async function addUnitTestCase({ snapshot, sourceFile, testFile, testName
   assertValidTestSyntax(updatedContent, relPath);
   fs.mkdirSync(path.dirname(absPath), { recursive: true });
   fs.writeFileSync(absPath, updatedContent, "utf8");
+  mirrorToEditableWorkspace(snapshot, relPath, updatedContent);
 
   persistWithVersion({
     snapshotId: snapshot.id,
@@ -268,30 +296,102 @@ function sliceOutMatchedBlocks(originalContent, matchedBlocks = []) {
   return updatedContent;
 }
 
-async function cleanupDeletedUnitDbState({ snapshotId, deletedTitles = [], deletedFiles = [] }) {
-  if (!snapshotId || (deletedTitles.length === 0 && deletedFiles.length === 0)) return;
+function normalizeScenarioPath(raw = "") {
+  return String(raw || "")
+    .replace(/\\/g, "/")
+    .replace(/^.*?(?:uploads\/snapshots|storage\/projects)\/[^/]+\/(?:snapshots\/[^/]+\/)?(?:repo\/|workspace\/|project\/)?/i, "")
+    .replace(/^.*?(?:\.?covai-temp\/collaboration-operations\/[^/]+\/)/i, "")
+    .replace(/^\.?\//, "")
+    .trim()
+    .toLowerCase();
+}
+
+function stripUnitCasePrefix(raw = "") {
+  return String(raw || "")
+    .trim()
+    .replace(/^\[[^\]]+\]\s*[:\-]?\s*/i, "")
+    .replace(/^TC-[A-Z0-9_/&\-\s]+:\s*/i, "")
+    .trim()
+    .toLowerCase();
+}
+
+function scenarioTitleMatchesDeleted(rawTitle = "", lowerTitleSet = new Set(), strippedTitleSet = new Set()) {
+  const norm = String(rawTitle || "").trim().toLowerCase();
+  if (!norm) return false;
+  if (lowerTitleSet.has(norm)) return true;
+  const stripped = stripUnitCasePrefix(norm);
+  if (stripped && strippedTitleSet.has(stripped)) return true;
+  for (const target of lowerTitleSet) {
+    if (
+      norm.endsWith(` > ${target}`) ||
+      norm.endsWith(`>${target}`) ||
+      norm.endsWith(` ${target}`)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function fileMatchesDeletedSet(rawPath = "", lowerFileSet = new Set()) {
+  const norm = normalizeScenarioPath(rawPath);
+  if (!norm || lowerFileSet.size === 0) return false;
+  if (lowerFileSet.has(norm)) return true;
+  for (const df of lowerFileSet) {
+    if (norm.endsWith(`/${df}`) || df.endsWith(`/${norm}`)) return true;
+  }
+  return false;
+}
+
+async function cleanupDeletedUnitDbState({
+  snapshotId,
+  diskRoot = null,
+  deletedTitles = [],
+  deletedFiles = [],
+  deletedSourceFiles = [],
+}) {
+  if (
+    !snapshotId ||
+    (deletedTitles.length === 0 && deletedFiles.length === 0 && deletedSourceFiles.length === 0)
+  ) {
+    return;
+  }
   const uniqueTitles = [...new Set(deletedTitles.map((t) => String(t || "").trim()).filter(Boolean))];
   const lowerTitleSet = new Set(uniqueTitles.map((t) => t.toLowerCase()));
+  const strippedTitleSet = new Set(uniqueTitles.map(stripUnitCasePrefix).filter(Boolean));
   const lowerFileSet = new Set(
-    deletedFiles.map((f) => String(f || "").replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase()).filter(Boolean),
+    deletedFiles.map((f) => normalizeScenarioPath(f)).filter(Boolean),
+  );
+  const lowerSourceSet = new Set(
+    deletedSourceFiles.map((f) => normalizeScenarioPath(f)).filter(Boolean),
   );
 
   try {
-    if (uniqueTitles.length > 0 && typeof prisma?.testScenario?.findMany === "function") {
-      const latestUnitRun = await prisma.testRun
-        .findFirst({
+    if (
+      (lowerTitleSet.size > 0 || lowerFileSet.size > 0) &&
+      typeof prisma?.testRun?.findMany === "function" &&
+      typeof prisma?.testScenario?.findMany === "function"
+    ) {
+      const unitRuns = await prisma.testRun
+        .findMany({
           where: { snapshotId, type: { in: ["JEST", "VITEST"] } },
           orderBy: { createdAt: "desc" },
           select: { id: true, totalTests: true, passedTests: true, failedTests: true },
         })
-        .catch(() => null);
-      if (latestUnitRun) {
-        const matchingRows = await prisma.testScenario
+        .catch(() => []);
+
+      for (const unitRun of unitRuns) {
+        const allRows = await prisma.testScenario
           .findMany({
-            where: { testRunId: latestUnitRun.id, title: { in: uniqueTitles } },
-            select: { id: true, status: true },
+            where: { testRunId: unitRun.id },
+            select: { id: true, title: true, testFile: true, status: true },
           })
           .catch(() => []);
+        const matchingRows = allRows.filter(
+          (r) =>
+            fileMatchesDeletedSet(r.testFile, lowerFileSet) ||
+            scenarioTitleMatchesDeleted(r.title, lowerTitleSet, strippedTitleSet),
+        );
         if (matchingRows.length > 0) {
           await prisma.testScenario
             .deleteMany({ where: { id: { in: matchingRows.map((r) => r.id) } } })
@@ -304,16 +404,163 @@ async function cleanupDeletedUnitDbState({ snapshotId, deletedTitles = [], delet
           ).length;
           await prisma.testRun
             .update({
-              where: { id: latestUnitRun.id },
+              where: { id: unitRun.id },
               data: {
-                totalTests: Math.max(0, (latestUnitRun.totalTests || 0) - matchingRows.length),
-                passedTests: Math.max(0, (latestUnitRun.passedTests || 0) - removedPassed),
-                failedTests: Math.max(0, (latestUnitRun.failedTests || 0) - removedFailed),
+                totalTests: Math.max(0, (unitRun.totalTests || 0) - matchingRows.length),
+                passedTests: Math.max(0, (unitRun.passedTests || 0) - removedPassed),
+                failedTests: Math.max(0, (unitRun.failedTests || 0) - removedFailed),
               },
               select: { id: true },
             })
             .catch(() => {});
         }
+      }
+    }
+
+    // Prune deleted scenarios from completed UNIT_TEST_SUGGEST jobs so browser reloads never resurrect deleted drafts
+    if (
+      (lowerTitleSet.size > 0 || lowerFileSet.size > 0 || lowerSourceSet.size > 0) &&
+      typeof prisma?.job?.findMany === "function"
+    ) {
+      const suggestJobs = await prisma.job
+        .findMany({
+          where: { snapshotId, type: "UNIT_TEST_SUGGEST", status: "SUCCESS" },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          select: { id: true, resultJson: true },
+        })
+        .catch(() => []);
+
+      for (const sj of suggestJobs) {
+        if (!sj?.resultJson) continue;
+        let parsed = null;
+        try {
+          parsed = typeof sj.resultJson === "string" ? JSON.parse(sj.resultJson) : sj.resultJson;
+        } catch {
+          parsed = null;
+        }
+        if (!parsed || !Array.isArray(parsed.suggestions)) continue;
+        let jobMutated = false;
+        const nextSuggestions = [];
+        for (const sug of parsed.suggestions) {
+          const sugTestNorm = normalizeScenarioPath(sug?.testFile || sug?.targetTestFile || "");
+          if (sugTestNorm && fileMatchesDeletedSet(sugTestNorm, lowerFileSet)) {
+            jobMutated = true;
+            continue;
+          }
+          const codeField =
+            sug?.fullUpdatedContent ||
+            sug?.suggestedTestCode ||
+            sug?.generatedCode ||
+            sug?.testCode ||
+            sug?.code ||
+            "";
+          let nextCode = codeField;
+          let removedInSug = false;
+          if (codeField && lowerTitleSet.size > 0) {
+            try {
+              const blocks = extractUnitTestBlocks(codeField);
+              const matched = blocks.filter((b) =>
+                scenarioTitleMatchesDeleted(b.title, lowerTitleSet, strippedTitleSet),
+              );
+              if (matched.length > 0) {
+                removedInSug = true;
+                jobMutated = true;
+                if (matched.length >= blocks.length) {
+                  continue;
+                }
+                nextCode = sliceOutMatchedBlocks(codeField, matched);
+              }
+            } catch (_) {}
+          }
+          let nextTestCases = sug?.testCases;
+          if (Array.isArray(sug?.testCases) && lowerTitleSet.size > 0) {
+            const filteredCases = sug.testCases.filter(
+              (tc) =>
+                !scenarioTitleMatchesDeleted(
+                  tc?.title || tc?.testName || tc?.name || "",
+                  lowerTitleSet,
+                  strippedTitleSet,
+                ),
+            );
+            if (filteredCases.length !== sug.testCases.length) {
+              removedInSug = true;
+              jobMutated = true;
+              nextTestCases = filteredCases;
+              if (filteredCases.length === 0 && !nextCode.trim()) {
+                continue;
+              }
+            }
+          }
+          if (removedInSug) {
+            nextSuggestions.push({
+              ...sug,
+              ...(nextCode !== codeField
+                ? {
+                    fullUpdatedContent: nextCode,
+                    suggestedTestCode: nextCode,
+                    generatedCode: nextCode,
+                    testCode: nextCode,
+                  }
+                : {}),
+              ...(Array.isArray(nextTestCases) ? { testCases: nextTestCases } : {}),
+            });
+          } else {
+            nextSuggestions.push(sug);
+          }
+        }
+        if (jobMutated) {
+          await prisma.job
+            .update({
+              where: { id: sj.id },
+              data: { resultJson: JSON.stringify({ ...parsed, suggestions: nextSuggestions }) },
+              select: { id: true },
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
+    // Prune stale on-disk jest-results.json / vitest-results.json entries for deleted files/titles
+    if (diskRoot && fs.existsSync(diskRoot) && (lowerFileSet.size > 0 || lowerTitleSet.size > 0)) {
+      const resultCandidates = [
+        path.join(diskRoot, "coverage", "unit", "jest-results.json"),
+        path.join(diskRoot, "coverage", "unit", "vitest-results.json"),
+        path.join(diskRoot, "coverage", "unit", "test-results.json"),
+        path.join(diskRoot, "coverage", "jest-results.json"),
+        path.join(diskRoot, "coverage", "vitest-results.json"),
+        path.join(diskRoot, "coverage", "test-results.json"),
+      ];
+      for (const rp of resultCandidates) {
+        if (!fs.existsSync(rp)) continue;
+        try {
+          const parsedRes = JSON.parse(fs.readFileSync(rp, "utf8"));
+          if (!Array.isArray(parsedRes?.testResults)) continue;
+          let changedJson = false;
+          const nextResults = [];
+          for (const suite of parsedRes.testResults) {
+            if (fileMatchesDeletedSet(suite?.name || "", lowerFileSet)) {
+              changedJson = true;
+              continue;
+            }
+            if (Array.isArray(suite?.assertionResults) && lowerTitleSet.size > 0) {
+              const filteredAssertions = suite.assertionResults.filter(
+                (a) =>
+                  !scenarioTitleMatchesDeleted(a?.title || a?.fullName || "", lowerTitleSet, strippedTitleSet),
+              );
+              if (filteredAssertions.length !== suite.assertionResults.length) {
+                changedJson = true;
+                if (filteredAssertions.length === 0) continue;
+                nextResults.push({ ...suite, assertionResults: filteredAssertions });
+                continue;
+              }
+            }
+            nextResults.push(suite);
+          }
+          if (changedJson) {
+            fs.writeFileSync(rp, JSON.stringify({ ...parsedRes, testResults: nextResults }), "utf8");
+          }
+        } catch (_) {}
       }
     }
 
@@ -383,24 +630,35 @@ export async function bulkDeleteUnitTestCases({ snapshot, items = [] }) {
   }
 
   const byFile = new Map();
+  const virtualDeletedTitles = [];
+  const virtualDeletedSourceFiles = [];
   for (const item of items) {
     const testFile = String(item?.testFile || "").trim();
     const testName = String(item?.testName || item?.title || "").trim();
-    if (!testFile || !testName) continue;
+    const sourceFile = String(item?.sourceFile || "").trim();
+    const isDraftOnly = item?.isDraft === true || item?.isExisting === false;
+    if (!testName && !testFile) continue;
+    if (!testFile || isDraftOnly) {
+      if (testName) virtualDeletedTitles.push(testName);
+      if (sourceFile) virtualDeletedSourceFiles.push(sourceFile);
+      continue;
+    }
     const key = testFile.replace(/\\/g, "/").replace(/^\/+/, "");
     const group = byFile.get(key) || {
       testFile: key,
-      sourceFile: item?.sourceFile || "",
+      sourceFile,
       titles: [],
     };
-    if (!group.titles.includes(testName)) group.titles.push(testName);
+    if (testName && !group.titles.includes(testName)) group.titles.push(testName);
     byFile.set(key, group);
   }
 
   let deletedCount = 0;
   const deletedFiles = [];
   const modifiedFiles = [];
-  const deletedTitles = [];
+  const deletedTitles = [...virtualDeletedTitles];
+  const deletedSourceFiles = [...virtualDeletedSourceFiles];
+  let resolvedDiskRoot = normalizeDiskPath(snapshot.rootDir) || snapshot.rootDir || null;
 
   for (const group of byFile.values()) {
     const { diskRoot, absPath, relPath, exists } = resolveSafeTestFile(
@@ -408,17 +666,44 @@ export async function bulkDeleteUnitTestCases({ snapshot, items = [] }) {
       group.testFile,
       { mustExist: false },
     );
-    if (!exists) continue;
+    resolvedDiskRoot = diskRoot || resolvedDiskRoot;
+    if (!exists) {
+      // File was never written to disk (e.g. draft-preview scenario) or already deleted:
+      // still purge cached TestScenario / persisted suggestion records for its titles!
+      for (const title of group.titles) {
+        deletedTitles.push(title);
+        deletedCount++;
+      }
+      if (group.titles.length === 0) {
+        deletedFiles.push(relPath || group.testFile);
+      }
+      if (group.sourceFile) deletedSourceFiles.push(group.sourceFile);
+      mirrorToEditableWorkspace(snapshot, relPath || group.testFile, "", { unlink: true });
+      continue;
+    }
     const originalContent = fs.readFileSync(absPath, "utf8");
     const blocks = extractUnitTestBlocks(originalContent);
     const matchedMap = new Map();
     for (const title of group.titles) {
-      const target = findMatchingBlock(blocks, title);
+      const target =
+        findMatchingBlock(blocks, title) ||
+        blocks.find((b) =>
+          scenarioTitleMatchesDeleted(
+            title,
+            new Set([String(b.title || "").trim().toLowerCase()]),
+            new Set([stripUnitCasePrefix(b.title)]),
+          ),
+        ) ||
+        null;
       if (target && !matchedMap.has(`${target.start}:${target.end}`)) {
         matchedMap.set(`${target.start}:${target.end}`, target);
         deletedTitles.push(target.title || title);
+      } else if (!target && title) {
+        // Still purge DB/suggestion state even if title only existed in a draft or cached TestRun
+        deletedTitles.push(title);
       }
     }
+    if (group.sourceFile) deletedSourceFiles.push(group.sourceFile);
     const matchedBlocks = [...matchedMap.values()];
     if (matchedBlocks.length === 0) continue;
 
@@ -426,11 +711,13 @@ export async function bulkDeleteUnitTestCases({ snapshot, items = [] }) {
     let updatedContent = "";
     if (remainingCount === 0) {
       fs.unlinkSync(absPath);
+      mirrorToEditableWorkspace(snapshot, relPath, "", { unlink: true });
       deletedFiles.push(relPath);
     } else {
       updatedContent = sliceOutMatchedBlocks(originalContent, matchedBlocks);
       assertValidTestSyntax(updatedContent, relPath);
       fs.writeFileSync(absPath, updatedContent, "utf8");
+      mirrorToEditableWorkspace(snapshot, relPath, updatedContent);
       modifiedFiles.push(relPath);
     }
 
@@ -451,10 +738,13 @@ export async function bulkDeleteUnitTestCases({ snapshot, items = [] }) {
     });
   }
 
+  deletedCount += virtualDeletedTitles.length;
   await cleanupDeletedUnitDbState({
     snapshotId: snapshot.id,
+    diskRoot: resolvedDiskRoot,
     deletedTitles,
     deletedFiles,
+    deletedSourceFiles,
   });
 
   return { deletedCount, deletedFiles, modifiedFiles };
@@ -464,12 +754,25 @@ export async function bulkDeleteUnitTestCases({ snapshot, items = [] }) {
  * Deletes a single unit test case block (`it(...)` / `test(...)`) from a unit test file.
  */
 export async function deleteUnitTestCase({ snapshot, sourceFile, testFile, testName }) {
-  const { absPath, relPath } = resolveSafeTestFile(snapshot.rootDir, testFile, { mustExist: true });
-  const originalContent = fs.readFileSync(absPath, "utf8");
-  const blocks = extractUnitTestBlocks(originalContent);
-  const target = findMatchingBlock(blocks, testName);
-  if (!target) {
-    throw new ServiceError(`Test case '${testName}' not found in ${relPath}.`, 404);
+  const { absPath, relPath, exists } = resolveSafeTestFile(snapshot.rootDir, testFile, { mustExist: false });
+  let remainingCount = 0;
+  if (exists) {
+    const originalContent = fs.readFileSync(absPath, "utf8");
+    const blocks = extractUnitTestBlocks(originalContent);
+    const target =
+      findMatchingBlock(blocks, testName) ||
+      blocks.find((b) =>
+        scenarioTitleMatchesDeleted(
+          testName,
+          new Set([String(b.title || "").trim().toLowerCase()]),
+          new Set([stripUnitCasePrefix(b.title)]),
+        ),
+      ) ||
+      null;
+    if (!target) {
+      throw new ServiceError(`Test case '${testName}' not found in ${relPath}.`, 404);
+    }
+    remainingCount = Math.max(0, blocks.length - 1);
   }
   const res = await bulkDeleteUnitTestCases({
     snapshot,
@@ -478,8 +781,8 @@ export async function deleteUnitTestCase({ snapshot, sourceFile, testFile, testN
   return {
     testFile: relPath,
     deletedTestName: testName,
-    remainingCount: Math.max(0, blocks.length - 1),
-    deletedFile: res.deletedFiles.includes(relPath),
+    remainingCount,
+    deletedFile: res.deletedFiles.includes(relPath) || !exists,
   };
 }
 
@@ -563,6 +866,7 @@ export async function aiFixUnitTestCase({
   const draftMode = Boolean(isDraft || !exists);
   if (!draftMode) {
     fs.writeFileSync(absPath, updatedContent, "utf8");
+    mirrorToEditableWorkspace(snapshot, relPath, updatedContent);
 
     persistWithVersion({
       snapshotId: snapshot.id,

@@ -40,6 +40,43 @@ const sourceHash = async root => suiteDigest([...await captureWorkspaceFiles(roo
 const providerDetails = ({id,label,category,testKeyUrl,testKeyHint}) => ({id,label,category,testKeyUrl,testKeyHint});
 const providerByLabel = new Map(EXTERNAL_SERVICES.map(service=>[service.label,service]));
 
+const NON_CREDENTIAL_ENV_SETTING_RE =
+    /^(?:RUN_|ENABLE_|DISABLE_|SKIP_|ALLOW_|APPROVED_|TRUST_|LOG_|DEBUG$|RATE_LIMIT_|COOKIE_|CORS_|NEXT_OUTPUT_|GIT_COMMIT_|RENDER_GIT_|SWAGGER_|BOOTSTRAP_|DEV_)|_(?:MODEL|MODELS|ENABLED|DISABLED|TIMEOUT(?:_MS|_S|_SEC)?|TTL(?:_[A-Z0-9]+)?|EXPIRES_IN|MAX|MIN|LIMIT|CONCURRENCY|PORT|HOST|HOSTS|ORIGIN|ORIGINS|URL|URI|PATH|DIR|LEVEL|MODE|DRIVER|PROVIDER|REGION|BUCKET(?:_NAME)?|STANDALONE|SAME_SITE|SECURE|INLINE_WORKER|ASSURANCE|COMMIT|SHA)$/i;
+
+const EXPLICIT_EXTERNAL_CREDENTIAL_RE =
+    /(?:^|_)(?:API_KEY|SECRET_KEY|ACCESS_KEY|ACCESS_KEY_ID|SECRET_ACCESS_KEY|CHECKSUM_KEY|CLIENT_SECRET|CLIENT_ID|AUTH_TOKEN|ACCESS_TOKEN|BOT_TOKEN|API_TOKEN|WEBHOOK_SECRET|SIGNING_SECRET|HASH_SECRET|TMN_CODE|PARTNER_CODE|MERCHANT_ID|ACCOUNT_SID|ACCOUNT_ID|PUBLISHABLE_KEY|ANON_KEY|SERVICE_ROLE_KEY|PRIVATE_KEY|DSN|TOKEN|KEY|SECRET)$/i;
+
+const NON_VENDOR_INFERRED_TOKENS = new Set([
+    'AI', 'LLM', 'APP', 'APPROVED', 'DEV', 'DEVELOPMENT', 'PROD', 'PRODUCTION',
+    'TEST', 'TESTING', 'STAGING', 'LOCAL', 'INTERNAL', 'EXTERNAL',
+    'DEFAULT', 'CUSTOM', 'ENABLE', 'ENABLED', 'DISABLE', 'DISABLED',
+    'FEATURE', 'TRUST', 'BOOTSTRAP', 'MOCK', 'ADMIN', 'USER', 'GUEST',
+    'SYSTEM', 'RATE', 'LIMIT', 'CACHE', 'STORAGE', 'UPLOAD', 'MEDIA',
+    'IMAGE', 'CDN', 'CORS', 'CSRF', 'COOKIE', 'JWT', 'TOKEN', 'SESSION',
+    'HMAC', 'ENCRYPTION', 'CRYPTO', 'HASH', 'SALT', 'BCRYPT', 'PASSWORD',
+    'OAUTH', 'PAYMENT', 'PAYMENTS', 'PROVIDER',
+    'LOG', 'DEBUG', 'TRACE', 'SWAGGER', 'OPENAPI', 'GIT', 'RENDER',
+    'BUILD', 'RUN', 'SKIP', 'ANALYTICS',
+]);
+
+export const isNonCredentialAppSetting = (name = '') => {
+    const upper = String(name || '').trim().toUpperCase();
+    if (!upper) return true;
+    if (/(?:API_KEY|SECRET_KEY|ACCESS_KEY|CHECKSUM_KEY|CLIENT_SECRET|WEBHOOK_SECRET|SIGNING_SECRET|HASH_SECRET|AUTH_TOKEN|ACCESS_TOKEN|PRIVATE_KEY|SERVICE_ROLE_KEY)$/i.test(upper)) {
+        return false;
+    }
+    return NON_CREDENTIAL_ENV_SETTING_RE.test(upper);
+};
+
+export const isInferredExternalCredential = (name = '', token = '', required = false) => {
+    const upper = String(name || '').trim().toUpperCase();
+    if (!upper || !token) return false;
+    if (isNonCredentialAppSetting(upper)) return false;
+    if (!EXPLICIT_EXTERNAL_CREDENTIAL_RE.test(upper)) return false;
+    if (NON_VENDOR_INFERRED_TOKENS.has(String(token).toUpperCase()) && !required) return false;
+    return true;
+};
+
 export const inspectProjectTestEnvironment = ({rootDir,source,config,legacyFiles=new Set()}) => {
     const rows = new Map();
     const featureMap = environmentFeatureMap(source.files);
@@ -98,12 +135,14 @@ const inspectExternalServices = (source, environment, rootDir, config) => {
     };
     for (const row of environment) {
         if (!row.provider) continue;
+        if (!row.required && row.status !== 'PRESENT' && isNonCredentialAppSetting(row.name)) continue;
         addRow(group(row.provider), row);
     }
     for (const row of environment) {
         if (row.provider !== null || row.status === 'MANAGED' || (!row.required && !row.features.length)) continue;
         const token = vendorTokenForEnvName(row.name);
         if (!token) continue;
+        if (!isInferredExternalCredential(row.name, token, row.required)) continue;
         const defaultLabel = humanizeVendorToken(token);
         const label = token !== 'APP' && row.service && row.service !== 'Application' ? row.service : defaultLabel;
         const service = group({
