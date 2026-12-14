@@ -29,7 +29,7 @@ import { prepareProjectDependencies } from '../projectDependencies.service.js';
 import { readEphemeralSecret } from './ephemeralSecret.service.js';
 import { getChatbotDesignAudit, runChatbotDesignAudit } from './designAudit.service.js';
 import { createManagedLoopbackLease, executeTurn } from './httpJson.adapter.js';
-import { classifyTargetFailure } from './targetRateLimit.js';
+import { classifyTargetFailure, detectAntiSpamAnswer } from './targetRateLimit.js';
 import { ServiceError } from '../../utils/serviceError.js';
 import { fail, redact } from './common.js';
 
@@ -831,6 +831,7 @@ export async function probeChatbotKnowledgeReadiness({
     turnExecutor = executeTurn,
     secretsToRedact = [],
     timeoutMs = 20000,
+    delayMs = 0,
     signal,
 }) {
     const probeItems = selectKnowledgeProbeItems(caseRows, sources);
@@ -843,7 +844,7 @@ export async function probeChatbotKnowledgeReadiness({
         if (signal?.aborted) fail('RUN_CANCELED', 'Evaluation run was canceled during knowledge readiness probe', 409);
     };
     const failures = [];
-    const probeObservations = await Promise.all(probeItems.map(async item => {
+    const runProbeItem = async item => {
         assertNotCanceled();
         const messages = [
             ...(item.context ? [{ role: 'system', content: item.context }] : []),
@@ -852,7 +853,7 @@ export async function probeChatbotKnowledgeReadiness({
         let response = null;
         for (let attempt = 1; !response; attempt++) {
             try {
-                response = await turnExecutor(
+                const candidate = await turnExecutor(
                     targetConfig,
                     {
                         requestId: `probe-${crypto.randomUUID()}`,
@@ -863,6 +864,19 @@ export async function probeChatbotKnowledgeReadiness({
                     },
                     { credential, lease, transport, timeoutMs },
                 );
+                const antiSpam = detectAntiSpamAnswer(candidate?.answer);
+                if (antiSpam.throttled) {
+                    throw Object.assign(
+                        new Error(`Your chatbot throttled rapid messages: "${String(candidate.answer).trim().slice(0, 140)}"`),
+                        {
+                            code: 'TARGET_ANTISPAM_THROTTLE',
+                            statusCode: 429,
+                            details: { targetStatus: 429 },
+                            ...(antiSpam.retryAfterMs ? { targetBody: `try again in ${Math.ceil(antiSpam.retryAfterMs / 1000)}s` } : {}),
+                        },
+                    );
+                }
+                response = candidate;
             } catch (error) {
                 if (signal?.aborted) throw error;
                 if (attempt > PROBE_RETRIES || !isTemporaryFailure(error)) {
@@ -890,7 +904,14 @@ export async function probeChatbotKnowledgeReadiness({
             matched: check.matched,
             reason: check.reason,
         };
-    }));
+    };
+    const probeObservations = [];
+    for (let idx = 0; idx < probeItems.length; idx++) {
+        if (idx > 0 && delayMs > 0) {
+            await waitForProbeRetry(Math.min(delayMs, 3000), signal);
+        }
+        probeObservations.push(await runProbeItem(probeItems[idx]));
+    }
 
     // One fixed reply to different questions (a canned fallback) means the knowledge never reached the chatbot.
     // A reply that quotes an expected fact is real knowledge even when repeated.

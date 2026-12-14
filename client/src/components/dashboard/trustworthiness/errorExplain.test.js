@@ -89,3 +89,20 @@ test('every CovAI validation error names an owner', () => {
   assert.equal(owned('RUN_LIMIT', 'At most two evaluation runs can be active per project'), 'RUN_LIMIT/COVAI');
   assert.equal(owned('PROFILE_NOT_APPROVED', 'Approve the benchmark before running'), 'OTHER/SETUP');
 });
+
+test('chatbot anti-spam rate limits are separated from upstream AI provider quota', () => {
+  const antiSpam = explainError({
+    code: 'TARGET_RATE_LIMIT',
+    message: 'Your chatbot returned HTTP 429: Too many messages sent in a short time. Please slow down.',
+  });
+  assert.equal(antiSpam.kind, 'CHATBOT_RATE_LIMIT');
+  assert.equal(antiSpam.owner, 'CHATBOT');
+  assert.equal(antiSpam.action?.view, 'questions');
+
+  const upstreamQuota = explainError({
+    code: 'TARGET_RATE_LIMIT',
+    message: 'Your chatbot returned HTTP 429: [GoogleGenerativeAI Error]: [429 Too Many Requests] RESOURCE_EXHAUSTED',
+  });
+  assert.equal(upstreamQuota.kind, 'QUOTA');
+  assert.equal(upstreamQuota.owner, 'PROVIDER');
+});

@@ -1,9 +1,28 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, Circle, Copy } from 'lucide-react';
+import { Check, Circle, Copy, KeyRound, X } from 'lucide-react';
 import { Button } from '../../ui/button';
 import { Badge } from '../../common/Badge';
 import { Card, CardHeader, CardContent } from '../../common/Card';
+import { cn } from '../../../lib/utils';
 import { buttonClass, inputClass, tones } from './evaluationTheme';
+
+const liveDotTone = {
+  emerald: 'bg-emerald-400',
+  rose: 'bg-rose-400',
+  amber: 'bg-amber-400',
+  sky: 'bg-sky-400',
+  muted: 'bg-[var(--color-text-disabled)]',
+};
+
+export function LiveDot({ tone = 'sky', pulse = false, className = '' }) {
+  const color = liveDotTone[tone] || liveDotTone.muted;
+  return (
+    <span aria-hidden="true" className={cn('relative inline-flex size-2 shrink-0', className)}>
+      {pulse && <span className={cn('absolute inline-flex size-full animate-ping rounded-full opacity-75', color)} />}
+      <span className={cn('relative inline-flex size-2 rounded-full', color)} />
+    </span>
+  );
+}
 
 export function StepStatusIcon({ done, current }) {
   const Icon = done ? Check : Circle;
@@ -23,9 +42,7 @@ export function StatusBadge({ value }) {
   return (
     <Badge variant="default" size="sm"
       className={`rounded-md duration-150 ${tones[tone] || ''}`}>
-      {status === 'RUNNING' && (
-        <span aria-hidden="true" className="size-1.5 rounded-sm bg-current" />
-      )}
+      {status === 'RUNNING' && <LiveDot tone="sky" pulse className="mr-1" />}
       {status.replaceAll('_', ' ')}
     </Badge>
   );
@@ -37,7 +54,7 @@ export function Panel({ title, description, actions, children, className = '' })
       {(title || actions) && (
         <CardHeader className="flex-wrap px-5 py-4">
           <div className="min-w-0">
-            <h2 className="text-sm font-medium ">{title}</h2>
+            <h2 className="text-sm font-medium">{title}</h2>
             {description && <p className="mt-1 text-sm text-[var(--color-text-muted)]">{description}</p>}
           </div>
           {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -136,12 +153,24 @@ export function CopyCommand({ command }) {
   );
 }
 
-export function SecretInput({ label, value, onChange, hint }) {
+export function SecretInput({ label, value, onChange, hint, sessionStored = false, onClearSession, placeholder }) {
   const id = useId();
   return (
     <Field label={label}>
-      <input className={inputClass} type="password" autoComplete="new-password" value={value}
-        onChange={event => onChange(event.target.value)} aria-describedby={hint ? id : undefined} />
+      <div className="relative flex items-center">
+        <input className={cn(inputClass, sessionStored && 'pr-24')} type="password" autoComplete="new-password"
+          value={value} placeholder={placeholder}
+          onChange={event => onChange(event.target.value)} aria-describedby={hint ? id : undefined} />
+        {sessionStored && value && onClearSession && (
+          <button type="button" onClick={onClearSession}
+            title="Clear key from current tab memory"
+            className="absolute right-2 inline-flex items-center gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-xs text-[var(--color-text-muted)] transition-colors duration-150 hover:border-[var(--color-border-strong)] hover:text-[var(--color-text)]">
+            <KeyRound className="size-3 text-[var(--color-success)]" aria-hidden="true" />
+            <span>Clear</span>
+            <X className="size-3" aria-hidden="true" />
+          </button>
+        )}
+      </div>
       {hint && <span id={id} className="text-xs text-[var(--color-text-muted)]">{hint}</span>}
     </Field>
   );

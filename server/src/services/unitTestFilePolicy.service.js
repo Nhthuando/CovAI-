@@ -7,7 +7,21 @@ import { ServiceError } from '../utils/serviceError.js';
 import { recordUnitTestWork } from './unitTestWork.service.js';
 import { isCovaiJestArtifact } from '../utils/covaiJestArtifact.js';
 
-const ignoredDirectories = new Set(['node_modules', '.git', 'coverage', 'dist', 'build', 'out', '.next', '.nuxt', '.cache', '.turbo', '.vite', '.vitest', '.svelte-kit', '.output', 'storage', 'uploads']);
+const ignoredDirectories = new Set(['node_modules', '.git', 'coverage', 'dist', 'build', 'out', '.next', '.nuxt', '.cache', '.turbo', '.vite', '.vitest', '.svelte-kit', '.output']);
+const rootOnlyProtectedDirectories = new Set(['storage', 'uploads']);
+const isProtectedRuntimePath = (relativePath = '') => {
+    const parts = String(relativePath).split('/');
+    for (let idx = 0; idx < parts.length; idx++) {
+        const part = parts[idx];
+        if (ignoredDirectories.has(part) || part.startsWith('.covai') || part.startsWith('node_modules.')) return true;
+        if (rootOnlyProtectedDirectories.has(part)) {
+            const prefixParts = parts.slice(0, idx);
+            const insideSourceTree = prefixParts.some(p => ['src', 'lib', 'modules', 'services', 'controllers', 'domain', 'core', 'packages'].includes(p));
+            if (!insideSourceTree) return true;
+        }
+    }
+    return false;
+};
 const configNames = ['vitest.config.ts', 'vitest.config.mts', 'vitest.config.cts', 'vitest.config.js', 'vitest.config.mjs', 'vitest.config.cjs', 'vite.config.ts', 'vite.config.mts', 'vite.config.cts', 'vite.config.js', 'vite.config.mjs', 'vite.config.cjs', 'jest.config.js', 'jest.config.cjs', 'jest.config.ts', 'jest.config.mjs', 'jest.config.json'];
 const cache = new Map();
 const configurationCache = new Map();
@@ -95,9 +109,17 @@ function runnerPolicy(root, file, framework) {
         const manifest = path.join(directory, 'package.json');
         let pkg;
         try { pkg = JSON.parse(fs.readFileSync(manifest, 'utf8')); } catch { /* Optional package boundary. */ }
-        // Honor an explicit config selected by the package's runner script.
-        // Read literal paths only; never execute project configuration here.
-        const script = Object.values(pkg?.scripts || {}).find(value => typeof value === 'string' &&
+        // Honor an explicit config selected by the package's unit runner script (prioritizing test:unit over generic scripts,
+        // and skipping integration/e2e/system scripts). Read literal paths only; never execute project configuration here.
+        const scriptsObj = pkg?.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
+        const orderedScripts = [
+            ...['test:unit', 'unit', 'test:coverage', 'test'].map(k => [k, scriptsObj[k]]),
+            ...Object.entries(scriptsObj),
+        ].filter(([key, value]) =>
+            typeof value === 'string' &&
+            !/integration|e2e|system|playwright|cypress/i.test(key),
+        );
+        const script = orderedScripts.map(([, value]) => value).find(value =>
             new RegExp(`(?:^|\\s)${framework}\\b`).test(value) && /--config(?:=|\s)/.test(value));
         const configured = script?.match(/--config(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s]+))/);
         if (configured) {
@@ -208,6 +230,30 @@ function matchesConfiguredTests(policy, absolute, framework) {
     return discoveryRule(policy, absolute, framework) === null;
 }
 
+function detectPackageUnitFramework(root, absolute) {
+    let dir = path.dirname(absolute);
+    while (contained(root, dir)) {
+        try {
+            const pkgPath = path.join(dir, 'package.json');
+            if (fs.existsSync(pkgPath)) {
+                const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+                const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+                const unitScripts = Object.entries(pkg.scripts || {})
+                    .filter(([k, v]) => typeof v === 'string' && !/integration|e2e|system|playwright|cypress/i.test(k))
+                    .map(([, v]) => v)
+                    .join(' ');
+                const hasVitest = Boolean(deps.vitest || /\bvitest\b/.test(unitScripts));
+                const hasJest = Boolean(deps.jest || pkg.jest || /\bjest\b/.test(unitScripts));
+                if (hasVitest && !hasJest) return 'vitest';
+                if (hasJest && !hasVitest) return 'jest';
+            }
+        } catch { /* Ignore unreadable package.json */ }
+        if (dir === root || dir === path.dirname(dir)) break;
+        dir = path.dirname(dir);
+    }
+    return null;
+}
+
 export function classifyUnitTestPath(rootDir, filePath, framework = null, { content: suppliedContent, policies = new Map() } = {}) {
     const root = path.resolve(rootDir);
     const absolute = path.resolve(root, normalize(filePath));
@@ -220,7 +266,7 @@ export function classifyUnitTestPath(rootDir, filePath, framework = null, { cont
     };
     if (!relative || relative.startsWith('../') || path.isAbsolute(relative)) return { ...result, role: 'INVALID', reason: 'Path escapes the workspace' };
     if (isCovaiJestArtifact(relative)) return { ...result, role: 'RUNTIME', reason: 'CovAI Jest runner file or a suite generated from it' };
-    if (relative.split('/').some(part => ignoredDirectories.has(part) || part.startsWith('.covai') || part.startsWith('node_modules.'))) return { ...result, role: 'INVALID', reason: 'Runtime or protected directory' };
+    if (isProtectedRuntimePath(relative)) return { ...result, role: 'INVALID', reason: 'Runtime or protected directory' };
     let current = root;
     for (const part of relative.split('/')) {
         current = path.join(current, part);
@@ -234,7 +280,15 @@ export function classifyUnitTestPath(rootDir, filePath, framework = null, { cont
             const vitest = configurationFor('vitest');
             const jest = configurationFor('jest');
             const vitestMatches = matchesConfiguredTests(vitest, absolute, 'vitest');
-            framework = vitest.configFile && vitestMatches && (!jest.configFile || !matchesConfiguredTests(jest, absolute, 'jest') || vitest.directory.length > jest.directory.length) ? 'vitest' : 'jest';
+            if (vitest.configFile && vitestMatches && (!jest.configFile || !matchesConfiguredTests(jest, absolute, 'jest') || vitest.directory.length > jest.directory.length)) {
+                framework = 'vitest';
+            } else if (jest.configFile && (!vitest.configFile || jest.directory.length >= vitest.directory.length)) {
+                framework = 'jest';
+            } else if (vitest.configFile && !jest.configFile) {
+                framework = 'vitest';
+            } else {
+                framework = detectPackageUnitFramework(root, absolute) || 'jest';
+            }
         }
         result.framework = framework;
     }
@@ -365,7 +419,8 @@ export function unitTestInventory(rootDir) {
     const metadata = [];
     const visit = directory => {
         for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-            if (ignoredDirectories.has(entry.name) || entry.name.startsWith('.covai') || entry.name.startsWith('node_modules.') || entry.isSymbolicLink() || isCovaiJestArtifact(entry.name)) continue;
+            const candidateRel = normalize(path.relative(root, path.join(directory, entry.name)));
+            if (isProtectedRuntimePath(candidateRel) || entry.isSymbolicLink() || isCovaiJestArtifact(entry.name)) continue;
             const absolute = path.join(directory, entry.name);
             if (entry.isDirectory()) visit(absolute);
             else if (entry.isFile() && (/\.[cm]?[jt]sx?$/.test(entry.name) || ['package.json', 'jest.config.json'].includes(entry.name))) {

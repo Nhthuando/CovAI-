@@ -2,15 +2,18 @@ import { useMemo, useState } from "react";
 import {
   CheckCircle2,
   XCircle,
-  Download,
   Printer,
   Play,
   Loader2,
   Camera,
   AlertTriangle,
   Wrench,
+  FileText,
 } from "lucide-react";
-import { downloadSystemAssessmentPdf } from "../../../services/systemTest.service.js";
+import {
+  downloadSystemAssessmentPdf,
+  downloadLatestSystemReportPdf,
+} from "../../../services/systemTest.service.js";
 import SystemTestDimensionsTable from "./SystemTestDimensionsTable.jsx";
 import SystemTestReportCharts from "./SystemTestReportCharts.jsx";
 import CoverageGapInsightsPanel from "../shared/CoverageGapInsightsPanel.jsx";
@@ -240,11 +243,15 @@ export default function SystemReportEmbed({
   }, [specGroups, executedTestFiles]);
 
   const handleDownloadPdf = async () => {
-    if (!assessment?.id || !snapshotId) return;
+    if (!snapshotId) return;
     setDownloadingPdf(true);
     setPdfError("");
     try {
-      await downloadSystemAssessmentPdf(snapshotId, assessment.id);
+      if (assessment?.id) {
+        await downloadSystemAssessmentPdf(snapshotId, assessment.id);
+      } else {
+        await downloadLatestSystemReportPdf(snapshotId);
+      }
     } catch (err) {
       setPdfError(
         err.response?.data?.message ||
@@ -300,19 +307,19 @@ export default function SystemReportEmbed({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {assessment?.id && (
+          {snapshotId && (
             <button
               type="button"
               onClick={handleDownloadPdf}
               disabled={downloadingPdf}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-hover)] text-xs font-medium text-[var(--color-text)] cursor-pointer transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-hover)] text-xs font-medium text-[var(--color-text)] cursor-pointer transition-colors duration-150 disabled:opacity-50"
             >
               {downloadingPdf ? (
                 <Loader2 size={13} className="animate-spin" />
               ) : (
-                <Download size={13} />
+                <FileText size={13} />
               )}
-              <span>Download PDF</span>
+              <span>{downloadingPdf ? "Generating PDF..." : "Export PDF"}</span>
             </button>
           )}
 

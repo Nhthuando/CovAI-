@@ -51,6 +51,6 @@ export const inferFullSystemPlan = (source,{allowSchemaDraft=false}={}) => {
     if(!fronts.length)config.backendOnly=true;
     if(!backs.length)config.frontendOnly=true;
     if(frontend===backend)config.unified=true;
-    if(['redis','ioredis','bullmq','bull'].some(name=>dependencies[name]))config.services={redis:true};
+    if(['redis','ioredis','@redis/client','bullmq','bull'].some(name=>dependencies[name]))config.services={redis:true};
     return config;
 };

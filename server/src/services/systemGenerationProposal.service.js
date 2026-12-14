@@ -72,7 +72,9 @@ export const createSystemGenerationDraft = async ({signal=AbortSignal.timeout(20
         : 15 * 60 * 1000);
     const createDraft = () => prepareSystemGenerationDraft({...options,fastGeneration,signal,deadlineAt,onProgress});
     return currentAiJobBudget() ? createDraft() : withAiJobBudget(createAiJobBudget({
-        maxRequests: isFastFrontendDraft ? positiveEnvNumber('SYSTEM_FAST_AI_MAX_REQUESTS', 24) : 48,
+        maxRequests: isFastFrontendDraft
+            ? positiveEnvNumber('SYSTEM_FAST_AI_MAX_REQUESTS', 24)
+            : positiveEnvNumber('SYSTEM_FULL_AI_MAX_REQUESTS', 180),
         signal,
     }),createDraft);
 };

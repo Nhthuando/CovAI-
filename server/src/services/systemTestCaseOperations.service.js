@@ -211,30 +211,159 @@ export async function updateSystemTestCase({ snapshot, userId, testFile, testNam
   return { testFile: relPath, updatedContent, updatedTestName: testName };
 }
 
+function sliceOutMatchedSystemBlocks(originalContent, matchedBlocks = []) {
+  const ordered = [...matchedBlocks].sort((a, b) => b.start - a.start);
+  let updatedContent = originalContent;
+  for (const target of ordered) {
+    let start = target.start;
+    let end = target.end;
+    while (start > 0 && (updatedContent[start - 1] === " " || updatedContent[start - 1] === "\t")) {
+      start--;
+    }
+    while (end < updatedContent.length && (updatedContent[end] === "\r" || updatedContent[end] === "\n")) {
+      end++;
+      if (updatedContent[end - 1] === "\n") break;
+    }
+    updatedContent = updatedContent.slice(0, start) + updatedContent.slice(end);
+  }
+  return updatedContent;
+}
+
+async function cleanupDeletedSystemDbState({ snapshotId, deletedTitles = [] }) {
+  if (!snapshotId || deletedTitles.length === 0) return;
+  const uniqueTitles = [...new Set(deletedTitles.map((t) => String(t || "").trim()).filter(Boolean))];
+  if (uniqueTitles.length === 0) return;
+  try {
+    if (typeof prisma?.testRun?.findFirst === "function" && typeof prisma?.testScenario?.findMany === "function") {
+      const latestRun = await prisma.testRun
+        .findFirst({
+          where: { snapshotId, type: { in: ["PLAYWRIGHT", "CYPRESS"] } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, totalTests: true, passedTests: true, failedTests: true },
+        })
+        .catch(() => null);
+      if (latestRun) {
+        const rows = await prisma.testScenario
+          .findMany({
+            where: { testRunId: latestRun.id, title: { in: uniqueTitles } },
+            select: { id: true, status: true },
+          })
+          .catch(() => []);
+        if (rows.length > 0) {
+          await prisma.testScenario
+            .deleteMany({ where: { id: { in: rows.map((r) => r.id) } } })
+            .catch(() => {});
+          const removedPassed = rows.filter((r) =>
+            ["PASS", "PASSED"].includes(String(r.status || "").toUpperCase()),
+          ).length;
+          const removedFailed = rows.filter((r) =>
+            ["FAIL", "FAILED", "ERROR", "TIMEDOUT", "INTERRUPTED"].includes(String(r.status || "").toUpperCase()),
+          ).length;
+          await prisma.testRun
+            .update({
+              where: { id: latestRun.id },
+              data: {
+                totalTests: Math.max(0, (latestRun.totalTests || 0) - rows.length),
+                passedTests: Math.max(0, (latestRun.passedTests || 0) - removedPassed),
+                failedTests: Math.max(0, (latestRun.failedTests || 0) - removedFailed),
+              },
+              select: { id: true },
+            })
+            .catch(() => {});
+        }
+      }
+    }
+  } catch (cleanupErr) {
+    console.warn("[systemTestCaseOperations] DB cleanup warning:", cleanupErr?.message || cleanupErr);
+  }
+}
+
+export async function bulkDeleteSystemTestCases({ snapshot, userId, items = [] }) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { deletedCount: 0, deletedFiles: [], modifiedFiles: [] };
+  }
+  const byFile = new Map();
+  for (const item of items) {
+    const testFile = String(item?.testFile || "").trim();
+    const testName = String(item?.testName || item?.title || "").trim();
+    if (!testFile || !testName) continue;
+    const key = testFile.replace(/\\/g, "/").replace(/^\/+/, "");
+    const group = byFile.get(key) || { testFile: key, titles: [] };
+    if (!group.titles.includes(testName)) group.titles.push(testName);
+    byFile.set(key, group);
+  }
+
+  let deletedCount = 0;
+  let lastDiskRoot = null;
+  const deletedFiles = [];
+  const modifiedFiles = [];
+  const deletedTitles = [];
+
+  for (const group of byFile.values()) {
+    const { diskRoot, absPath, relPath } = resolveSafeSpecFile(snapshot.rootDir, group.testFile, {
+      mustExist: false,
+    });
+    lastDiskRoot = diskRoot;
+    if (!fs.existsSync(absPath)) continue;
+    const originalContent = fs.readFileSync(absPath, "utf8");
+    const blocks = extractSystemTestBlocks(originalContent);
+    const matchedMap = new Map();
+    for (const title of group.titles) {
+      const target = findMatchingBlock(blocks, title);
+      if (target && !matchedMap.has(`${target.start}:${target.end}`)) {
+        matchedMap.set(`${target.start}:${target.end}`, target);
+        deletedTitles.push(target.title || title);
+      }
+    }
+    const matchedBlocks = [...matchedMap.values()];
+    if (matchedBlocks.length === 0) continue;
+
+    const remainingCount = Math.max(0, blocks.length - matchedBlocks.length);
+    if (remainingCount === 0) {
+      fs.unlinkSync(absPath);
+      deletedFiles.push(relPath);
+    } else {
+      const updatedContent = sliceOutMatchedSystemBlocks(originalContent, matchedBlocks);
+      assertValidSpecSyntax(updatedContent, relPath);
+      fs.writeFileSync(absPath, updatedContent, "utf8");
+      modifiedFiles.push(relPath);
+    }
+    deletedCount += matchedBlocks.length;
+  }
+
+  if (deletedCount > 0 && lastDiskRoot) {
+    await syncAndVersionSystemSuite({
+      snapshot,
+      diskRoot: lastDiskRoot,
+      userId,
+      actionLabel: "DELETE_SCENARIOS",
+      detail: `Deleted ${deletedCount} system scenario(s)`,
+    });
+    await cleanupDeletedSystemDbState({ snapshotId: snapshot.id, deletedTitles });
+  }
+
+  return { deletedCount, deletedFiles, modifiedFiles };
+}
+
 export async function deleteSystemTestCase({ snapshot, userId, testFile, testName }) {
-  const { diskRoot, absPath, relPath } = resolveSafeSpecFile(snapshot.rootDir, testFile, { mustExist: true });
+  const { absPath, relPath } = resolveSafeSpecFile(snapshot.rootDir, testFile, { mustExist: true });
   const originalContent = fs.readFileSync(absPath, "utf8");
   const blocks = extractSystemTestBlocks(originalContent);
   const target = findMatchingBlock(blocks, testName);
   if (!target) {
     throw new ServiceError(`Scenario '${testName}' not found in ${relPath}.`, 404);
   }
-
-  let start = target.start;
-  let end = target.end;
-  while (start > 0 && (originalContent[start - 1] === " " || originalContent[start - 1] === "\t")) {
-    start--;
-  }
-  while (end < originalContent.length && (originalContent[end] === "\r" || originalContent[end] === "\n")) {
-    end++;
-    if (originalContent[end - 1] === "\n") break;
-  }
-
-  const updatedContent = originalContent.slice(0, start) + originalContent.slice(end);
-  assertValidSpecSyntax(updatedContent, relPath);
-  fs.writeFileSync(absPath, updatedContent, "utf8");
-  await syncAndVersionSystemSuite({ snapshot, diskRoot, userId, actionLabel: "DELETE_SCENARIO", detail: testName });
-  return { testFile: relPath, deletedTestName: testName, remainingCount: Math.max(0, blocks.length - 1) };
+  const res = await bulkDeleteSystemTestCases({
+    snapshot,
+    userId,
+    items: [{ testFile, testName }],
+  });
+  return {
+    testFile: relPath,
+    deletedTestName: testName,
+    remainingCount: Math.max(0, blocks.length - 1),
+    deletedFile: res.deletedFiles.includes(relPath),
+  };
 }
 
 export async function aiFixSystemTestCase({

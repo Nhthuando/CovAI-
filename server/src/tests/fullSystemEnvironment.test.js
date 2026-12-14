@@ -213,3 +213,25 @@ it('auto-provisions common DB, auth secret, and URL aliases without prompting th
     expect(env.NEXTAUTH_URL).toBe('http://127.0.0.1:4174');
     expect(()=>validateStartupEnvironment({files,env,directory:'.',scripts:{start:'node index.js'},managedVariables:managed})).not.toThrow();
 });
+it('recognizes spread process.env aliases and Zod object schema keys, provisioning pepper secrets, INTERNAL_API_URL, and dual-host CORS_ALLOWED_ORIGINS',()=>{
+    const files=[{path:'src/config/env.js',content:`
+      import { z } from 'zod';
+      const EnvSchema = z.object({
+        JWT_ACCESS_SECRET: z.string().min(32),
+        REFRESH_TOKEN_PEPPER: z.string().min(32),
+        COOKIE_SECRET: z.string().min(32),
+        CORS_ALLOWED_ORIGINS: z.string().min(1),
+        INTERNAL_API_URL: z.string().url(),
+      });
+      export function loadEnv(overrides={}){
+        const rawSource={...process.env,...overrides};
+        return EnvSchema.parse(rawSource);
+      }
+    `}];
+    const env=buildAutomaticTestEnvironment({files,backendUrl:'http://127.0.0.1:4501',frontendUrl:'http://127.0.0.1:3100'});
+    expect(env.JWT_ACCESS_SECRET).toMatch(/^[a-f0-9]{64}$/);
+    expect(env.REFRESH_TOKEN_PEPPER).toMatch(/^[a-f0-9]{64}$/);
+    expect(env.COOKIE_SECRET).toMatch(/^[a-f0-9]{64}$/);
+    expect(env.INTERNAL_API_URL).toBe('http://127.0.0.1:4501');
+    expect(env.CORS_ALLOWED_ORIGINS).toBe('http://127.0.0.1:3100,http://localhost:3100');
+});

@@ -216,6 +216,123 @@ export const createAssessmentControllers = ({ client = prisma, queue = async () 
             res.setHeader('Cache-Control', 'private, no-store');
             res.send(pdf);
         }),
+        latestReportPdf: handler(async (req, res) => {
+            const snapshot = await owned(req);
+            const [latestAssessment, latestRun] = await Promise.all([
+                client.systemTestAssessment
+                    ? client.systemTestAssessment.findFirst({
+                        where: { snapshotId: snapshot.id, status: 'COMPLETED' },
+                        orderBy: { createdAt: 'desc' },
+                    }).catch(() => null)
+                    : Promise.resolve(null),
+                client.testRun.findFirst({
+                    where: { snapshotId: snapshot.id, type: { in: ['PLAYWRIGHT', 'CYPRESS'] } },
+                    orderBy: { createdAt: 'desc' },
+                    select: {
+                        id: true,
+                        snapshotId: true,
+                        type: true,
+                        executionMode: true,
+                        status: true,
+                        startedAt: true,
+                        finishedAt: true,
+                        createdAt: true,
+                        systemMeasurement: true,
+                        scenarios: {
+                            orderBy: { createdAt: 'asc' },
+                            select: {
+                                id: true,
+                                title: true,
+                                suiteName: true,
+                                status: true,
+                                durationMs: true,
+                                failureMessages: true,
+                                testFile: true,
+                                executionDetails: true,
+                            },
+                        },
+                    },
+                }),
+            ]);
+
+            const useAssessment = latestAssessment && (!latestRun || new Date(latestAssessment.createdAt) >= new Date(latestRun.createdAt));
+            let assessmentToRender;
+            let artifacts = [];
+            const images = [];
+
+            if (useAssessment) {
+                assessmentToRender = latestAssessment;
+                artifacts = client.systemRunArtifact
+                    ? await client.systemRunArtifact.findMany({ where: { assessmentId: latestAssessment.id }, orderBy: { createdAt: 'asc' }, take: 500 })
+                    : [];
+                for (const artifact of artifacts.filter(row => row.kind === 'SCREENSHOT' && !row.expiredAt).slice(0, 4)) {
+                    try {
+                        images.push({ ...artifact, bytes: readOwnedRunArtifact({ rootDir: snapshot.rootDir, artifact }).bytes });
+                    } catch (error) {
+                        if (!error.statusCode && error.code !== 'ENOENT') throw error;
+                    }
+                }
+            } else if (latestRun) {
+                const runnerName = String(latestRun.type || 'PLAYWRIGHT').toLowerCase();
+                const execMode = latestRun.executionMode || 'full';
+                assessmentToRender = {
+                    id: latestRun.id,
+                    snapshotId: snapshot.id,
+                    runner: runnerName,
+                    executionMode: execMode,
+                    createdAt: latestRun.createdAt,
+                    reportJson: {
+                        input: { repeatRuns: 1 },
+                        runner: runnerName,
+                        executionMode: execMode,
+                        coverage: latestRun.systemMeasurement || null,
+                        runs: [
+                            {
+                                index: 1,
+                                testRunId: latestRun.id,
+                                testRun: {
+                                    id: latestRun.id,
+                                    startedAt: latestRun.startedAt,
+                                    finishedAt: latestRun.finishedAt,
+                                    scenarios: (latestRun.scenarios || []).map(sc => ({
+                                        id: sc.id,
+                                        title: sc.title,
+                                        testFile: sc.testFile || 'tests/e2e/suite.spec.js',
+                                        status: String(sc.status || 'notRun').toLowerCase(),
+                                        durationMs: sc.durationMs,
+                                        failureMessages: Array.isArray(sc.failureMessages) ? sc.failureMessages : [],
+                                        apiCalls: Array.isArray(sc.executionDetails?.apiCalls) ? sc.executionDetails.apiCalls : [],
+                                        executionDetails: sc.executionDetails || null,
+                                    })),
+                                },
+                            },
+                        ],
+                    },
+                };
+            } else {
+                assessmentToRender = {
+                    id: snapshot.id,
+                    snapshotId: snapshot.id,
+                    runner: 'playwright',
+                    executionMode: 'full',
+                    createdAt: snapshot.createdAt || new Date(),
+                    reportJson: {
+                        input: { repeatRuns: 1 },
+                        runner: 'playwright',
+                        executionMode: 'full',
+                        coverage: null,
+                        runs: [],
+                    },
+                };
+            }
+
+            const pdf = await renderSystemTestPdf({ assessment: assessmentToRender, artifacts, images });
+            const safeSlug = String(assessmentToRender.id || snapshot.id).replace(/[^A-Za-z0-9_-]/g, '');
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `attachment; filename="covai-system-test-${safeSlug}.pdf"`);
+            res.setHeader('Cache-Control', 'private, no-store');
+            res.send(pdf);
+        }),
         events: handler(async (req, res) => {
             const snapshot = await owned(req);
             const assessment = await client.systemTestAssessment.findFirst({ where: { id: req.params.assessmentId, snapshotId: snapshot.id }, select: { id: true } });

@@ -6,6 +6,7 @@ import {
     savePersistentDependencyEntry, readDependencyLocks, recreateWorkspaceLinks, workspaceLinkNames, hasNestedWorkspaceModules,
 } from './projectDependencyCache.service.js';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { dockerRunner } from './dockerRunner.service.js';
 import { addJobLog } from './job.service.js';
 import { resolvePackageRuntime, runtimeDependencyFingerprint } from './projectRuntimePlan.service.js';
@@ -18,22 +19,48 @@ export const redactRuntimeOutput = (output,env={}) => {
     for(const [key,value] of Object.entries({...process.env,...env}))if(value&&/PASSWORD|SECRET|TOKEN|KEY|URL/i.test(key))text=text.replaceAll(value,'[redacted]');
     return text.replace(/(?:mysql|postgres(?:ql)?|mongodb(?:\+srv)?):\/\/[^\s'"`]+/gi,'[redacted connection URL]').slice(-2000);
 };
+const covaiServerModulesRoot = (() => {
+    const dir = path.resolve(fileURLToPath(new URL('../../node_modules', import.meta.url)));
+    try { return fs.realpathSync(dir); } catch { return dir; }
+})();
+const covaiRepoModulesRoot = (() => {
+    const dir = path.resolve(fileURLToPath(new URL('../../../node_modules', import.meta.url)));
+    try { return fs.realpathSync(dir); } catch { return dir; }
+})();
+const isInsideDir = (parent, target) => {
+    const rel = path.relative(parent, target);
+    return rel === '' || (Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel));
+};
+
 // Find an installed package the way Node's node_modules lookup does, walking from
-// the app directory up to the repository root. Only the package manifest is
+// the app directory up to the repository/install root. Only the package manifest is
 // required: CLI-only tools such as react-scripts have no importable entry point,
 // so import.meta.resolve() reports them missing even after a successful install.
-// The resolved package must stay inside the repository (symlinked pnpm/bun stores
-// included) so CovAI never borrows its own tools.
-const installedPackageDirectory = ({ name, directory, repositoryRoot }) => {
-    const root = path.resolve(repositoryRoot);
+// The resolved package must stay inside the repository or its pnpm/bun virtual store
+// and must never borrow CovAI's own node_modules.
+const installedPackageDirectory = ({ name, directory, repositoryRoot, installRoot }) => {
+    const rootCandidate = installRoot && !isInsideDir(path.resolve(installRoot), path.resolve(repositoryRoot))
+        ? path.resolve(repositoryRoot)
+        : path.resolve(installRoot || repositoryRoot);
+    const root = isInsideDir(rootCandidate, path.resolve(directory)) ? rootCandidate : path.resolve(repositoryRoot);
     let realRoot = root;
     try { realRoot = fs.realpathSync(root); } catch (error) { console.warn(`[Project runtime] Could not resolve repository root ${root}: ${error.message}`); }
     for (let current = path.resolve(directory); ; current = path.dirname(current)) {
-        const manifest = path.join(current, 'node_modules', ...name.split('/'), 'package.json');
+        const pkgDir = path.join(current, 'node_modules', ...name.split('/'));
+        const manifest = path.join(pkgDir, 'package.json');
         if (fs.existsSync(manifest)) {
-            const real = fs.realpathSync(path.dirname(manifest));
-            const relative = path.relative(realRoot, real);
-            if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) return real;
+            const real = fs.realpathSync(pkgDir);
+            const borrowsCovaiModules =
+                isInsideDir(covaiServerModulesRoot, real) ||
+                isInsideDir(covaiRepoModulesRoot, real);
+            if (!borrowsCovaiModules) {
+                if (isInsideDir(realRoot, real)) return real;
+                try {
+                    if (fs.lstatSync(pkgDir).isSymbolicLink() && /(?:^|[\\/])(?:\.pnpm|pnpm|\.bun)[\\/]/i.test(real)) {
+                        return real;
+                    }
+                } catch { /* Ignore broken symlink inspection */ }
+            }
         }
         const relativeToRoot = path.relative(root, current);
         if (!relativeToRoot || relativeToRoot.startsWith('..') || path.isAbsolute(relativeToRoot) || current === path.dirname(current)) return null;
@@ -43,7 +70,7 @@ export const verifyRuntimeTooling = async plan => {
     const declared={...plan.pkg.dependencies,...plan.pkg.devDependencies};
     const required=tooling.filter(name=>declared[name]);
     if(!required.length)return;
-    const missing=required.filter(name=>!installedPackageDirectory({name,directory:plan.directory,repositoryRoot:plan.repositoryRoot||plan.directory}));
+    const missing=required.filter(name=>!installedPackageDirectory({name,directory:plan.directory,repositoryRoot:plan.repositoryRoot||plan.directory,installRoot:plan.installRoot}));
     if(missing.length){const failure=new ServiceError(`Application dependencies are incomplete: ${missing.join(', ')}. Local runtime packages could not be resolved after installation.`,422);failure.code='AUT_DEPENDENCY_MISSING';throw failure;}
 };
 const log=async(jobId,level,message)=>{if(jobId)await addJobLog(jobId,level,`[Project runtime] ${message}`);};
@@ -134,7 +161,7 @@ export const prepareProjectDependencies = async ({directory,repositoryRoot=direc
             // CovAI provides the database, and the package still downloads lazily if an app really starts one.
             env:{MONGOMS_DISABLE_POSTINSTALL:'1',...env,...plan.env,PATH:process.env.PATH || '',NODE_OPTIONS:'',...(plan.manager==='npm'?{npm_config_yes:'true'}:{})}};
         let result=await run({...options,command:plan.install});
-        if(!result.success && plan.repairInstall && /EUSAGE|package\.json.*(?:in sync|lock)|Missing:.*from lock file|Invalid:.*lock file/i.test((result.stderr || '')+(result.stdout || ''))) {
+        if(!result.success && plan.repairInstall && /EUSAGE|ERR_PNPM_OUTDATED_LOCKFILE|Cannot install with ["']?frozen-lockfile["']?|package\.json.*(?:in sync|lock)|Missing:.*from lock file|Invalid:.*lock file/i.test((result.stderr || '')+(result.stdout || ''))) {
             await log(jobId,'WARN','Lockfile does not match the manifest. Resolving it once in the execution copy; original project files remain unchanged.');
             result=await run({...options,command:plan.repairInstall});
         }
@@ -144,7 +171,20 @@ export const prepareProjectDependencies = async ({directory,repositoryRoot=direc
             const failure=new ServiceError(`Application dependency installation failed (${plan.manager}, exit ${result.exitCode ?? 'unknown'}). ${detail}`,422);
             failure.code='AUT_DEPENDENCY_INSTALL_FAILED';throw failure;
         }
-        await verify(plan);
+        try {
+            await verify(plan);
+        } catch (verifyError) {
+            if (verifyError?.code === 'AUT_DEPENDENCY_MISSING' && plan.manager === 'pnpm' && !signal?.aborted) {
+                await log(jobId,'WARN','pnpm workspace package links were incomplete after initial install; forcing workspace relink once.');
+                const relinkResult = await run({...options, command: `${plan.install} --force`});
+                if (!relinkResult.success && plan.repairInstall) {
+                    await run({...options, command: `${plan.repairInstall} --force`});
+                }
+                await verify(plan);
+            } else {
+                throw verifyError;
+            }
+        }
         const nestedModules = eligible && hasNestedWorkspaceModules(plan);
         if (nestedModules) await log(jobId,'INFO','Workspace packages have their own node_modules; dependency templates are not saved.');
         if (eligible && !nestedModules && (cache || persistentRoot) && fs.existsSync(modules) && runtimeDependencyFingerprint(plan.installRoot,{includeLocks:false}) === manifestFingerprint) {

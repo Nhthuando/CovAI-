@@ -53,7 +53,8 @@ export const DEFAULT_EVALUATION_CONFIG = Object.freeze({
     repetitions: 2,
     generatorModel: GEMINI_MODEL_IDS.includes('gemini-3.5-flash-lite') ? 'gemini-3.5-flash-lite' : GEMINI_MODEL_IDS[0],
     judgeModel: GEMINI_MODEL_IDS.includes('gemini-3.8-flash') ? 'gemini-3.8-flash' : GEMINI_MODEL_IDS.at(-1),
-    delayMs: 0,
+    delayMs: 1000,
+    maxConcurrency: 2,
     latencySlaMs: 5000,
 });
 

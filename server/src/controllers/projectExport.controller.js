@@ -24,11 +24,17 @@ export const downloadProjectExport = async (req, res) => {
             const archive = await createProjectArchive(snapshotWorkspaceRoot(scope.snapshot));
             buffer = archive.buffer; contentType = "application/zip";
         } else {
-            const report = await collectAnalysisExport(scope);
-            const json = JSON.stringify(report, null, 2);
-            if (Buffer.byteLength(json) > 25 * 1024 * 1024) throw new ServiceError("Analysis export exceeds 25 MiB. Export a smaller snapshot.", 413);
-            if (query.format === "json") { buffer = Buffer.from(json); contentType = "application/json; charset=utf-8"; }
-            else { buffer = await renderAnalysisPdf(report); contentType = "application/pdf"; }
+            const isPdf = query.format !== "json";
+            const report = await collectAnalysisExport(scope, { summaryOnly: isPdf });
+            if (!isPdf) {
+                const json = JSON.stringify(report, null, 2);
+                if (Buffer.byteLength(json) > 25 * 1024 * 1024) throw new ServiceError("Analysis export exceeds 25 MiB. Export a smaller snapshot.", 413);
+                buffer = Buffer.from(json);
+                contentType = "application/json; charset=utf-8";
+            } else {
+                buffer = await renderAnalysisPdf(report);
+                contentType = "application/pdf";
+            }
         }
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");

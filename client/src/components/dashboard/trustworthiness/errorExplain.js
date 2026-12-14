@@ -16,6 +16,8 @@ export const OWNER_LABELS = {
 const CHECK_CONNECTION = { label: 'Check connection', view: 'connect' };
 const KEY_TEXT = /API[_ ]?KEY[_ ]?INVALID|api key not valid|incorrect api key|invalid[ _-]?api[ _-]?key|invalid x-api-key|authentication_error/i;
 const ACCESS_TEXT = /unauthori[sz]ed|PERMISSION_DENIED|\b40[13]\b/i;
+const PROVIDER_QUOTA_TEXT = /RESOURCE_EXHAUSTED|insufficient_quota|billing|credit balance|quotaMetric|quotaFailure|tokens? per min|requests? per (?:min|day)/i;
+const ANTISPAM_TEXT = /\b429\b|too many (?:requests|messages|questions)|rate.?limit|anti[- ]?spam|slow down|throttl|(?:gửi|hỏi|nhắn)\s+(?:tin nhắn\s+|câu hỏi\s+)?quá\s+nhanh|wait before sending/i;
 
 // Order matters: CovAI's own error codes come first, so its failures are never blamed on the chatbot by a keyword.
 // `test` reads the whole error, `main` ignores the chatbot's log lines.
@@ -79,6 +81,12 @@ const RULES = [
   { kind: 'LOGIN', owner: 'SETUP', main: /HTTP (401|403|419)\b|unauthori[sz]ed|csrf/i, action: CHECK_CONNECTION,
     title: 'Your chatbot asked CovAI to sign in',
     hint: 'The chat route needs a signed-in user. Add an access token for a test account in the connection settings.' },
+  { kind: 'CHATBOT_RATE_LIMIT', owner: 'CHATBOT',
+    action: { label: 'Adjust request pacing', view: 'questions' },
+    match: (text, provider, code) => !provider && !PROVIDER_QUOTA_TEXT.test(text)
+      && (/^(TARGET_RATE_LIMIT|TARGET_ANTISPAM_THROTTLE)$/.test(code) || ANTISPAM_TEXT.test(text)),
+    title: 'Your chatbot blocked rapid test requests',
+    hint: "Your chatbot's anti-spam or rate limiter blocked back-to-back questions — this is not an AI key quota issue. Run again with a 3s pause in sequential (1-by-1) mode." },
   { kind: 'QUOTA', owner: 'PROVIDER', test: /\b429\b|RESOURCE_EXHAUSTED|quota|rate.?limit|too many requests|insufficient_quota|billing|credit balance/i,
     title: "Your chatbot's AI key ran out of quota",
     hint: 'The AI provider is limiting requests for this key. Wait a few minutes or use a key with a higher limit, then try again.' },
@@ -118,7 +126,7 @@ export function explainError(input, { fallbackTitle = 'Something went wrong', fa
   const text = [code, main, log].join('\n');
   const detail = [main, log && `Chatbot log:\n${log}`].filter(Boolean).join('\n\n') || null;
   const provider = PROVIDERS.find(([pattern]) => pattern.test(text))?.[1] || null;
-  const rule = RULES.find(item => item.code?.test(code) || item.test?.test(text) || item.main?.test(main) || item.match?.(text, provider));
+  const rule = RULES.find(item => item.code?.test(code) || item.test?.test(text) || item.main?.test(main) || item.match?.(text, provider, code));
   if (rule) return {
     kind: rule.kind, owner: rule.owner || null, action: rule.action || null,
     title: wording(rule.title, provider, main), hint: wording(rule.hint, provider, main), detail,

@@ -84,23 +84,44 @@ export const coveredStatements = coverage => {
  * Tracks exact statement, branch, and function coverage across HTTP-reachable backend files
  * so coverage booster rounds keep new scenarios that improve branches or functions as well as statements.
  */
-export const coverageHitMetrics = (coverage, rootDir = '') => {
+export const coverageHitMetrics = (coverage, rootDir = '', { allowedFiles = null } = {}) => {
     const entries = Object.entries(coverage || {});
     if (!entries.length) return null;
 
     const reachableSet = rootDir ? resolveHttpReachableBackendFiles(rootDir) : null;
+    const allowedSet = Array.isArray(allowedFiles) && allowedFiles.length > 0
+        ? new Set(allowedFiles.map(f => String(f || '').replaceAll('\\', '/').replace(/^\/+/, '').toLowerCase()))
+        : null;
     const filtered = entries.filter(([rawFile]) => {
-        if (!rootDir) return !NOT_APPLICATION_CODE.test(String(rawFile).replaceAll('\\', '/'));
+        const cleanRaw = String(rawFile || '').replaceAll('\\', '/');
+        if (!rootDir) {
+            if (NOT_APPLICATION_CODE.test(cleanRaw)) return false;
+            if (allowedSet) {
+                const lowerRaw = cleanRaw.replace(/^\/+/, '').toLowerCase();
+                return (
+                    allowedSet.has(lowerRaw) ||
+                    [...allowedSet].some(af => lowerRaw.endsWith(`/${af}`) || af.endsWith(`/${lowerRaw}`))
+                );
+            }
+            return true;
+        }
         const abs = path.resolve(rootDir, rawFile);
         const rel = path.relative(rootDir, abs).replaceAll('\\', '/');
         if (rel.startsWith('..')) return false;
         if (!isBackendHttpIntegrationFile(rel)) return false;
+        const norm = rel.toLowerCase();
+        if (allowedSet) {
+            return allowedSet.has(norm) || [...allowedSet].some(af => norm.endsWith(`/${af}`) || af.endsWith(`/${norm}`));
+        }
         if (reachableSet) {
-            const norm = rel.toLowerCase();
-            return reachableSet.has(norm) || reachableSet.has(norm.replace(/^(?:server|backend|api)\//, ''));
+            return (
+                reachableSet.has(norm) ||
+                reachableSet.has(norm.replace(/^(?:apps\/(?:api|server|backend)|packages\/api|server|backend|api)\//, ''))
+            );
         }
         return true;
     });
+    if (allowedSet && filtered.length === 0) return null;
     const activeEntries = filtered.length > 0 ? filtered : entries;
 
     let sCov = 0, sTot = 0, bCov = 0, bTot = 0, fCov = 0, fTot = 0;
@@ -164,8 +185,11 @@ const enteredShare = (coverage, file) => {
 };
 
 /** Application files with code no request reached, most promising gap first, grouped so that each group is one short request. */
-export const groupUncoveredFiles = (coverage, rootDir) => {
+export const groupUncoveredFiles = (coverage, rootDir, { allowedFiles = null } = {}) => {
     const reachableSet = rootDir ? resolveHttpReachableBackendFiles(rootDir) : null;
+    const allowedSet = Array.isArray(allowedFiles) && allowedFiles.length > 0
+        ? new Set(allowedFiles.map(f => String(f || '').replaceAll('\\', '/').replace(/^\/+/, '').toLowerCase()))
+        : null;
     const files = Object.keys(coverage || {}).flatMap(file => {
         const absolute = path.resolve(rootDir, file);
         const relative = path.relative(rootDir, absolute).replaceAll('\\', '/');
@@ -177,8 +201,12 @@ export const groupUncoveredFiles = (coverage, rootDir) => {
         ) {
             return [];
         }
-        if (reachableSet) {
-            const norm = relative.toLowerCase();
+        const norm = relative.toLowerCase();
+        if (allowedSet) {
+            if (!allowedSet.has(norm) && ![...allowedSet].some(af => norm.endsWith(`/${af}`) || af.endsWith(`/${norm}`))) {
+                return [];
+            }
+        } else if (reachableSet) {
             if (!reachableSet.has(norm) && !reachableSet.has(norm.replace(/^(?:server|backend|api)\//, ''))) {
                 return [];
             }
@@ -368,7 +396,7 @@ export const buildExtendedIntegrationCandidate = (baseCode, snippets) => {
     return extended && ensureEsmJestGlobalsImports(uniqueTestNames(extended));
 };
 
-const prompt = ({ code, group, endpoints, testFile, failures, missingCases, rootDir }) => {
+const prompt = ({ code, group, endpoints, testFile, failures, missingCases, rootDir, strictEndpointsOnly = false }) => {
     const prefersIt = /\bit\s*\(\s*['"`]/.test(code) && !/\btest\s*\(\s*['"`]/.test(code);
     const callFn = prefersIt ? 'it' : 'test';
     const compactCode = summarizeTestFileForBooster(code);
@@ -378,7 +406,7 @@ Rules:
 - Answer with individual ${callFn}('unique title', async () => { ... }) statements ONLY (each with a static string literal title — do NOT wrap in describe(...), do NOT put variables outside ${callFn}(...), and never generate tests inside for/forEach/.each loops). They are inserted at the end of the first top-level describe block and can use all top-level variables, app/server handle, mocks, helpers, login, and beforeEach in TEST FILE below.
 - Use the EXACT same request helper (e.g. request(app), request(server), setupTestContext()), module system (ESM vs CommonJS), mocks, auth headers/cookies, and response assertions as the existing tests. Do not change or repeat existing tests and NEVER mock, spy on, or mutate internal project services/controllers/routes or ES module namespaces ([object Module]); override leaf DB/SDK jest.fn() mocks inside each individual test using .mockResolvedValueOnce(...) or .mockRejectedValueOnce(...) (NEVER persistent .mockRejectedValue(...) without Once, and wrap any temporary spy in try { ... } finally { spy.mockRestore(); }) with populated realistic records (or null when testing non-duplicate creation / not-found branches!) so service loops, aggregations, calculations, and branches execute!
 - If an uncovered file in UNCOVERED CODE TO REACH is an internal wrapper/client/adapter class whose methods were overwritten with jest.fn() in TEST FILE's helper (e.g. setupTestContext), instantiate or exercise the real un-overwritten class with a mocked underlying SDK (e.g. client.sdk = { ... } or overrides) so its real methods and branches execute! To reach Express global error-handling middleware ((err, req, res, next)), send a malformed JSON payload (e.g. .set('Content-Type', 'application/json').send('{ invalid json')) to a mounted JSON route!
-- Known endpoints: ${endpoints.join(', ')}. Do not invent API routes. Where the uncovered code itself handles other HTTP requests (static files, unknown 404 paths, path traversal 403, unsupported 405 methods like POST/DELETE, malformed JSON bodies, or middleware edge cases), send those exact HTTP requests!${listPublicAssets(rootDir)}
+${strictEndpointsOnly ? `- STRICT SELECTIVE ENDPOINT SCOPE: The user selected ONLY these endpoint(s): ${endpoints.join(', ')}. Every new test MUST send HTTP requests EXCLUSIVELY to these exact endpoint(s). NEVER send requests to any other route, static file, or unselected endpoint.` : `- Known endpoints: ${endpoints.join(', ')}. Do not invent API routes. Where the uncovered code itself handles other HTTP requests (static files, unknown 404 paths, path traversal 403, unsupported 405 methods like POST/DELETE, malformed JSON bodies, or middleware edge cases), send those exact HTTP requests!${listPublicAssets(rootDir)}`}
 - Read SERVER SOURCE carefully to craft the exact payload, query parameters, URL params, headers, mocked DB return rows, or mocked DB/SDK error that reaches EVERY uncovered line, branch, and function listed below, and assert the exact single status code and response body the source returns. Never assert an array of alternative status codes.
 - Skip code that no HTTP request can ever reach. No .skip, .only or .todo, no real network calls.
 ${describeFailures(failures)}${describeMissingCases(missingCases)}
@@ -404,8 +432,8 @@ const readAnswer = text => {
  *
  * @returns {Promise<string|null>} the extended test file
  */
-export async function extendIntegrationSuite({ code, coverage, rootDir, endpoints, testFile, ask, failures = [], missingCases = [], onGroupSnippets = null }) {
-    const groups = groupUncoveredFiles(coverage, rootDir);
+export async function extendIntegrationSuite({ code, coverage, rootDir, endpoints, testFile, ask, failures = [], missingCases = [], onGroupSnippets = null, allowedFiles = null, strictEndpointsOnly = false }) {
+    const groups = groupUncoveredFiles(coverage, rootDir, { allowedFiles });
     if (!groups.length) return null;
     const answers = new Array(groups.length);
     let cursor = 0;
@@ -423,6 +451,7 @@ export async function extendIntegrationSuite({ code, coverage, rootDir, endpoint
                     rootDir,
                     failures: index ? [] : failures,
                     missingCases: index ? [] : missingCases,
+                    strictEndpointsOnly,
                 }), RESPONSE));
                 const sanitized = Array.isArray(answer?.tests)
                     ? answer.tests

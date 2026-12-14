@@ -277,4 +277,58 @@ describe("Automatic system assessment discovery", () => {
       ]),
     );
   });
+  it("discovers Next.js App Router root page, route groups, @/ alias child components, and AST seeded accounts", async () => {
+    const { extractSeededAccounts } = await import("../services/systemGenerationContext.service.js");
+    const root = fixture();
+    write(root, "apps/web/package.json", '{"dependencies":{"next":"15.0.0","react":"19.0.0"}}');
+    write(
+      root,
+      "apps/web/src/components/shop/CatalogGrid.jsx",
+      "export default function CatalogGrid() { fetch('/api/v1/items'); return <button>Load Items</button>; }",
+    );
+    write(
+      root,
+      "apps/web/src/app/page.jsx",
+      "import CatalogGrid from '@/components/shop/CatalogGrid'; export default function HomePage() { return <CatalogGrid />; }",
+    );
+    write(
+      root,
+      "apps/web/src/app/(shop)/items/page.jsx",
+      "import CatalogGrid from '@/components/shop/CatalogGrid'; export default function ItemsPage() { return <CatalogGrid />; }",
+    );
+    write(
+      root,
+      "apps/api/prisma/seed.js",
+      [
+        "const adminHash = await argon2.hash('AdminPass#2026');",
+        "await prisma.user.upsert({",
+        "  where: { email: 'admin@example.com' },",
+        "  update: { role: 'ADMIN', passwordHash: adminHash },",
+        "  create: { email: 'admin@example.com', role: 'ADMIN', passwordHash: adminHash },",
+        "});",
+      ].join("\n"),
+    );
+
+    const discovery = discoverSystemE2ETargets({ rootDir: root });
+    expect(discovery.screens.map((s) => ({ name: s.name, route: s.route }))).toEqual(
+      expect.arrayContaining([
+        { name: "Home", route: "/" },
+        { name: "items", route: "/items" },
+      ]),
+    );
+    const homeScreen = discovery.screens.find((s) => s.route === "/");
+    expect(homeScreen.components.map((c) => c.name)).toContain("CatalogGrid");
+    expect(homeScreen.apis).toEqual(
+      expect.arrayContaining([expect.objectContaining({ method: "GET", path: "/api/v1/items" })]),
+    );
+
+    expect(extractSeededAccounts(root)).toEqual([
+      {
+        email: "admin@example.com",
+        password: "AdminPass#2026",
+        role: "ADMIN",
+        source: "apps/api/prisma/seed.js",
+      },
+    ]);
+  });
 });

@@ -1,6 +1,7 @@
 import { extractValidationFacts, buildTestDesignChecklist } from './systemValidationFacts.service.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parse as babelParse } from '@babel/parser';
 import {startFullSystem} from './fullSystemLifecycle.service.js';
 import {containedPath, readFullSystemConfig, resolveSystemRepositoryRoot} from './fullSystemConfig.service.js';
 import {extractValidEndpoints} from './apiEndpointParser.service.js';
@@ -49,8 +50,202 @@ const isTestFile = (filePath) =>
   /\.(test|spec|cy)\.[cm]?[jt]sx?$/i.test(filePath);
 
 const uiExtensions = ['.jsx', '.tsx', '.js', '.ts', '.vue', '.svelte'];
+const aliasExtensions = ['', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.svelte', '/index.js', '/index.jsx', '/index.ts', '/index.tsx', '/index.mjs'];
 const appEntry = /\b(createRoot|ReactDOM\.render|hydrateRoot|createApp|new Vue)\s*\(/;
-const mutationCall = /\b[\w$]*(?:axios|api|http|client|request|fetcher)[\w$]*\.(?:post|put|patch|delete)\s*\(|method\s*:\s*["'](?:POST|PUT|PATCH|DELETE)["']/i;
+const mutationCall = /\b[\w$]*(?:axios|api|http|client|request|fetcher|apiRequest|fetchServerApi)[\w$]*\.(?:post|put|patch|delete)\s*\(|method\s*:\s*["'](?:POST|PUT|PATCH|DELETE)["']/i;
+
+/**
+ * Parses a Next.js App Router `app/.../page.{js,jsx,ts,tsx}` path into its URL route.
+ * Supports root `app/page.jsx` -> `/`, route groups `(group)` (omitted from URL),
+ * and skips private `_folder` or intercepting `(.)` routes.
+ */
+export const parseNextAppRoute = (rawFilePath = '') => {
+  const norm = String(rawFilePath || '').replace(/\\/g, '/');
+  const match = norm.match(/(?:^|\/)app(?:\/(.+))?\/page\.[cm]?[jt]sx?$/i);
+  if (!match) return null;
+  const rawMiddle = match[1] || '';
+  if (!rawMiddle) return '/';
+  const segments = rawMiddle.split('/').filter(Boolean);
+  const urlSegments = [];
+  for (const seg of segments) {
+    if (seg.startsWith('_') || /^\(\.+\)/.test(seg)) return null;
+    if (/^\([^)]+\)$/.test(seg) || seg.startsWith('@')) continue;
+    urlSegments.push(seg);
+  }
+  return urlSegments.length === 0 ? '/' : `/${urlSegments.join('/')}`;
+};
+
+/**
+ * Resolves relative (`./`, `../`) and common frontend workspace alias (`@/`, `~/`) imports
+ * against a `hasFile(candidatePath)` predicate.
+ */
+export const resolveLocalOrAliasImport = (fromPath, specifier, hasFile) => {
+  if (!specifier || typeof specifier !== 'string' || typeof hasFile !== 'function') return null;
+  const normFrom = String(fromPath || '').replace(/\\/g, '/');
+  const candidateBases = [];
+  if (specifier.startsWith('.')) {
+    candidateBases.push(path.posix.normalize(path.posix.join(path.posix.dirname(normFrom), specifier)));
+  } else if (specifier.startsWith('@/') || specifier.startsWith('~/')) {
+    const rest = specifier.slice(2);
+    const srcIdx = normFrom.indexOf('/src/');
+    if (srcIdx >= 0) {
+      const pkgRoot = normFrom.slice(0, srcIdx);
+      candidateBases.push(`${pkgRoot}/src/${rest}`, `${pkgRoot}/${rest}`);
+    } else if (normFrom.startsWith('src/')) {
+      candidateBases.push(`src/${rest}`, rest);
+    }
+    for (const prefix of ['src', 'apps/web/src', 'apps/frontend/src', 'apps/client/src', 'client/src', 'frontend/src', 'web/src', 'apps/web', 'client', 'frontend', 'web', '']) {
+      const base = prefix ? `${prefix}/${rest}` : rest;
+      if (!candidateBases.includes(base)) candidateBases.push(base);
+    }
+  } else {
+    return null;
+  }
+  for (const base of candidateBases) {
+    for (const ext of aliasExtensions) {
+      const candidate = base + ext;
+      if (hasFile(candidate)) return candidate;
+    }
+  }
+  return null;
+};
+
+/**
+ * Extracts literal pre-seeded test user credentials (`{ email, password, role }`)
+ * from any repository `seed.{js,ts,mjs,cjs}` script without project-specific hardcoding.
+ */
+export const extractSeededAccounts = (rootDir) => {
+  if (!rootDir || !fs.existsSync(rootDir)) return [];
+  const seedCandidates = [
+    'prisma/seed.js', 'prisma/seed.ts', 'prisma/seed.mjs', 'prisma/seed.cjs',
+    'apps/api/prisma/seed.js', 'apps/api/prisma/seed.ts', 'apps/api/prisma/seed.mjs',
+    'server/prisma/seed.js', 'server/prisma/seed.ts', 'backend/prisma/seed.js', 'backend/prisma/seed.ts',
+    'src/seed.js', 'src/seed.ts', 'db/seed.js', 'db/seed.ts', 'seed.js', 'seed.ts',
+  ];
+  const accounts = [];
+  const seenEmails = new Set();
+  const propKeyName = (prop) =>
+    prop?.type === 'ObjectProperty'
+      ? prop.key?.name ?? prop.key?.value ?? null
+      : null;
+  const stringVal = (node) =>
+    node?.type === 'StringLiteral'
+      ? node.value
+      : node?.type === 'TemplateLiteral' && node.expressions.length === 0
+        ? node.quasis[0]?.value?.cooked ?? null
+        : null;
+  const extractHashCallArg = (node) => {
+    const target = node?.type === 'AwaitExpression' ? node.argument : node;
+    if (target?.type !== 'CallExpression') return null;
+    const calleeName =
+      target.callee?.type === 'Identifier'
+        ? target.callee.name
+        : target.callee?.type === 'MemberExpression'
+          ? target.callee.property?.name ?? target.callee.property?.value
+          : null;
+    if (!calleeName || !/^(?:hash|hashSync)$/i.test(calleeName)) return null;
+    return stringVal(target.arguments?.[0]);
+  };
+
+  for (const rel of seedCandidates) {
+    const full = path.join(rootDir, rel);
+    if (!fs.existsSync(full)) continue;
+    let content = '';
+    try {
+      const stat = fs.statSync(full);
+      if (!stat.isFile() || stat.size > 250_000) continue;
+      content = fs.readFileSync(full, 'utf8');
+    } catch {
+      continue;
+    }
+    let ast;
+    try {
+      ast = babelParse(content, { sourceType: 'unambiguous', plugins: ['typescript', 'jsx'] });
+    } catch {
+      continue;
+    }
+
+    const passwordVars = new Map();
+    const objectNodes = [];
+    const walkAst = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && node.init) {
+        const hashed = extractHashCallArg(node.init);
+        const plain = stringVal(node.init);
+        if (hashed && hashed.length >= 3) {
+          passwordVars.set(node.id.name, hashed);
+        } else if (plain && plain.length >= 3 && /(?:password|pass|pwd)/i.test(node.id.name)) {
+          passwordVars.set(node.id.name, plain);
+        }
+      }
+      if (node.type === 'ObjectExpression') {
+        objectNodes.push(node);
+      }
+      for (const val of Object.values(node)) {
+        if (Array.isArray(val)) for (const item of val) walkAst(item);
+        else if (val?.type) walkAst(val);
+      }
+    };
+    walkAst(ast.program);
+
+    const readUserFields = (obj) => {
+      let email = null;
+      let password = null;
+      let role = null;
+      for (const prop of obj?.properties || []) {
+        const k = propKeyName(prop);
+        if (!k) continue;
+        if (k === 'email') {
+          const v = stringVal(prop.value);
+          if (v && v.includes('@')) email = v.trim();
+        } else if (k === 'role') {
+          const v = stringVal(prop.value);
+          if (v) role = v.trim();
+        } else if (/^(?:password|passwordHash|hashedPassword|pass)$/i.test(k)) {
+          const direct = stringVal(prop.value) || extractHashCallArg(prop.value);
+          if (direct) password = direct;
+          else if (prop.value?.type === 'Identifier' && passwordVars.has(prop.value.name)) {
+            password = passwordVars.get(prop.value.name);
+          }
+        }
+      }
+      return { email, password, role };
+    };
+
+    // Pass 1: Direct user objects (`create: { email, passwordHash, role }` or seed arrays `[{ email, password, role }]`)
+    for (const obj of objectNodes) {
+      const { email, password, role } = readUserFields(obj);
+      if (email && password && !seenEmails.has(email)) {
+        seenEmails.add(email);
+        accounts.push({ email, password, ...(role ? { role } : {}), source: rel });
+      }
+    }
+    // Pass 2: `upsert({ where: { email }, update: { passwordHash, role }, create: { ... } })` where email is only in `where`
+    for (const obj of objectNodes) {
+      let whereObj = null;
+      let dataObj = null;
+      for (const prop of obj.properties || []) {
+        const k = propKeyName(prop);
+        if (k === 'where' && prop.value?.type === 'ObjectExpression') whereObj = prop.value;
+        if ((k === 'create' || k === 'update' || k === 'data') && prop.value?.type === 'ObjectExpression') {
+          dataObj = prop.value;
+        }
+      }
+      if (!whereObj || !dataObj) continue;
+      const w = readUserFields(whereObj);
+      const d = readUserFields(dataObj);
+      const email = d.email || w.email;
+      const password = d.password;
+      const role = d.role;
+      if (email && password && !seenEmails.has(email)) {
+        seenEmails.add(email);
+        accounts.push({ email, password, ...(role ? { role } : {}), source: rel });
+      }
+    }
+    if (accounts.length >= 8) break;
+  }
+  return accounts.slice(0, 8);
+};
 
 const cleanControlLabel = (label) => {
   const text = label?.replace(/\s+/g, ' ').trim();
@@ -240,16 +435,10 @@ const harvestInteractiveComponents = (sourceCode) => {
   for (const [filePath, { content }] of uiFiles) {
     if (appEntry.test(content)) entries.push(filePath);
     const imports = [];
-    const relativeImport = /\b(?:import\s+[^"'`;()]+?\s+from\s*|(?:import|require)\s*\(\s*)["'](\.[^"']+)["']/g;
-    for (const [, specifier] of content.matchAll(relativeImport)) {
-      const base = path.posix.join(path.posix.dirname(filePath), specifier);
-      const candidates = [
-        base,
-        ...uiExtensions.map(extension => base + extension),
-        ...uiExtensions.map(extension => path.posix.join(base, 'index' + extension)),
-      ];
-      const resolved = candidates.find(candidate => files.has(candidate));
-      if (resolved) imports.push(resolved);
+    const localOrAliasImport = /\b(?:import\s+[^"'`;()]+?\s+from\s*|(?:import|require)\s*\(\s*)["']((?:\.|@\/|~\/)[^"']+)["']/g;
+    for (const [, specifier] of content.matchAll(localOrAliasImport)) {
+      const resolved = resolveLocalOrAliasImport(filePath, specifier, (candidate) => files.has(candidate));
+      if (resolved && !imports.includes(resolved)) imports.push(resolved);
     }
     importsByFile.set(filePath, imports);
   }
@@ -695,17 +884,15 @@ export const harvestFrontendContext = (sourceCode = []) => {
         addRoute(routePath);
       }
     }
-    if (isNextProject && /(?:^|\/)app\/(.+)\/page\.(?:jsx|tsx|js|ts)$/i.test(routeFilePath)) {
-      const appMatch = routeFilePath.match(/(?:^|\/)app\/(.+)\/page\.(?:jsx|tsx|js|ts)$/i);
-      if (appMatch && appMatch[1]) {
-        addRoute(`/${appMatch[1]}`);
-      }
+    if (isNextProject) {
+      const nextAppRoute = parseNextAppRoute(routeFilePath);
+      if (nextAppRoute) addRoute(nextAppRoute);
     }
 
-    // Component Link navigation: <Link to="/...">, <router-link to="/...">, <NuxtLink to="/...">
+    // Component Link navigation: <Link to="/...">, <Link href="/...">, <router-link to="/...">, <NuxtLink to="/...">
     // (Notice: case-sensitive tag name so it won't match HTML <link rel="icon" href="...">)
     const componentLinkRegex =
-      /<(?:router-link|NuxtLink|Link)\s+[^>]*to=["']([^"']+)["']/g;
+      /<(?:router-link|NuxtLink|Link)\s+[^>]*(?:to|href)=["']([^"']+)["']/g;
     while ((match = componentLinkRegex.exec(content)) !== null) {
       addRoute(match[1]);
     }
@@ -716,9 +903,9 @@ export const harvestFrontendContext = (sourceCode = []) => {
       addRoute(match[1]);
     }
 
-    // 2. Detect Client API calls:
+    // 2. Detect Client API calls (including wrapper helpers like apiRequest('/api/...'), fetchServerApi('/api/...')):
     const apiRegex =
-      /(?:fetch|axios(?:\.get|\.post|\.put|\.delete|\.patch)?)\s*\(\s*[`"']([^`"']+)[`"']/g;
+      /(?:fetch|fetchServerApi|apiRequest|apiFetch|request|axios(?:\.get|\.post|\.put|\.delete|\.patch)?|(?:api|http|client)(?:\.get|\.post|\.put|\.delete|\.patch)?)\s*\(\s*[`"']([^`"']+)[`"']/g;
     while ((match = apiRegex.exec(content)) !== null) {
       const endpoint = match[1];
       if (
@@ -789,7 +976,7 @@ export const harvestFrontendContext = (sourceCode = []) => {
  */
 export const collectSystemGenerationContext = (
   rootDir,
-  maxCharacters = 320000,
+  maxCharacters = 900000,
 ) => {
   if (typeof rootDir !== 'string' || !fs.existsSync(rootDir)) {
     throw new ServiceError(
@@ -853,13 +1040,30 @@ export const collectSystemGenerationContext = (
   };
   walk(rootDir);
 
-  // Prioritize page components, routes, and controllers
-  const priority = (file) =>
-    /component|page|view|route|controller|App\.|\.sql$|\.prisma$|package.json|system-test.json/i.test(
-      file.path,
-    )
-      ? 0
-      : 1;
+  // Tiered priority so Frontend pages/layouts/components/i18n are never starved by backend modules or raw SQL migrations
+  const hasPrismaSchema = files.some((f) => /\.prisma$/i.test(f.path));
+  const priority = (file) => {
+    const p = file.path;
+    if (hasPrismaSchema && /(?:^|\/)migrations\/.+\.sql$/i.test(p)) return 4;
+    if (
+      /(?:^|\/)(?:package\.json|\.covai\/system-test\.json)$/i.test(p) ||
+      /(?:^|\/)(?:app\/(?:.+\/)?(?:page|layout)|pages\/.+|views\/.+|screens\/.+|App)\.[cm]?[jt]sx?$/i.test(p)
+    ) {
+      return 0;
+    }
+    if (
+      /\.(?:jsx|tsx|vue|svelte|html|htm|ejs|hbs|handlebars|njk)$/i.test(p) ||
+      /(?:^|\/)(?:i18n|locales?|dictionaries)\/[^/]+\.[cm]?[jt]s$/i.test(p) ||
+      /(?:^|\/)(?:lib|utils)\/(?:api-client|api|auth)[^/]*\.[cm]?[jt]s$/i.test(p)
+    ) {
+      return 1;
+    }
+    if (/(?:route|controller)s?\.[cm]?[jt]s$|\.prisma$|(?:^|\/)seed\.[cm]?[jt]s$/i.test(p)) {
+      return 2;
+    }
+    if (/\.sql$/i.test(p)) return 4;
+    return 3;
+  };
   files.sort((a, b) => priority(a) - priority(b) || a.path.localeCompare(b.path));
 
   const sourceCode = [];
@@ -912,6 +1116,7 @@ export const collectSystemGenerationContext = (
     backendEndpoints = [];
   }
   const routes = [...new Set([...frontendHarvest.routes, ...serverRenderedPageRoutes(sourceCode, backendEndpoints)])].sort();
+  const seededAccounts = extractSeededAccounts(rootDir);
 
   return {
     configuration,
@@ -925,6 +1130,7 @@ export const collectSystemGenerationContext = (
     backendEndpoints,
     validationFacts,
     testDesign,
+    seededAccounts,
   };
 };
 

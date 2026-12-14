@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CircleCheck, FolderGit2, Globe, Settings2, Plug } from 'lucide-react';
+import { CircleCheck, FolderGit2, Globe, Settings2, Plug, ShieldAlert } from 'lucide-react';
 import { Button } from '../../ui/button';
 import { Badge } from '../../ui/badge';
 import { Panel, Field, JsonEditor, SecretInput, CopyCommand } from './ui';
@@ -9,8 +9,7 @@ import { explainError } from './errorExplain';
 import { connectionState } from './runSelection';
 
 const keyHint =
-  "Your chatbot needs this to answer. It's used only during the test and never saved.";
-const serverKeyHint = "Leave empty to use this server's own test key. A key you enter is never saved.";
+  "Held in this tab's RAM for connection tests and evaluation runs; never saved to disk or database.";
 
 function detectedPatch(auto) {
   return {
@@ -69,23 +68,26 @@ const CONNECTION_BADGE = {
   UNTESTED: { variant: 'warning', label: 'Not tested yet' },
 };
 
-export default function TargetSetup({ data, api, act, busy, external, navigateView }) {
+export default function TargetSetup({
+  data, api, act, busy, external, navigateView,
+  sessionSecrets, setSessionSecret, clearSessionSecrets,
+}) {
   const target = data.targets.find(item => !item.archivedAt && item.versions?.[0]);
   const version = target?.versions[0];
   const auto = data.designAudit?.autoFillConfig;
+  const hasRateLimit = Boolean(auto?.hasRateLimitMiddleware || data.designAudit?.summary?.launchability?.hasRateLimitMiddleware);
   const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState(null);
   const [savedBeforeScan, setSavedBeforeScan] = useState(null);
   const [scanAppliedFor, setScanAppliedFor] = useState('');
   const [missingFields, setMissingFields] = useState([]);
   const scanId = data.designAudit?.updatedAt || data.designAudit?.id || '';
-  const [name, setName] = useState('');
+  const [name, setName] = useState(() => (external ? 'External chatbot' : 'Project chatbot'));
   const [endpoint, setEndpoint] = useState('');
   const [configState, setConfigState] = useState(() => ({
     external,
     value: initialConfig(data.designAudit, external),
   }));
-  // Derive the URL-driven mode without an effect resetting component state.
   const config = external && configState.external !== external
     ? { ...configState.value, executionMode: 'EXTERNAL_URL' }
     : configState.value;
@@ -98,8 +100,14 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
       : previous.value;
     return { external, value: typeof next === 'function' ? next(current) : next };
   });
-  const [llmApiKey, setLlmApiKey] = useState('');
-  const [authToken, setAuthToken] = useState('');
+
+  const [localLlmKey, setLocalLlmKey] = useState('');
+  const [localAuthToken, setLocalAuthToken] = useState('');
+  const llmApiKey = sessionSecrets ? sessionSecrets.llmApiKey : localLlmKey;
+  const authToken = sessionSecrets ? sessionSecrets.targetAuthToken : localAuthToken;
+  const updateLlmApiKey = val => (setSessionSecret ? setSessionSecret('llmApiKey', val) : setLocalLlmKey(val));
+  const updateAuthToken = val => (setSessionSecret ? setSessionSecret('targetAuthToken', val) : setLocalAuthToken(val));
+
   const [environmentText, setEnvironmentText] = useState('');
   const [probe, setProbe] = useState(null);
   const [editorKey, setEditorKey] = useState(0);
@@ -112,16 +120,15 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
     });
     setEditorKey(previous => previous + 1);
   }
-  // Secrets belong only to this mounted component; no storage or cached mutations.
   const managed = config.executionMode === 'MANAGED_PROJECT';
   const required = managed ? (auto?.requiredBodyFields || []) : [];
-  const begin = target => {
-    const current = target.versions[0];
+  const begin = targetRow => {
+    const current = targetRow.versions[0];
     if (!current) return;
     const { endpoint: savedEndpoint, ...rest } = current.config;
     setEditing(true);
-    setEdit(target.id);
-    setName(target.name);
+    setEdit(targetRow.id);
+    setName(targetRow.name);
     setEndpoint(savedEndpoint || '');
     const applyScan = differsFromDetected(rest, auto);
     setSavedBeforeScan(applyScan ? rest : null);
@@ -133,19 +140,18 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
     } : rest);
     setMissingFields([]);
     setEnvironmentText(Object.entries(rest.environment || {}).map(([key, value]) => `${key}=${value}`).join('\n'));
-    setLlmApiKey('');
-    setAuthToken('');
     setEditorKey(previous => previous + 1);
   };
   const changeMode = executionMode => {
     setConfig(previous => ({ ...previous, executionMode }));
-    setLlmApiKey('');
-    setAuthToken('');
+    if (!edit) {
+      setName(executionMode === 'EXTERNAL_URL' ? 'External chatbot' : 'Project chatbot');
+    }
     setProbe(null);
     setEditorKey(previous => previous + 1);
     navigateView('setup', { mode: executionMode === 'EXTERNAL_URL' ? 'external' : null });
   };
-  const test = targetId => act(async () => {
+  const runConnectionTest = async targetId => {
     try {
       const result = await api(`/targets/${targetId}/test-connection`, 'POST', {
         ...(llmApiKey ? { llmApiKey } : {}),
@@ -154,14 +160,40 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
       setProbe({ targetId, result });
       return result;
     } catch (failure) {
-      setProbe({ targetId, error: explainError({ message: failure?.message, code: failure?.code }, { fallbackTitle: "Couldn't connect to your chatbot", fallbackHint: 'Check the chatbot URL and test credentials.' }) });
-      // Shown next to the button. Not rethrown, so the saved test result is reloaded and the page shows one error, not two.
+      setProbe({
+        targetId,
+        error: explainError(
+          { message: failure?.message, code: failure?.code },
+          { fallbackTitle: "Couldn't connect to your chatbot", fallbackHint: 'Check the chatbot URL and test credentials.' },
+        ),
+      });
       return null;
-    } finally {
-      setLlmApiKey('');
-      setAuthToken('');
     }
-  });
+  };
+  const test = targetId => act(() => runConnectionTest(targetId));
+
+  const submitTarget = (andTest = false) => {
+    const missing = required.filter(field => !String(config.requestTemplate?.[field] ?? '').trim());
+    setMissingFields(missing);
+    if (missing.length) return;
+    const finalName = name.trim() || (managed ? 'Project chatbot' : 'External chatbot');
+    act(async () => {
+      const result = await api(edit ? `/targets/${edit}/versions` : '/targets', 'POST', {
+        name: finalName,
+        config: { ...config, ...(managed ? {} : { endpoint, environment: {} }) },
+      });
+      setEditing(false);
+      setEdit(null);
+      setSavedBeforeScan(null);
+      setEndpoint('');
+      setProbe(null);
+      if (andTest && result?.targetId) {
+        await runConnectionTest(result.targetId);
+      }
+      return result;
+    }, andTest ? '' : 'Saved. Test the connection next.');
+  };
+
   return (
     <Panel>
       {version && !editing ? (
@@ -169,7 +201,7 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
           <div className="flex flex-wrap items-start gap-4">
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-medium " title={`Saved version ${version.version}`}>{target.name}</h3>
+                <h3 className="text-base font-medium" title={`Saved version ${version.version}`}>{target.name}</h3>
                 <Badge variant={CONNECTION_BADGE[connectionState(version)].variant}>{CONNECTION_BADGE[connectionState(version)].label}</Badge>
               </div>
               <p className="flex items-center gap-1.5 text-sm text-[var(--color-text-muted)]">
@@ -200,7 +232,26 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
             </>}
             <dt className="border-t border-[var(--color-border)] px-4 pt-3 text-[var(--color-text-muted)] sm:py-3">Reply field</dt>
             <dd className="px-4 pb-3 font-mono tabular-nums sm:border-t sm:border-[var(--color-border)] sm:py-3">{version.config.response?.answer || '/answer'}</dd>
+            {version.config.executionMode === 'MANAGED_PROJECT' && hasRateLimit && <>
+              <dt className="border-t border-[var(--color-border)] px-4 pt-3 text-[var(--color-text-muted)] sm:py-3">Anti-spam</dt>
+              <dd className="flex items-center gap-2 px-4 pb-3 text-xs text-[var(--color-text-secondary)] sm:border-t sm:border-[var(--color-border)] sm:py-3">
+                <ShieldAlert className="size-3.5 shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
+                <span>Rate-limit middleware detected — CovAI uses safe <span className="font-mono tabular-nums">2.0s</span> sequential pacing automatically.</span>
+              </dd>
+            </>}
           </dl>
+          {version.config.executionMode === 'MANAGED_PROJECT' && (
+            <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/40 p-4">
+              <SecretInput
+                label={`${version.config.llmEnvVars?.[0] || 'LLM provider API key'} for connection test & runs`}
+                value={llmApiKey}
+                onChange={updateLlmApiKey}
+                sessionStored={Boolean(sessionSecrets)}
+                onClearSession={clearSessionSecrets}
+                hint={keyHint}
+              />
+            </div>
+          )}
           {differsFromDetected(version.config, auto) && (
             <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-text-muted)]">
               <p>Settings differ from the latest code scan.</p>
@@ -209,7 +260,7 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
           )}
           {probe?.targetId === target.id && (<>
             {probe.error ? <ErrorNotice error={probe.error} /> : (
-              <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border px-4 py-3 text-sm border-[var(--color-success)]/20 bg-[var(--color-success)]/10 text-[var(--color-success)]">
+              <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-success)]/20 bg-[var(--color-success)]/10 px-4 py-3 text-sm text-[var(--color-success)]">
                 <><CircleCheck className="size-4" aria-hidden="true" />Connected{probe.result.latencyMs != null && <> · <span className="font-mono tabular-nums">{probe.result.latencyMs} ms</span></>}
                   {probe.result.adapted && <span> · Settings updated automatically: question field <code>{probe.result.adapted.questionField || '(root)'}</code>, reply field <code>{probe.result.adapted.replyField || '(root)'}</code></span>}</>
               </p>
@@ -220,22 +271,7 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
       ) : (
       <form className="space-y-4" onSubmit={event => {
         event.preventDefault();
-        const missing = required.filter(name => !String(config.requestTemplate?.[name] ?? '').trim());
-        setMissingFields(missing);
-        if (missing.length) return;
-        act(async () => {
-          const result = await api(edit ? `/targets/${edit}/versions` : '/targets', 'POST', {
-            name,
-            config: { ...config, ...(managed ? {} : { endpoint, environment: {} }) },
-          });
-          setEditing(false);
-          setEdit(null);
-          setSavedBeforeScan(null);
-          setName('');
-          setEndpoint('');
-          setProbe(null);
-          return result;
-        }, 'Saved. Test the connection next.');
+        submitTarget(false);
       }}>
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm font-medium">Choose how to connect</legend>
@@ -268,19 +304,26 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
         )}
         {managed ? (
           <>
-            <SecretInput label={`${config.llmEnvVars?.[0] || 'API key'} value`} value={llmApiKey} onChange={setLlmApiKey} hint={data.serverLlmKey ? serverKeyHint : keyHint} />
-            {required.map(name => (
-              <Field key={name} label={`${name} (required by your chatbot)`}
-                hint={name === 'model' ? 'The model name your chatbot sends to its AI provider, e.g. the model your API key can use.' : undefined}>
-                <input className={inputClass} type="text" value={config.requestTemplate?.[name] ?? ''} onChange={event => {
+            <SecretInput
+              label={`${config.llmEnvVars?.[0] || 'API key'} value`}
+              value={llmApiKey}
+              onChange={updateLlmApiKey}
+              sessionStored={Boolean(sessionSecrets)}
+              onClearSession={clearSessionSecrets}
+              hint={keyHint}
+            />
+            {required.map(fieldName => (
+              <Field key={fieldName} label={`${fieldName} (required by your chatbot)`}
+                hint={fieldName === 'model' ? 'The model name your chatbot sends to its AI provider, e.g. the model your API key can use.' : undefined}>
+                <input className={inputClass} type="text" value={config.requestTemplate?.[fieldName] ?? ''} onChange={event => {
                   const value = event.target.value;
-                  setConfig(previous => ({ ...previous, requestTemplate: { ...previous.requestTemplate, [name]: value } }));
+                  setConfig(previous => ({ ...previous, requestTemplate: { ...previous.requestTemplate, [fieldName]: value } }));
                   setMissingFields([]);
                   setEditorKey(previous => previous + 1);
                 }} />
               </Field>
             ))}
-            <Field label="Extra settings (optional)" hint="One NAME=value per line, passed to your chatbot when CovAI starts it. Example: GEMINI_MODEL=gemini-3.1-flash-lite. Do not put keys here.">
+            <Field label="Extra settings (optional)" hint="One NAME=value per line, passed to your chatbot when CovAI starts it. Example: GEMINI_MODEL=gemini-3.5-flash-lite. Do not put keys here.">
               <textarea className={inputClass} rows={3} value={environmentText} onChange={event => {
                 const text = event.target.value;
                 setEnvironmentText(text);
@@ -300,53 +343,58 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
                 onChange={event => setEndpoint(event.target.value)}
                 placeholder="https://chatbot.example.com/chat" />
             </Field>
+            <details className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/30 px-3.5 py-2.5">
+              <summary className={`cursor-pointer text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] ${interactive}`}>
+                Running the chatbot on your own machine (Python, FastAPI, Ollama)?
+              </summary>
+              <div className="mt-3 space-y-2">
+                <CopyCommand command="cloudflared tunnel --url http://localhost:8000" />
+                <CopyCommand command="ngrok http 8000" />
+                <p className="text-xs text-[var(--color-text-muted)]">Or in VS Code: Ports → Forward a Port → Visibility: Public</p>
+              </div>
+            </details>
           </>
         )}
         <details>
-          <summary className={`cursor-pointer rounded-md ${interactive}`}>Advanced</summary>
+          <summary className={`cursor-pointer rounded-md text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)] ${interactive}`}>Advanced</summary>
           <div className="mt-3 space-y-3">
             {managed && <div aria-label="Detected configuration" className="flex flex-wrap gap-2">
               {[config.endpointPath, ...(config.llmEnvVars || [])].filter(Boolean).map(value => (
                 <code key={value} className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-2 py-1 text-xs font-mono tabular-nums">{value}</code>
               ))}
             </div>}
-            {!managed && <details>
-              <summary className={`cursor-pointer rounded-md ${interactive}`}>
-                Running the chatbot on your own machine?
-              </summary>
-              <div className="mt-3 space-y-2">
-                <CopyCommand command="cloudflared tunnel --url http://localhost:8000" />
-                <CopyCommand command="ngrok http 8000" />
-                <p className="text-sm">VS Code: Ports → Forward a Port → Visibility: Public</p>
-              </div>
-            </details>}
-        {(!managed || data.designAudit?.autoFillConfig?.requiresRouteAuth || config.auth.type !== 'none') && (
-          <SecretInput label={managed || config.auth.type === 'none' ? 'Chatbot access token (optional)' : 'Auth token'}
-            value={authToken} onChange={setAuthToken}
-            hint={managed
-              ? 'CovAI signs in with a test account automatically. Paste a token only to use a specific account.'
-              : config.auth.type === 'none'
-                ? 'Optional. Used for the connection test and cleared afterward.'
-                : 'Required while Authentication is not None: sign in to your chatbot app and paste its token. Set Authentication to None if the chat route is public. Cleared after the test.'} />
-        )}
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Authentication">
-            <select className={inputClass} value={config.auth.type} onChange={event => {
-              setConfig({ ...config, auth: { ...config.auth, type: event.target.value } });
-              setEditorKey(previous => previous + 1);
-            }}>
-              <option value="none">None</option>
-              <option value="bearer">Bearer token</option>
-              <option value="apiKey">API key header</option>
-            </select>
-          </Field>
-          <Field label="Where the answer is in the reply" hint="JSON pointer, for example /answer">
-            <input className={inputClass} required value={config.response.answer} onChange={event => {
-              setConfig({ ...config, response: { ...config.response, answer: event.target.value } });
-              setEditorKey(previous => previous + 1);
-            }} />
-          </Field>
-        </div>
+            {(!managed || data.designAudit?.autoFillConfig?.requiresRouteAuth || config.auth.type !== 'none') && (
+              <SecretInput
+                label={managed || config.auth.type === 'none' ? 'Chatbot access token (optional)' : 'Auth token'}
+                value={authToken}
+                onChange={updateAuthToken}
+                sessionStored={Boolean(sessionSecrets)}
+                onClearSession={clearSessionSecrets}
+                hint={managed
+                  ? 'CovAI signs in with a test account automatically. Paste a token only to use a specific account.'
+                  : config.auth.type === 'none'
+                    ? 'Optional. Kept in RAM for this session only.'
+                    : 'Required while Authentication is not None: sign in to your chatbot app and paste its token.'}
+              />
+            )}
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Authentication">
+                <select className={inputClass} value={config.auth.type} onChange={event => {
+                  setConfig({ ...config, auth: { ...config.auth, type: event.target.value } });
+                  setEditorKey(previous => previous + 1);
+                }}>
+                  <option value="none">None</option>
+                  <option value="bearer">Bearer token</option>
+                  <option value="apiKey">API key header</option>
+                </select>
+              </Field>
+              <Field label="Where the answer is in the reply" hint="JSON pointer, for example /answer">
+                <input className={inputClass} required value={config.response.answer} onChange={event => {
+                  setConfig({ ...config, response: { ...config.response, answer: event.target.value } });
+                  setEditorKey(previous => previous + 1);
+                }} />
+              </Field>
+            </div>
             <JsonEditor key={editorKey} label="Adapter JSON configuration" value={config} onChange={value => {
               if (!value.auth?.type || !value.response?.answer || !value.bindings ||
                 !['MANAGED_PROJECT', 'EXTERNAL_URL'].includes(value.executionMode)) {
@@ -363,19 +411,22 @@ export default function TargetSetup({ data, api, act, busy, external, navigateVi
         </details>
         {!!missingFields.length && <p role="alert" className="text-sm text-[var(--color-danger)]">Fill in: {missingFields.join(', ')}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button className={buttonClass} type="submit" variant="primary" loading={busy}>Save</Button>
+          <Button className={buttonClass} type="button" variant="primary" loading={busy}
+            disabled={!managed && !endpoint.trim()}
+            onClick={() => submitTarget(true)}>
+            <Plug aria-hidden="true" />Save &amp; test connection
+          </Button>
+          <Button className={buttonClass} type="submit" variant="secondary" loading={busy}>Save</Button>
           {version && (
-            <Button className={buttonClass} variant="secondary" disabled={busy} onClick={() => {
+            <Button className={buttonClass} variant="ghost" disabled={busy} onClick={() => {
               setEditing(false);
               setEdit(null);
               setSavedBeforeScan(null);
               setMissingFields([]);
-              setName('');
+              setName(external ? 'External chatbot' : 'Project chatbot');
               setEndpoint('');
               setConfig(initialConfig(data.designAudit, external));
               setEnvironmentText('');
-              setLlmApiKey('');
-              setAuthToken('');
               setEditorKey(previous => previous + 1);
             }}>
               Cancel

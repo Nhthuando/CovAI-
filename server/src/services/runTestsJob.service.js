@@ -86,7 +86,10 @@ import {
   cleanAndDeduplicateTestContent,
   healImportPathsInTestCode,
   ensureNodeDomFallback,
+  rebaseGeneratedTestModulePaths,
 } from "./testSanitizer.service.js";
+import { repairLocalSpecifiers } from "../utils/localSpecifierRepair.js";
+import { normalizeTestFrameworkCode } from "./testFrameworkNormalization.service.js";
 import {
   cleanStoragePath,
   cleanStorageText,
@@ -2248,9 +2251,23 @@ export const runNpmInstall = async (jobId, rootDir) => {
       return list;
     };
 
+    const { resolvePackageRuntime } = await import("./projectRuntimePlan.service.js");
+    const resolvedRootAbs = path.resolve(rootDir);
     const subPackages = findSubPackages(rootDir, 1);
     for (const subDir of subPackages) {
       const relSub = path.relative(rootDir, subDir).replace(/\\/g, "/");
+      // Skip workspace members already installed via root workspace manager (npm/pnpm/yarn workspaces)
+      if (hasRootPkg) {
+        try {
+          const subPlan = resolvePackageRuntime({
+            directory: subDir,
+            repositoryRoot: rootDir,
+          });
+          if (path.resolve(subPlan.installRoot) === resolvedRootAbs) {
+            continue;
+          }
+        } catch (_) {}
+      }
       const subModules = path.join(subDir, "node_modules");
       if (
         !fs.existsSync(subModules) ||
@@ -5855,6 +5872,34 @@ export function materializeDraftTestsForRun(rootDir, draftTests = []) {
     }
 
     let preparedCode = rawCode;
+    const existingIsVitest =
+      existed &&
+      /\bfrom\s+['"]vitest['"]|\bimport\s*\(\s*['"]vitest['"]|\bvi\s*\.\s*(?:fn|mock|spyOn|hoisted|stubGlobal|useFakeTimers)\b/.test(
+        currentContent,
+      );
+    if (
+      existingIsVitest &&
+      /\bfrom\s+['"]@jest\/globals['"]|\bjest\s*\.\s*(?:fn|mock|spyOn|unstable_mockModule)\b/.test(
+        preparedCode,
+      )
+    ) {
+      preparedCode = normalizeTestFrameworkCode(preparedCode, {
+        framework: "vitest",
+        filePath: relTest,
+      });
+    }
+    if (draft.sourceFile) {
+      preparedCode = rebaseGeneratedTestModulePaths(preparedCode, {
+        rootDir: resolvedRoot,
+        testFile: relTest,
+        sourceFile: draft.sourceFile,
+      });
+    }
+    preparedCode = repairLocalSpecifiers(preparedCode, {
+      rootDir: resolvedRoot,
+      testFile: relTest,
+      sourceFile: draft.sourceFile || null,
+    });
     const requestsJsdom = /@jest-environment\s+jsdom/.test(preparedCode);
     if (
       requestsJsdom &&
@@ -5883,8 +5928,24 @@ export function materializeDraftTestsForRun(rootDir, draftTests = []) {
           .toLowerCase(),
       );
     }
-    if (draft.framework === "vitest" || draft.framework === "jest") {
-      draftFrameworkByTestRel.set(normRelTest, draft.framework);
+    const codeIsVitest =
+      /\bfrom\s+['"]vitest['"]|\bimport\s*\(\s*['"]vitest['"]|\bvi\s*\.\s*(?:fn|mock|spyOn|hoisted|stubGlobal|useFakeTimers)\b/.test(
+        preparedCode,
+      );
+    const codeIsJest =
+      !codeIsVitest &&
+      /\bfrom\s+['"]@jest\/globals['"]|\bjest\s*\.\s*(?:fn|mock|spyOn|unstable_mockModule|doMock)\b/.test(
+        preparedCode,
+      );
+    const resolvedDraftFw = codeIsVitest
+      ? "vitest"
+      : codeIsJest
+        ? "jest"
+        : draft.framework === "vitest" || draft.framework === "jest"
+          ? draft.framework
+          : null;
+    if (resolvedDraftFw) {
+      draftFrameworkByTestRel.set(normRelTest, resolvedDraftFw);
     }
   }
 
@@ -5945,6 +6006,29 @@ export function filterDiscoveredUnitFiles({
   let nextVitest = [...vitestFiles];
 
   if (draftFrameworkByTestRel && draftFrameworkByTestRel.size > 0) {
+    const readSyntaxFramework = (relPath) => {
+      if (!rootDir || !relPath) return null;
+      try {
+        const abs = path.resolve(rootDir, relPath);
+        if (!fs.existsSync(abs)) return null;
+        const head = fs.readFileSync(abs, "utf8").slice(0, 8192);
+        if (
+          /\bfrom\s+['"]vitest['"]|\bimport\s*\(\s*['"]vitest['"]|\bvi\s*\.\s*(?:fn|mock|spyOn|hoisted|stubGlobal|useFakeTimers)\b/.test(
+            head,
+          )
+        ) {
+          return "vitest";
+        }
+        if (
+          /\bfrom\s+['"]@jest\/globals['"]|\bjest\s*\.\s*(?:fn|mock|spyOn|unstable_mockModule|doMock)\b/.test(
+            head,
+          )
+        ) {
+          return "jest";
+        }
+      } catch {}
+      return null;
+    };
     for (const [normDraftTest, draftFw] of draftFrameworkByTestRel.entries()) {
       const jIdx = nextJest.findIndex(
         (f) => f.replace(/\\/g, "/").toLowerCase() === normDraftTest,
@@ -5952,10 +6036,15 @@ export function filterDiscoveredUnitFiles({
       const vIdx = nextVitest.findIndex(
         (f) => f.replace(/\\/g, "/").toLowerCase() === normDraftTest,
       );
-      if (draftFw === "vitest" && jIdx !== -1 && vIdx === -1) {
+      const diskFile =
+        (jIdx !== -1 ? nextJest[jIdx] : null) ||
+        (vIdx !== -1 ? nextVitest[vIdx] : null);
+      const syntaxFw = readSyntaxFramework(diskFile);
+      const effectiveFw = syntaxFw || draftFw;
+      if (effectiveFw === "vitest" && jIdx !== -1 && vIdx === -1) {
         const [moved] = nextJest.splice(jIdx, 1);
         nextVitest.push(moved);
-      } else if (draftFw === "jest" && vIdx !== -1 && jIdx === -1) {
+      } else if (effectiveFw === "jest" && vIdx !== -1 && jIdx === -1) {
         const [moved] = nextVitest.splice(vIdx, 1);
         nextJest.push(moved);
       }

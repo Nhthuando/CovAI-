@@ -375,3 +375,32 @@ it('keeps workspace projects uncacheable with install scripts, local specs or ne
     });
     expect(installWorkspaces).toHaveBeenCalledTimes(2);
 });
+
+it('resolves pnpm workspace symlinks (including external pnpm virtual stores) and relinks once with --force when initial pnpm install leaves subpackage links incomplete',async()=>{
+    const root=fixture({packageManager:'pnpm@10.28.2'});
+    fs.writeFileSync(path.join(root,'pnpm-workspace.yaml'),"packages:\n  - 'apps/*'\n");
+    fs.writeFileSync(path.join(root,'pnpm-lock.yaml'),'lockfileVersion: 9.0\n');
+    const backend=path.join(root,'apps/api');
+    fs.mkdirSync(backend,{recursive:true});
+    fs.writeFileSync(path.join(backend,'package.json'),JSON.stringify({name:'@demo/api',dependencies:{fastify:'5.12.8'}}));
+
+    const externalVirtualStore=fs.mkdtempSync(path.join(os.tmpdir(),'covai-ext-pnpm-'));
+    roots.push(externalVirtualStore);
+    const fastifyStoreDir=path.join(externalVirtualStore,'.pnpm','fastify@5.12.8','node_modules','fastify');
+    fs.mkdirSync(fastifyStoreDir,{recursive:true});
+    fs.writeFileSync(path.join(fastifyStoreDir,'package.json'),'{"name":"fastify","version":"5.12.8"}');
+
+    let calls=0;
+    const run=jest.fn(async({command})=>{
+        calls++;
+        if(calls===2){
+            expect(command).toContain('--force');
+            fs.mkdirSync(path.join(backend,'node_modules'),{recursive:true});
+            const type=process.platform==='win32'?'junction':'dir';
+            fs.symlinkSync(fastifyStoreDir,path.join(backend,'node_modules/fastify'),type);
+        }
+        return {success:true};
+    });
+    await expect(prepareProjectDependencies({directory:backend,repositoryRoot:root,dependencies:{run}})).resolves.toMatchObject({manager:'pnpm',installRoot:root});
+    expect(run).toHaveBeenCalledTimes(2);
+});

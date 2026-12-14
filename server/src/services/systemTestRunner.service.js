@@ -41,16 +41,20 @@ export const prepareWebServerDependencies = async (
   });
 };
 
+const resolveLocalPlaywrightCli = (rootDir) => {
+  const candidates = [
+    path.join(rootDir, "node_modules", "@playwright", "test", "cli.js"),
+    path.join(rootDir, "node_modules", "playwright", "cli.js"),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) || null;
+};
+
 export const resolvePlaywrightCommand = (rootDir, command) => {
-  const localCli = path.join(rootDir, "node_modules", "playwright", "cli.js");
+  const localCli = resolveLocalPlaywrightCli(rootDir);
   const serverCli = fileURLToPath(
     new URL("../../node_modules/playwright/cli.js", import.meta.url),
   );
-  const cli = fs.existsSync(localCli)
-    ? localCli
-    : fs.existsSync(serverCli)
-      ? serverCli
-      : null;
+  const cli = localCli || (fs.existsSync(serverCli) ? serverCli : null);
   if (!cli) return command;
   return command.replace(
     /\bnpx(?: --yes)? playwright\b/g,
@@ -58,27 +62,52 @@ export const resolvePlaywrightCommand = (rootDir, command) => {
   );
 };
 
+const findPnpmPlaywrightCoreBrowsersJson = (rootDir) => {
+  if (!rootDir) return null;
+  const pnpmDir = path.join(rootDir, "node_modules", ".pnpm");
+  if (!fs.existsSync(pnpmDir)) return null;
+  try {
+    for (const ent of fs.readdirSync(pnpmDir, { withFileTypes: true })) {
+      if (!ent.isDirectory() || !ent.name.startsWith("playwright-core@")) continue;
+      const cand = path.join(
+        pnpmDir,
+        ent.name,
+        "node_modules",
+        "playwright-core",
+        "browsers.json",
+      );
+      if (fs.existsSync(cand)) return cand;
+    }
+  } catch (_) {}
+  return null;
+};
+
 const readRequiredChromiumRevisions = (cliPath, rootDir) => {
+  let realCliDir = null;
+  if (cliPath && fs.existsSync(cliPath)) {
+    try {
+      realCliDir = path.dirname(fs.realpathSync(cliPath));
+    } catch (_) {
+      realCliDir = path.dirname(cliPath);
+    }
+  }
+  const cliDirs = [
+    cliPath ? path.dirname(cliPath) : null,
+    realCliDir,
+  ].filter((d, i, a) => d && a.indexOf(d) === i);
+
   const candidates = [
-    cliPath
-      ? path.resolve(
-          path.dirname(cliPath),
-          "node_modules",
-          "playwright-core",
-          "browsers.json",
-        )
-      : null,
-    cliPath
-      ? path.resolve(
-          path.dirname(cliPath),
-          "..",
-          "playwright-core",
-          "browsers.json",
-        )
-      : null,
+    ...cliDirs.flatMap((dir) => [
+      path.resolve(dir, "node_modules", "playwright-core", "browsers.json"),
+      path.resolve(dir, "..", "playwright-core", "browsers.json"),
+      path.resolve(dir, "..", "..", "playwright-core", "browsers.json"),
+      path.resolve(dir, "..", "playwright", "node_modules", "playwright-core", "browsers.json"),
+      path.resolve(dir, "..", "..", "playwright", "node_modules", "playwright-core", "browsers.json"),
+    ]),
     rootDir
       ? path.join(rootDir, "node_modules", "playwright-core", "browsers.json")
       : null,
+    findPnpmPlaywrightCoreBrowsersJson(rootDir),
   ].filter(Boolean);
   for (const file of candidates) {
     try {
@@ -174,12 +203,12 @@ export const preparePlaywrightBrowsers = async (
   jobId,
   { signal } = {},
 ) => {
-  const localCli = path.join(rootDir, "node_modules", "playwright", "cli.js");
-  const cli = fs.existsSync(localCli)
-    ? localCli
-    : fileURLToPath(
-        new URL("../../node_modules/playwright/cli.js", import.meta.url),
-      );
+  const localCli = resolveLocalPlaywrightCli(rootDir);
+  const cli =
+    localCli ||
+    fileURLToPath(
+      new URL("../../node_modules/playwright/cli.js", import.meta.url),
+    );
   const tempBrowsersDir =
     process.env.PLAYWRIGHT_BROWSERS_PATH ||
     fileURLToPath(
@@ -203,7 +232,7 @@ export const preparePlaywrightBrowsers = async (
   const env = { PLAYWRIGHT_BROWSERS_PATH: tempBrowsersDir };
   const result = await dockerRunner.run({
     snapshotPath: rootDir,
-    command: `"${process.execPath}" "${cli}" install`,
+    command: `"${process.execPath}" "${cli}" install chromium`,
     timeoutMs: SYSTEM_TEST_TIMEOUT_MS,
     jobId,
     forceHost: true,
@@ -277,31 +306,54 @@ export default defineConfig({
   }
 
   // 2. Ensure @playwright/test and playwright can be resolved in rootDir/node_modules
+  // CRITICAL: When a project (especially pnpm/yarn workspaces) already provides its own
+  // @playwright/test, NEVER link CovAI's server/node_modules/playwright or playwright-core
+  // alongside it — mixing two Playwright versions causes "Playwright Test did not expect
+  // test.describe() to be called here". Instead, only link siblings from the project's own
+  // @playwright/test virtual-store parent if present, or borrow all 3 from serverNodeModules
+  // only when the project has no @playwright/test of its own.
   const rootNodeModules = path.join(rootDir, "node_modules");
   const serverNodeModules = fileURLToPath(
     new URL("../../node_modules/", import.meta.url),
   );
+  const existingLocalPwTest = [
+    path.join(rootNodeModules, "@playwright", "test"),
+    ...(dependencyRoot ? [path.join(dependencyRoot, "node_modules", "@playwright", "test")] : []),
+  ].find((p) => fs.existsSync(p));
+  let siblingStoreModules = null;
+  if (existingLocalPwTest) {
+    try {
+      // e.g. .../.pnpm/@playwright+test@x.y.z/node_modules/@playwright/test -> .../.pnpm/@playwright+test@x.y.z/node_modules
+      siblingStoreModules = path.resolve(fs.realpathSync(existingLocalPwTest), "..", "..");
+    } catch {}
+  }
 
   const packagesToLink = ["@playwright/test", "playwright", "playwright-core"];
   for (const pkg of packagesToLink) {
     const preferred =
-      dependencyRoot && path.join(dependencyRoot, "node_modules", pkg);
-    const targetInServer =
+      (dependencyRoot && path.join(dependencyRoot, "node_modules", pkg)) || null;
+    const siblingCandidate =
+      siblingStoreModules && path.join(siblingStoreModules, pkg);
+    const sourcePkgDir =
       preferred && fs.existsSync(preferred)
         ? preferred
-        : path.join(serverNodeModules, pkg);
+        : siblingCandidate && fs.existsSync(siblingCandidate)
+          ? siblingCandidate
+          : existingLocalPwTest
+            ? null
+            : path.join(serverNodeModules, pkg);
     const destInRoot = path.join(rootNodeModules, pkg);
 
-    if (fs.existsSync(targetInServer) && !fs.existsSync(destInRoot)) {
+    if (sourcePkgDir && fs.existsSync(sourcePkgDir) && !fs.existsSync(destInRoot)) {
       try {
         fs.mkdirSync(path.dirname(destInRoot), { recursive: true });
-        fs.symlinkSync(targetInServer, destInRoot, "junction");
+        fs.symlinkSync(sourcePkgDir, destInRoot, "junction");
       } catch {
         try {
           if (typeof fs.rmSync === "function")
             fs.rmSync(destInRoot, { recursive: true, force: true });
           if (typeof fs.cpSync === "function")
-            fs.cpSync(targetInServer, destInRoot, { recursive: true });
+            fs.cpSync(sourcePkgDir, destInRoot, { recursive: true });
         } catch {}
       }
     }
@@ -617,11 +669,16 @@ export const runSystemTests = async ({ jobId, rootDir, execution, onReady, onPre
         const browserEnv = await preparePlaywrightBrowsers(runnerRoot, jobId, {signal});
         const managed=prepareSystemPlaywright({rootDir:runnerRoot,execution,executionMode,backendUrl:activeStack.backendUrl,frontendRoot:activeStack.frontendRoot || rootDir,frontendPort:activeStack.frontendPort,runKey:crypto.randomUUID(),testFile:execution.testFile,configPath:config,managedServer:true,measurementPreparation,assertionBindings,headed:Boolean(execution.headed)});
         const serverNodeModules = fileURLToPath(new URL("../../node_modules/", import.meta.url));
+        const hasLocalPlaywright =
+          fs.existsSync(path.join(runnerRoot, "node_modules", "@playwright", "test")) ||
+          fs.existsSync(path.join(runnerRoot, "node_modules", "playwright", "cli.js"));
         const nodePath = [
-          serverNodeModules,
           path.join(runnerRoot, "node_modules"),
           path.join(runnerRoot, "client", "node_modules"),
           path.join(runnerRoot, "server", "node_modules"),
+          path.join(runnerRoot, "apps", "web", "node_modules"),
+          path.join(runnerRoot, "apps", "api", "node_modules"),
+          ...(hasLocalPlaywright ? [] : [serverNodeModules]),
         ]
           .filter((p) => fs.existsSync(p))
           .join(path.delimiter);
@@ -767,11 +824,16 @@ export default {...config, testDir: path.resolve(root, config.testDir || '.'), o
     const serverNodeModules = fileURLToPath(
       new URL("../../node_modules/", import.meta.url),
     );
+    const hasLocalPlaywright =
+      fs.existsSync(path.join(rootDir, "node_modules", "@playwright", "test")) ||
+      fs.existsSync(path.join(rootDir, "node_modules", "playwright", "cli.js"));
     const nodePath = [
-      serverNodeModules,
       path.join(rootDir, "node_modules"),
       path.join(rootDir, "client", "node_modules"),
       path.join(rootDir, "server", "node_modules"),
+      path.join(rootDir, "apps", "web", "node_modules"),
+      path.join(rootDir, "apps", "api", "node_modules"),
+      ...(hasLocalPlaywright ? [] : [serverNodeModules]),
     ]
       .filter((p) => fs.existsSync(p))
       .join(path.delimiter);

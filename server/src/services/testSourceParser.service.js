@@ -285,6 +285,66 @@ export const extractTestRequests = (sourceCode, filePath) => {
                     const scanRequests = (rNode) => {
                         if (!rNode) return;
                         if (rNode.type === "CallExpression") {
+                            const isFastifyInject =
+                                rNode.callee?.type === "MemberExpression" &&
+                                rNode.callee.property?.type === "Identifier" &&
+                                rNode.callee.property.name === "inject" &&
+                                rNode.arguments.length > 0;
+                            if (isFastifyInject) {
+                                const firstArg = rNode.arguments[0];
+                                let injectMethod = "get";
+                                let reqPath = "mappingUnavailable";
+                                let injectPayload = testPayload;
+                                let qParams = testQueryParams;
+                                if (firstArg?.type === "ObjectExpression") {
+                                    for (const prop of firstArg.properties || []) {
+                                        const key = prop.key ? prop.key.name || prop.key.value : null;
+                                        if (key === "method") {
+                                            const mVal = extractPathFromNode(prop.value, testVars);
+                                            if (mVal && mVal !== "mappingUnavailable") {
+                                                injectMethod = String(mVal).toLowerCase();
+                                            }
+                                        } else if (key === "url" || key === "path") {
+                                            reqPath = extractPathFromNode(prop.value, testVars) || "mappingUnavailable";
+                                        } else if (key === "payload" || key === "body") {
+                                            injectPayload = extractLiteralOrObject(prop.value);
+                                        } else if (key === "query") {
+                                            qParams = extractLiteralOrObject(prop.value);
+                                        }
+                                    }
+                                } else {
+                                    reqPath = extractPathFromNode(firstArg, testVars) || "mappingUnavailable";
+                                }
+                                if (["get", "post", "put", "patch", "delete"].includes(injectMethod)) {
+                                    if (!qParams && reqPath.includes("?")) {
+                                        try {
+                                            const queryStr = reqPath.split("?")[1];
+                                            const parsedQ = {};
+                                            new URLSearchParams(queryStr).forEach((val, key) => {
+                                                parsedQ[key] = val;
+                                            });
+                                            qParams = parsedQ;
+                                        } catch (_) {}
+                                    }
+                                    const codeRange = Array.isArray(node.range)
+                                        ? node.range
+                                        : typeof node.start === "number" && typeof node.end === "number"
+                                          ? [node.start, node.end]
+                                          : null;
+                                    testRequests.push({
+                                        suiteName: currentSuite,
+                                        testName: currentTest,
+                                        method: injectMethod.toUpperCase(),
+                                        path: reqPath,
+                                        testFile: filePath,
+                                        payload: injectPayload,
+                                        queryParams: qParams,
+                                        expectedStatus: testExpectedStatus,
+                                        ...(testExpectedStatuses ? { expectedStatuses: testExpectedStatuses } : {}),
+                                        code: codeRange ? sourceCode.slice(codeRange[0], codeRange[1]) : undefined,
+                                    });
+                                }
+                            }
                             const method = isRequestCall(rNode.callee);
                             if (method && ['get', 'post', 'put', 'patch', 'delete'].includes(method)) {
                                 let reqPath = "mappingUnavailable";

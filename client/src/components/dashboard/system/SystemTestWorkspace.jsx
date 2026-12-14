@@ -6,6 +6,7 @@ import {
   Eye,
   FileCheck,
   FilePlus2,
+  FileText,
   Loader2,
   Monitor,
   Play,
@@ -43,7 +44,9 @@ import {
   addSystemTestCaseApi,
   updateSystemTestCaseApi,
   deleteSystemTestCaseApi,
+  bulkDeleteSystemTestCasesApi,
   aiFixSystemTestCaseApi,
+  downloadLatestSystemReportPdf,
 } from "../../../services/systemTest.service.js";
 import {
   loadStagedOps,
@@ -56,7 +59,6 @@ import {
   extractBlockTitle,
   loadHiddenProjectTests,
   saveHiddenProjectTests,
-  hideProjectTestEntries,
 } from "../../../lib/stagedScenarioOps.js";
 import { openFloatingJobQueue } from "../../../lib/floatingJobQueuePrefs.js";
 import { extractPolledJobPayload } from "./systemTestRunButton.js";
@@ -67,6 +69,7 @@ import SystemTestCaseEditorModal from "./SystemTestCaseEditorModal.jsx";
 import SystemTestGeneratorModal from "./SystemTestGeneratorModal.jsx";
 import SystemKpiCards from "./SystemKpiCards.jsx";
 import SystemNoticeSlot, { SystemNoticeToast } from "./SystemNoticeSlot.jsx";
+import UnifiedExecutionBanner from "../shared/UnifiedExecutionBanner.jsx";
 import SystemTestBreakpointModal from "./SystemTestBreakpointModal.jsx";
 import SystemTestSetupDialog from "./SystemTestSetupDialog.jsx";
 import {
@@ -192,6 +195,25 @@ export default function SystemTestWorkspace({
 
   const [syncingCatalog, setSyncingCatalog] = useState(false);
   const [applyingDraft, setApplyingDraft] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  const handleHeaderExportPdf = useCallback(async () => {
+    if (!snapshotId || exportingPdf) return;
+    setExportingPdf(true);
+    setError(null);
+    try {
+      const filename = await downloadLatestSystemReportPdf(snapshotId);
+      setNotice(`Downloaded ${filename} successfully.`);
+    } catch (err) {
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          "Could not export System Test PDF report.",
+      );
+    } finally {
+      setExportingPdf(false);
+    }
+  }, [snapshotId, exportingPdf]);
   const [fixingTarget, setFixingTarget] = useState(null);
   const [deletingTarget] = useState(null);
   const [prevSnapshotId, setPrevSnapshotId] = useState(snapshotId);
@@ -1457,7 +1479,11 @@ export default function SystemTestWorkspace({
           }
           if (itemFile) {
             const screenFileLower = String(bucket.screen.screenFile || "").replace(/\\/g, "/").toLowerCase();
-            if (screenFileLower && itemFile === screenFileLower) s += 8;
+            const matchesChildFile = (bucket.screen.components || []).some(
+              (c) => String(c?.filePath || "").replace(/\\/g, "/").toLowerCase() === itemFile,
+            );
+            if (screenFileLower && itemFile === screenFileLower) s += 20;
+            else if (matchesChildFile) s += 14;
             else if (
               screenRoute !== "/" &&
               screenRoute
@@ -1520,9 +1546,20 @@ export default function SystemTestWorkspace({
             : true,
         scenarios: matchedScenarios,
       };
+      const baseCaseCov = getSystemGroupCaseCoverage(stub, matchedScenarios);
+      const caseCov =
+        activePlan?.items?.length > 0 && bucketPlanItems.length === 0
+          ? {
+              ...baseCaseCov,
+              cases: [],
+              coveredCount: 0,
+              passedCasesCount: 0,
+              totalRequired: 0,
+            }
+          : baseCaseCov;
       return {
         ...stub,
-        caseCov: getSystemGroupCaseCoverage(stub, matchedScenarios),
+        caseCov,
       };
     });
   }, [
@@ -2239,29 +2276,36 @@ export default function SystemTestWorkspace({
       }
     }
 
+    let diskDeletedCount = 0;
     if (projectItemsToHide.length > 0) {
-      setHiddenSystemTests((prev) =>
-        hideProjectTestEntries(
-          prev,
-          projectItemsToHide.map((item) => ({
-            key: item.sc.id || `${item.testFile}::${item.testName}`,
-            id: item.sc.id,
+      try {
+        const res = await bulkDeleteSystemTestCasesApi(snapshotId, {
+          items: projectItemsToHide.map((item) => ({
             testFile: item.testFile,
             testName: item.testName,
-            title: item.testName,
           })),
-        ),
-      );
+        });
+        diskDeletedCount = res?.data?.deletedCount ?? projectItemsToHide.length;
+        if (projectId) invalidateProjectTree(projectId, snapshotId);
+      } catch (err) {
+        setError(
+          err.response?.data?.message ||
+            err.message ||
+            "Failed to delete selected system test scenarios.",
+        );
+        return;
+      }
     }
 
-    const aiRemovedCount = draftTitlesToRemove.length + stagedAddItems.length;
-    if (aiRemovedCount > 0 && projectItemsToHide.length === 0) {
+    if (draftTitlesToRemove.length > 0 || diskDeletedCount > 0) {
+      refreshData();
+    }
+
+    const totalRemoved =
+      draftTitlesToRemove.length + stagedAddItems.length + diskDeletedCount;
+    if (totalRemoved > 0) {
       setNotice(
-        `Removed ${aiRemovedCount} AI-generated system test scenario${aiRemovedCount === 1 ? "" : "s"}.`,
-      );
-    } else if (projectItemsToHide.length > 0) {
-      setNotice(
-        `Removed ${projectItemsToHide.length} project test${projectItemsToHide.length === 1 ? "" : "s"} from draft view (main spec files untouched; Rescan E2E to restore).`,
+        `Deleted ${totalRemoved} system test scenario${totalRemoved === 1 ? "" : "s"}${diskDeletedCount > 0 ? " (Version History saved for rollback)" : ""}.`,
       );
     }
   };
@@ -2418,7 +2462,7 @@ export default function SystemTestWorkspace({
               <span
                 className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-semibold ${
                   watchMode
-                    ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/25"
+                    ? "bg-emerald-500/15 text-[var(--color-success)] border border-emerald-500/25"
                     : "bg-[var(--color-bg)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
                 }`}
               >
@@ -2445,12 +2489,17 @@ export default function SystemTestWorkspace({
               disabled={
                 !projectAccess.can("tests.run") ||
                 runningTests ||
-                (!frameworksData && workspaceLoading)
+                (!frameworksData && workspaceLoading) ||
+                (!workspaceLoading &&
+                  !specGroups.some((g) => (g?.scenarios || []).length > 0))
               }
               title={
-                watchMode
-                  ? "Run all user & AI System Tests in Live Watch Mode"
-                  : "Run all user & AI System Tests cleanly to measure coverage"
+                !workspaceLoading &&
+                !specGroups.some((g) => (g?.scenarios || []).length > 0)
+                  ? "No system test scenarios exist yet. Generate or add tests first."
+                  : watchMode
+                    ? "Run all user & AI System Tests in Live Watch Mode"
+                    : "Run all user & AI System Tests cleanly to measure coverage"
               }
               className={TEST_UI.btnPrimary}
             >
@@ -2516,6 +2565,23 @@ export default function SystemTestWorkspace({
                   aria-hidden="true"
                 />
               )}
+            </button>
+
+            <button
+              type="button"
+              data-guide="sys-export-pdf"
+              aria-label="Export PDF"
+              title="Download formatted A4 System Test PDF report"
+              onClick={handleHeaderExportPdf}
+              disabled={exportingPdf || !snapshotId}
+              className={TEST_UI.btnSecondary}
+            >
+              {exportingPdf ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <FileText size={13} />
+              )}
+              <span>{exportingPdf ? "Generating PDF..." : "Export PDF"}</span>
             </button>
 
             <button
@@ -2658,58 +2724,38 @@ export default function SystemTestWorkspace({
           </span>
         )}
         {runningTests && jobProgress && activeTab !== "live" && (
-          <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <Loader2
-                  size={15}
-                  className="animate-spin text-[var(--color-primary)]"
-                />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--color-text)]">
-                    {watchMode
-                      ? "Running System Tests (Watch Mode)..."
-                      : "Running System Test Coverage Analysis..."}
-                  </div>
-                  <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
-                    {jobProgress.stage}: {jobProgress.message} (
-                    {Math.max(
-                      5,
-                      Math.min(100, Math.round(jobProgress.progress ?? 5)),
-                    )}
-                    %)
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("live")}
-                  className={TEST_UI.btnSecondary}
-                >
-                  <Eye size={12} />
-                  <span>Live View</span>
-                </button>
-                {activeJobId && (
-                  <button
-                    type="button"
-                    onClick={() => cancelJobApi(activeJobId).catch(() => {})}
-                    className="px-2.5 py-1 rounded border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-[11px] text-rose-400 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="h-1.5 rounded-sm bg-[var(--color-surface-secondary)] overflow-hidden">
-              <div
-                className="h-full bg-[var(--color-primary)] transition-all duration-300"
-                style={{
-                  width: `${Math.max(5, Math.min(100, jobProgress.progress ?? 5))}%`,
-                }}
-              />
-            </div>
-          </div>
+          <UnifiedExecutionBanner
+            title={
+              watchMode
+                ? "Running System Tests (Watch Mode)..."
+                : "Running System Test Coverage Analysis..."
+            }
+            subtitle={
+              [jobProgress.stage, jobProgress.message]
+                .filter(Boolean)
+                .join(": ") || "Executing E2E browser scenarios..."
+            }
+            progress={Math.max(
+              5,
+              Math.min(100, Math.round(jobProgress.progress ?? 5)),
+            )}
+            jobId={activeJobId}
+            extraActions={
+              <button
+                type="button"
+                onClick={() => setActiveTab("live")}
+                className={TEST_UI.btnSecondary}
+              >
+                <Eye size={12} />
+                <span>Live View</span>
+              </button>
+            }
+            onCancel={
+              activeJobId
+                ? () => cancelJobApi(activeJobId).catch(() => {})
+                : null
+            }
+          />
         )}
         <SystemNoticeSlot
           generation={{
@@ -3300,23 +3346,15 @@ export default function SystemTestWorkspace({
           pendingConfirmAction?.kind === "discard"
             ? "Discard Pending System Test Changes"
             : pendingConfirmAction?.kind === "delete-bulk"
-              ? pendingConfirmAction.isProjectOnly
-                ? `Remove ${pendingConfirmAction.items?.length || 0} Project Test${pendingConfirmAction.items?.length === 1 ? "" : "s"} from Draft`
-                : `Delete ${pendingConfirmAction.items?.length || 0} System Test Scenarios`
-              : pendingConfirmAction?.isProjectOnly
-                ? "Remove Project Test from Draft"
-                : "Delete System Test Scenario"
+              ? `Delete ${pendingConfirmAction.items?.length || 0} System Test Scenario${pendingConfirmAction.items?.length === 1 ? "" : "s"}`
+              : "Delete System Test Scenario"
         }
         message={
           pendingConfirmAction?.kind === "discard"
             ? `Discard ${pendingOpsCount} staged system test ${pendingOpsCount === 1 ? "change" : "changes"}? This cannot be undone.`
             : pendingConfirmAction?.kind === "delete-bulk"
-              ? pendingConfirmAction.isProjectOnly
-                ? `Hide ${pendingConfirmAction.items?.length || 0} existing project system test${pendingConfirmAction.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository spec files will NOT be modified and will reappear on Rescan.`
-                : `Delete ${pendingConfirmAction.items?.length || 0} AI-generated system test scenario${pendingConfirmAction.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingConfirmAction.protectedCount ? ` (${pendingConfirmAction.protectedCount} project test${pendingConfirmAction.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
-              : pendingConfirmAction?.isProjectOnly
-                ? "Hide this existing project system test from the workspace draft? Main repository spec files will NOT be modified and will reappear on Rescan."
-                : "Delete this AI-generated system test scenario?"
+              ? `Remove ${pendingConfirmAction.items?.length || 0} selected system test scenario${pendingConfirmAction.items?.length === 1 ? "" : "s"} from the workspace spec files? A snapshot is saved to Version History so you can roll back anytime.`
+              : "Remove this system test scenario from the workspace spec file? A snapshot is saved to Version History so you can roll back anytime."
         }
         confirmText={
           pendingConfirmAction?.kind === "discard"

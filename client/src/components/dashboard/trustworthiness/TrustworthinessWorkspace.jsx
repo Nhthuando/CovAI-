@@ -12,12 +12,13 @@ import HomeScreen from './HomeScreen';
 import TargetSetup from './TargetSetup';
 import KnowledgeSources from './KnowledgeSources';
 import BenchmarkEditor from './BenchmarkEditor';
-import { ArrowLeft, ArrowRight, Check, Code2, House, Power, ScanSearch } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Code2, House, KeyRound, Power, ScanSearch } from 'lucide-react';
 import { Button as UiButton } from '../../ui/button';
 import { TooltipProvider } from '../../ui/tooltip';
 import { getStepStatus, nextStep } from './evaluationSteps';
 import LiveRunScreen from './LiveRunScreen';
 import CalibrationScreen from './CalibrationScreen';
+import { LiveDot } from './ui';
 import { buttonClass } from './evaluationTheme';
 
 const tabIcons = { home: House, review: ScanSearch, audit: Code2 };
@@ -68,6 +69,29 @@ export default function TrustworthinessWorkspace({ projectId }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // Ephemeral in-memory secrets scoped strictly to the open tab & projectId (never persisted to storage/DB).
+  const [sessionSecretsByProject, setSessionSecretsByProject] = useState({});
+  useEffect(() => () => setSessionSecretsByProject({}), []);
+  const sessionSecrets = (projectId && sessionSecretsByProject[projectId]) || { llmApiKey: '', targetAuthToken: '' };
+  const setSessionSecret = (field, value) => {
+    if (!projectId) return;
+    setSessionSecretsByProject(previous => ({
+      ...previous,
+      [projectId]: {
+        ...(previous[projectId] || { llmApiKey: '', targetAuthToken: '' }),
+        [field]: value,
+      },
+    }));
+  };
+  const clearSessionSecrets = () => {
+    if (!projectId) return;
+    setSessionSecretsByProject(previous => {
+      if (!previous[projectId]) return previous;
+      const copy = { ...previous };
+      delete copy[projectId];
+      return copy;
+    });
+  };
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(''), 6000);
@@ -103,7 +127,7 @@ export default function TrustworthinessWorkspace({ projectId }) {
     try {
       const result = await action();
       await cache.invalidateQueries({ queryKey: evaluationKey(userId, projectId) });
-      setNotice(success);
+      if (result !== null && success) setNotice(success);
       return result;
     } catch (failure) {
       setError(failure.message || 'Could not complete the evaluation request.');
@@ -114,6 +138,7 @@ export default function TrustworthinessWorkspace({ projectId }) {
   }
   const api = (suffix, method = 'GET', body) => evaluationRequest(projectId, suffix, { method, body });
   async function handleToggleEvaluation(nextEnabled) {
+    if (!nextEnabled) clearSessionSecrets();
     setToggleOverride({ projectId, enabled: nextEnabled });
     try {
       await act(
@@ -147,11 +172,27 @@ export default function TrustworthinessWorkspace({ projectId }) {
     );
   }
   const data = workspace.data;
-  const common = { projectId, data, api, act, busy, navigateView };
+  const common = {
+    projectId,
+    data,
+    api,
+    act,
+    busy,
+    navigateView,
+    sessionSecrets,
+    setSessionSecret,
+    clearSessionSecrets,
+  };
   const status = getStepStatus(data);
   const next = nextStep(status);
   const step = stepViews[view];
   const StepScreen = step?.Screen;
+  const activeProfiles = (data?.profiles || []).filter(profile => !profile.archivedAt);
+  const hasPendingDraftBehindApproved = activeProfiles.some(profile => {
+    const versions = profile.versions || [];
+    return versions.some(v => v.status === 'DRAFT') && versions.some(v => v.status === 'APPROVED');
+  });
+  const hasSessionKey = Boolean(sessionSecrets.llmApiKey || sessionSecrets.targetAuthToken);
   const renderOnOffSwitch = () => {
     const canToggle = Boolean(capabilities.data?.canRun) && !busy;
     return (
@@ -193,9 +234,18 @@ export default function TrustworthinessWorkspace({ projectId }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {projectEnabled && hasSessionKey && (
+            <button type="button" onClick={clearSessionSecrets}
+              title="Ephemeral key is held in this tab's RAM for convenience and never saved. Click to clear."
+              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 text-xs text-[var(--color-text-secondary)] transition-colors duration-150 hover:border-[var(--color-border-strong)] hover:text-[var(--color-text)]">
+              <KeyRound className="size-3.5 text-[var(--color-success)]" aria-hidden="true" />
+              <span>Key in RAM</span>
+              <span className="text-[var(--color-text-muted)]">· Clear</span>
+            </button>
+          )}
           {projectEnabled && !connected && (
             <span role="status" className="inline-flex items-center gap-2 text-xs text-[var(--color-warning)]">
-              <span aria-hidden="true" className="size-2 rounded-sm bg-[var(--color-warning)]" />Reconnecting…
+              <LiveDot tone="amber" pulse />Reconnecting…
             </span>
           )}
           {renderOnOffSwitch()}
@@ -289,7 +339,13 @@ export default function TrustworthinessWorkspace({ projectId }) {
               <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-5">
                 <UiButton variant="ghost" onClick={() => navigateView(step.previous)}><ArrowLeft aria-hidden="true" />Back</UiButton>
                 <div className="flex flex-wrap items-center gap-3">
-                  {!status[view].done && <p className="text-sm text-[var(--color-text-muted)]">You can come back to this later.</p>}
+                  {view === 'questions' && hasPendingDraftBehindApproved ? (
+                    <p className="text-xs text-[var(--color-warning)]">
+                      Unapproved draft — approve it above so runs use your latest changes.
+                    </p>
+                  ) : !status[view].done && (
+                    <p className="text-sm text-[var(--color-text-muted)]">You can come back to this later.</p>
+                  )}
                   <UiButton onClick={() => navigateView(step.next)}>Continue<ArrowRight aria-hidden="true" /></UiButton>
                 </div>
               </footer>

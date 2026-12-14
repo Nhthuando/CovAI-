@@ -35,7 +35,7 @@ export default function DesignAuditScreen({ projectId, workspace, api, act, busy
       <EmptyState icon={FileSearch} title="No AI or Chatbot integration detected in this snapshot."
         action={
           <Button className={buttonClass} variant="secondary"
-            onClick={() => navigateView('setup', { mode: 'external' })}>
+            onClick={() => navigateView('connect', { mode: 'external' })}>
             Use an external chatbot URL
           </Button>
         } />
@@ -54,7 +54,7 @@ export default function DesignAuditScreen({ projectId, workspace, api, act, busy
             <ScoreBar value={audit.designScore} className="w-40" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-base font-medium ">Design score</h2>
+            <h2 className="text-base font-medium">Design score</h2>
             <p className="text-sm text-[var(--color-text-muted)]">From reading your chatbot&apos;s source code</p>
           </div>
         </div>
@@ -114,6 +114,24 @@ export default function DesignAuditScreen({ projectId, workspace, api, act, busy
                     Use External URL mode to connect your running chatbot.
                   </p>
                 </>
+              )}
+            </dd>
+          </div>
+          <div className="grid gap-2 py-3 md:grid-cols-[12rem_1fr]">
+            <dt className="text-[var(--color-text-secondary)]">Anti-spam and pacing</dt>
+            <dd className="space-y-1">
+              {summary.launchability?.hasRateLimitMiddleware ? (
+                <p>
+                  Rate-limit / anti-spam guard detected · Recommended pacing:{' '}
+                  <span className="font-mono tabular-nums">
+                    {((summary.launchability?.recommendedPacing?.delayMs ?? 2000) / 1000).toFixed(1)}s · 1-by-1 sequential
+                  </span>
+                </p>
+              ) : (
+                <p>
+                  No explicit rate-limit middleware detected · Default pacing:{' '}
+                  <span className="font-mono tabular-nums">1.0s · up to 2x</span>
+                </p>
               )}
             </dd>
           </div>
@@ -184,7 +202,7 @@ export default function DesignAuditScreen({ projectId, workspace, api, act, busy
             Export {format.toUpperCase()}
           </Button>
         ))}
-        <Button className={buttonClass} variant="primary" disabled={busy} onClick={() => navigateView('setup')}>
+        <Button className={buttonClass} variant="primary" disabled={busy} onClick={() => navigateView('connect')}>
           Continue to setup →
         </Button>
       </div>

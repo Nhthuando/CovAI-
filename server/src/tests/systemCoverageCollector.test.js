@@ -149,6 +149,67 @@ describe("Real instrumentation and run attribution", () => {
       fs.rmSync(repo, { recursive: true, force: true });
     }
   });
+  it("instruments Next.js App Router Server and Client components while keeping static route segment config exports intact", () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "covai-next-cov-"));
+    let workspace;
+    try {
+      fs.mkdirSync(path.join(repo, "apps/web/src/app"), { recursive: true });
+      fs.mkdirSync(path.join(repo, "apps/web/src/components"), { recursive: true });
+      fs.writeFileSync(
+        path.join(repo, "apps/web/package.json"),
+        JSON.stringify({ dependencies: { next: "15.1.0", react: "19.0.0" } }),
+      );
+      fs.writeFileSync(
+        path.join(repo, "apps/web/src/app/page.jsx"),
+        [
+          "export const dynamic = 'force-dynamic';",
+          "export default async function HomePage() {",
+          "  const title = 'DirtFit';",
+          "  return <main>{title}</main>;",
+          "}",
+        ].join("\n"),
+      );
+      fs.writeFileSync(
+        path.join(repo, "apps/web/src/components/Counter.jsx"),
+        [
+          "'use client';",
+          "export function Counter({ count = 0 }) {",
+          "  return count > 0 ? 'many' : 'zero';",
+          "}",
+        ].join("\n"),
+      );
+
+      workspace = createAssessmentWorkspace({ rootDir: repo });
+      const preparation = prepareSystemCoverage({
+        workspace,
+        coverageScope: { frontend: { root: "apps/web", sourceDirectory: "src" } },
+        measurementId: "measurement-next-1",
+      });
+
+      expect(preparation.tiers.frontend.status).toBeUndefined();
+      expect(preparation.frontendPreload).toBeTruthy();
+      expect(fs.existsSync(preparation.frontendPreload)).toBe(true);
+      expect(Object.keys(preparation.tiers.frontend.zeroMaps).sort()).toEqual([
+        "apps/web/src/app/page.jsx",
+        "apps/web/src/components/Counter.jsx",
+      ]);
+
+      const instrumentedPage = fs.readFileSync(
+        path.join(workspace.rootDir, "apps/web/src/app/page.jsx"),
+        "utf8",
+      );
+      expect(instrumentedPage).toMatch(/export\s+const\s+dynamic\s*=\s*['"]force-dynamic['"]/);
+
+      const instrumentedClient = fs.readFileSync(
+        path.join(workspace.rootDir, "apps/web/src/components/Counter.jsx"),
+        "utf8",
+      );
+      expect(instrumentedClient.startsWith("'use client';")).toBe(true);
+    } finally {
+      workspace?.release();
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
   it("flags smoke assertions without declaring a business quality score", () => {
     const content =
       "import {test,expect} from '@playwright/test'; test('smoke',async({page})=>{await expect(page.locator('body')).toBeVisible();});";

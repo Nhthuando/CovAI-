@@ -23,6 +23,7 @@ import {
   runtimeIgnoredDirectories,
 } from "./projectRuntimePlan.service.js";
 import { inferNodeEntryFile } from "../utils/autStartupCommand.js";
+import { readEnvironmentSources } from "../utils/environmentSources.js";
 
 const pending = new Map();
 const setupResponseSchema = {
@@ -370,9 +371,17 @@ export const inspectSystemSetupSource = (
 export const inspectSystemPackageSource = (root) => {
   const source = inspectSystemSetupSource(root);
   const pkg = source.packages.find((pkg) => pkg.directory === ".");
+  const baseFiles = pkg ? systemPackageFiles(source, pkg) : [];
+  const knownPaths = new Set(baseFiles.map((f) => f.path));
+  let envFiles = [];
+  if (root && fs.existsSync(root)) {
+    try {
+      envFiles = readEnvironmentSources(root).filter((f) => !knownPaths.has(f.path));
+    } catch (_) {}
+  }
   return {
     ...source,
-    files: pkg ? systemPackageFiles(source, pkg) : [],
+    files: [...baseFiles, ...envFiles],
     packages: pkg ? [pkg] : [],
   };
 };
@@ -839,6 +848,9 @@ const prepare = async ({
       )?.[1];
       const engine = provider === "postgresql" ? "postgres" : provider;
       if (engine && engines.has(engine)) {
+        const needsRedis = ['redis', 'ioredis', '@redis/client', 'bullmq', 'bull'].some(
+          (name) => backend.dependencies[name],
+        );
         const config = {
           frontend: { directory: frontends[0].directory },
           backend: { directory: backend.directory, healthPath: healthPaths[0] },
@@ -847,6 +859,7 @@ const prepare = async ({
             prismaSchema: schema.path,
             schemaStrategy: "push",
           },
+          ...(needsRedis ? { services: { redis: true } } : {}),
         };
         await onProgress(
           24,
@@ -878,6 +891,9 @@ const prepare = async ({
       ? null
       : deriveDeterministicSqlSchema(knownBackendFiles, engine);
     if (fs.existsSync(deterministicSchemaPath) || deterministicSchema) {
+      const detNeedsRedis = ['redis', 'ioredis', '@redis/client', 'bullmq', 'bull'].some(
+        (name) => backends[0].dependencies[name],
+      );
       const config = {
         frontend: { directory: frontends[0].directory },
         backend: {
@@ -890,6 +906,7 @@ const prepare = async ({
             : {}),
         },
         database: { engine, initSql: ".covai/generated-schema.sql" },
+        ...(detNeedsRedis ? { services: { redis: true } } : {}),
       };
       await onProgress(
         24,
@@ -979,6 +996,9 @@ const prepare = async ({
       `Real-backend System Test setup could not verify the selected readiness route from source. Resolved GET routes: ${(sourceHealth.length ? sourceHealth : endpoints.filter((endpoint) => endpoint.method === "GET").map((endpoint) => endpoint.fullPath)).slice(0, 12).join(", ") || "none resolved"}.`,
       422,
     );
+  const proposalNeedsRedis = ['redis', 'ioredis', '@redis/client', 'bullmq', 'bull'].some(
+    (name) => backend.dependencies[name],
+  );
   const config = {
     frontend: { directory: frontend.directory },
     backend: {
@@ -989,6 +1009,7 @@ const prepare = async ({
         : {}),
     },
     database: { engine, initSql: proposal.database?.initSql },
+    ...(proposalNeedsRedis ? { services: { redis: true } } : {}),
   };
   if (typeof config.database.initSql !== "string")
     throw new ServiceError("AI setup is missing a schema path", 422);

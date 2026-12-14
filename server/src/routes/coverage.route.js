@@ -56,11 +56,13 @@ import {
     addUnitTestCaseController,
     updateUnitTestCaseController,
     deleteUnitTestCaseController,
+    bulkDeleteUnitTestCasesController,
     aiFixUnitTestCaseController,
     getSystemTestCaseController,
     addSystemTestCaseController,
     updateSystemTestCaseController,
     deleteSystemTestCaseController,
+    bulkDeleteSystemTestCasesController,
     aiFixSystemTestCaseController,
     getIntegrationSimulationTraceController,
     bulkDeleteIntegrationScenarios,
@@ -101,6 +103,7 @@ router.get("/:snapshotId/system/test-case", authMiddleware, getSystemTestCaseCon
 router.post("/:snapshotId/system/test-case", authMiddleware, addSystemTestCaseController);
 router.put("/:snapshotId/system/test-case", authMiddleware, updateSystemTestCaseController);
 router.delete("/:snapshotId/system/test-case", authMiddleware, deleteSystemTestCaseController);
+router.post("/:snapshotId/system/test-cases/bulk-delete", authMiddleware, bulkDeleteSystemTestCasesController);
 router.post("/:snapshotId/system/test-case/ai-fix", authMiddleware, aiFixSystemTestCaseController);
 
 // GET /api/coverage/:snapshotId/files — fetch CoverageFile list
@@ -139,6 +142,7 @@ router.get("/:snapshotId/unit/test-case", authMiddleware, getUnitTestCaseControl
 router.post("/:snapshotId/unit/test-case", authMiddleware, addUnitTestCaseController);
 router.put("/:snapshotId/unit/test-case", authMiddleware, updateUnitTestCaseController);
 router.delete("/:snapshotId/unit/test-case", authMiddleware, deleteUnitTestCaseController);
+router.post("/:snapshotId/unit/test-cases/bulk-delete", authMiddleware, bulkDeleteUnitTestCasesController);
 router.post("/:snapshotId/unit/test-case/ai-fix", authMiddleware, aiFixUnitTestCaseController);
 
 // POST /api/coverage/:snapshotId/run — trigger pipeline INSTALL_DEPS → RUN_TESTS

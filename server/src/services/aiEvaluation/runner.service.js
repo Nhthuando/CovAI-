@@ -3,7 +3,7 @@ import { getAgentManifest } from '../../agents/registry.js';
 import prisma from '../../config/prisma.js';
 import { executeTurn } from './httpJson.adapter.js';
 import { createManagedAuthSession, withAuthSession } from './targetAuthSession.service.js';
-import { classifyTargetFailure, createTargetPacer } from './targetRateLimit.js';
+import { classifyRateLimitSource, classifyTargetFailure, createTargetPacer, detectAntiSpamAnswer } from './targetRateLimit.js';
 import { assertProjectEvaluationEnabled, rerunEvaluation, targetCredential, runFor } from './management.service.js';
 import { closeGateway } from './gateway.service.js';
 import { evaluateCase, evaluateRule, aggregationInputs, deriveCaseRepetitionVerdicts } from './evaluator.service.js';
@@ -497,8 +497,18 @@ export async function processEvaluation(jobId, {
             }));
         }
 
+        const effectiveLimits = {
+            ...(definition.limits || {}),
+            ...(run.manifest?.limits || {}),
+        };
+        const effectiveDelayMs = Number.isFinite(effectiveLimits.delayMs)
+            ? Math.max(0, Math.round(effectiveLimits.delayMs))
+            : 0;
+        const configuredMaxConcurrency = Number.isInteger(effectiveLimits.maxConcurrency) && effectiveLimits.maxConcurrency >= 1
+            ? Math.min(8, effectiveLimits.maxConcurrency)
+            : null;
+
         const probeStartedAt = performance.now();
-        let probePromise = null;
         let firstError = null;
         const probeEligible =
             run.targetVersion.config.executionMode === 'MANAGED_PROJECT' ||
@@ -525,8 +535,9 @@ export async function processEvaluation(jobId, {
                     executionStatus: 'RUNNING',
                 }, ownerJob.userId);
             }
-            // The probe runs alongside the cases; a failure aborts the run and is rethrown after the workers settle.
-            probePromise = probeChatbotKnowledgeReadiness({
+            // Complete the 1-2 question readiness probe BEFORE launching scenario workers so an unseeded DB,
+            // broken route, or aggressive anti-spam guard stops cleanly without blasting the full suite.
+            const probeResult = await probeChatbotKnowledgeReadiness({
                 targetConfig: run.targetVersion.config,
                 caseRows: run.cases,
                 sources: definition.sources,
@@ -535,36 +546,50 @@ export async function processEvaluation(jobId, {
                 transport,
                 turnExecutor: probeExecutor,
                 secretsToRedact: runSecrets,
-                timeoutMs: definition.limits.requestMs,
+                timeoutMs: effectiveLimits.requestMs ?? definition.limits.requestMs,
+                delayMs: effectiveDelayMs,
                 signal: controller.signal,
-            }).then(probeResult => {
-                extraSummary = { ...(extraSummary || {}), knowledgeProbe: probeResult };
-            }, error => {
-                firstError ||= error;
-                controller.abort();
             });
+            extraSummary = { ...(extraSummary || {}), knowledgeProbe: probeResult };
         }
 
         const observedLatenciesMs = [];
         const pacer = createTargetPacer({
-            sleep: (ms, signal) => sleepWithSignal(process.env.NODE_ENV === 'test' ? Math.min(ms, 10) : ms, signal),
+            initialIntervalMs: effectiveDelayMs > 0 ? effectiveDelayMs : null,
+            sleep: (ms, signal) => sleepWithSignal(process.env.NODE_ENV === 'test' ? Math.min(ms, 30) : ms, signal),
         });
-        const rateLimit = { hits: 0, waitedMs: 0, dailyQuota: false };
-        const targetConcurrency = Math.min(16, Math.max(1, Number.parseInt(process.env.AI_EVALUATION_TARGET_CONCURRENCY || '', 10) || 8));
+        const envTargetConcurrency = Number.parseInt(process.env.AI_EVALUATION_TARGET_CONCURRENCY || '', 10);
+        const defaultSafeTargetConcurrency = configuredMaxConcurrency ?? (effectiveDelayMs >= 1500 ? 1 : 2);
+        const initialTargetConcurrency = Math.min(
+            16,
+            Math.max(1, Number.isFinite(envTargetConcurrency) ? envTargetConcurrency : defaultSafeTargetConcurrency),
+        );
+        let currentTargetLimit = definition.tools?.length ? 1 : initialTargetConcurrency;
+        const rateLimit = {
+            hits: 0,
+            waitedMs: 0,
+            dailyQuota: false,
+            autoThrottled: false,
+            source: null,
+            configuredDelayMs: effectiveDelayMs,
+            effectiveIntervalMs: effectiveDelayMs || null,
+            recommendedDelayMs: null,
+        };
         const targetWaiters = [];
         let activeTargetRequests = 0;
         async function withTargetSlot(execute) {
-            if (activeTargetRequests >= targetConcurrency) {
+            while (activeTargetRequests >= currentTargetLimit) {
                 await new Promise(resolve => targetWaiters.push(resolve));
-            } else {
-                activeTargetRequests++;
             }
+            activeTargetRequests++;
             try {
                 return await execute();
             } finally {
-                const next = targetWaiters.shift();
-                if (next) next();
-                else activeTargetRequests--;
+                activeTargetRequests--;
+                while (activeTargetRequests < currentTargetLimit && targetWaiters.length > 0) {
+                    const next = targetWaiters.shift();
+                    next();
+                }
             }
         }
         let completed = 0;
@@ -687,6 +712,18 @@ export async function processEvaluation(jobId, {
                                         activeTime?.pause();
                                     }
                                     if (signal.aborted) throw new Error('aborted');
+                                    const antiSpam = detectAntiSpamAnswer(result?.answer);
+                                    if (antiSpam.throttled) {
+                                        throw Object.assign(
+                                            new Error(`Your chatbot throttled rapid messages: "${String(result.answer).trim().slice(0, 140)}"`),
+                                            {
+                                                code: 'TARGET_ANTISPAM_THROTTLE',
+                                                statusCode: 429,
+                                                details: { targetStatus: 429 },
+                                                ...(antiSpam.retryAfterMs ? { targetBody: `try again in ${Math.ceil(antiSpam.retryAfterMs / 1000)}s` } : {}),
+                                            },
+                                        );
+                                    }
                                     latencyMs += performance.now() - started;
                                     return result;
                                 } catch (error) {
@@ -694,6 +731,10 @@ export async function processEvaluation(jobId, {
                                     const failure = classifyTargetFailure(error);
                                     if (failure.kind === 'DAILY_QUOTA' || failure.kind === 'RATE_LIMIT') {
                                         rateLimit.hits++;
+                                        const detectedSource = classifyRateLimitSource(error);
+                                        if (!rateLimit.source || detectedSource === 'CHATBOT_ANTISPAM') {
+                                            rateLimit.source = detectedSource;
+                                        }
                                         extraSummary = { ...(extraSummary || {}), rateLimit };
                                         if (failure.kind === 'DAILY_QUOTA') {
                                             rateLimit.dailyQuota = true;
@@ -701,15 +742,30 @@ export async function processEvaluation(jobId, {
                                             pacer.onDailyQuota(error);
                                             throw error;
                                         }
+                                        // Adaptive throttling: switch to sequential 1-by-1 dispatch for remaining requests.
+                                        currentTargetLimit = 1;
+                                        rateLimit.autoThrottled = true;
                                         const alreadyWaiting = pacer.waitingUntil > Date.now();
-                                        if (rateLimitRetries >= 4 || pacer.dailyQuotaError || !pacer.onRateLimit(failure, rateLimitRetries)) throw error;
+                                        if (rateLimitRetries >= 4 || pacer.dailyQuotaError || !pacer.onRateLimit(failure, rateLimitRetries)) {
+                                            rateLimit.effectiveIntervalMs = pacer.currentIntervalMs;
+                                            rateLimit.recommendedDelayMs = Math.min(15_000, Math.max(3000, pacer.currentIntervalMs || 3000, (effectiveDelayMs || 1000) * 2));
+                                            throw error;
+                                        }
                                         rateLimitRetries++;
                                         rateLimit.waitedMs = pacer.totalWaitMs;
+                                        rateLimit.effectiveIntervalMs = pacer.currentIntervalMs;
+                                        rateLimit.recommendedDelayMs = Math.min(15_000, Math.max(3000, pacer.currentIntervalMs || 3000, (effectiveDelayMs || 1000) * 2));
                                         if (!alreadyWaiting) {
                                             const waitingUntil = new Date(pacer.waitingUntil).toISOString();
                                             const seconds = Math.ceil((pacer.waitingUntil - Date.now()) / 1000);
-                                            console.info(`[Evaluation] chatbot rate limit; waiting ${seconds} s`);
-                                            emitScenarioProgress(repetition, { waitingUntil, waitingReason: 'RATE_LIMIT' });
+                                            console.info(`[Evaluation] chatbot rate limit (${rateLimit.source}); switching to 1-by-1 sequential mode and waiting ${seconds} s`);
+                                            emitScenarioProgress(repetition, {
+                                                waitingUntil,
+                                                waitingReason: 'RATE_LIMIT',
+                                                autoThrottled: true,
+                                                rateLimitSource: rateLimit.source,
+                                                currentIntervalMs: pacer.currentIntervalMs,
+                                            });
                                         }
                                         retryDelayMs = 0;
                                         return;
@@ -776,7 +832,12 @@ export async function processEvaluation(jobId, {
                 if (gateway) repetitionRefs.push(await withRunWriteLock(() => evidence(db, run, caseResult.id, attempt.id, 'GATEWAY_TRACE', gateway, errorCode ? 'PARTIAL' : 'COMPLETE')));
                 return { observation, refs: repetitionRefs };
             }
-            if (testCase.taskType === 'ACTION_TOOL') {
+            const runRepetitionsSequentially =
+                testCase.taskType === 'ACTION_TOOL' ||
+                effectiveDelayMs > 0 ||
+                currentTargetLimit <= 1 ||
+                rateLimit.autoThrottled;
+            if (runRepetitionsSequentially) {
                 for (let repetition = 0; repetition < testCase.repetitions && !controller.signal.aborted; repetition++) {
                     const result = await runRepetition(repetition);
                     observations.push(result.observation);
@@ -880,18 +941,17 @@ export async function processEvaluation(jobId, {
                 }, ownerJob.userId);
             }
         }
-        const configured = Number.parseInt(process.env.AI_EVALUATION_CASE_CONCURRENCY || '', 10);
-        const caseConcurrency = definition.tools?.length ? 1 : Math.min(8, Math.max(1, Number.isFinite(configured) ? configured : 8));
-        console.info(`[Evaluation] run ${run.id}: ${run.cases.length} cases, concurrency ${caseConcurrency}`);
+        const configuredCaseConc = Number.parseInt(process.env.AI_EVALUATION_CASE_CONCURRENCY || '', 10);
+        const defaultSafeCaseConc = Math.min(4, Math.max(1, currentTargetLimit * 2));
+        const caseConcurrency = definition.tools?.length
+            ? 1
+            : Math.min(8, Math.max(1, Number.isFinite(configuredCaseConc) ? configuredCaseConc : defaultSafeCaseConc));
+        console.info(`[Evaluation] run ${run.id}: ${run.cases.length} cases, caseConcurrency ${caseConcurrency}, targetConcurrency ${currentTargetLimit}, delayMs ${effectiveDelayMs}`);
         let nextIndex = 0;
         const worker = async () => {
             while (!controller.signal.aborted && !stopStartingCases && !firstError) {
                 const caseIndex = nextIndex++;
                 if (caseIndex >= run.cases.length) return;
-                if (caseIndex >= caseConcurrency && definition.limits?.delayMs > 0) {
-                    await sleepWithSignal(definition.limits.delayMs, controller.signal);
-                    if (controller.signal.aborted || stopStartingCases || firstError) return;
-                }
                 try {
                     await processCase(caseIndex);
                 } catch (error) {
@@ -902,7 +962,6 @@ export async function processEvaluation(jobId, {
         const casesStartedAt = performance.now();
         await Promise.all(Array.from({ length: Math.min(caseConcurrency, run.cases.length) }, worker));
         const casesFinishedAt = performance.now();
-        await probePromise;
         const judges = await Promise.allSettled(judgePromises);
         const judgesFinishedAt = performance.now();
         firstError ||= judges.find(result => result.status === 'rejected')?.reason;

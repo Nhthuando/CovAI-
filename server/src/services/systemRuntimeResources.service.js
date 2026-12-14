@@ -59,11 +59,38 @@ const CONTAINER_CPU_LIMIT = process.env.COVAI_EPHEMERAL_DB_CPUS || '1';
 const CONTAINER_PIDS_LIMIT = process.env.COVAI_EPHEMERAL_DB_PIDS || '256';
 const POSTGRES_TMPFS_SIZE = process.env.COVAI_EPHEMERAL_POSTGRES_TMPFS || '512m';
 
-const isLocalPortFree = port => new Promise(resolve => {
+const probeActiveTcpListener = (host, port, timeoutMs = 200) => new Promise(resolve => {
+    const socket = net.createConnection({ host, port });
+    let settled = false;
+    const finish = (inUse) => {
+        if (settled) return;
+        settled = true;
+        try { socket.destroy(); } catch {}
+        resolve(inUse);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', (err) => {
+        // ECONNREFUSED means nothing is actively accepting connections on this host:port
+        finish(err?.code !== 'ECONNREFUSED');
+    });
+});
+
+const canBindHostPort = (host, port) => new Promise(resolve => {
     const server = net.createServer();
     server.once('error', () => resolve(false));
-    server.listen({host:'127.0.0.1',port}, () => server.close(error => resolve(!error)));
+    server.listen({ host, port, exclusive: true }, () => server.close(error => resolve(!error)));
 });
+
+const isLocalPortFree = async (port) => {
+    // On Windows Winsock, binding 127.0.0.1:5432 can succeed even while Docker Desktop's
+    // wslrelay/com.docker.backend is already listening on 0.0.0.0:5432 (e.g. covai_postgres_prod / redis-covai).
+    // Always verify no active TCP listener responds AND both 0.0.0.0 and 127.0.0.1 bind exclusively.
+    if (await probeActiveTcpListener('127.0.0.1', port)) return false;
+    if (!(await canBindHostPort('0.0.0.0', port))) return false;
+    return await canBindHostPort('127.0.0.1', port);
+};
 
 export const isOwnedIsolatedDatabaseHost = (hostname = '') =>
     ['127.0.0.1', 'localhost', '[::1]'].includes(hostname) ||
@@ -292,7 +319,7 @@ export const provisionSystemResources = async ({rootDir,database,services,signal
             const dbUrl=`${mysql?'mysql':'postgresql'}://covai:${password}@${dbHost}:${result.port}/covai_test`;
             const portStr=String(result.port);
             Object.assign(environment,{
-                DATABASE_URL:dbUrl,DB_URI:dbUrl,DB_URL:dbUrl,DB_CONNECTION_STRING:dbUrl,
+                DATABASE_URL:dbUrl,DIRECT_URL:dbUrl,DIRECT_DATABASE_URL:dbUrl,SHADOW_DATABASE_URL:dbUrl,DB_URI:dbUrl,DB_URL:dbUrl,DB_CONNECTION_STRING:dbUrl,
                 DB_HOST:dbHost,DB_PORT:portStr,DB_USER:'covai',DB_USERNAME:'covai',DB_PASSWORD:password,DB_PASS:password,DB_PASSWD:password,DB_NAME:'covai_test',DB_DATABASE:'covai_test',DB_DIALECT:mysql?'mysql':'postgres',DB_CLIENT:mysql?'mysql2':'pg',
                 MYSQL_HOST:dbHost,MYSQL_PORT:portStr,MYSQL_USER:'covai',MYSQL_USER_NAME:'covai',MYSQL_PASSWORD:password,MYSQL_PASS:password,MYSQL_ROOT_PASSWORD:password,MYSQL_DATABASE:'covai_test',MYSQL_DB:'covai_test',MYSQL_URL:dbUrl,MYSQL_URI:dbUrl,
                 PGHOST:dbHost,PGPORT:portStr,PGUSER:'covai',PGPASSWORD:password,PGDATABASE:'covai_test',

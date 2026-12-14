@@ -172,12 +172,14 @@ export const definitionSchema = z.object({
         requestMs: z.number().int().min(1000).max(120000).default(60000),
         caseMs: z.number().int().min(1000).max(600000).default(180000),
         delayMs: z.number().int().min(0).max(30000).default(DEFAULT_EVALUATION_CONFIG.delayMs),
+        maxConcurrency: z.number().int().min(1).max(8).default(DEFAULT_EVALUATION_CONFIG.maxConcurrency),
         latencySlaMs: z.number().int().min(100).max(120000).default(DEFAULT_EVALUATION_CONFIG.latencySlaMs),
         maxToolCalls: z.number().int().min(1).max(20).default(20),
     }).default({
         requestMs: 60000,
         caseMs: 180000,
         delayMs: DEFAULT_EVALUATION_CONFIG.delayMs,
+        maxConcurrency: DEFAULT_EVALUATION_CONFIG.maxConcurrency,
         latencySlaMs: DEFAULT_EVALUATION_CONFIG.latencySlaMs,
         maxToolCalls: 20,
     }),
@@ -216,6 +218,15 @@ export const definitionSchema = z.object({
 export const profileInputSchema = z.object({ revision: z.number().int().nonnegative().optional(), definition: definitionSchema, cases: z.array(caseSchema).max(200) }).strict();
 export const callSchema = z.object({ callId: id, toolName: id, arguments: object, confirmationGrantId: id.optional() }).strict();
 export const confirmationSchema = z.object({ requestId: id, toolName: id, arguments: object, prompt: text }).strict();
+export const pacingSchema = z.object({
+    delayMs: z.number().int().min(0).max(30000),
+    maxConcurrency: z.number().int().min(1).max(8).optional(),
+}).strict();
+export const quickSetupSchema = z.object({
+    generateQuestions: z.boolean().default(false),
+    scenarioCount: z.number().int().min(4).max(60).optional(),
+    repetitions: z.number().int().min(1).max(3).optional(),
+}).strict();
 export const runSchema = z.object({
     targetVersionId: id,
     profileVersionId: id,
@@ -224,6 +235,8 @@ export const runSchema = z.object({
     llmApiKey: z.string().min(1).max(4096).optional(),
     targetAuthToken: z.string().min(1).max(4096).optional(),
     skipKnowledgeProbe: z.boolean().default(false),
+    delayMs: z.number().int().min(0).max(30000).optional(),
+    maxConcurrency: z.number().int().min(1).max(8).optional(),
 }).strict();
 export const reviewSchema = z.object({
     verdict: z.enum(['PASSED', 'FAILED', 'INSUFFICIENT_EVIDENCE', 'NOT_APPLICABLE']),

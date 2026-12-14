@@ -22,7 +22,10 @@ export function removeGeneratedNoCheckDirective(code, testFile = '') {
     }
     return result;
 }
-const signature = node => JSON.stringify(node, (key, value) => ['start','end','loc','extra','leadingComments','trailingComments','innerComments'].includes(key) ? undefined : value);
+const signature = node => JSON.stringify(node, (key, value) => {
+    if (['start','end','loc','extra','leadingComments','trailingComments','innerComments'].includes(key)) return undefined;
+    return typeof value === 'bigint' ? `${value}n` : value;
+});
 
 const normalizeModuleSpecifier = (spec, testFile = '') => {
     if (!spec || typeof spec !== 'string') return '';
@@ -410,8 +413,45 @@ export function assembleUnitTestCandidate({ original = '', proposed = '', testFi
                 continue;
             }
             if (!info) {
-                const bindingName = node.id?.name || node.declarations?.[0]?.id?.name;
-                if (bindingName && oldStatements.some(old => old.id?.name === bindingName || old.declarations?.some(d => d.id?.name === bindingName))) continue;
+                const collectPatternNames = (pat, out = []) => {
+                    if (!pat || typeof pat !== 'object') return out;
+                    if (pat.type === 'Identifier' && pat.name) out.push(pat.name);
+                    else if (pat.type === 'AssignmentPattern') collectPatternNames(pat.left, out);
+                    else if (pat.type === 'RestElement') collectPatternNames(pat.argument, out);
+                    else if (pat.type === 'ObjectPattern') {
+                        for (const p of pat.properties || []) {
+                            if (p.type === 'ObjectProperty') collectPatternNames(p.value || p.key, out);
+                            else if (p.type === 'RestElement') collectPatternNames(p.argument, out);
+                        }
+                    } else if (pat.type === 'ArrayPattern') {
+                        for (const el of pat.elements || []) collectPatternNames(el, out);
+                    }
+                    return out;
+                };
+                const extractStatementBindings = (stmt) => {
+                    const out = [];
+                    if (!stmt) return out;
+                    if (stmt.id?.name) out.push(stmt.id.name);
+                    for (const d of stmt.declarations || []) collectPatternNames(d.id, out);
+                    return out;
+                };
+                const declaredNames = extractStatementBindings(node);
+                const isAlreadyBound = (name) =>
+                    (!parents.length && originalBindings.has(name)) ||
+                    oldStatements.some(old => extractStatementBindings(old).includes(name));
+                if (declaredNames.length > 0 && declaredNames.some(isAlreadyBound)) {
+                    for (const nm of declaredNames) {
+                        if (!parents.length && !originalBindings.has(nm)) {
+                            originalBindings.set(nm, { source: null, spec: nm, isRequire: false, importedName: nm, localName: nm });
+                        }
+                    }
+                    continue;
+                }
+                for (const nm of declaredNames) {
+                    if (!parents.length) {
+                        originalBindings.set(nm, { source: null, spec: nm, isRequire: false, importedName: nm, localName: nm });
+                    }
+                }
                 if (parents.length && /^(?:before|after)(?:Each|All)$/.test(node.expression?.callee?.name || '')) continue;
             }
             const text = proposed.slice(node.start,node.end);

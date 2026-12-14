@@ -137,11 +137,11 @@ export const renderAnalysisPdf = (report) => new Promise((resolve, reject) => {
             ["External dependencies", (summary.externalDependencies || []).join(", ") || "None discovered"],
         ] : [], [180, width - 180]);
 
-        section("05", "File coverage", "Files with the lowest line coverage appear first to help prioritize testing. Values are percentages.");
-        const files = [...analysis.coverage.files].sort((a, b) => a.linesPct - b.linesPct || a.filePath.localeCompare(b.filePath));
+        section("05", "File coverage", "Unit business-logic source files sorted by measured coverage. Values are percentages.");
+        const files = [...analysis.coverage.files].sort((a, b) => (Number(b.linesPct || 0) - Number(a.linesPct || 0)) || a.filePath.localeCompare(b.filePath));
         table(["SOURCE FILE", "LINES", "BRANCH", "FUNCS", "STMTS"], files.map((file) => [
-            file.filePath, number(file.linesPct), number(file.branchesPct), number(file.funcsPct), number(file.stmtsPct),
-        ]), [263, 59, 59, 59, width - 440], { limit: 60 });
+            file.filePath, number(file.linesPct, "%"), number(file.branchesPct, "%"), number(file.funcsPct, "%"), number(file.stmtsPct, "%"),
+        ]), [263, 59, 59, 59, width - 440], { limit: 100 });
         section("06", "Complexity hotspots", "Cyclomatic complexity counts independent execution paths. The highest recorded values appear first; high values identify functions worth reviewing.");
         table(["SOURCE FILE", "FUNCTION", "COMPLEXITY"], analysis.complexity.map((item) => [item.filePath, item.functionName, item.value]), [230, 180, width - 410], { limit: 40 });
         section("07", "Security findings", "Saved findings from this snapshot. An empty list means no saved findings are available, rather than a security certification.");

@@ -78,6 +78,7 @@ import { createRequire } from "node:module";
 const nodeRequire = createRequire(import.meta.url);
 import { convertJestMocksAndStaticImportsToEsm } from "./esmTestRepair.service.js";
 import { deduplicateAstDeclarations } from "./testHelperRegistry.service.js";
+import { repairLocalSpecifiers } from "../utils/localSpecifierRepair.js";
 import {
   compactMockTemplate,
   describeLocalDependencies,
@@ -839,7 +840,7 @@ ${mockInstructionsStr}${prismaMockDirective}${mongooseMockDirective}${jwtMockDir
    - ${isEsmJest ? "In Native ESM Jest (`--experimental-vm-modules`), use `jest.fn()`, `await jest.unstable_mockModule(...)`, `const { ... } = await import(...)`." : "In Jest environments, use 'jest.fn()', 'jest.mock()', 'jest.spyOn()'."}
    - NEVER access 'vi.fn()' in Jest suites unless 'vi' is explicitly imported or aliased to 'jest'.
 11. HERMETIC TEST TEARDOWN:
-   - You MUST include afterEach(() => { vi.restoreAllMocks(); }); (Vitest) or afterEach(() => { jest.restoreAllMocks(); }); (Jest) in every test suite to prevent mock/spy leakage. NEVER use vi.mock() or jest.mock() on local constant files, schemas, or data fixtures.
+   - You MUST include afterEach(() => { vi.restoreAllMocks(); }); (Vitest) or afterEach(() => { jest.restoreAllMocks(); }); (Jest) in every test suite to prevent mock/spy leakage. NEVER use vi.mock() or jest.mock() on local constant files, schemas, data fixtures, or pure plugin wrappers like 'fastify-plugin' (if 'fastify-plugin' is ever mocked, it MUST return { default: (fn) => fn } so wrapped plugins remain callable functions); note that process.env.NODE_ENV defaults to 'test' during test execution.
 12. MONGOOSE OBJECTID & ASYNC TIMEOUT PREVENTION CONTRACT:
    - When asserting on MongoDB/Mongoose ObjectId properties (e.g. 'userId', '_id', 'ownerId'): NEVER use direct strict equality against a string literal (e.g. expect(item.userId).toBe('507f1f77bcf86cd799439011') or expect(result.userId).toEqual('507f1f77bcf86cd799439011')). ObjectId instances contain Buffer internals, causing 'AssertionError: expected { Object (buffer) } to be "<hex>"'. ALWAYS call .toString(), e.g. expect(item.userId?.toString()).toBe('507f1f77bcf86cd799439011') or expect(String(item.userId)).toBe('507f1f77bcf86cd799439011').
    - NEVER use '(done)' callback parameters in test functions. Mongoose v7+ removed callbacks from validate() and save(); passing callbacks will cause tests to hang until the runner aborts with a 10000ms timeout. Always write async test functions (async () => { ... }) and ensure model validations, mocks, and error handlers resolve or reject promptly without hanging.
@@ -958,7 +959,7 @@ ${mockInstructionsStr}${prismaMockDirective}${mongooseMockDirective}${jwtMockDir
    - ${isEsmJest ? "In Native ESM Jest (`--experimental-vm-modules`), use `jest.fn()`, `await jest.unstable_mockModule(...)`, `const { ... } = await import(...)`." : "In Jest environments, use 'jest.fn()', 'jest.mock()', 'jest.spyOn()'."}
    - NEVER access 'vi.fn()' in Jest suites unless 'vi' is explicitly imported or aliased to 'jest'.
 11. HERMETIC TEST TEARDOWN:
-   - You MUST include afterEach(() => { vi.restoreAllMocks(); }); (Vitest) or afterEach(() => { jest.restoreAllMocks(); }); (Jest) in every test suite to prevent mock/spy leakage. NEVER use vi.mock() or jest.mock() on local constant files, schemas, or data fixtures.
+   - You MUST include afterEach(() => { vi.restoreAllMocks(); }); (Vitest) or afterEach(() => { jest.restoreAllMocks(); }); (Jest) in every test suite to prevent mock/spy leakage. NEVER use vi.mock() or jest.mock() on local constant files, schemas, data fixtures, or pure plugin wrappers like 'fastify-plugin' (if 'fastify-plugin' is ever mocked, it MUST return { default: (fn) => fn } so wrapped plugins remain callable functions); note that process.env.NODE_ENV defaults to 'test' during test execution.
 12. MONGOOSE OBJECTID & ASYNC TIMEOUT PREVENTION CONTRACT:
    - When asserting on MongoDB/Mongoose ObjectId properties (e.g. 'userId', '_id', 'ownerId'): NEVER use direct strict equality against a string literal (e.g. expect(item.userId).toBe('507f1f77bcf86cd799439011') or expect(result.userId).toEqual('507f1f77bcf86cd799439011')). ObjectId instances contain Buffer internals, causing 'AssertionError: expected { Object (buffer) } to be "<hex>"'. ALWAYS call .toString(), e.g. expect(item.userId?.toString()).toBe('507f1f77bcf86cd799439011') or expect(String(item.userId)).toBe('507f1f77bcf86cd799439011').
    - NEVER use '(done)' callback parameters in test functions. Mongoose v7+ removed callbacks from validate() and save(); passing callbacks will cause tests to hang until the runner aborts with a 10000ms timeout. Always write async test functions (async () => { ... }) and ensure model validations, mocks, and error handlers resolve or reject promptly without hanging.
@@ -2058,6 +2059,11 @@ export const generateAiUnitTestSuite = async ({
       testFile,
       sourceFile: cleanSource,
     });
+    rebasedProposed = repairLocalSpecifiers(rebasedProposed, {
+      rootDir: snapshot.rootDir,
+      testFile,
+      sourceFile: cleanSource,
+    });
     if (projectUsesEsm && framework === "jest") {
       rebasedProposed = convertJestMocksAndStaticImportsToEsm(rebasedProposed, {
         testFilePath: testFile,
@@ -2070,6 +2076,11 @@ export const generateAiUnitTestSuite = async ({
       // The conversion can add module references of its own; fix them now, because Apply refuses to
       // change a path in a draft the user has already reviewed.
       rebasedProposed = rebaseGeneratedTestModulePaths(rebasedProposed, {
+        rootDir: snapshot.rootDir,
+        testFile,
+        sourceFile: cleanSource,
+      });
+      rebasedProposed = repairLocalSpecifiers(rebasedProposed, {
         rootDir: snapshot.rootDir,
         testFile,
         sourceFile: cleanSource,
@@ -2947,6 +2958,11 @@ export const verifyAndRefineUnitTestDraft = async ({
         { framework, filePath: cleanTestFile },
       );
       candidate = rebaseGeneratedTestModulePaths(candidate, {
+        rootDir: rootDir || "",
+        testFile: cleanTestFile,
+        sourceFile: cleanSource,
+      });
+      candidate = repairLocalSpecifiers(candidate, {
         rootDir: rootDir || "",
         testFile: cleanTestFile,
         sourceFile: cleanSource,

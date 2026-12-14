@@ -421,11 +421,8 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     [selectedScenarioEntries],
   );
 
-  // Two-step deletion: delete AI drafts first; once only project tests remain, hide them in draft view.
-  const selectedDeletableScenarioEntries =
-    selectedDraftScenarioEntries.length > 0
-      ? selectedDraftScenarioEntries
-      : selectedProjectScenarioEntries;
+  // All selected scenarios (AI drafts, applied AI tests, and on-disk project specs) are physically deletable with Version History saved for rollback.
+  const selectedDeletableScenarioEntries = selectedScenarioEntries;
   const isProjectOnlyBulkDelete =
     selectedDraftScenarioEntries.length === 0 &&
     selectedProjectScenarioEntries.length > 0;
@@ -759,11 +756,7 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                 !onDeleteSelectedScenarios
               }
               className={TEST_UI.btnWhite}
-              title={
-                isProjectOnlyBulkDelete
-                  ? `Remove ${selectedDeletableScenarioEntries.length} project test(s) from draft view (source files untouched)`
-                  : `Delete ${selectedDeletableScenarioEntries.length} AI-generated system test scenario(s)`
-              }
+              title={`Delete ${selectedDeletableScenarioEntries.length} selected system test scenario(s)`}
             >
               <Trash2 size={12} />
               <span className="tabular-nums">

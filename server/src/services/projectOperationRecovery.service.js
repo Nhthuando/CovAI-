@@ -1,5 +1,11 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import prisma from '../config/prisma.js';
 import {publishProjectEvent,deliverProjectEvent} from './projectEvent.service.js';
+
+const serverRoot = fileURLToPath(new URL('../../', import.meta.url));
+const operationWorkspaceParent = path.resolve(serverRoot, '.covai-temp', 'collaboration-operations');
 
 const ACTIVE_OPERATION_STATUSES = ['ADMITTED', 'QUEUED', 'RUNNING'];
 // A RUNNING operation with no job log for this long is treated as orphaned.
@@ -36,7 +42,7 @@ export const requeueInterruptedProjectOperation = async ({jobId, db = prisma}) =
     });
     if (!operation) return {requeued: false};
 
-    return db.$transaction(async tx => {
+    const txResult = await db.$transaction(async tx => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${operation.projectId}, 0))`;
         const current = await tx.projectOperation.findUnique({
             where: {id: operation.id},
@@ -95,11 +101,19 @@ export const requeueInterruptedProjectOperation = async ({jobId, db = prisma}) =
         });
         return {
             requeued: true,
+            operationId: current.id,
             jobId: job.id,
             type: job.type,
             payload: parseJobPayload(job.payloadJson),
         };
     }, {maxWait: 10000, timeout: 15000});
+    if (txResult?.requeued && txResult.operationId && /^[A-Za-z0-9_-]+$/.test(txResult.operationId)) {
+        const opDir = path.resolve(operationWorkspaceParent, txResult.operationId);
+        if (opDir.startsWith(operationWorkspaceParent + path.sep)) {
+            await fs.rm(opDir, { recursive: true, force: true }).catch(() => {});
+        }
+    }
+    return txResult;
 };
 
 // Trusted queue recovery, never an HTTP/user authorization shortcut. A stalled

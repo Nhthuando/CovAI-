@@ -1020,9 +1020,34 @@ export const discoverProjectIntegrationTests = async (rootDir) => {
     path.join(resolvedRoot, "server"),
     path.join(resolvedRoot, "backend"),
     path.join(resolvedRoot, "api"),
+    path.join(resolvedRoot, "apps", "api"),
+    path.join(resolvedRoot, "apps", "server"),
+    path.join(resolvedRoot, "apps", "backend"),
+    path.join(resolvedRoot, "packages", "api"),
   ].filter((d) => fs.existsSync(d));
 
   const foundTestFiles = new Set();
+  const isExcludedLayerPath = (rel = "") =>
+    /(?:^|\/)(?:tests?\/(?:system|e2e|unit)|__tests__\/(?:system|e2e|unit)|e2e|system|cypress|playwright|helpers?|fixtures?|support)\//i.test(
+      String(rel || "").replace(/\\/g, "/"),
+    );
+
+  const collectIntegrationFolderFiles = (folderDir) => {
+    if (!fs.existsSync(folderDir)) return;
+    try {
+      for (const entry of fs.readdirSync(folderDir, { withFileTypes: true })) {
+        if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+        const full = path.join(folderDir, entry.name);
+        const rel = path.relative(resolvedRoot, full).replace(/\\/g, "/");
+        if (isExcludedLayerPath(rel)) continue;
+        if (entry.isDirectory()) {
+          collectIntegrationFolderFiles(full);
+        } else if (/\.(test|spec)\.(js|cjs|mjs|ts)$/i.test(entry.name)) {
+          foundTestFiles.add(full);
+        }
+      }
+    } catch (_) {}
+  };
 
   for (const dir of candidateDirs) {
     try {
@@ -1033,36 +1058,39 @@ export const discoverProjectIntegrationTests = async (rootDir) => {
       ];
       for (const f of detected) {
         const full = path.isAbsolute(f) ? f : path.join(dir, f);
-        if (fs.existsSync(full)) foundTestFiles.add(full);
+        const rel = path.relative(resolvedRoot, full).replace(/\\/g, "/");
+        if (fs.existsSync(full) && !isExcludedLayerPath(rel)) {
+          foundTestFiles.add(full);
+        }
       }
     } catch (_) {}
 
     const testFolderNames = ["tests", "test", "__tests__"];
     for (const folder of testFolderNames) {
-      const folderPath = path.join(dir, folder);
-      if (fs.existsSync(folderPath)) {
-        try {
-          const files = fs.readdirSync(folderPath);
-          for (const f of files) {
-            if (/\.(test|spec)\.(js|cjs|mjs|ts)$/i.test(f)) {
-              foundTestFiles.add(path.join(folderPath, f));
-            }
-          }
-        } catch (_) {}
-      }
+      collectIntegrationFolderFiles(path.join(dir, folder));
     }
   }
 
   const results = [];
   for (const fullPath of foundTestFiles) {
     try {
-      const content = fs.readFileSync(fullPath, "utf8");
-      if (!/supertest|request\s*\(|superagent|chai-http/i.test(content))
-        continue;
-
       const relativePath = path
         .relative(resolvedRoot, fullPath)
         .replace(/\\/g, "/");
+      if (isExcludedLayerPath(relativePath)) continue;
+      const content = fs.readFileSync(fullPath, "utf8");
+      const isBrowserPlaywright =
+        /@playwright\/test/.test(content) &&
+        /\bpage\s*\.\s*(?:goto|locator|getByRole|getByText|getByLabel|getByTestId|click|fill)\s*\(/.test(
+          content,
+        );
+      if (isBrowserPlaywright) continue;
+      if (
+        !/supertest|request\s*\(|\b(?:server\.)?request\s*\.\s*(?:get|post|put|delete|patch)\s*\(|\b(?:app|fastify|server)\.inject\s*\(|superagent|chai-http/i.test(
+          content,
+        )
+      )
+        continue;
       const reqs = extractTestRequests(content, relativePath);
       if (reqs.length > 0) {
         const fileId = `existing_test_${crypto.createHash("md5").update(relativePath).digest("hex").slice(0, 10)}`;
@@ -1216,6 +1244,8 @@ export const buildIntegrationWorkspace = async (snapshotId, options = {}) => {
   return buildPromise;
 };
 
+const ENDPOINT_SCAN_PARSER_VERSION = 2;
+
 const loadIntegrationScanFromDb = (structureAnalysisRow) => {
   if (!structureAnalysisRow?.resultJson) return null;
   try {
@@ -1227,7 +1257,11 @@ const loadIntegrationScanFromDb = (structureAnalysisRow) => {
       parsed?.integrationScan?.explicitlyScanned &&
       Array.isArray(parsed.integrationScan.discoveredEndpoints)
     ) {
-      return parsed.integrationScan;
+      return {
+        ...parsed.integrationScan,
+        isCurrentParserVersion:
+          parsed.integrationScan.parserVersion === ENDPOINT_SCAN_PARSER_VERSION,
+      };
     }
   } catch (err) {
     console.warn(
@@ -1276,6 +1310,7 @@ const saveIntegrationScanToDb = async (
         : {}),
       integrationScan: {
         explicitlyScanned: true,
+        parserVersion: ENDPOINT_SCAN_PARSER_VERSION,
         scannedAt: new Date().toISOString(),
         sourceFilesCount,
         discoveredEndpoints,
@@ -1592,8 +1627,16 @@ const executeBuildIntegrationWorkspace = async (
   );
 
   if (!discoveredEndpointsCache) {
-    // 2a. Check persisted DB scan first (unless explicitly rescanning)
-    if (!options.scanNow && dbIntegrationScan) {
+    const hadStaleExplicitDbScan = Boolean(
+      dbIntegrationScan?.explicitlyScanned &&
+        !dbIntegrationScan?.isCurrentParserVersion,
+    );
+    // 2a. Check persisted DB scan first (unless explicitly rescanning or parser version upgraded)
+    if (
+      !options.scanNow &&
+      dbIntegrationScan &&
+      dbIntegrationScan.isCurrentParserVersion
+    ) {
       discoveredEndpoints = dbIntegrationScan.discoveredEndpoints || [];
       sourceFilesCount = dbIntegrationScan.sourceFilesCount || 0;
       hasScannedEndpoints = true;
@@ -1601,6 +1644,7 @@ const executeBuildIntegrationWorkspace = async (
         discoveredEndpoints,
         sourceFilesCount,
         explicitlyScanned: true,
+        parserVersion: ENDPOINT_SCAN_PARSER_VERSION,
       });
       discoveredEndpointsCache = endpointCache.get(snapshotId);
     }
@@ -1620,8 +1664,11 @@ const executeBuildIntegrationWorkspace = async (
         if (cacheFile && fs.existsSync(cacheFile)) {
           const fileData = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
           const isExplicitlyScanned = Boolean(fileData.explicitlyScanned);
+          const isCurrentVersion =
+            fileData.parserVersion === ENDPOINT_SCAN_PARSER_VERSION;
           const canUseCachedFile =
-            isExplicitlyScanned || hasPriorHistory || !options.skipAutoScan;
+            isCurrentVersion &&
+            (isExplicitlyScanned || hasPriorHistory || !options.skipAutoScan);
           if (canUseCachedFile) {
             discoveredEndpoints = fileData.discoveredEndpoints || [];
             sourceFilesCount = fileData.sourceFilesCount || 0;
@@ -1630,6 +1677,7 @@ const executeBuildIntegrationWorkspace = async (
               discoveredEndpoints,
               sourceFilesCount,
               explicitlyScanned: isExplicitlyScanned,
+              parserVersion: ENDPOINT_SCAN_PARSER_VERSION,
             });
             discoveredEndpointsCache = endpointCache.get(snapshotId);
           }
@@ -1641,9 +1689,12 @@ const executeBuildIntegrationWorkspace = async (
 
     const shouldRunAstScan =
       !discoveredEndpointsCache &&
-      (Boolean(options.scanNow) || hasPriorHistory || !options.skipAutoScan);
+      (Boolean(options.scanNow) ||
+        hadStaleExplicitDbScan ||
+        hasPriorHistory ||
+        !options.skipAutoScan);
 
-    // 2c. Run AST Scan when explicitly triggered or allowed
+    // 2c. Run AST Scan when explicitly triggered, auto-upgraded, or allowed
     if (shouldRunAstScan) {
       const startSource = Date.now();
       const sourceCode = await loadSourceCode(
@@ -1654,20 +1705,23 @@ const executeBuildIntegrationWorkspace = async (
       sourceTime = Date.now() - startSource;
       sourceFilesCount = sourceCode.length;
       discoveredEndpoints = extractValidEndpoints(sourceCode);
-      const isExplicitlyScanned = Boolean(options.scanNow);
+      const isExplicitlyScanned = Boolean(
+        options.scanNow || hadStaleExplicitDbScan,
+      );
       hasScannedEndpoints =
         isExplicitlyScanned || hasPriorHistory || !options.skipAutoScan;
       endpointCache.set(snapshotId, {
         discoveredEndpoints,
         sourceFilesCount,
         explicitlyScanned: isExplicitlyScanned,
+        parserVersion: ENDPOINT_SCAN_PARSER_VERSION,
       });
 
       if (isExplicitlyScanned) {
         await saveIntegrationScanToDb(snapshotId, {
           discoveredEndpoints,
           sourceFilesCount,
-          resetDeletedProjectScenarios: true,
+          resetDeletedProjectScenarios: Boolean(options.scanNow),
         });
       }
 
@@ -1679,6 +1733,7 @@ const executeBuildIntegrationWorkspace = async (
           fs.writeFileSync(
             cacheFile,
             JSON.stringify({
+              parserVersion: ENDPOINT_SCAN_PARSER_VERSION,
               discoveredEndpoints,
               sourceFilesCount,
               explicitlyScanned: isExplicitlyScanned,

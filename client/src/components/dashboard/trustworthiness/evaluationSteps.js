@@ -6,7 +6,7 @@ const latest = items => [...items].sort((a, b) =>
 
 export function getStepStatus(workspaceData = {}) {
   const connections = latestConnections(workspaceData.targets);
-  const connected = connections.find(item => item.version.connectionVerified) || connections[0];
+  const connected = connections.find(item => item.version.connectionVerified !== false) || connections[0];
   let connection = 'Not connected yet';
   if (connected) {
     const { name, version } = connected;
@@ -38,7 +38,7 @@ export function getStepStatus(workspaceData = {}) {
     CANCELLED: 'Run cancelled', CANCELED: 'Run cancelled',
   };
   return {
-    connect: { done: !!connected?.version.connectionVerified, summary: connection },
+    connect: { done: Boolean(connected && connected.version.connectionVerified !== false), summary: connection },
     documents: {
       done: ready > 0,
       summary: `${ready ? `${ready} document${ready === 1 ? '' : 's'} ready` : 'No documents yet'}${processing ? `, ${processing} processing` : ''}`,

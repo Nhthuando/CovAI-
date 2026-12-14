@@ -2114,20 +2114,50 @@ export const runSupertestCoverage = async (req, res) => {
     }
 
     const supertestInfo = await detectSupertest(resolvedRootDir);
-    let hasDbAiTests = false;
-    if (!supertestInfo.detected || supertestInfo.supertestFiles.length === 0) {
-      if (typeof prisma?.aiTest?.count === "function") {
-        const aiCount = await prisma.aiTest
-          .count({ where: { snapshotId } })
-          .catch(() => 0);
-        hasDbAiTests = aiCount > 0;
-      }
-      if (!hasDbAiTests) {
-        return res.status(422).json({
-          success: false,
-          message: "No Supertest test files were found in this snapshot.",
-        });
-      }
+    let integrationAiRows = [];
+    if (typeof prisma?.aiTest?.findMany === "function") {
+      const rawAiRows = await prisma.aiTest
+        .findMany({
+          where: { snapshotId, NOT: { status: "REJECTED" } },
+          select: { id: true, filePath: true, metaJson: true, content: true },
+        })
+        .catch(() => []);
+      integrationAiRows = rawAiRows.filter((row) => {
+        try {
+          const meta = row?.metaJson ? JSON.parse(row.metaJson) : {};
+          if (
+            meta.framework === "SUPERTEST" ||
+            meta.framework === "PLAYWRIGHT_API"
+          ) {
+            return (
+              (Array.isArray(meta.requests) && meta.requests.length > 0) ||
+              Boolean(String(row?.content || "").trim())
+            );
+          }
+        } catch (_) {}
+        const normPath = String(row?.filePath || "").replace(/\\/g, "/");
+        return (
+          /(?:^|\/)tests\/(?:integration|api)\//i.test(normPath) &&
+          Boolean(String(row?.content || "").trim())
+        );
+      });
+    } else if (typeof prisma?.aiTest?.count === "function") {
+      const aiCount = await prisma.aiTest
+        .count({ where: { snapshotId } })
+        .catch(() => 0);
+      if (aiCount > 0) integrationAiRows = [{ id: "legacy" }];
+    }
+
+    const hasDbAiTests = integrationAiRows.length > 0;
+    if (
+      (!supertestInfo.detected || supertestInfo.supertestFiles.length === 0) &&
+      !hasDbAiTests
+    ) {
+      return res.status(422).json({
+        success: false,
+        message:
+          "No integration test scenarios were found in this project. Generate or add tests before running coverage.",
+      });
     }
 
     const targetEndpoint = req.body?.targetEndpoint || null;
@@ -2140,6 +2170,61 @@ export const runSupertestCoverage = async (req, res) => {
     const selectedScenarioIds = Array.isArray(req.body?.selectedScenarioIds)
       ? req.body.selectedScenarioIds.filter(Boolean)
       : [];
+
+    if (
+      (targetEndpoints.length > 0 || targetEndpoint) &&
+      targetTestNames.length === 0 &&
+      selectedScenarioIds.length === 0
+    ) {
+      const requestedEps =
+        targetEndpoints.length > 0 ? targetEndpoints : [targetEndpoint];
+      const parsedEpTargets = requestedEps
+        .map((raw) => {
+          const parts = String(raw || "").trim().split(/\s+/);
+          return parts.length >= 2
+            ? { method: parts[0].toUpperCase(), fullPath: parts.slice(1).join(" ") }
+            : null;
+        })
+        .filter(Boolean);
+      if (parsedEpTargets.length > 0) {
+        const { discoverProjectIntegrationTests } = await import(
+          "../services/integrationWorkspace.service.js"
+        );
+        const { routePathRegex } = await import("../utils/routePathMatcher.js");
+        const repoSuites = await discoverProjectIntegrationTests(
+          resolvedRootDir,
+        ).catch(() => []);
+        const repoReqs = repoSuites.flatMap((s) => s?.requests || []);
+        const aiReqs = integrationAiRows.flatMap((row) => {
+          try {
+            const meta = row?.metaJson ? JSON.parse(row.metaJson) : {};
+            return Array.isArray(meta.requests) ? meta.requests : [];
+          } catch {
+            return [];
+          }
+        });
+        const allKnownReqs = [...repoReqs, ...aiReqs];
+        const hasAnyMatchingScenario = parsedEpTargets.some((ep) => {
+          const rx = routePathRegex(ep.fullPath);
+          return allKnownReqs.some((r) => {
+            if (String(r?.method || "").toUpperCase() !== ep.method) return false;
+            const cleanReq =
+              String(r?.path || "/")
+                .split("?")[0]
+                .replace(/\/+$/, "") || "/";
+            return rx.test(cleanReq);
+          });
+        });
+        if (!hasAnyMatchingScenario) {
+          return res.status(422).json({
+            success: false,
+            message:
+              "Selected API endpoint(s) have no integration test scenarios yet. Generate or add tests first.",
+          });
+        }
+      }
+    }
+
     const supertestPayload = {
       ...(targetEndpoint ? { targetEndpoint } : {}),
       ...(targetEndpoints.length > 0 ? { targetEndpoints } : {}),
@@ -2151,17 +2236,24 @@ export const runSupertestCoverage = async (req, res) => {
     const isTargetedRun =
       targetTestNames.length > 0 || selectedScenarioIds.length > 0;
     const hasIntDeps = Boolean(supertestInfo.hasDependencies);
+    const backendSubdirs = [
+      "server",
+      "backend",
+      "api",
+      "apps/api",
+      "apps/server",
+      "apps/backend",
+      "packages/api",
+    ];
     const hasInstalledNodeModules =
       fs.existsSync(path.join(resolvedRootDir, "node_modules")) ||
-      ["server", "backend", "api"].some((sub) =>
+      backendSubdirs.some((sub) =>
         fs.existsSync(path.join(resolvedRootDir, sub, "node_modules")),
       );
     const areDeclaredDepsInstalled = (() => {
       const dirs = [
         resolvedRootDir,
-        ...["server", "backend", "api"].map((sub) =>
-          path.join(resolvedRootDir, sub),
-        ),
+        ...backendSubdirs.map((sub) => path.join(resolvedRootDir, sub)),
       ];
       let checkedAnyPkg = false;
       for (const dir of dirs) {
@@ -2552,10 +2644,28 @@ export const getCoverageFiles = async (req, res) => {
         const seen = new Map();
         const seenByMatchKey = new Map();
 
+        // Keep Unit Files & Tests Matrix 100% aligned with Unit Coverage & Unit Test Generation:
+        // when the project contains genuine business logic files, exclude HTTP route files, app/server entrypoints,
+        // CLI scripts, and UI pages/components (which belong to Integration / System tests); fall back to broad
+        // isUnitScanSourceFile only on entry-only micro-projects (e.g., Simple).
+        const hasStrictUnitBusinessFiles =
+          !configExclusions?.includeEntrySources &&
+          (dbFiles.some((f) => {
+            const c = resolveProjectRelativePath(f.filePath, effectiveRoot) || f.filePath;
+            return Boolean(c && isBusinessLogicSourceFile(c, configExclusions));
+          }) ||
+            (dbUnitFunctionFiles || []).some((row) => {
+              const c = resolveProjectRelativePath(row?.filePath, effectiveRoot) || row?.filePath;
+              return Boolean(c && isBusinessLogicSourceFile(c, configExclusions));
+            }));
+        const isEligibleUnitMatrixFile = hasStrictUnitBusinessFiles
+          ? isBusinessLogicSourceFile
+          : isUnitScanSourceFile;
+
         for (const f of dbFiles) {
           const can =
             resolveProjectRelativePath(f.filePath, effectiveRoot) || f.filePath;
-          if (!isUnitScanSourceFile(can, configExclusions)) continue;
+          if (!isEligibleUnitMatrixFile(can, configExclusions)) continue;
           const sanitizedFile = applyUnitMetrics(can, f);
 
           const matchKey = getNormalizedMatchKey(can);
@@ -2602,7 +2712,7 @@ export const getCoverageFiles = async (req, res) => {
         // the Unit matrix empty.
         for (const row of dbUnitFunctionFiles || []) {
           const can = resolveProjectRelativePath(row?.filePath, effectiveRoot) || row?.filePath;
-          if (!can || !isUnitScanSourceFile(can, configExclusions)) continue;
+          if (!can || !isEligibleUnitMatrixFile(can, configExclusions)) continue;
           const matchKey = getNormalizedMatchKey(can);
           if (seen.has(can) || seenByMatchKey.has(matchKey)) continue;
           seen.set(
@@ -2631,13 +2741,23 @@ export const getCoverageFiles = async (req, res) => {
           const logicFiles = findLogicSourceFiles(effectiveRoot, {
             includeAllAppDirs: true,
           });
+          const diskHasStrictBusiness =
+            hasStrictUnitBusinessFiles ||
+            (!configExclusions?.includeEntrySources &&
+              logicFiles.some((lf) => {
+                const c = resolveProjectRelativePath(lf.relativePath, effectiveRoot);
+                return Boolean(c && isBusinessLogicSourceFile(c, configExclusions));
+              }));
+          const isDiskEligible = diskHasStrictBusiness
+            ? isBusinessLogicSourceFile
+            : isUnitScanSourceFile;
           for (let idx = 0; idx < logicFiles.length; idx++) {
             const lf = logicFiles[idx];
             const can = resolveProjectRelativePath(
               lf.relativePath,
               effectiveRoot,
             );
-            if (!isUnitScanSourceFile(can, configExclusions)) continue;
+            if (!isDiskEligible(can, configExclusions)) continue;
 
             const matchKey = getNormalizedMatchKey(can);
             const existingKey = seen.has(can)
@@ -2828,7 +2948,12 @@ export const getTestExecution = async (req, res) => {
 
     const snapshot = await prisma.projectSnapshot.findUnique({
       where: { id: snapshotId },
-      select: { projectId: true, project: { select: { ownerId: true } } },
+      select: {
+        id: true,
+        projectId: true,
+        rootDir: true,
+        project: { select: { ownerId: true } },
+      },
     });
 
     if (!snapshot)
@@ -2840,6 +2965,35 @@ export const getTestExecution = async (req, res) => {
       userId,
       capability: "project.read",
     });
+
+    const resolvedExecRootDir = snapshot.rootDir
+      ? resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir
+      : null;
+    const detectedExecUnitFws = (() => {
+      if (!resolvedExecRootDir || !fs.existsSync(resolvedExecRootDir)) return [];
+      try {
+        return detectCoverageFrameworks(resolvedExecRootDir)?.supported?.unit || [];
+      } catch {
+        return [];
+      }
+    })();
+    const testFileExistsOnDisk = (relFile) => {
+      if (!relFile || !resolvedExecRootDir) return false;
+      const clean = String(relFile).replace(/\\/g, "/").replace(/^\/+/, "");
+      if (!clean) return false;
+      const candidates = [
+        path.resolve(resolvedExecRootDir, clean),
+        path.resolve(resolvedExecRootDir, "server", clean),
+        path.resolve(resolvedExecRootDir, "client", clean),
+      ];
+      return candidates.some((abs) => {
+        try {
+          return fs.existsSync(abs) && fs.statSync(abs).isFile();
+        } catch {
+          return false;
+        }
+      });
+    };
 
     const testRuns =
       (prisma.testRun?.findMany
@@ -2881,8 +3035,9 @@ export const getTestExecution = async (req, res) => {
       };
     };
 
-    // Merge scenarios across recent runs of the same type (newest run wins per testFile + title)
-    // so a targeted run on 1 file never wipes out other files' test scenarios on reload.
+    // Merge scenarios across recent runs of the same type so a targeted run on 1 file
+    // preserves other on-disk files, while NEVER resurrecting superseded scenarios from
+    // files already re-executed in a newer run or ephemeral draft-preview files not on disk.
     const latestByType = (type) => {
       const runsOfType = testRuns.filter((r) => r.type === type);
       if (runsOfType.length === 0) return null;
@@ -2897,14 +3052,32 @@ export const getTestExecution = async (req, res) => {
       const latest = sanitizeRun(effectiveRuns[0]);
       if (effectiveRuns.length === 1) return latest;
 
+      const isUnitType = type === "JEST" || type === "VITEST";
       const mergedMap = new Map();
-      for (const run of effectiveRuns) {
-        const sanitized = sanitizeRun(run);
+      const filesCoveredByNewerRun = new Set();
+
+      for (let idx = 0; idx < effectiveRuns.length; idx++) {
+        const sanitized = idx === 0 ? latest : sanitizeRun(effectiveRuns[idx]);
+        const currentRunFiles = new Set();
         for (const sc of sanitized?.scenarios || []) {
-          const key = `${String(sc.testFile || "").toLowerCase()}::${String(sc.title || "").trim().toLowerCase()}`;
+          const normFile = String(sc.testFile || "")
+            .replace(/\\/g, "/")
+            .replace(/^\/+/, "")
+            .toLowerCase();
+          if (idx > 0) {
+            if (!normFile || filesCoveredByNewerRun.has(normFile)) continue;
+            if (isUnitType && resolvedExecRootDir && !testFileExistsOnDisk(normFile)) {
+              continue;
+            }
+          }
+          if (normFile) currentRunFiles.add(normFile);
+          const key = `${normFile}::${String(sc.title || "").trim().toLowerCase()}`;
           if (!mergedMap.has(key)) {
             mergedMap.set(key, sc);
           }
+        }
+        for (const f of currentRunFiles) {
+          filesCoveredByNewerRun.add(f);
         }
       }
       const mergedScenarios = Array.from(mergedMap.values());
@@ -2917,11 +3090,83 @@ export const getTestExecution = async (req, res) => {
       return {
         ...latest,
         scenarios: mergedScenarios,
-        totalTests: Math.max(Number(latest.totalTests || 0), mergedScenarios.length),
-        passedTests: Math.max(Number(latest.passedTests || 0), passedCount),
+        totalTests: mergedScenarios.length,
+        passedTests: passedCount,
         failedTests: failedCount,
       };
     };
+
+    let jestExec = latestByType("JEST");
+    let vitestExec = latestByType("VITEST");
+    if (jestExec && vitestExec) {
+      const vitestNewer =
+        new Date(vitestExec.createdAt || 0).getTime() >=
+        new Date(jestExec.createdAt || 0).getTime();
+      const newerRun = vitestNewer ? vitestExec : jestExec;
+      const olderRun = vitestNewer ? jestExec : vitestExec;
+      const olderFwName = vitestNewer ? "jest" : "vitest";
+      if (
+        detectedExecUnitFws.length > 0 &&
+        !detectedExecUnitFws.includes(olderFwName)
+      ) {
+        if (vitestNewer) jestExec = null;
+        else vitestExec = null;
+      } else {
+        const newerFiles = new Set(
+          (newerRun.scenarios || [])
+            .map((s) =>
+              String(s.testFile || "")
+                .replace(/\\/g, "/")
+                .replace(/^\/+/, "")
+                .toLowerCase(),
+            )
+            .filter(Boolean),
+        );
+        const remainingOlder = (olderRun.scenarios || []).filter((s) => {
+          const nf = String(s.testFile || "")
+            .replace(/\\/g, "/")
+            .replace(/^\/+/, "")
+            .toLowerCase();
+          if (!nf || newerFiles.has(nf)) return false;
+          if (resolvedExecRootDir && !testFileExistsOnDisk(nf)) return false;
+          return true;
+        });
+        if (remainingOlder.length === 0) {
+          if (vitestNewer) jestExec = null;
+          else vitestExec = null;
+        } else {
+          const passedOlder = remainingOlder.filter((s) =>
+            ["PASSED", "PASS"].includes(String(s.status || "").toUpperCase()),
+          ).length;
+          const failedOlder = remainingOlder.filter((s) =>
+            ["FAILED", "FAIL"].includes(String(s.status || "").toUpperCase()),
+          ).length;
+          const prunedOlder = {
+            ...olderRun,
+            scenarios: remainingOlder,
+            totalTests: remainingOlder.length,
+            passedTests: passedOlder,
+            failedTests: failedOlder,
+          };
+          if (vitestNewer) jestExec = prunedOlder;
+          else vitestExec = prunedOlder;
+        }
+      }
+    } else if (
+      jestExec &&
+      !vitestExec &&
+      detectedExecUnitFws.length > 0 &&
+      !detectedExecUnitFws.includes("jest")
+    ) {
+      jestExec = null;
+    } else if (
+      vitestExec &&
+      !jestExec &&
+      detectedExecUnitFws.length > 0 &&
+      !detectedExecUnitFws.includes("vitest")
+    ) {
+      vitestExec = null;
+    }
 
     // Recover persisted unit test suggestions from completed UNIT_TEST_SUGGEST jobs in DB
     // so reloading the browser never loses generated unit test scenarios.
@@ -2970,8 +3215,8 @@ export const getTestExecution = async (req, res) => {
     return res.status(200).json({
       success: true,
       data: {
-        jest: latestByType("JEST"),
-        vitest: latestByType("VITEST"),
+        jest: jestExec,
+        vitest: vitestExec,
         supertest: latestByType("SUPERTEST"),
         playwright: latestByType("PLAYWRIGHT"),
         cypress: latestByType("CYPRESS"),
@@ -3343,10 +3588,24 @@ export const getCoverageTestSuites = async (req, res) => {
 
     // 1. Locate test-results.json and separate Jest vs Vitest results
     // Operation workspaces may be gone; persisted scenarios still describe the run.
+    const detectedUnitFwsForSuites = (() => {
+      try {
+        return detectCoverageFrameworks(snapshotRootDir)?.supported?.unit || [];
+      } catch {
+        return [];
+      }
+    })();
+    const allowedUnitRunTypes =
+      detectedUnitFwsForSuites.length > 0
+        ? detectedUnitFwsForSuites.map((fw) => fw.toUpperCase()).filter((t) => t === "JEST" || t === "VITEST")
+        : ["JEST", "VITEST"];
     const storedRuns =
       requestedType === "unit"
         ? await prisma.testRun.findMany({
-            where: { snapshotId, type: { in: ["JEST", "VITEST"] } },
+            where: {
+              snapshotId,
+              type: { in: allowedUnitRunTypes.length > 0 ? allowedUnitRunTypes : ["JEST", "VITEST"] },
+            },
             include: { scenarios: true },
             orderBy: { createdAt: "desc" },
           })
@@ -3366,9 +3625,13 @@ export const getCoverageTestSuites = async (req, res) => {
         }
       }
       const map = new Map();
+      const setIfAbsent = (k, val) => {
+        if (k && !map.has(k)) map.set(k, val);
+      };
       for (const suite of list) {
         // extractRepoRelativePath handles Docker paths like /app/storage/.../repo/foo.test.js
         // path.relative() fails when mixing Docker linux paths with Windows host paths
+        // storedSuites (latest DB TestRun) arrive first in `list` and must take precedence over stale on-disk JSONs.
         const repoRelative = suite.name
           ? norm(
               canonicalizeFilePath(suite.name, snapshotRootDir) ||
@@ -3376,15 +3639,15 @@ export const getCoverageTestSuites = async (req, res) => {
             )
           : "";
         if (!repoRelative) continue;
-        map.set(repoRelative, suite);
+        setIfAbsent(repoRelative, suite);
         // Also index by shorter relative path (strip first directory segment)
-        map.set(repoRelative.replace(/^[^/]+\//, ""), suite);
+        setIfAbsent(repoRelative.replace(/^[^/]+\//, ""), suite);
         // Also index with backend/ prefix
         if (!repoRelative.startsWith("backend/")) {
-          map.set(`backend/${repoRelative}`, suite);
+          setIfAbsent(`backend/${repoRelative}`, suite);
         }
         // Also index by basename for fallback matching
-        map.set(path.basename(repoRelative), suite);
+        setIfAbsent(path.basename(repoRelative), suite);
       }
       return map;
     };
@@ -5502,7 +5765,7 @@ export const deleteScenario = async (req, res) => {
 export const bulkDeleteIntegrationScenarios = async (req, res) => {
   try {
     const { snapshotId } = req.params;
-    const { scenarios } = req.body || {};
+    const { scenarios, includeProjectScenarios } = req.body || {};
     if (!Array.isArray(scenarios)) {
       return res.status(400).json({
         success: false,
@@ -5514,6 +5777,7 @@ export const bulkDeleteIntegrationScenarios = async (req, res) => {
       snapshotId,
       userId: req.user.id,
       scenarios,
+      includeProjectScenarios: includeProjectScenarios !== false,
     });
     return res.status(200).json({ success: true, data: result });
   } catch (error) {
@@ -6637,7 +6901,7 @@ export const generateColdStartSystemTestsController = async (req, res) => {
     if (
       !["playwright", "cypress"].includes(framework) ||
       !Array.isArray(targetRoutes) ||
-      targetRoutes.length > 20 ||
+      targetRoutes.length > 100 ||
       targetRoutes.some(
         (route) =>
           typeof route !== "string" ||
@@ -6649,7 +6913,7 @@ export const generateColdStartSystemTestsController = async (req, res) => {
       return res.status(400).json({
         success: false,
         message:
-          "Choose a supported framework, execution mode and at most 20 local routes.",
+          "Choose a supported framework, execution mode and at most 100 local routes.",
       });
     }
 
@@ -8002,6 +8266,32 @@ export const deleteUnitTestCaseController = async (req, res) => {
 };
 
 /**
+ * POST /api/coverage/:snapshotId/unit/test-cases/bulk-delete
+ */
+export const bulkDeleteUnitTestCasesController = async (req, res) => {
+  try {
+    const snapshot = await loadUnitCaseSnapshotAndAccess(
+      req.params.snapshotId,
+      req.user?.id,
+      "files.write",
+    );
+    const { bulkDeleteUnitTestCases } =
+      await import("../services/unitTestCaseOperations.service.js");
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const data = await bulkDeleteUnitTestCases({ snapshot, items });
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    console.error("[bulkDeleteUnitTestCasesController] Error:", error);
+    return res
+      .status(error.statusCode || 500)
+      .json({
+        success: false,
+        message: error.message || "Failed to delete selected unit test cases.",
+      });
+  }
+};
+
+/**
  * POST /api/coverage/:snapshotId/unit/test-case/ai-fix
  */
 export const aiFixUnitTestCaseController = async (req, res) => {
@@ -8120,6 +8410,36 @@ export const updateSystemTestCaseController = async (req, res) => {
       .json({
         success: false,
         message: error.message || "Failed to update system test scenario.",
+      });
+  }
+};
+
+/**
+ * POST /api/coverage/:snapshotId/system/test-cases/bulk-delete
+ */
+export const bulkDeleteSystemTestCasesController = async (req, res) => {
+  try {
+    const snapshot = await loadUnitCaseSnapshotAndAccess(
+      req.params.snapshotId,
+      req.user?.id,
+      "files.write",
+    );
+    const { bulkDeleteSystemTestCases } =
+      await import("../services/systemTestCaseOperations.service.js");
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const data = await bulkDeleteSystemTestCases({
+      snapshot,
+      userId: req.user?.id,
+      items,
+    });
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    console.error("[bulkDeleteSystemTestCasesController] Error:", error);
+    return res
+      .status(error.statusCode || 500)
+      .json({
+        success: false,
+        message: error.message || "Failed to delete selected system test scenarios.",
       });
   }
 };

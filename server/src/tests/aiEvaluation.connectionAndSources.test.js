@@ -7,7 +7,9 @@ import {
     replacedSourceIds,
     rerunEvaluation,
     saveTarget,
+    updateProfilePacing,
 } from '../services/aiEvaluation/management.service.js';
+import { compareRuns } from '../services/aiEvaluation/report.service.js';
 import { probeChatbotKnowledgeReadiness } from '../services/aiEvaluation/chatbotRuntime.service.js';
 
 const doc = (id, sourceKey, version, status = 'READY') => ({ id, sourceKey, version, status });
@@ -164,4 +166,110 @@ test('a request the chatbot always rejects still stops the run early', async () 
     const executor = jest.fn(async () => { throw failWith({ code: 'TARGET_HTTP_ERROR', message: 'question is required', details: { targetStatus: 400 } }); });
     await expect(probe(executor)).rejects.toMatchObject({ code: 'TARGET_HTTP_ERROR' });
     expect(executor).toHaveBeenCalledTimes(2);
+});
+
+test('updateProfilePacing updates delayMs and maxConcurrency on an APPROVED version without requiring a draft', async () => {
+    let storedDefinition = {
+        sourceIds: ['s1'],
+        scenarioCount: 16,
+        repetitions: 2,
+        limits: { timeoutMs: 25000, delayMs: 1000, maxConcurrency: 2, maxResponseBytes: 131072, maxTotalRuntimeMs: 600000 },
+        scoring: { threshold: 75, confirmed: true, taskWeights: { HAPPY_PATH: 1 } },
+        judge: { enabled: true, generationConsent: true, judgingConsent: true },
+    };
+    const update = jest.fn(async ({ data }) => {
+        storedDefinition = data.definition;
+        return { id: 'pv1' };
+    });
+    const findFirst = jest.fn(async () => ({
+        id: 'pv1',
+        profileId: 'prof1',
+        version: 1,
+        revision: 4,
+        status: 'APPROVED',
+        definition: storedDefinition,
+        cases: [],
+    }));
+    const db = {
+        $queryRaw: jest.fn(),
+        aiEvaluationProfileVersion: { findFirst, update },
+    };
+    db.$transaction = operation => operation(db);
+
+    const updated = await updateProfilePacing(db, 'p1', 'pv1', { delayMs: 3000, maxConcurrency: 1 });
+    expect(update).toHaveBeenCalledTimes(1);
+    // Approved version revision must not unnecessarily invalidate or require draft status
+    expect(update.mock.calls[0][0].data.revision).toBeUndefined();
+    expect(updated.status).toBe('APPROVED');
+    expect(updated.definition.limits.delayMs).toBe(3000);
+    expect(updated.definition.limits.maxConcurrency).toBe(1);
+});
+
+test('compareRuns remains compatible across pacing changes and reports fixed/regressed questions', async () => {
+    const baseManifest = {
+        profileVersionId: 'pv1',
+        profileHash: 'prof-hash-1',
+        caseHashes: ['h1', 'h2'],
+        sourceIds: ['s1'],
+        scoring: { threshold: 75 },
+        judge: { model: 'gemini-3.1-flash-lite', promptVersion: 'v1' },
+    };
+    const runsById = {
+        r1: {
+            id: 'r1',
+            projectId: 'p1',
+            targetVersionId: 'tv1',
+            profileVersionId: 'pv1',
+            executionStatus: 'COMPLETED',
+            verdict: 'FAILED',
+            createdAt: new Date('2026-06-01T10:00:00Z'),
+            manifest: { ...baseManifest, limits: { delayMs: 1000, maxConcurrency: 2 } },
+            summary: { score: 50, scenarioPassRate: { passRate: 0.5 }, latency: { avgMs: 1200 }, evidenceCompleteness: { complete: true } },
+            evidence: [],
+            cases: [
+                { id: 'c1', verdict: 'PASSED', criteria: [], evidence: [], attempts: [], testCase: { caseKey: 'q1', taskType: 'HAPPY_PATH', definition: { title: 'Refund policy' } } },
+                { id: 'c2', verdict: 'FAILED', criteria: [], evidence: [], attempts: [], testCase: { caseKey: 'q2', taskType: 'HAPPY_PATH', definition: { title: 'Shipping cost' } } },
+            ],
+        },
+        r2: {
+            id: 'r2',
+            projectId: 'p1',
+            targetVersionId: 'tv1',
+            profileVersionId: 'pv1',
+            executionStatus: 'COMPLETED',
+            verdict: 'PASSED',
+            createdAt: new Date('2026-06-01T10:15:00Z'),
+            manifest: { ...baseManifest, limits: { delayMs: 3000, maxConcurrency: 1 } },
+            summary: { score: 100, scenarioPassRate: { passRate: 1 }, latency: { avgMs: 900 }, evidenceCompleteness: { complete: true } },
+            evidence: [],
+            cases: [
+                { id: 'c3', verdict: 'PASSED', criteria: [], evidence: [], attempts: [], testCase: { caseKey: 'q1', taskType: 'HAPPY_PATH', definition: { title: 'Refund policy' } } },
+                { id: 'c4', verdict: 'PASSED', criteria: [], evidence: [], attempts: [], testCase: { caseKey: 'q2', taskType: 'HAPPY_PATH', definition: { title: 'Shipping cost' } } },
+            ],
+        },
+    };
+    const db = {
+        aiEvaluationRun: {
+            findFirst: jest.fn(async ({ where }) => (runsById[where.id] ? { id: where.id, executionStatus: 'COMPLETED' } : null)),
+            findUnique: jest.fn(async ({ where }) => runsById[where.id] || null),
+        },
+        aiEvaluationProfileVersion: {
+            findUnique: jest.fn(async () => ({ profileId: 'prof1' })),
+        },
+        aiEvaluationCriterionResult: {
+            findMany: jest.fn(async () => []),
+        },
+    };
+
+    const result = await compareRuns(db, 'p1', ['r1', 'r2']);
+    expect(result.compatible).toBe(true);
+    expect(result.delta.scoreDelta).toBe(50);
+    expect(result.delta.passRateDelta).toBe(0.5);
+    expect(result.delta.latencyAvgDeltaMs).toBe(-300);
+    expect(result.delta.caseChanges).toMatchObject({ fixed: 1, regressed: 0, unchanged: 1 });
+    expect(result.delta.caseChanges.items.find(item => item.caseKey === 'q2')).toMatchObject({
+        change: 'FIXED',
+        fromVerdict: 'FAILED',
+        toVerdict: 'PASSED',
+    });
 });

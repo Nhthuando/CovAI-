@@ -1,4 +1,4 @@
-﻿import { groupLabel } from './criterionLabels';
+import { groupLabel } from './criterionLabels';
 
 import { explainError } from './errorExplain';
 
@@ -55,11 +55,48 @@ export function representativeScore(summary) {
 }
 
 const isUngraded = item => !['PASSED', 'FAILED'].includes(questionResult(item));
-const rateLimitMessage = "Your chatbot's AI key hit its request limit (429).";
+const rateLimitPattern = /\b429\b|quota|rate.?limit|RESOURCE_EXHAUSTED|too many (?:requests|messages|questions)|anti[- ]?spam|slow down|throttl|(?:gửi|hỏi|nhắn)\s+(?:tin nhắn\s+|câu hỏi\s+)?quá\s+nhanh/i;
+const providerPattern = /RESOURCE_EXHAUSTED|googleapis|generativelanguage|GoogleGenerativeAI|openai|anthropic|claude|gemini|insufficient_quota|billing|credit balance/i;
+
+export function rateLimitDetails(run = {}) {
+  const rl = run.summary?.rateLimit || {};
+  const stoppedByRateLimit = ['TARGET_RATE_LIMIT', 'TARGET_ANTISPAM_THROTTLE'].includes(run.errorCode)
+    || (!['COMPLETED'].includes(run.executionStatus) && rateLimitPattern.test(run.summary?.failureMessage || run.errorMessage || ''));
+  const evidenceRateLimited = (run.evidence || []).some(record =>
+    ['TARGET_RATE_LIMIT', 'TARGET_ANTISPAM_THROTTLE'].includes(record.payload?.errorCode)
+    || rateLimitPattern.test(record.payload?.errorMessage || ''),
+  );
+  const hasUngraded = (run.cases || []).some(isUngraded);
+  const limited = Boolean(stoppedByRateLimit || (hasUngraded && ((rl.hits > 0) || evidenceRateLimited)));
+
+  let source = rl.source || null;
+  if (!source && limited) {
+    const combinedText = [
+      run.summary?.failureMessage,
+      run.errorMessage,
+      ...(run.evidence || []).map(r => r.payload?.errorMessage).filter(Boolean),
+    ].join('\n');
+    source = providerPattern.test(combinedText) ? 'PROVIDER_QUOTA' : 'CHATBOT_ANTISPAM';
+  }
+  const currentDelay = Number(run.manifest?.limits?.delayMs ?? rl.configuredDelayMs ?? 1000);
+  const recommendedDelayMs = Math.min(
+    15000,
+    Math.max(3000, Number(rl.recommendedDelayMs) || 0, currentDelay >= 1500 ? currentDelay * 2 : 3000),
+  );
+  return {
+    limited,
+    source,
+    hits: Number(rl.hits || 0),
+    autoThrottled: Boolean(rl.autoThrottled),
+    currentDelayMs: currentDelay,
+    recommendedDelayMs,
+  };
+}
 
 export function rateLimited(run) {
   return (run.cases || []).some(isUngraded) && (run.summary?.rateLimit?.hits > 0 ||
-    (run.evidence || []).some(record => /\b429\b|quota|rate.?limit|RESOURCE_EXHAUSTED/i.test(record.payload?.errorMessage)));
+    (run.evidence || []).some(record => rateLimitPattern.test(record.payload?.errorMessage || '')
+      || ['TARGET_RATE_LIMIT', 'TARGET_ANTISPAM_THROTTLE'].includes(record.payload?.errorCode)));
 }
 
 // Why a run stopped, in plain words; the raw runner message (with chatbot log lines) goes to `detail`.
@@ -79,7 +116,11 @@ export function reportVerdict(run) {
   const passMark = summary.passMark ?? summary.passThreshold ?? run.manifest?.scoring?.threshold ?? run.profileVersion?.config?.passThreshold;
   const failed = cases.filter(item => questionResult(item) === 'FAILED').length;
   const ungraded = cases.filter(isUngraded).length;
+  const rlInfo = rateLimitDetails(run);
   const limited = rateLimited(run);
+  const rateLimitMessage = rlInfo.source === 'CHATBOT_ANTISPAM'
+    ? 'Your chatbot blocked rapid requests (anti-spam / rate limit).'
+    : "Your chatbot's AI key hit its request limit (429).";
   const blockingReason = Array.isArray(summary.blockingReasons) ? summary.blockingReasons.find(reason => typeof reason === 'string' || reason?.reason) : null;
   const reason = typeof blockingReason === 'string' ? blockingReason : blockingReason?.reason;
   const verdict = summary.verdict || run.verdict;

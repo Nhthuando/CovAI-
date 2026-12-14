@@ -503,11 +503,8 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
     [selectedTestCasesList],
   );
 
-  // Two-step deletion: delete AI drafts first; once only project tests remain, hide them in workspace draft view.
-  const deletableSelectedTestCases =
-    selectedDraftTestCases.length > 0
-      ? selectedDraftTestCases
-      : selectedProjectTestCases;
+  // All selected scenarios (unapplied drafts, staged items, and on-disk tests) are physically deletable with Version History rollback.
+  const deletableSelectedTestCases = selectedTestCasesList;
   const isProjectOnlyBulkDelete =
     selectedDraftTestCases.length === 0 && selectedProjectTestCases.length > 0;
 
@@ -761,20 +758,13 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                   setPendingDelete({
                     kind: "bulk",
                     items: deletableSelectedTestCases,
-                    protectedCount:
-                      selectedDraftTestCases.length > 0
-                        ? selectedProjectTestCases.length
-                        : 0,
+                    protectedCount: 0,
                     isProjectOnly: isProjectOnlyBulkDelete,
                   })
                 }
                 disabled={!onBulkDeleteTestCases || deletableSelectedTestCases.length === 0 || isRunning || isApplying}
                 className={TEST_UI.btnWhite}
-                title={
-                  isProjectOnlyBulkDelete
-                    ? `Remove ${deletableSelectedTestCases.length} project unit test(s) from draft view (source files untouched)`
-                    : `Delete ${deletableSelectedTestCases.length} AI-generated unit test draft(s)`
-                }
+                title={`Delete ${deletableSelectedTestCases.length} selected unit test scenario(s)`}
               >
                 <Trash2 size={12} />
                 <span className="tabular-nums">Delete ({deletableSelectedTestCases.length})</span>
@@ -1682,21 +1672,13 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
         }}
         title={
           pendingDelete?.kind === "bulk"
-            ? pendingDelete.isProjectOnly
-              ? `Remove ${pendingDelete.items?.length || 0} Project Test${pendingDelete.items?.length === 1 ? "" : "s"} from Draft`
-              : `Delete ${pendingDelete.items?.length || 0} Unit Test Draft${pendingDelete.items?.length === 1 ? "" : "s"}`
-            : pendingDelete?.isProjectOnly
-              ? "Remove Project Test from Draft"
-              : "Delete Unit Test Draft"
+            ? `Delete ${pendingDelete.items?.length || 0} Unit Test Scenario${pendingDelete.items?.length === 1 ? "" : "s"}`
+            : "Delete Unit Test Scenario"
         }
         message={
           pendingDelete?.kind === "bulk"
-            ? pendingDelete.isProjectOnly
-              ? `Hide ${pendingDelete.items?.length || 0} existing project unit test${pendingDelete.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository test files will NOT be modified and will reappear on Rescan.`
-              : `Delete ${pendingDelete.items?.length || 0} AI-generated unit test draft${pendingDelete.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingDelete.protectedCount ? ` (${pendingDelete.protectedCount} project test${pendingDelete.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
-            : pendingDelete?.isProjectOnly
-              ? "Hide this existing project unit test from the workspace draft? Main repository test files will NOT be modified and will reappear on Rescan."
-              : "Delete this AI-generated unit test draft?"
+            ? `Remove ${pendingDelete.items?.length || 0} selected unit test scenario${pendingDelete.items?.length === 1 ? "" : "s"} from the workspace test files? A snapshot is saved to Version History so you can roll back anytime.`
+            : "Remove this unit test scenario from the workspace test file? A snapshot is saved to Version History so you can roll back anytime."
         }
         confirmText="Delete"
         variant="danger"

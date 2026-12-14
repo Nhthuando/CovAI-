@@ -8,6 +8,7 @@ import {
   Loader2,
   GitBranch,
   FileCode,
+  FileText,
   AlertTriangle,
 } from "lucide-react";
 import {
@@ -38,6 +39,8 @@ export default function UnitReportEmbed({
   isPeakReport = false,
   peakMeta = null,
   onRunCoverage,
+  onExportPdf,
+  exportingPdf = false,
   onOpenExportModal,
   onAIFixTestCase,
   onRunTestCase,
@@ -156,16 +159,33 @@ export default function UnitReportEmbed({
             <p className="text-[11px] text-[var(--color-text-muted)] m-0">
               Weighted: 70% Avg Cov (B·L·F·S) · 30% Pass Rate
             </p>
-            {onOpenExportModal && (
-              <button
-                type="button"
-                onClick={onOpenExportModal}
-                className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-hover)] text-[11px] font-medium text-[var(--color-text)] cursor-pointer"
-              >
-                <Download size={12} />
-                <span>Export Report</span>
-              </button>
-            )}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {onExportPdf && (
+                <button
+                  type="button"
+                  onClick={onExportPdf}
+                  disabled={exportingPdf}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-hover)] text-[11px] font-medium text-[var(--color-text)] transition-colors duration-150 disabled:opacity-50 cursor-pointer"
+                >
+                  {exportingPdf ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <FileText size={12} />
+                  )}
+                  <span>{exportingPdf ? "Generating PDF..." : "Export PDF"}</span>
+                </button>
+              )}
+              {onOpenExportModal && (
+                <button
+                  type="button"
+                  onClick={onOpenExportModal}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-secondary)] hover:bg-[var(--color-surface-hover)] text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors duration-150 cursor-pointer"
+                >
+                  <Download size={12} />
+                  <span>More Formats</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div
@@ -321,7 +341,7 @@ export default function UnitReportEmbed({
                       <summary className="cursor-pointer hover:text-[var(--color-text-secondary)]">
                         Technical details
                       </summary>
-                      <pre className="mt-1.5 p-2.5 rounded bg-[#0B0F14] border border-[var(--color-border)] overflow-x-auto font-mono text-[10px] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words max-h-48">
+                      <pre className="mt-1.5 p-2.5 rounded-md bg-[var(--color-surface-secondary)] border border-[var(--color-border)] overflow-x-auto font-mono text-[10px] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words max-h-48">
                         {rawErr}
                       </pre>
                     </details>

@@ -48,6 +48,6 @@ export function connectionLabel(item, items) {
 }
 
 export function connectionState(version) {
-  if (version?.connectionVerified) return 'TESTED';
+  if (version && version.connectionVerified !== false) return 'TESTED';
   return version?.connectionTest?.status === 'FAILED' ? 'FAILED' : 'UNTESTED';
 }

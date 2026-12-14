@@ -560,15 +560,30 @@ export const runIntegrationGenerationPipeline = async ({
   }
   const isTargetedBatch =
     Array.isArray(targetEndpoints) && targetEndpoints.length > 0;
+  const BACKEND_SUBDIR_CANDIDATES = [
+    "server",
+    "backend",
+    "api",
+    "apps/api",
+    "apps/server",
+    "apps/backend",
+    "packages/api",
+  ];
   const backendSubdir =
     resolvedSnapshotRoot && fs.existsSync(resolvedSnapshotRoot)
-      ? ["server", "backend", "api"].find(
+      ? BACKEND_SUBDIR_CANDIDATES.find(
           (sub) =>
             fs.existsSync(
               path.join(resolvedSnapshotRoot, sub, "package.json"),
             ) || fs.existsSync(path.join(resolvedSnapshotRoot, sub, "src")),
         ) || ""
       : "";
+  const detectedIntegrationInfo =
+    resolvedSnapshotRoot && fs.existsSync(resolvedSnapshotRoot)
+      ? await detectIntegrationFrameworks(resolvedSnapshotRoot).catch(() => null)
+      : null;
+  const detectedTestRunner =
+    detectedIntegrationInfo?.runner === "vitest" ? "vitest" : "jest";
   const baseTargetFilePath =
     normFramework === "PLAYWRIGHT_API"
       ? "tests/api/api-integration.spec.js"
@@ -599,7 +614,10 @@ export const runIntegrationGenerationPipeline = async ({
     const norm = normalizeRelPath(rawPath);
     if (!norm) return;
     replacedAiFilePaths.add(norm);
-    const stripped = norm.replace(/^(?:server|backend|api)\//, "");
+    const stripped = norm.replace(
+      /^(?:apps\/(?:api|server|backend)|packages\/api|server|backend|api)\//,
+      "",
+    );
     replacedAiFilePaths.add(stripped);
     if (backendSubdir) {
       replacedAiFilePaths.add(`${backendSubdir.toLowerCase()}/${stripped}`);
@@ -841,6 +859,64 @@ export const runIntegrationGenerationPipeline = async ({
     resolvedSnapshotRoot,
     (sourceCode || []).map((f) => String(f?.content || "")),
   );
+  const targetedAllowedFiles = isTargetedBatch
+    ? (() => {
+        const files = new Set();
+        const addRel = (raw) => {
+          const clean = String(raw || "")
+            .replace(/\\/g, "/")
+            .replace(/^\/+/, "")
+            .trim();
+          if (clean) files.add(clean);
+        };
+        for (const ep of endpointsToGenerate) {
+          addRel(ep?.file);
+          addRel(ep?.sourceFile);
+          addRel(ep?.routerFile);
+          addRel(ep?.controllerFile);
+          addRel(ep?.service?.file);
+          try {
+            const deep = harvestApiDeepContext({ endpoint: ep, sourceCode });
+            addRel(deep?.controllerFile);
+            for (const mod of deep?.importedModules || []) {
+              addRel(mod?.filePath || mod?.path);
+            }
+          } catch (_) {}
+        }
+        return files.size > 0 ? [...files] : null;
+      })()
+    : null;
+
+  const pruneOutOfScopeTargetedScenarios = (
+    code,
+    { allowEmptyResult = false } = {},
+  ) => {
+    if (!isTargetedBatch || !code || typeof code !== "string") return code;
+    try {
+      const parsedReqs = extractTestRequests(code, targetFilePath);
+      if (!Array.isArray(parsedReqs) || parsedReqs.length === 0) return code;
+      const outOfScope = [];
+      const inScope = [];
+      for (const req of parsedReqs) {
+        if (findMatchingEndpoint(endpointsToGenerate, req)) {
+          inScope.push(req);
+        } else {
+          outOfScope.push(req);
+        }
+      }
+      if (outOfScope.length === 0) return code;
+      if (inScope.length === 0 && !allowEmptyResult) return code;
+      const pruned = pruneScenariosFromCode(code, parsedReqs, outOfScope);
+      return pruned && pruned.trim() ? pruned : allowEmptyResult ? "" : code;
+    } catch (pruneErr) {
+      console.warn(
+        "[Integration AI] Targeted out-of-scope scenario pruning warning:",
+        pruneErr?.message || pruneErr,
+      );
+      return code;
+    }
+  };
+
   const prompt = buildIntegrationTestPrompt({
     endpoints: endpointsToGenerate,
     sourceCode,
@@ -848,6 +924,8 @@ export const runIntegrationGenerationPipeline = async ({
     framework: normFramework.toLowerCase(),
     targetFilePath,
     moduleSystem,
+    isTargetedBatch,
+    testRunner: detectedTestRunner,
   });
 
   // 3. Call LLM
@@ -1035,6 +1113,7 @@ export const runIntegrationGenerationPipeline = async ({
       );
       if (
         projectUsesGenAi &&
+        detectedTestRunner !== "vitest" &&
         /\bawait\s+import\s*\(/.test(extracted) &&
         !/(?:unstable_mockModule|mock)\s*\(\s*['"]@google\/generative-ai['"]/.test(
           extracted,
@@ -1057,12 +1136,17 @@ export const runIntegrationGenerationPipeline = async ({
         );
       }
       extracted = ensureEsmJestGlobalsImports(extracted);
+      extracted = pruneOutOfScopeTargetedScenarios(extracted);
     }
 
     validateIntegrationTestCode(extracted, normFramework.toLowerCase());
     // A CommonJS project cannot load an ESM test file under Jest; send it
     // through the syntax-repair pass instead of saving a suite that never runs.
-    if (moduleSystem === "commonjs" && !normFramework.toLowerCase().includes("playwright")) {
+    if (
+      moduleSystem === "commonjs" &&
+      detectedTestRunner !== "vitest" &&
+      !normFramework.toLowerCase().includes("playwright")
+    ) {
       assertCommonJsCompatibleTest(extracted);
     }
     return extracted;
@@ -1218,13 +1302,13 @@ export const runIntegrationGenerationPipeline = async ({
     Boolean(
       resolvedSnapshotRoot &&
       fs.existsSync(resolvedSnapshotRoot) &&
-      ["", "server", "backend", "api"]
+      ["", ...BACKEND_SUBDIR_CANDIDATES]
         .map((sub) => path.join(resolvedSnapshotRoot, sub))
         .some(
           (dir) =>
             fs.existsSync(dir) &&
-            canResolveFrom(dir, "jest") &&
-            canResolveFrom(dir, "supertest"),
+            ((canResolveFrom(dir, "jest") && canResolveFrom(dir, "supertest")) ||
+              canResolveFrom(dir, "vitest")),
         ),
     );
   let hasRunnableJestAndSupertest = checkHasRunnableJestAndSupertest();
@@ -1726,6 +1810,8 @@ export const runIntegrationGenerationPipeline = async ({
           targetFilePath,
           missingCases: completeness.missingCases,
           unexpectedPaths: completeness.unexpectedRequests,
+          isTargetedBatch,
+          testRunner: detectedTestRunner,
         });
         const repairResponse = await generateText(repairPrompt, model || null, {
           taskType: "integration",
@@ -1837,7 +1923,9 @@ export const runIntegrationGenerationPipeline = async ({
       ) {
         gained = false;
         const coveredBefore = coveredStatements(bestCoverage);
-        const hitBefore = coverageHitMetrics(bestCoverage, resolvedSnapshotRoot);
+        const hitBefore = coverageHitMetrics(bestCoverage, resolvedSnapshotRoot, {
+          allowedFiles: targetedAllowedFiles,
+        });
         if (!coveredBefore && !hitBefore) break;
         const currentCompleteness = evaluateGeneratedCompleteness(
           bestCode,
@@ -1865,6 +1953,8 @@ export const runIntegrationGenerationPipeline = async ({
           coverage: bestCoverage,
           rootDir: resolvedSnapshotRoot,
           testFile: targetFilePath,
+          allowedFiles: targetedAllowedFiles,
+          strictEndpointsOnly: isTargetedBatch,
           endpoints: endpointsToGenerate.map(
             (item) => `${item.method} ${item.fullPath || item.path}`,
           ),
@@ -1882,12 +1972,15 @@ export const runIntegrationGenerationPipeline = async ({
         });
 
         const tryAcceptBoosterCandidate = async (rawCandidate) => {
-          let candidate = rawCandidate && withExistingImports(rawCandidate);
+          let candidate =
+            rawCandidate &&
+            withExistingImports(pruneOutOfScopeTargetedScenarios(rawCandidate));
           if (!candidate) return { accepted: false, unrecoverable: false };
           const curCoveredBefore = coveredStatements(bestCoverage);
           const curHitBefore = coverageHitMetrics(
             bestCoverage,
             resolvedSnapshotRoot,
+            { allowedFiles: targetedAllowedFiles },
           );
           const curCompleteness = evaluateGeneratedCompleteness(
             bestCode,
@@ -1918,20 +2011,24 @@ export const runIntegrationGenerationPipeline = async ({
               if (!stripped) {
                 return { accepted: false, unrecoverable: true };
               }
-              candidate = withExistingImports(stripped);
+              candidate = withExistingImports(
+                pruneOutOfScopeTargetedScenarios(stripped),
+              );
               continue;
             }
             const coveredNow = coveredStatements(mergedAttemptCoverage);
             const hitNow = coverageHitMetrics(
               mergedAttemptCoverage,
               resolvedSnapshotRoot,
+              { allowedFiles: targetedAllowedFiles },
             );
             const improvedCoverage = Boolean(
               (hitNow &&
                 curHitBefore &&
                 (hitNow.totalCoveredUnits > curHitBefore.totalCoveredUnits ||
                   hitNow.avgPct > curHitBefore.avgPct)) ||
-                (coveredNow &&
+                (!isTargetedBatch &&
+                  coveredNow &&
                   curCoveredBefore &&
                   coveredNow.covered > curCoveredBefore.covered),
             );
@@ -1943,8 +2040,12 @@ export const runIntegrationGenerationPipeline = async ({
             const improvedContractCases =
               nextCompleteness.coveredCasesCount >
               curCompleteness.coveredCasesCount;
+            const withinTargetedScope =
+              !isTargetedBatch ||
+              nextCompleteness.unexpectedRequests.length === 0;
             if (
               passed > bestPassed &&
+              withinTargetedScope &&
               (improvedCoverage || improvedContractCases)
             ) {
               await addJobLog(

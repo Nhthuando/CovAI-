@@ -423,7 +423,7 @@ function BrowserViewer({
           <LiveFrameCanvas ref={canvasRef} onFrameStats={setStats} />
         </div>
         {isAtScenarioBoundary && (
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[#0B0F14]/95 px-3 py-1.5 text-[11px] font-mono text-[var(--color-text)]">
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface)]/95 px-3 py-1.5 text-[11px] font-mono text-[var(--color-text)]">
             <span className="flex min-w-0 items-center gap-2 truncate">
               <span
                 className={`size-2 shrink-0 rounded-full ${
@@ -449,7 +449,7 @@ function BrowserViewer({
         )}
         {!live &&
           (inspectedStep?.errorMessage || inspectedFailure?.errorMessage) && (
-            <div className="absolute inset-x-0 bottom-0 z-10 max-h-28 overflow-y-auto border-t border-[var(--color-danger)]/40 bg-[#0B0F14]/95 px-3 py-2 text-[11px] font-mono text-rose-300">
+            <div className="absolute inset-x-0 bottom-0 z-10 max-h-28 overflow-y-auto border-t border-[var(--color-danger)]/40 bg-[var(--color-surface)]/95 px-3 py-2 text-[11px] font-mono text-[var(--color-danger)]">
               <div className="mb-0.5 flex items-center gap-1.5 font-semibold text-[var(--color-danger)]">
                 <XCircle size={12} className="shrink-0" />
                 <span className="truncate">
@@ -461,7 +461,7 @@ function BrowserViewer({
                     : ""}
                 </span>
               </div>
-              <div className="whitespace-pre-wrap break-words text-[10px] leading-relaxed text-rose-200/90">
+              <div className="whitespace-pre-wrap break-words text-[10px] leading-relaxed text-[var(--color-text-secondary)]">
                 {inspectedStep?.errorMessage || inspectedFailure?.errorMessage}
               </div>
             </div>

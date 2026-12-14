@@ -11,7 +11,6 @@ import {
   saveStagedOps,
   stageAddOp,
   stageUpdateOp,
-  stageDeleteOp,
   countStagedOps,
   matchesStagedTarget,
   extractBlockTitle,
@@ -34,11 +33,15 @@ import {
   updateIntegrationScenario,
   scanIntegrationApisApi,
 } from "../../services/coverage.service.js";
-import { fetchIntegrationReport } from "../../services/report.service.js";
+import {
+  fetchIntegrationReport,
+  downloadIntegrationReportApi,
+} from "../../services/report.service.js";
 import { runProjectStructureAnalysisApi } from "../../services/project.service.js";
 import { cancelJobApi } from "../../services/job.service.js";
 import { getTestGenerationMode } from "../../lib/testGenerationPreferences.js";
 import { invalidateCoverageQueries } from "../../hooks/useCoverageQuery.js";
+import UnifiedExecutionBanner from "./shared/UnifiedExecutionBanner.jsx";
 import {
   Search,
   CheckCircle2,
@@ -348,6 +351,31 @@ export default function IntegrationWorkspace({
   activeJobIdRef.current = activeJobId;
   const matrixRef = useRef(null);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  const handleHeaderExportPdf = useCallback(async () => {
+    if (!projectId || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const filename = await downloadIntegrationReportApi(projectId, {
+        snapshotId,
+        format: "pdf",
+      });
+      showToast?.({
+        type: "success",
+        title: "PDF Report Exported",
+        message: `Downloaded ${filename} successfully.`,
+      });
+    } catch (err) {
+      showToast?.({
+        type: "error",
+        title: "Export Failed",
+        message: err?.message || "Could not export Integration Test PDF report.",
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  }, [projectId, snapshotId, exportingPdf, showToast]);
   const [cancellationNotice, setCancellationNotice] = useState("");
   const [dismissedSuiteLoadErrorKey, setDismissedSuiteLoadErrorKey] =
     useState("");
@@ -1113,9 +1141,26 @@ export default function IntegrationWorkspace({
   }, [snapshotId, workspace?.endpoints, workspace?.aiTests]);
 
   // Run All Approved Tests
+  const hasRunnableIntegrationScenarios =
+    (workspace?.endpoints || []).some(
+      (ep) =>
+        Array.isArray(ep?.scenarios) &&
+        ep.scenarios.some((s) => s?.enabled !== false),
+    ) ||
+    (workspace?.aiTests || []).some(
+      (t) => Array.isArray(t?.requests) && t.requests.length > 0,
+    ) ||
+    pendingOpsCount > 0;
+
   const handleRunApprovedTests = async () => {
     if (!projectAccess.can("tests.run")) return;
     if (!snapshotId || pendingAction) return;
+    if (!hasRunnableIntegrationScenarios) {
+      setError(
+        "No integration test scenarios exist yet. Generate or add tests before running coverage.",
+      );
+      return;
+    }
     if (
       activeJobId &&
       (activeJobStatus === "RUNNING" || activeJobStatus === "QUEUED")
@@ -1242,13 +1287,23 @@ export default function IntegrationWorkspace({
     )
       return;
 
+    const allScenarios = selectedEps.flatMap((ep) =>
+      Array.isArray(ep?.scenarios)
+        ? ep.scenarios.filter((s) => s?.enabled !== false)
+        : [],
+    );
+    if (allScenarios.length === 0) {
+      setError(
+        "Selected API endpoint(s) have no test scenarios yet. Generate or add tests first.",
+      );
+      return;
+    }
+
     const wsEndpoints = workspace?.endpoints || [];
     if (wsEndpoints.length > 0 && selectedEps.length >= wsEndpoints.length) {
       await handleRunApprovedTests();
       return;
     }
-
-    const allScenarios = selectedEps.flatMap((ep) => ep.scenarios || []);
     const scenarioIds = allScenarios
       .map(
         (s) =>
@@ -1715,31 +1770,7 @@ export default function IntegrationWorkspace({
 
   const handleDeleteScenario = async (sc) => {
     if (!canWriteFiles || !snapshotId || !sc) return;
-    setError("");
-    const isAi = isAiGeneratedIntegrationScenario(sc);
-    const identity = editableScenario(sc);
-    const title = sc.title || sc.testName || sc.scenarioId || "Scenario";
-    setPendingOps((prev) =>
-      stageDeleteOp(prev, {
-        key:
-          sc.id ||
-          `${identity.aiTestId || "ep"}::${identity.scenarioId || title}`,
-        id: sc.id,
-        ...identity,
-        title,
-        testName: identity.testName || title,
-        testFile: identity.filePath,
-        endpointMethod: sc.method,
-        endpointPath: sc.path,
-      }),
-    );
-    showToast({
-      type: "info",
-      title: isAi ? "Removed (Temp)" : "Hidden in Draft (Temp)",
-      message: isAi
-        ? `Removed "${title}" from view. Click Apply Changes to save.`
-        : `Hid "${title}" from draft view (main code untouched; Rescan APIs to restore).`,
-    });
+    await handleDeleteSelectedScenarios([sc], { includeProjectScenarios: true });
   };
 
   const handleDeleteSelectedScenarios = async (
@@ -1755,25 +1786,15 @@ export default function IntegrationWorkspace({
     setError("");
     setPendingAction("BULK_DELETE");
     try {
-      const aiList = validList.filter(isAiGeneratedIntegrationScenario);
-      const projectList = validList.filter(
-        (sc) => !isAiGeneratedIntegrationScenario(sc),
-      );
-      const isProjectPass = aiList.length === 0 && projectList.length > 0;
-      if (isProjectPass && options.includeProjectScenarios === false) {
-        showToast({
-          type: "info",
-          title: "Project tests protected",
-          message: "No AI-generated drafts were selected for deletion.",
-        });
-        return false;
-      }
+      const includeProject = options.includeProjectScenarios !== false;
+      const targetList = includeProject
+        ? validList
+        : validList.filter(isAiGeneratedIntegrationScenario);
+      if (targetList.length === 0) return false;
 
-      const targetList = aiList.length > 0 ? aiList : projectList;
       const stagedOnly = targetList.filter((sc) => sc.stagedTemp);
       const persistedList = targetList.filter((sc) => !sc.stagedTemp);
       let deletedCount = stagedOnly.length;
-      let skippedExistingCount = aiList.length > 0 ? projectList.length : 0;
 
       if (persistedList.length > 0) {
         const payload = persistedList.map((sc) => ({
@@ -1783,10 +1804,9 @@ export default function IntegrationWorkspace({
         const res = await bulkDeleteIntegrationScenariosApi(
           snapshotId,
           payload,
-          { includeProjectScenarios: isProjectPass },
+          { includeProjectScenarios: includeProject },
         );
         deletedCount += res?.data?.deletedCount ?? payload.length;
-        skippedExistingCount += res?.data?.skippedExistingCount ?? 0;
       }
       const removedKeySet = new Set(
         targetList.map(
@@ -1811,12 +1831,8 @@ export default function IntegrationWorkspace({
       await load({ scan: false });
       showToast({
         type: "success",
-        title: isProjectPass
-          ? "Project Tests Hidden in Draft"
-          : "Scenarios Deleted",
-        message: isProjectPass
-          ? `Removed ${deletedCount} project test${deletedCount === 1 ? "" : "s"} from draft view (source files untouched; Rescan APIs to restore).`
-          : `Removed ${deletedCount} AI-generated scenario${deletedCount === 1 ? "" : "s"}${skippedExistingCount ? `; kept ${skippedExistingCount} existing project test${skippedExistingCount === 1 ? "" : "s"}.` : "."}`,
+        title: "Scenarios Deleted",
+        message: `Deleted ${deletedCount} integration test scenario${deletedCount === 1 ? "" : "s"}. Version History saved for rollback.`,
       });
       return true;
     } catch (err) {
@@ -2752,10 +2768,15 @@ export default function IntegrationWorkspace({
                   !projectAccess.can("tests.run") ||
                   isJobActive ||
                   pendingAction === "RUN" ||
+                  !hasRunnableIntegrationScenarios ||
                   Boolean(detectionInfo?.generationSetup && !detectionInfo.generationSetup.readyForExecution)
                 }
                 className={TEST_UI.btnPrimary}
-                title="Select all API endpoints and run integration test coverage"
+                title={
+                  !hasRunnableIntegrationScenarios
+                    ? "No integration test scenarios exist yet. Generate or add tests first."
+                    : "Select all API endpoints and run integration test coverage"
+                }
               >
                 {pendingAction === "RUN" ||
                 (isJobActive && activeJobType === "EXECUTE") ? (
@@ -2772,6 +2793,22 @@ export default function IntegrationWorkspace({
                 </span>
               </button>
             )}
+
+            <button
+              type="button"
+              data-guide="int-export-pdf"
+              onClick={handleHeaderExportPdf}
+              disabled={exportingPdf || !projectId}
+              className={TEST_UI.btnSecondary}
+              title="Download formatted A4 Integration Test PDF report"
+            >
+              {exportingPdf ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <FileText size={13} />
+              )}
+              <span>{exportingPdf ? "Generating PDF..." : "Export PDF"}</span>
+            </button>
 
             {/* Version History & Diff Drawer Button */}
             <button
@@ -2880,7 +2917,7 @@ export default function IntegrationWorkspace({
                       <span
                         className={`font-mono text-[11px] tabular-nums ${
                           overallStats.failedScenariosCount > 0
-                            ? "text-rose-300/85"
+                            ? "text-[var(--color-danger)]"
                             : "text-[var(--color-text-muted)]"
                         }`}
                       >
@@ -2931,7 +2968,7 @@ export default function IntegrationWorkspace({
                           ? "text-[var(--color-text-secondary)]"
                           : effectiveFailedCount === 0
                             ? "text-[var(--color-text-secondary)]"
-                            : "text-rose-300/85"
+                            : "text-[var(--color-danger)]"
                       }`}
                     >
                       {overallStats.passedScenariosCount +
@@ -3012,7 +3049,7 @@ export default function IntegrationWorkspace({
 
       {/* Cancellation Notice Banner */}
       {cancellationNotice && (
-        <div className="px-5 py-2 bg-amber-500/[0.06] border-b border-amber-500/20 text-xs text-amber-300/90 flex items-center justify-between no-print">
+        <div className="px-5 py-2 bg-amber-500/10 border-b border-amber-500/25 text-xs text-[var(--color-warning)] flex items-center justify-between no-print">
           <span>{cancellationNotice}</span>
           <button
             type="button"
@@ -3044,8 +3081,8 @@ export default function IntegrationWorkspace({
       {/* Suite-Level Load Failure Banner (Jest failed before scenarios ran) */}
       {suiteLoadErrors.length > 0 &&
         dismissedSuiteLoadErrorKey !== suiteLoadErrorKey && (
-        <div className="px-5 py-2.5 bg-rose-500/10 border-b border-rose-500/20 text-xs text-rose-200 space-y-1 no-print">
-          <div className="flex items-center justify-between gap-2 font-semibold text-rose-300">
+        <div className="px-5 py-2.5 bg-rose-500/10 border-b border-rose-500/25 text-xs text-[var(--color-text)] space-y-1 no-print">
+          <div className="flex items-center justify-between gap-2 font-semibold text-[var(--color-danger)]">
             <div className="flex items-center gap-2">
               <AlertTriangle size={14} className="shrink-0" />
               <span>
@@ -3073,7 +3110,7 @@ export default function IntegrationWorkspace({
                 <span className="text-[var(--color-text)] font-semibold">
                   {errItem.testFile}:
                 </span>{" "}
-                <span className="text-rose-300/90">{errItem.summary}</span>
+                <span className="text-[var(--color-danger)]">{errItem.summary}</span>
               </div>
             ))}
           </div>
@@ -3083,151 +3120,52 @@ export default function IntegrationWorkspace({
       {/* ── 4. MAIN TAB CONTENT AREA ── */}
       <div className="flex-1 overflow-y-auto custom-scrollbar p-5">
         <IntegrationErrorBoundary onRetry={() => load({ scan: hasScanned })}>
-          {/* Live Pipeline Progress Card */}
-          {isJobActive && (
-            <div className="mb-4 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] overflow-hidden no-print">
-              <div className="px-4 py-3 bg-[var(--color-surface-secondary)] border-b border-[var(--color-border)] flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-md bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)] flex items-center justify-center shrink-0">
-                    <Loader2 size={15} className="animate-spin" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-[var(--color-text)]">
-                        {activeJobType === "EXECUTE"
-                          ? "Executing Integration Coverage Runner..."
-                          : activeJobType === "GENERATE"
-                            ? "Synthesizing 100% API Test Scenarios..."
-                            : "Scanning AST Route Architecture..."}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-medium bg-[var(--color-bg)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
-                        Job #{activeJobId?.substring(0, 8) || "running"}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[var(--color-text-secondary)] m-0 mt-0.5">
-                      {activeJobType === "EXECUTE"
-                        ? "Executing HTTP assertions in isolated runner and mapping reverse endpoint coverage."
-                        : "Generating multi-layer scenarios (Happy Path, Validation 400, Auth 401/403, Not Found 404, Edge Cases)."}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 font-mono text-xs">
-                  <span className="text-[11px] text-[var(--color-text-muted)] flex items-center gap-1 tabular-nums">
-                    <Clock size={12} />
-                    <span>{liveDurationText}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCancelActiveJob(activeJobId)}
-                    disabled={isCancelling}
-                    className="px-2.5 py-1 rounded-md bg-[var(--color-bg)] text-rose-400/85 border border-[var(--color-border)] hover:border-rose-500/30 hover:bg-rose-500/10 text-xs font-medium cursor-pointer transition-colors disabled:opacity-50"
-                  >
-                    {isCancelling ? "Canceling..." : "Cancel Task"}
-                  </button>
-                </div>
+          {/* Live Pipeline Progress Banner (Unified across Unit, Integration & System) */}
+          {isJobActive && (() => {
+            const stepsList = parseProgressSteps(activeJobType, activeLogs);
+            const doneCount = stepsList.filter((st) => st.done).length;
+            const computedProgress =
+              stepsList.length > 0
+                ? Math.max(12, Math.min(96, Math.round(((doneCount + 0.5) / stepsList.length) * 100)))
+                : 25;
+            const lastLog =
+              activeLogs.length > 0
+                ? activeLogs[activeLogs.length - 1]?.message
+                : null;
+            return (
+              <div className="mb-4">
+                <UnifiedExecutionBanner
+                  title={
+                    activeJobType === "EXECUTE"
+                      ? "Running Integration Test Coverage Analysis..."
+                      : activeJobType === "GENERATE"
+                        ? "Generating AI Integration Test Scenarios..."
+                        : "Scanning API Endpoint Architecture..."
+                  }
+                  subtitle={
+                    (typeof lastLog === "string" && lastLog.trim()) ||
+                    (activeJobType === "EXECUTE"
+                      ? "Executing HTTP assertions in isolated runner and mapping endpoint coverage..."
+                      : "Synthesizing multi-tier HTTP scenarios and verifying against backend runner...")
+                  }
+                  progress={computedProgress}
+                  jobId={activeJobId}
+                  elapsedText={liveDurationText}
+                  logs={activeLogs}
+                  showLogs={showLiveLogsDetails}
+                  onToggleLogs={setShowLiveLogsDetails}
+                  steps={stepsList}
+                  activeJobStatus={activeJobStatus}
+                  isCanceling={isCancelling}
+                  onCancel={
+                    activeJobId
+                      ? () => handleCancelActiveJob(activeJobId)
+                      : null
+                  }
+                />
               </div>
-
-              {/* Stepper Progress Bar */}
-              <div className="p-3.5 bg-[var(--color-bg)]/50 space-y-3">
-                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                  {parseProgressSteps(activeJobType, activeLogs).map(
-                    (st, i, arr) => {
-                      const isCurrent =
-                        !st.done &&
-                        activeJobStatus !== "FAILED" &&
-                        activeJobStatus !== "CANCELED" &&
-                        (i === 0 || arr[i - 1].done);
-                      return (
-                        <React.Fragment key={i}>
-                          <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                            <span
-                              className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-semibold transition-colors ${
-                                st.done
-                                  ? "bg-[var(--color-text)] text-[var(--color-bg)] border border-transparent"
-                                  : isCurrent
-                                    ? "bg-[var(--color-surface-secondary)] text-[var(--color-text)] border border-[var(--color-border-strong)]"
-                                    : "bg-[var(--color-surface)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
-                              }`}
-                            >
-                              {st.done ? (
-                                <CheckCircle2 size={12} />
-                              ) : isCurrent ? (
-                                <Loader2 size={11} className="animate-spin" />
-                              ) : (
-                                i + 1
-                              )}
-                            </span>
-                            <span
-                              className={
-                                st.done || isCurrent
-                                  ? "font-semibold text-[var(--color-text)]"
-                                  : "text-[var(--color-text-muted)]"
-                              }
-                            >
-                              {st.label}
-                            </span>
-                          </div>
-                          {i < arr.length - 1 && (
-                            <ChevronRight
-                              size={12}
-                              className="text-[var(--color-border)] shrink-0 hidden sm:inline"
-                            />
-                          )}
-                        </React.Fragment>
-                      );
-                    },
-                  )}
-                </div>
-
-                {/* Collapsible live log stream toggle */}
-                <div className="pt-1 border-t border-[var(--color-border)] flex items-center justify-between text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setShowLiveLogsDetails((prev) => !prev)}
-                    className="text-[11px] font-mono text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Terminal size={11} />
-                    <span>
-                      {showLiveLogsDetails
-                        ? "Hide console logs"
-                        : `View console logs (${activeLogs.length} lines)`}
-                    </span>
-                  </button>
-                  <span className="text-[10px] text-[var(--color-text-muted)] font-mono">
-                    Auto-syncing coverage results upon completion
-                  </span>
-                </div>
-
-                {showLiveLogsDetails && (
-                  <div className="p-3 bg-[#090D12] text-slate-300 font-mono text-[11px] max-h-48 overflow-y-auto custom-scrollbar rounded border border-[var(--color-border)]">
-                    {activeLogs.length === 0 ? (
-                      <div className="text-slate-500 italic">
-                        Waiting for runner events...
-                      </div>
-                    ) : (
-                      activeLogs.map((log, idx) => (
-                        <div
-                          key={idx}
-                          className="leading-relaxed hover:bg-slate-800/40 px-1 rounded flex items-start gap-2"
-                        >
-                          <span className="text-slate-600 select-none text-[9px] w-6 shrink-0">
-                            {idx + 1}
-                          </span>
-                          <span className="text-slate-300 break-all">
-                            {typeof log.message === "string"
-                              ? log.message
-                              : JSON.stringify(log.message)}
-                          </span>
-                        </div>
-                      ))
-                    )}
-                    <div ref={logsEndRef} />
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* TAB 1: UNIFIED ENDPOINTS & SCENARIOS MATRIX */}
           {activeTab === "endpoints" && (

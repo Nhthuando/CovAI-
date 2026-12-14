@@ -21,6 +21,9 @@ import { withPreparedProjectWorkspace } from "./projectWorkspacePreparation.serv
 import { resolveContainedProjectPath } from "./projectFileVersion.service.js";
 import { ServiceError } from "../utils/serviceError.js";
 import { deduplicateAstDeclarations } from "./testHelperRegistry.service.js";
+import { extractUnitTestBlocks } from "../utils/testBlockExtractor.js";
+import { inside, normalizeDiskPath } from "../utils/snapshotWorkspace.js";
+import { resolveProjectRoot } from "../utils/projectRootResolver.js";
 const scenarioTransactions = new AsyncLocalStorage();
 const scenarioDb = () => scenarioTransactions.getStore() || prisma;
 export const scenarioArtifactVersion = (row) =>
@@ -980,84 +983,25 @@ export const deleteProjectScenarioService = async ({
       .replace(/\\/g, "/");
   }
 
-  // 3. Record workspace-only staged tombstone in ProjectStructureAnalysis.resultJson
-  if (typeof prisma?.projectStructureAnalysis?.findUnique === "function") {
-    const analysisRow = await prisma.projectStructureAnalysis
-      .findUnique({
-        where: { snapshotId },
-        select: { schemaVersion: true, resultJson: true },
-      })
-      .catch(() => null);
-
-    let baseObj = {};
-    if (analysisRow?.resultJson) {
-      try {
-        baseObj =
-          typeof analysisRow.resultJson === "string"
-            ? JSON.parse(analysisRow.resultJson)
-            : analysisRow.resultJson || {};
-      } catch (_) {
-        baseObj = {};
-      }
-    }
-    const prevList = Array.isArray(baseObj.deletedIntegrationScenarios)
-      ? baseObj.deletedIntegrationScenarios
-      : [];
-    const entry = {
-      scenarioId: scenarioId || null,
-      testName: resolvedTestName || null,
-      filePath: resolvedRelPath || null,
-      deletedAt: new Date().toISOString(),
-    };
-    const alreadyRecorded = prevList.some(
-      (item) =>
-        (entry.testName &&
-          item.testName === entry.testName &&
-          (!entry.filePath ||
-            !item.filePath ||
-            item.filePath === entry.filePath)) ||
-        (entry.scenarioId &&
-          item.scenarioId === entry.scenarioId &&
-          (!entry.testName || item.testName === entry.testName)),
-    );
-    if (!alreadyRecorded && (entry.testName || entry.scenarioId)) {
-      const nextJson = JSON.stringify({
-        ...baseObj,
-        deletedIntegrationScenarios: [...prevList, entry],
-      });
-      await prisma.projectStructureAnalysis.upsert({
-        where: { snapshotId },
-        create: {
-          snapshotId,
-          schemaVersion: analysisRow?.schemaVersion || 1,
-          resultJson: nextJson,
-        },
-        update: { resultJson: nextJson },
-      });
-    }
-  }
-
-  // 4. Clean up matching TestScenario rows in SUPERTEST runs
-  if (prisma?.testScenario?.deleteMany && resolvedTestName) {
-    try {
-      await prisma.testScenario.deleteMany({
-        where: {
-          title: resolvedTestName,
-          testRun: { snapshotId, type: "SUPERTEST" },
-        },
-      });
-    } catch (err) {
-      console.warn(
-        "[deleteProjectScenarioService] Non-fatal cleanup of TestScenario failed:",
-        err.message,
-      );
-    }
-  }
+  const bulkRes = await bulkDeleteScenariosService({
+    snapshotId,
+    userId,
+    scenarios: [
+      {
+        aiTestId,
+        scenarioId,
+        testName: resolvedTestName,
+        filePath: resolvedRelPath,
+        origin: "PROJECT_EXISTING",
+      },
+    ],
+    includeProjectScenarios: true,
+  });
 
   invalidateEndpointCache(snapshotId);
   return {
-    deleted: true,
-    stagedOnly: true,
+    deleted: (bulkRes?.deletedCount || 0) > 0,
+    stagedOnly: false,
     filePath: resolvedRelPath,
     testName: resolvedTestName,
   };
@@ -1708,7 +1652,7 @@ export const bulkDeleteScenariosService = async ({
 
   const snapshot = await prisma.projectSnapshot.findUnique({
     where: { id: snapshotId },
-    select: { id: true, projectId: true },
+    select: { id: true, projectId: true, rootDir: true, storagePath: true },
   });
   if (!snapshot)
     throw new ServiceError("Snapshot not found", 404, "RESOURCE_NOT_FOUND");
@@ -1721,7 +1665,7 @@ export const bulkDeleteScenariosService = async ({
 
   const dbAiTests = await prisma.aiTest.findMany({
     where: { snapshotId },
-    select: { id: true, content: true, metaJson: true },
+    select: { id: true, filePath: true, content: true, metaJson: true },
   });
   const dbMap = new Map(dbAiTests.map((t) => [t.id, t]));
   const aiTargetsByTestId = new Map();
@@ -1923,17 +1867,167 @@ export const bulkDeleteScenariosService = async ({
 
     if (remainingRequests.length === 0) {
       deletedAiTestIds.push(aiTestId);
+      if (row.filePath) {
+        for (const tName of removedTestNames) {
+          projectTargetsToHide.push({
+            scenarioId: null,
+            testName: tName,
+            filePath: row.filePath,
+            alreadyCountedInAi: true,
+          });
+        }
+      }
     } else {
       const { code: finalCode } = generate(ast);
       meta.userModified = true;
       meta.requests = remainingRequests;
       aiTestUpdates.push({
         id: aiTestId,
+        filePath: row.filePath || null,
+        removedTestNames: [...removedTestNames],
         content: finalCode,
         metaJson: JSON.stringify(meta),
       });
     }
   }
+
+  // Physically remove deleted scenario blocks from on-disk workspace integration files
+  // and record Version History so deleted scenarios never re-execute on Run Coverage.
+  const rawDiskRoot = normalizeDiskPath(snapshot.rootDir || snapshot.storagePath);
+  const resolvedDiskRoot = rawDiskRoot
+    ? resolveProjectRoot(rawDiskRoot) || rawDiskRoot
+    : null;
+  const physicalTargetsByFile = new Map();
+  const physicallyDeletedPairKeys = new Set();
+  const aiCountedPairKeys = new Set();
+  const queuePhysicalDelete = (rawFilePath, testName, alreadyCounted = false) => {
+    const cleanFile = String(rawFilePath || "")
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "")
+      .trim();
+    const cleanTitle = String(testName || "").trim();
+    if (!cleanFile || !cleanTitle) return;
+    if (alreadyCounted) {
+      aiCountedPairKeys.add(`${cleanFile.toLowerCase()}::${cleanTitle.toLowerCase()}`);
+    }
+    const bucket = physicalTargetsByFile.get(cleanFile) || [];
+    if (!bucket.includes(cleanTitle)) bucket.push(cleanTitle);
+    physicalTargetsByFile.set(cleanFile, bucket);
+  };
+
+  for (const target of projectTargetsToHide) {
+    if (target.filePath && target.testName) {
+      queuePhysicalDelete(target.filePath, target.testName, Boolean(target.alreadyCountedInAi));
+    }
+  }
+  for (const upd of aiTestUpdates) {
+    if (upd.filePath && Array.isArray(upd.removedTestNames)) {
+      for (const tName of upd.removedTestNames) {
+        queuePhysicalDelete(upd.filePath, tName, true);
+      }
+    }
+  }
+
+  if (resolvedDiskRoot && fs.existsSync(resolvedDiskRoot) && physicalTargetsByFile.size > 0) {
+    for (const [relFile, titles] of physicalTargetsByFile.entries()) {
+      try {
+        const candDirect = path.resolve(rawDiskRoot || resolvedDiskRoot, relFile);
+        const candResolved = path.resolve(resolvedDiskRoot, relFile);
+        const absPath = fs.existsSync(candResolved)
+          ? candResolved
+          : fs.existsSync(candDirect)
+            ? candDirect
+            : null;
+        if (!absPath) continue;
+        if (
+          !inside(path.resolve(resolvedDiskRoot), absPath) &&
+          !(rawDiskRoot && inside(path.resolve(rawDiskRoot), absPath))
+        ) {
+          continue;
+        }
+        const originalContent = fs.readFileSync(absPath, "utf8");
+        const blocks = extractUnitTestBlocks(originalContent);
+        const matchedMap = new Map();
+        for (const title of titles) {
+          const norm = title.trim();
+          const hit =
+            blocks.find((b) => b.title === norm) ||
+            blocks.find((b) => b.title.trim().toLowerCase() === norm.toLowerCase());
+          if (hit && !matchedMap.has(`${hit.start}:${hit.end}`)) {
+            matchedMap.set(`${hit.start}:${hit.end}`, hit);
+          }
+        }
+        const matchedBlocks = [...matchedMap.values()].sort((a, b) => b.start - a.start);
+        if (matchedBlocks.length === 0) continue;
+
+        const remainingBlocksCount = Math.max(0, blocks.length - matchedBlocks.length);
+        let updatedContent = "";
+        if (remainingBlocksCount === 0) {
+          fs.unlinkSync(absPath);
+        } else {
+          updatedContent = originalContent;
+          for (const blk of matchedBlocks) {
+            let start = blk.start;
+            let end = blk.end;
+            while (start > 0 && (updatedContent[start - 1] === " " || updatedContent[start - 1] === "\t")) {
+              start--;
+            }
+            while (end < updatedContent.length && (updatedContent[end] === "\r" || updatedContent[end] === "\n")) {
+              end++;
+              if (updatedContent[end - 1] === "\n") break;
+            }
+            updatedContent = updatedContent.slice(0, start) + updatedContent.slice(end);
+          }
+          parseCode(updatedContent, relFile);
+          fs.writeFileSync(absPath, updatedContent, "utf8");
+        }
+
+        for (const blk of matchedBlocks) {
+          const pairKey = `${relFile.toLowerCase()}::${String(blk.title || "").trim().toLowerCase()}`;
+          physicallyDeletedPairKeys.add(pairKey);
+          if (!aiCountedPairKeys.has(pairKey)) {
+            deletedProjectScenariosCount++;
+          }
+        }
+        try {
+          const { saveUnitTestFileVersions } = await import("./unitTestVersion.service.js");
+          saveUnitTestFileVersions({
+            snapshotId,
+            rootDir: resolvedDiskRoot,
+            projectId: snapshot.projectId,
+            sourceFile: relFile,
+            testFile: relFile,
+            originalContent,
+            updatedContent,
+            summary:
+              matchedBlocks.length === 1
+                ? `Deleted integration scenario: ${matchedBlocks[0].title}`
+                : `Deleted ${matchedBlocks.length} integration scenarios from ${path.basename(relFile)}`,
+            isExisting: true,
+            status: "APPLIED",
+          });
+        } catch (verErr) {
+          console.warn("[bulkDeleteScenariosService] Version save warning:", verErr?.message);
+        }
+      } catch (diskErr) {
+        console.warn(
+          `[bulkDeleteScenariosService] On-disk AST prune warning for ${relFile}:`,
+          diskErr?.message || diskErr,
+        );
+      }
+    }
+  }
+
+  const remainingTombstoneTargets = projectTargetsToHide.filter((target) => {
+    if (target.alreadyCountedInAi) return false;
+    const cleanFile = String(target.filePath || "")
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "")
+      .trim()
+      .toLowerCase();
+    const cleanTitle = String(target.testName || "").trim().toLowerCase();
+    return !(cleanFile && cleanTitle && physicallyDeletedPairKeys.has(`${cleanFile}::${cleanTitle}`));
+  });
 
   if (
     deletedAiTestIds.length > 0 ||
@@ -1971,7 +2065,7 @@ export const bulkDeleteScenariosService = async ({
         );
       }
 
-      if (projectTargetsToHide.length > 0) {
+      if (remainingTombstoneTargets.length > 0) {
         const saDb =
           typeof tx?.projectStructureAnalysis?.findUnique === "function"
             ? tx
@@ -1999,7 +2093,8 @@ export const bulkDeleteScenariosService = async ({
             : [];
           const nextList = [...prevList];
           const deletedAt = new Date().toISOString();
-          for (const target of projectTargetsToHide) {
+          let addedTombstones = 0;
+          for (const target of remainingTombstoneTargets) {
             const normFile = target.filePath
               ? String(target.filePath).replace(/\\/g, "/").replace(/^\/+/, "")
               : null;
@@ -2023,9 +2118,10 @@ export const bulkDeleteScenariosService = async ({
             if (!alreadyRecorded && (entry.testName || entry.scenarioId)) {
               nextList.push(entry);
               deletedProjectScenariosCount++;
+              addedTombstones++;
             }
           }
-          if (deletedProjectScenariosCount > 0) {
+          if (addedTombstones > 0) {
             const nextJson = JSON.stringify({
               ...baseObj,
               deletedIntegrationScenarios: nextList,
@@ -2048,7 +2144,7 @@ export const bulkDeleteScenariosService = async ({
           .deleteMany({
             where: {
               title: { in: Array.from(allRemovedTestNames) },
-              testRun: { snapshotId, type: "SUPERTEST" },
+              testRun: { snapshotId, type: { in: ["SUPERTEST", "PLAYWRIGHT_API"] } },
             },
           })
           .catch((err) => {

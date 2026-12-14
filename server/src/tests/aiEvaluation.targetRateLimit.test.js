@@ -1,5 +1,10 @@
 import { describe, expect, jest, test } from '@jest/globals';
-import { classifyTargetFailure, createTargetPacer } from '../services/aiEvaluation/targetRateLimit.js';
+import {
+    classifyRateLimitSource,
+    classifyTargetFailure,
+    createTargetPacer,
+    detectAntiSpamAnswer,
+} from '../services/aiEvaluation/targetRateLimit.js';
 import { representativeScore } from '../services/aiEvaluation/scoring.service.js';
 
 function targetHttpError(status, message, body) {
@@ -135,6 +140,44 @@ describe('createTargetPacer', () => {
         const reason = new Error('Canceled');
         controller.abort(reason);
         await expect(request).rejects.toBe(reason);
+    });
+
+    test('honors initialIntervalMs across every request after the first even before a 429 occurs', async () => {
+        const { pacer, sleep, advanceTo } = fakeClock({ initialIntervalMs: 1500 });
+        expect(pacer.currentIntervalMs).toBe(1500);
+        await pacer.beforeRequest();
+        expect(sleep).not.toHaveBeenCalled();
+
+        const second = pacer.beforeRequest();
+        const third = pacer.beforeRequest();
+        expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1500, 3000]);
+        advanceTo(1500);
+        await second;
+        advanceTo(3000);
+        await third;
+    });
+});
+
+describe('anti-spam answer and source classification', () => {
+    test('detects HTTP 200 anti-spam throttle replies in English and Vietnamese without false positives', () => {
+        expect(detectAntiSpamAnswer('You are sending messages too fast. Please wait 5 seconds before asking again.')).toMatchObject({
+            throttled: true,
+            retryAfterMs: 5000,
+        });
+        expect(detectAntiSpamAnswer('Bạn đang gửi tin nhắn quá nhanh, vui lòng chờ một chút.')).toMatchObject({
+            throttled: true,
+        });
+        expect(detectAntiSpamAnswer('Orders can be returned within 30 days with no restocking fee.')).toEqual({
+            throttled: false,
+            retryAfterMs: null,
+        });
+    });
+
+    test('separates upstream provider quota from target chatbot anti-spam limits', () => {
+        const providerError = targetHttpError(500, 'Your chatbot returned HTTP 500', JSON.stringify({ error: googleRateLimit }));
+        const chatbotError = targetHttpError(429, 'Too many messages, please slow down', '{"error":"anti-spam"}');
+        expect(classifyRateLimitSource(providerError)).toBe('PROVIDER_QUOTA');
+        expect(classifyRateLimitSource(chatbotError)).toBe('CHATBOT_ANTISPAM');
     });
 });
 

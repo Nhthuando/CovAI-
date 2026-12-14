@@ -274,7 +274,8 @@ export const processParseCoverageJob = async (jobId) => {
       } catch (parseErr) {
         console.warn(`[ParseCoverageJob ${jobId}] AST parse warning for ${item.relativePath}:`, parseErr?.message || parseErr);
       }
-      if (extractedCount > 0 || isBusinessLogicSourceFile(item.relativePath, configExclusions)) {
+      const strictExclusions = Array.isArray(configExclusions) ? [...configExclusions] : [];
+      if (extractedCount > 0 || isBusinessLogicSourceFile(item.relativePath, strictExclusions)) {
         filesWithFunctions.push(item);
       }
 

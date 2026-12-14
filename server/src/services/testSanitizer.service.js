@@ -632,13 +632,20 @@ export function rebaseGeneratedTestModulePaths(
   const findByTail = (specifier, testBase) => {
     const tail = specifier.replace(/^(?:\.{1,2}\/)+/, "");
     if (!tail.includes("/") || exists(testBase)) return null;
-    for (let dir = testDir; inside(root, dir); dir = path.dirname(dir)) {
-      const base = path.join(dir, tail);
-      if (exists(base)) {
-        const relative = path.relative(testDir, base).split(path.sep).join("/");
-        return relative.startsWith("../") ? relative : "./" + relative;
+    const visitedDirs = new Set();
+    for (const startDir of [sourceDir, testDir]) {
+      for (let dir = startDir; inside(root, dir); dir = path.dirname(dir)) {
+        if (!visitedDirs.has(dir)) {
+          visitedDirs.add(dir);
+          for (const candidateBase of [path.join(dir, tail), path.join(dir, "src", tail)]) {
+            if (exists(candidateBase)) {
+              const relative = path.relative(testDir, candidateBase).split(path.sep).join("/");
+              return relative.startsWith("../") ? relative : "./" + relative;
+            }
+          }
+        }
+        if (dir === root) break;
       }
-      if (dir === root) break;
     }
     return null;
   };

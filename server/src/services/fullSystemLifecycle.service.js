@@ -99,10 +99,153 @@ export const startFullSystem = async (options) => {
   }
 };
 
+import { parse } from '@babel/parser';
+import _traverse from '@babel/traverse';
+const traverse = _traverse.default || _traverse;
+
+const PLAYWRIGHT_CONFIG_NAMES = [
+  'playwright.config.mjs',
+  'playwright.config.ts',
+  'playwright.config.js',
+  'playwright.config.cjs',
+  'playwright.config.mts',
+];
+
+const MANAGED_OR_SENSITIVE_PW_ENV_RE =
+  /^(?:PORT|HOST|HOSTNAME|DATABASE_URL|DIRECT_URL|REDIS_URL|MONGODB_URI|MONGO_URL|NODE_OPTIONS|PATH)$/i;
+
+/**
+ * Extracts literal test-mode environment flags declared inside a project's own
+ * `playwright.config.*` `webServer` configuration (e.g. mock OAuth/payment toggles,
+ * callback URLs, cookie flags) and rewrites any static local server origins to CovAI's
+ * isolated `backendUrl` / `frontendUrl`. User `.env.test` values always take precedence.
+ */
+export const extractPlaywrightWebServerEnv = (rootDir, { backendUrl, frontendUrl } = {}) => {
+  if (!rootDir || !fs.existsSync(rootDir)) return { backend: {}, frontend: {} };
+  const cfgName = PLAYWRIGHT_CONFIG_NAMES.find((name) => fs.existsSync(path.join(rootDir, name)));
+  if (!cfgName) return { backend: {}, frontend: {} };
+
+  let ast;
+  try {
+    const raw = fs.readFileSync(path.join(rootDir, cfgName), 'utf8');
+    ast = parse(raw, { sourceType: 'unambiguous', plugins: ['typescript', 'jsx'] });
+  } catch {
+    return { backend: {}, frontend: {} };
+  }
+
+  const topConsts = new Map();
+  for (const stmt of ast.program?.body || []) {
+    if (stmt.type !== 'VariableDeclaration') continue;
+    for (const decl of stmt.declarations || []) {
+      if (decl.id?.type === 'Identifier' && decl.init?.type === 'StringLiteral') {
+        topConsts.set(decl.id.name, decl.init.value);
+      }
+    }
+  }
+
+  const evalStringNode = (node) => {
+    if (!node) return null;
+    if (node.type === 'StringLiteral') return node.value;
+    if (node.type === 'NumericLiteral' || node.type === 'BooleanLiteral') return String(node.value);
+    if (node.type === 'Identifier' && topConsts.has(node.name)) return topConsts.get(node.name);
+    if (node.type === 'TemplateLiteral') {
+      let out = '';
+      for (let i = 0; i < node.quasis.length; i++) {
+        out += node.quasis[i].value.cooked ?? node.quasis[i].value.raw ?? '';
+        if (i < node.expressions.length) {
+          const part = evalStringNode(node.expressions[i]);
+          if (part === null) return null;
+          out += part;
+        }
+      }
+      return out;
+    }
+    return null;
+  };
+
+  const serverBlocks = [];
+  traverse(ast, {
+    ObjectProperty(p) {
+      const key = p.node.key?.name || p.node.key?.value;
+      if (key !== 'webServer') return;
+      if (p.node.value?.type === 'ObjectExpression') serverBlocks.push(p.node.value);
+      else if (p.node.value?.type === 'ArrayExpression') {
+        for (const el of p.node.value.elements || []) {
+          if (el?.type === 'ObjectExpression') serverBlocks.push(el);
+        }
+      }
+    },
+  });
+  if (serverBlocks.length === 0) return { backend: {}, frontend: {} };
+
+  const parsedEntries = serverBlocks.map((obj) => {
+    let url = null;
+    let cmd = '';
+    const envMap = {};
+    for (const prop of obj.properties || []) {
+      if (prop.type !== 'ObjectProperty') continue;
+      const k = prop.key?.name || prop.key?.value;
+      if (k === 'url') url = evalStringNode(prop.value);
+      else if (k === 'command') cmd = evalStringNode(prop.value) || '';
+      else if (k === 'env' && prop.value?.type === 'ObjectExpression') {
+        for (const ep of prop.value.properties || []) {
+          if (ep.type !== 'ObjectProperty') continue;
+          const envKey = ep.key?.name || ep.key?.value;
+          const envVal = evalStringNode(ep.value);
+          if (envKey && envVal !== null && !MANAGED_OR_SENSITIVE_PW_ENV_RE.test(envKey)) {
+            envMap[envKey] = envVal;
+          }
+        }
+      }
+    }
+    let origin = null;
+    if (url) {
+      try { origin = new URL(url).origin; } catch {}
+    }
+    const isFrontend = /\b(?:web|client|frontend|next|vite)\b/i.test(cmd) || (!/\b(?:api|server|backend|health)\b/i.test(`${cmd} ${url || ''}`) && serverBlocks.length === 1);
+    return { origin, isFrontend, envMap };
+  });
+
+  const originReplacements = [];
+  for (const entry of parsedEntries) {
+    if (!entry.origin) continue;
+    const replacement = entry.isFrontend ? frontendUrl : backendUrl;
+    if (replacement) {
+      originReplacements.push([entry.origin, replacement]);
+      try {
+        const u = new URL(entry.origin);
+        if (u.hostname === 'localhost') {
+          originReplacements.push([`${u.protocol}//127.0.0.1${u.port ? `:${u.port}` : ''}`, replacement]);
+        } else if (u.hostname === '127.0.0.1') {
+          originReplacements.push([`${u.protocol}//localhost${u.port ? `:${u.port}` : ''}`, replacement]);
+        }
+      } catch {}
+    }
+  }
+
+  const rewriteOrigins = (val) => {
+    let next = String(val);
+    for (const [from, to] of originReplacements) {
+      if (from && to) next = next.split(from).join(to);
+    }
+    return next;
+  };
+
+  const backend = {};
+  const frontend = {};
+  for (const entry of parsedEntries) {
+    const bucket = entry.isFrontend ? frontend : backend;
+    for (const [k, v] of Object.entries(entry.envMap)) {
+      bucket[k] = rewriteOrigins(v);
+    }
+  }
+  return { backend, frontend };
+};
+
 const computeEnvironmentFingerprint = (rootDir, environmentRoot) => {
   try {
     const baseRoot = environmentRoot || rootDir;
-    const dirs = ['.', 'server', 'backend', 'api', 'client', 'frontend', 'web'];
+    const dirs = ['.', 'server', 'backend', 'api', 'apps/api', 'apps/server', 'apps/backend', 'client', 'frontend', 'web', 'apps/web', 'apps/frontend', 'apps/client'];
     const entries = [];
     for (const rel of dirs) {
       const target = rel === '.' ? baseRoot : path.join(baseRoot, rel);
@@ -219,13 +362,16 @@ const startSystem = async ({rootDir,jobId,onProgress,measurementPreparation,sign
     if(failures.length)throw new ServiceError(failures.join('; '),500);
   };
   try {
-    const preliminary=buildAutomaticTestEnvironment({files:source.environmentFiles,env:environment(config.backend.directory),port:backendPort,backendUrl,frontendUrl});
+    const pwDefaults=extractPlaywrightWebServerEnv(rootDir,{backendUrl,frontendUrl});
+    const mergedBackendUserEnv={...pwDefaults.backend,...environment(config.backend.directory)};
+    const preliminary=buildAutomaticTestEnvironment({files:source.environmentFiles,env:mergedBackendUserEnv,port:backendPort,backendUrl,frontendUrl});
     const backendPackage=source.packages.find(pkg=>pkg.directory==='.');
     validateStartupEnvironment({files:source.files,env:preliminary,directory:config.backend.directory,scripts:backendPackage?.scripts,entryFile:config.frontendOnly?undefined:backendPackage?.entryFile,managedVariables:managedEnvironmentNames(source.files,config),preferStart:!unified});
     let frontendEnv;
     if(!unified && !staticFrontend) {
       const frontendSource=inspectPackage(frontendDir);
-      frontendEnv=buildAutomaticTestEnvironment({files:frontendSource.environmentFiles,env:environment(config.frontend.directory),port:frontendPort,backendUrl,frontendUrl});
+      const mergedFrontendUserEnv={...pwDefaults.frontend,...environment(config.frontend.directory)};
+      frontendEnv=buildAutomaticTestEnvironment({files:frontendSource.environmentFiles,env:mergedFrontendUserEnv,port:frontendPort,backendUrl,frontendUrl});
       validateStartupEnvironment({files:frontendSource.files,env:frontendEnv,directory:config.frontend.directory,scripts:frontendSource.packages.find(pkg=>pkg.directory==='.')?.scripts,preferStart:false});
     }
     await onProgress?.(26,'Preparing isolated application services and automatic test environment');
@@ -278,6 +424,14 @@ const startSystem = async ({rootDir,jobId,onProgress,measurementPreparation,sign
     const hasIpv4First=/(?:^|\s)--dns-result-order(?:=|\s+)ipv4first(?=\s|$)/.test(resourceNodeOptions);
     backendEnv.NODE_OPTIONS=[resourceNodeOptions,`--require="${preload}"`,`--require="${recorder}"`,!hasIpv4First && '--dns-result-order=ipv4first'].filter(Boolean).join(' ');
     if(measurementPreparation?.backendPreload)backendEnv.NODE_OPTIONS+=` --require="${measurementPreparation.backendPreload.replaceAll('\\','/')}"`;
+    if(measurementPreparation?.frontendPreload && !measurementPreparation.tiers?.frontend?.status) {
+      const fePreloadFlag = `--require="${measurementPreparation.frontendPreload.replaceAll('\\','/')}"`;
+      if (frontendEnv) {
+        frontendEnv.NODE_OPTIONS = [frontendEnv.NODE_OPTIONS, fePreloadFlag].filter(Boolean).join(' ');
+      } else if (unified) {
+        backendEnv.NODE_OPTIONS += ` ${fePreloadFlag}`;
+      }
+    }
     await ports[0].release();
     if(staticFrontend) {
       const backend=await startAutServer({snapshotDir:backendDir,repositoryRoot:rootDir,port:backendPort,jobId,healthPath:config.backend.healthPath,allowHttpNotFound:config.backend.readiness==='http',allowHttpClientError:config.backend.readiness==='http',requireHealthy:true,env:backendEnv,preferStart:!unified,allowNodeEntry:!config.frontendOnly,signal});

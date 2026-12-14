@@ -91,7 +91,15 @@ function callContract(actual, testFile, rootDir, source) {
     const functionName = binding?.path.node.imported?.name;
     if (!functionName) return null;
     const args = call.node.arguments.map(provenLiteral);
-    return { functionName, input: args.includes(undefined) ? null : JSON.stringify([functionName, args]) };
+    let serializedInput = null;
+    if (!args.includes(undefined)) {
+        try {
+            serializedInput = JSON.stringify([functionName, args], (_k, v) => (typeof v === 'bigint' ? `${v}n` : v));
+        } catch {
+            serializedInput = null;
+        }
+    }
+    return { functionName, input: serializedInput };
 }
 
 function authoredExpectations(original, testFile, rootDir, source) {

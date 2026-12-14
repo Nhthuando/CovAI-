@@ -1,56 +1,41 @@
-import { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, KeyRound, Loader2, X } from 'lucide-react';
+import { useState } from 'react';
+import { AlertCircle, CheckCircle2, KeyRound, X } from 'lucide-react';
 import { Button } from '../../ui/button.jsx';
+import UnifiedExecutionBanner from '../shared/UnifiedExecutionBanner.jsx';
 
 const buttonMotion = 'transition-colors duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]/40';
 
 export default function GenerationProgressStrip({ task, plan, onCancel, onReview, onRetry, onDismiss, onOpenSetup, onApply, applying = false }) {
   const running = task.state === 'RUNNING' || task.state === 'QUEUED';
-  const [now, setNow] = useState(Date.now);
   const [canceling, setCanceling] = useState(false);
 
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-
   if (running) {
-    const startedAt = task.startedAt ? new Date(task.startedAt).getTime() : now;
-    const seconds = Number.isFinite(startedAt) ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
-    const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    const percent = Math.max(0, Math.min(100, task.percent ?? 0));
-
+    const percent = Math.max(4, Math.min(100, task.percent ?? 5));
     return (
-      <div role="status" aria-live="polite" className="w-full rounded-lg border border-[var(--color-primary)]/25 bg-[var(--color-primary)]/5 px-3 py-2 text-sm">
-        <div className="flex items-center gap-2">
-          <Loader2 size={16} className="shrink-0 animate-spin text-[var(--color-primary)]" aria-hidden="true" />
-          <p className="min-w-0 flex-1 truncate" title={task.message}>
-            <strong className="font-semibold">{task.state === 'QUEUED' ? 'Queued test generation' : 'Generating tests'}</strong>
-            {task.message && <span className="text-[var(--color-text-secondary)]"> · {task.message}</span>}
-          </p>
-          <span className="shrink-0 font-mono text-xs tabular-nums text-[var(--color-text-secondary)]" aria-live="off">{elapsed}</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            className={buttonMotion}
-            disabled={canceling}
-            onClick={async () => {
-              setCanceling(true);
-              try {
-                await onCancel();
-              } finally {
-                setCanceling(false);
+      <UnifiedExecutionBanner
+        title={
+          task.state === 'QUEUED'
+            ? 'Queued System Test Generation...'
+            : 'Generating AI System Test Scenarios...'
+        }
+        subtitle={task.message || 'Preparing application environment and live page verification...'}
+        progress={percent}
+        jobId={task.jobId || task.id || null}
+        startedAt={task.startedAt || null}
+        isCanceling={canceling}
+        onCancel={
+          onCancel
+            ? async () => {
+                setCanceling(true);
+                try {
+                  await onCancel();
+                } finally {
+                  setCanceling(false);
+                }
               }
-            }}
-          >
-            Cancel
-          </Button>
-        </div>
-        <div className="mt-2 h-0.5 bg-[var(--color-border)]" aria-hidden="true">
-          <div className="h-full bg-[var(--color-primary)] transition-[width] duration-500" style={{ width: `${percent}%` }} />
-        </div>
-      </div>
+            : null
+        }
+      />
     );
   }
 

@@ -53,7 +53,18 @@ const FORBIDDEN_CALLS = [
  */
 export const detectProjectModuleSystem = (rootDir, sourceContents = []) => {
   if (rootDir) {
-    for (const dir of [rootDir, ...["server", "backend", "api"].map((d) => path.join(rootDir, d))]) {
+    for (const dir of [
+      rootDir,
+      ...[
+        "server",
+        "backend",
+        "api",
+        "apps/api",
+        "apps/server",
+        "apps/backend",
+        "packages/api",
+      ].map((d) => path.join(rootDir, d)),
+    ]) {
       try {
         const pkgPath = path.join(dir, "package.json");
         if (!fs.existsSync(pkgPath)) continue;
@@ -548,8 +559,11 @@ const collectAppEntryAndRouteFiles = (sourceCode = [], endpoints = []) => {
         /(?:^|\/)(?:src\/)?(?:index|app|server|main)\.[jt]sx?$/i.test(
           f.normPath,
         ) &&
-        /\b(?:express|createServer)\s*\(/.test(f.content) &&
-        !/node_modules|client\/|frontend\//i.test(f.normPath),
+        (/\b(?:express|createServer|Fastify|fastify)\s*\(/.test(f.content) ||
+          /\bfrom\s+['"]fastify['"]/.test(f.content)) &&
+        !/node_modules|client\/|frontend\/|apps\/web\/|packages\/ui\/|(?:^|\/)tests?\//i.test(
+          f.normPath,
+        ),
     )
     .slice(0, 2);
 
@@ -646,13 +660,19 @@ export const buildIntegrationTestPrompt = ({
   language = null,
   targetFilePath = null,
   moduleSystem = null,
+  isTargetedBatch = false,
+  testRunner = "jest",
 } = {}) => {
   const isPlaywright =
     framework === "playwright" ||
     String(framework).toLowerCase().includes("playwright");
+  const isVitestRunner =
+    !isPlaywright && String(testRunner || "").toLowerCase() === "vitest";
   const frameworkName = isPlaywright
     ? "Playwright API Testing (@playwright/test)"
-    : "Supertest + Jest";
+    : isVitestRunner
+      ? "Supertest / Fastify Inject + Vitest"
+      : "Supertest + Jest";
   const existingScenarios = (endpoints || []).flatMap((ep) =>
     Array.isArray(ep?.existingScenarios) ? ep.existingScenarios : [],
   );
@@ -681,8 +701,10 @@ export const buildIntegrationTestPrompt = ({
     prompt += `- Body assertions: assert ONLY fields actually returned by the controller/service below (never invent fields like \`weeklyStats\` unless seen in source code).\n`;
     prompt += `- Target file path MUST start with \`tests/api/\` or the backend's \`tests/api/\` directory (target: \`${targetFilePath || "tests/api/orders.api.spec.js"}\`).\n\n`;
   } else {
-    prompt += `#### Supertest + Jest Guidelines:\n`;
-    if (moduleSystem === "commonjs") {
+    prompt += `#### ${isVitestRunner ? "Supertest / Fastify + Vitest" : "Supertest + Jest"} Guidelines:\n`;
+    if (isVitestRunner) {
+      prompt += `- **VITEST RUNNER (DETECTED, MANDATORY):** This repository executes integration tests with **Vitest** (NOT Jest). Import test primitives and \`vi\` strictly from \`'vitest'\`: \`import { describe, it, test, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';\`. NEVER import \`@jest/globals\`, NEVER reference \`jest.*\`, and NEVER call \`jest.unstable_mockModule\` — use \`vi.mock('<module>', () => ({ ... }))\` at top level instead!\n`;
+    } else if (moduleSystem === "commonjs") {
       prompt += `- **MODULE SYSTEM (DETECTED, MANDATORY): this project is CommonJS** (package.json has no \`"type": "module"\`), so Jest loads the test file as CommonJS. Write the WHOLE file in CommonJS: \`const request = require('supertest');\`, \`jest.mock('<path>', () => ({ ... }))\` at the top (hoisted, never awaited), then \`const { app } = require('<entry>')\` (match the entry's real \`module.exports\` shape). NEVER use \`import\`/\`export\`, \`@jest/globals\` imports, \`jest.unstable_mockModule\`, \`await import(...)\`, or ANY top-level \`await\` (they fail with "await is only valid in async functions"). Translate every ESM example below into this CommonJS form. \`jest.mock\` is hoisted above all \`require\` calls, so a mock factory must NOT reference module-level variables (e.g. \`mongoose\` declared at the top) — call \`require('mongoose')\` inside the factory or name the variable with a \`mock\` prefix (\`mockGenerate\`).\n`;
     } else if (moduleSystem === "esm") {
       prompt += `- **MODULE SYSTEM (DETECTED): this project is ESM** (\`"type": "module"\`). Use \`import\` and \`await jest.unstable_mockModule(...)\` before \`await import(...)\` of the app.\n`;
@@ -716,7 +738,10 @@ export const buildIntegrationTestPrompt = ({
     prompt += `### 1.2 APPLICATION ENTRY & EXACT ROUTE MOUNTING MAP (SOURCE OF TRUTH)\n`;
     prompt += `**CRITICAL ROUTING RULE:** Every request path in your tests MUST match the exact mounted URL below. **NEVER invent or prepend \`/api\` unless the Express entry file explicitly mounts that router with \`app.use('/api', router)\`.**\n`;
     if (targetList.length > 0) {
-      prompt += `Exact Mounted Endpoints (ALL ${targetList.length} MUST be tested):\n`;
+      if (isTargetedBatch) {
+        prompt += `**STRICT TARGETED ENDPOINT SCOPE (MANDATORY):** The user explicitly selected ONLY the **${targetList.length}** endpoint(s) listed below. You MUST generate \`${isPlaywright ? "test" : "it"}(...)\` scenarios **EXCLUSIVELY** for these ${targetList.length} endpoint(s). **DO NOT** write any test case whose primary HTTP request targets any unselected endpoint in the project (any out-of-scope endpoint tests will be rejected and stripped)!\n`;
+      }
+      prompt += `Exact Mounted Endpoints (ALL ${targetList.length} MUST be tested${isTargetedBatch ? " — AND NO OTHERS" : ""}):\n`;
       targetList.forEach((ep, idx) => {
         const epMethod = (ep.method || "GET").toUpperCase();
         const epPath = ep.fullPath || ep.path || "/";
@@ -725,10 +750,16 @@ export const buildIntegrationTestPrompt = ({
       });
       prompt += `\n`;
     }
+    const hasFastifyEntry = entryFiles.some(
+      (ef) =>
+        /\b(?:Fastify|fastify)\s*\(/.test(ef.content || "") ||
+        /\bfrom\s+['"]fastify['"]/.test(ef.content || ""),
+    );
     const hasRawHttpServerEntry = entryFiles.some(
       (ef) =>
         /\bcreateServer\s*\(/.test(ef.content || "") &&
-        !/\bexpress\s*\(/.test(ef.content || ""),
+        !/\bexpress\s*\(/.test(ef.content || "") &&
+        !/\b(?:Fastify|fastify)\s*\(/.test(ef.content || ""),
     );
     for (const ef of entryFiles) {
       let relImportExample = "";
@@ -749,13 +780,27 @@ export const buildIntegrationTestPrompt = ({
           "../".repeat(Math.max(0, fromParts.length - common)) || "./";
         relImportExample = `${ups}${toParts.slice(common).join("/")}`;
       }
+      const isFastify =
+        /\b(?:Fastify|fastify)\s*\(/.test(ef.content || "") ||
+        /\bfrom\s+['"]fastify['"]/.test(ef.content || "");
       const isRawHttpEntry =
+        !isFastify &&
         /\bcreateServer\s*\(/.test(ef.content || "") &&
         !/\bexpress\s*\(/.test(ef.content || "");
-      const entryLabel = isRawHttpEntry
-        ? `Node http.Server Entry File (http.createServer — NOT Express; app.handle does NOT exist)`
-        : `Express Entry File (EXACT app.use mounts & imports)`;
-      prompt += `\`\`\`javascript\n// ${entryLabel}: ${ef.path}${relImportExample ? `\n// Import in test via: const { default: app } = await import('${relImportExample}');` : ""}\n${ef.content.slice(0, 2500)}\n\`\`\`\n`;
+      const entryLabel = isFastify
+        ? `Fastify Application Entry File (use buildApp() + await app.ready() + app.inject({ method, url, payload }) or request(app.server))`
+        : isRawHttpEntry
+          ? `Node http.Server Entry File (http.createServer — NOT Express; app.handle does NOT exist)`
+          : `Express Entry File (EXACT app.use mounts & imports)`;
+      const importHint = relImportExample
+        ? isFastify && /\bbuildApp\b/.test(ef.content || "")
+          ? `\n// Import in test via: const { buildApp } = await import('${relImportExample}');`
+          : `\n// Import in test via: const { default: app } = await import('${relImportExample}');`
+        : "";
+      prompt += `\`\`\`javascript\n// ${entryLabel}: ${ef.path}${importHint}\n${ef.content.slice(0, 2500)}\n\`\`\`\n`;
+    }
+    if (hasFastifyEntry) {
+      prompt += `**FASTIFY ENTRY RULE (CRITICAL):** The backend uses **Fastify** (NOT Express). When the entry exports \`buildApp\` (or \`createApp\`), instantiate it in \`beforeAll\` via \`app = await buildApp({ logger: false, ...mockDependencies }); await app.ready();\` and close it in \`afterAll(async () => { await app?.close?.(); })\`. Execute HTTP requests using \`const res = await app.inject({ method: 'GET', url: '/...', headers: {...}, payload: {...} });\` (checking \`res.statusCode\` and \`res.json()\`) OR \`await request(app.server).get('/...')\`. Note: if \`buildApp\` accepts \`{ prismaClient, redisClient, storageAdapter, envOverrides }\` in options, pass your mocked clients directly into \`buildApp(...)\`!\n`;
     }
     if (hasRawHttpServerEntry) {
       prompt += `**NODE HTTP SERVER RULE:** The entry file creates a native \`http.Server\` via \`http.createServer(...)\` (NOT Express). Supertest \`request(app)\` supports \`http.Server\` directly, but \`app.handle\` is \`undefined\`. **NEVER access, bind, or overwrite \`app.handle\` (e.g. NEVER write \`app.handle.bind(app)\`).**\n`;
@@ -913,17 +958,28 @@ export const buildIntegrationRepairPrompt = ({
   targetFilePath = null,
   missingCases = [],
   unexpectedPaths = [],
+  isTargetedBatch = false,
+  testRunner = "jest",
 } = {}) => {
   const isPlaywright =
     framework === "playwright" ||
     String(framework).toLowerCase().includes("playwright");
+  const isVitestRunner =
+    !isPlaywright && String(testRunner || "").toLowerCase() === "vitest";
   const { entryFiles, routeFiles } = collectAppEntryAndRouteFiles(
     sourceCode,
     endpoints,
   );
   let prompt = `You are a Principal Node.js QA & Test Repair Engineer.\n`;
-  prompt += `We executed the generated ${isPlaywright ? "Playwright API" : "Supertest + Jest"} integration test suite${targetFilePath ? ` at \`${targetFilePath}\`` : ""} against the project and one or more test cases FAILED or missed required endpoints.\n`;
-  prompt += `Fix ALL failing test cases AND add any missing endpoint scenarios so that EVERY endpoint (${endpoints.length} total) and EVERY required test case passes 100% when executed in Jest (NODE_ENV=test).\n\n`;
+  prompt += `We executed the generated ${isPlaywright ? "Playwright API" : isVitestRunner ? "Vitest HTTP integration" : "Supertest + Jest"} integration test suite${targetFilePath ? ` at \`${targetFilePath}\`` : ""} against the project and one or more test cases FAILED or missed required endpoints.\n`;
+  prompt += `Fix ALL failing test cases AND add any missing endpoint scenarios so that EVERY endpoint (${endpoints.length} total) and EVERY required test case passes 100% when executed in ${isVitestRunner ? "Vitest" : "Jest"} (NODE_ENV=test).\n`;
+  if (isTargetedBatch) {
+    prompt += `**STRICT TARGETED ENDPOINT SCOPE:** Generate/keep scenarios EXCLUSIVELY for the ${endpoints.length} selected endpoint(s) listed in Section 3. Remove or avoid any scenario targeting unselected routes!\n`;
+  }
+  if (isVitestRunner) {
+    prompt += `**VITEST RUNNER RULE:** Import \`{ describe, it, test, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'\` and use \`vi.mock\` / \`vi.fn\` (NEVER \`@jest/globals\` or \`jest.*\`).\n`;
+  }
+  prompt += `\n`;
 
   if (!isPlaywright) {
     prompt += buildSelfListeningEntryGuide(entryFiles.length ? entryFiles : collectPlainServerEntries(sourceCode), targetFilePath);
@@ -1162,6 +1218,7 @@ export const buildFaultyTestFixPrompt = ({
 };
 
 const PRISMA_PROXY_HELPER_SNIPPET = `const __covaiPrismaResetters = [];
+const __covaiMockLib = typeof vi !== "undefined" ? vi : jest;
 globalThis.__covaiResetPrismaMocks = () => { for (const fn of __covaiPrismaResetters) fn(); };
 const mockCovaiPrismaProxy = (raw = {}) => {
   const defaultImplFor = (p) => {
@@ -1173,13 +1230,13 @@ const mockCovaiPrismaProxy = (raw = {}) => {
     return async (a) => ({ id: "1", ...(a?.create || a?.data || a?.update || {}) });
   };
   const mkFn = (impl) => {
-    const fn = jest.fn().mockImplementation(impl);
+    const fn = __covaiMockLib.fn().mockImplementation(impl);
     __covaiPrismaResetters.push(() => fn.mockReset().mockImplementation(impl));
     return fn;
   };
   const wrapModel = (m = {}) => {
     for (const key of Object.keys(m)) {
-      if (jest.isMockFunction?.(m[key])) {
+      if (__covaiMockLib.isMockFunction?.(m[key])) {
         const existingFn = m[key];
         const def = existingFn.getMockImplementation?.() || defaultImplFor(key);
         if (!existingFn.getMockImplementation?.()) existingFn.mockImplementation(def);
@@ -1197,7 +1254,7 @@ const mockCovaiPrismaProxy = (raw = {}) => {
     });
   };
   for (const k of Object.keys(raw)) {
-    if (!k.startsWith("$") && raw[k] && typeof raw[k] === "object" && !jest.isMockFunction?.(raw[k])) {
+    if (!k.startsWith("$") && raw[k] && typeof raw[k] === "object" && !__covaiMockLib.isMockFunction?.(raw[k])) {
       raw[k] = wrapModel(raw[k]);
     }
   }
@@ -1273,7 +1330,7 @@ export const ensureAutoVivifyingPrismaMock = (code) => {
       const isJestMock =
         callee?.type === "MemberExpression" &&
         callee.object?.type === "Identifier" &&
-        callee.object.name === "jest" &&
+        (callee.object.name === "jest" || callee.object.name === "vi") &&
         callee.property?.type === "Identifier" &&
         (callee.property.name === "mock" ||
           callee.property.name === "unstable_mockModule" ||
@@ -1464,7 +1521,32 @@ export const ensureJestMockHygiene = (code) => {
     ? ` if (prismaModels && typeof prismaModels === "object") { for (const m of Object.values(prismaModels)) { if (!m || typeof m !== "object") continue; if (m.findUnique?.mockReset) m.findUnique.mockReset().mockResolvedValue(null); if (m.findFirst?.mockReset) m.findFirst.mockReset().mockResolvedValue(null); if (m.findMany?.mockReset) m.findMany.mockReset().mockResolvedValue([]); if (m.create?.mockReset) m.create.mockReset().mockImplementation(async (a) => ({ id: "id-1", ...(a?.data || {}) })); if (m.createMany?.mockReset) m.createMany.mockReset().mockResolvedValue({ count: 1 }); if (m.update?.mockReset) m.update.mockReset().mockImplementation(async (a) => ({ id: "id-1", ...(a?.data || {}) })); if (m.updateMany?.mockReset) m.updateMany.mockReset().mockResolvedValue({ count: 1 }); if (m.upsert?.mockReset) m.upsert.mockReset().mockImplementation(async (a) => ({ id: "id-1", ...(a?.create || a?.update || {}) })); if (m.delete?.mockReset) m.delete.mockReset().mockResolvedValue({ id: "id-1" }); if (m.deleteMany?.mockReset) m.deleteMany.mockReset().mockResolvedValue({ count: 1 }); if (m.count?.mockReset) m.count.mockReset().mockResolvedValue(0); if (m.aggregate?.mockReset) m.aggregate.mockReset().mockResolvedValue({ _sum: {}, _avg: {}, _min: {}, _max: {}, _count: 0 }); if (m.groupBy?.mockReset) m.groupBy.mockReset().mockResolvedValue([]); } }`
     : "";
 
-  const hygieneHook = `\n  /* __covaiMockHygiene */ afterEach(() => { jest.restoreAllMocks(); if (typeof globalThis.__covaiResetPrismaMocks === "function") globalThis.__covaiResetPrismaMocks();${prismaModelsResetClause} });`;
+  let workingCode = code;
+  const vitestImportRe = /import\s*\{([^}]+)\}\s*from\s*(['"])vitest\2\s*;?/;
+  const vitestMatch = workingCode.match(vitestImportRe);
+  if (vitestMatch) {
+    const specs = vitestMatch[1]
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const names = new Set(specs.map((s) => s.split(/\s+as\s+/)[0].trim()));
+    if (!names.has("afterEach")) specs.push("afterEach");
+    if (!names.has("vi")) specs.push("vi");
+    workingCode = workingCode.replace(
+      vitestImportRe,
+      `import { ${specs.join(", ")} } from ${vitestMatch[2]}vitest${vitestMatch[2]};`,
+    );
+    try {
+      ast = parse(workingCode, {
+        sourceType: "unambiguous",
+        plugins: ["jsx", "typescript", "topLevelAwait"],
+      });
+    } catch (_) {
+      return code;
+    }
+  }
+
+  const hygieneHook = `\n  /* __covaiMockHygiene */ afterEach(() => { (typeof vi !== "undefined" ? vi : jest).restoreAllMocks(); if (typeof globalThis.__covaiResetPrismaMocks === "function") globalThis.__covaiResetPrismaMocks();${prismaModelsResetClause} });`;
 
   for (const stmt of ast.program?.body || []) {
     const call =
@@ -1480,9 +1562,9 @@ export const ensureJestMockHygiene = (code) => {
         typeof fnArg.body.start === "number"
       ) {
         const insertAt = fnArg.body.start + 1;
-        return `${code.slice(0, insertAt)}${hygieneHook}${code.slice(insertAt)}`;
+        return `${workingCode.slice(0, insertAt)}${hygieneHook}${workingCode.slice(insertAt)}`;
       }
     }
   }
-  return code;
+  return workingCode;
 };

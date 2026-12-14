@@ -1,4 +1,5 @@
 import fs from "fs";
+import net from "net";
 import path from "path";
 import { createRequire } from "module";
 import { dockerRunner } from "./dockerRunner.service.js";
@@ -11,6 +12,7 @@ import {
 } from "./databaseMockTemplate.service.js";
 import { prepareIntegrationDatabase } from "./integrationRuntimeDatabase.service.js";
 import { getJobAbortSignal } from "./jobCancellation.service.js";
+import { buildAutomaticTestEnvironment } from "./fullSystemEnvironment.service.js";
 
 const covaiRequire = createRequire(import.meta.url);
 
@@ -202,6 +204,22 @@ const assertValidRootDir = (rootDir) => {
   return resolvedRoot;
 };
 
+const allocateFreeLoopbackPort = () =>
+  new Promise((resolve) => {
+    try {
+      const srv = net.createServer();
+      srv.unref();
+      srv.on("error", () => resolve(4591));
+      srv.listen(0, "127.0.0.1", () => {
+        const addr = srv.address();
+        const port = typeof addr === "object" && addr?.port ? addr.port : 4591;
+        srv.close(() => resolve(port));
+      });
+    } catch (_) {
+      resolve(4591);
+    }
+  });
+
 /** Execute only Supertest test files in an isolated test environment. */
 export const runSupertest = async (
   jobId,
@@ -248,7 +266,42 @@ export const runSupertest = async (
     );
   }
 
-  const testArgs = normalizedFiles.map(quoteForShell).join(" ");
+  const candidateSubdirs = [
+    "",
+    "server",
+    "backend",
+    "api",
+    "apps/api",
+    "apps/server",
+    "apps/backend",
+    "packages/api",
+  ];
+  const resolveVitestBinPath = (baseRoot) => {
+    for (const sub of candidateSubdirs) {
+      const cand = path.join(baseRoot, sub, "node_modules", "vitest", "vitest.mjs");
+      if (fs.existsSync(cand)) return cand;
+    }
+    return null;
+  };
+  const isVitestIntegrationFile = (rel) => {
+    try {
+      const abs = path.resolve(resolvedRoot, rel);
+      if (!fs.existsSync(abs)) return false;
+      const head = fs.readFileSync(abs, "utf8").slice(0, 8192);
+      return /\bfrom\s+['"]vitest['"]|\bimport\s*\(\s*['"]vitest['"]|\bvi\s*\.\s*(?:fn|mock|spyOn|hoisted|stubGlobal|useFakeTimers)\b/.test(
+        head,
+      );
+    } catch (_) {
+      return false;
+    }
+  };
+  const vitestNormalizedFiles = normalizedFiles.filter(isVitestIntegrationFile);
+  const jestNormalizedFiles = normalizedFiles.filter((f) => !isVitestIntegrationFile(f));
+  const vitestBinPath = resolveVitestBinPath(resolvedRoot);
+
+  const testArgs = (jestNormalizedFiles.length > 0 ? jestNormalizedFiles : normalizedFiles)
+    .map(quoteForShell)
+    .join(" ");
   const usesEsm = shouldUseNodeJestDirect(resolvedRoot, normalizedFiles);
   const jestBinPath = resolveJestBinPath(resolvedRoot);
   const covaiServerNodeModules = path.resolve(
@@ -257,10 +310,7 @@ export const runSupertest = async (
   );
   const nodePathCandidates = [
     ...(process.platform !== "win32" ? ["/app/node_modules"] : []),
-    path.join(resolvedRoot, "node_modules"),
-    path.join(resolvedRoot, "server", "node_modules"),
-    path.join(resolvedRoot, "backend", "node_modules"),
-    path.join(resolvedRoot, "api", "node_modules"),
+    ...candidateSubdirs.map((sub) => path.join(resolvedRoot, sub, "node_modules")),
     ...(process.env.NODE_ENV !== "test" && fs.existsSync(covaiServerNodeModules)
       ? [covaiServerNodeModules]
       : []),
@@ -289,6 +339,10 @@ export const runSupertest = async (
     }
   });
 
+  const allocatedDefaultPort = options?.port
+    ? String(options.port)
+    : String(await allocateFreeLoopbackPort());
+
   const env = {
     CI: "true",
     NODE_ENV: "test",
@@ -297,7 +351,7 @@ export const runSupertest = async (
     ...(options?.databaseUrl || process.env.TEST_DATABASE_URL
       ? { DATABASE_URL: options?.databaseUrl || process.env.TEST_DATABASE_URL }
       : {}),
-    PORT: options?.port ? String(options.port) : "0",
+    PORT: allocatedDefaultPort,
     STRIPE_SECRET_KEY:
       process.env.STRIPE_SECRET_KEY || "sk_test_covai_mock_secret_key_12345",
     STRIPE_API_KEY:
@@ -393,6 +447,46 @@ export const runSupertest = async (
         Object.assign(env, dbSession.environment);
       }
     }
+
+    // Auto-synthesize deterministic JWT/pepper/cookie secrets and loopback CORS/API URLs
+    // for projects with strict startup env validation (e.g. Zod/Envalid/Joi env schemas).
+    try {
+      const envSourceFiles = [];
+      for (const sub of candidateSubdirs) {
+        const subSrc = path.join(resolvedRoot, sub, "src");
+        if (!fs.existsSync(subSrc)) continue;
+        const walkEnvSrc = (dir, depth = 0) => {
+          if (depth > 3 || envSourceFiles.length >= 60) return;
+          for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (ent.name === "node_modules" || ent.name.startsWith(".")) continue;
+            const full = path.join(dir, ent.name);
+            if (ent.isDirectory()) walkEnvSrc(full, depth + 1);
+            else if (/\.(?:[cm]?[jt]s)$/.test(ent.name) && fs.statSync(full).size <= 48_000) {
+              envSourceFiles.push({
+                path: path.relative(resolvedRoot, full).replace(/\\/g, "/"),
+                content: fs.readFileSync(full, "utf8"),
+              });
+            }
+          }
+        };
+        walkEnvSrc(subSrc, 0);
+      }
+      if (envSourceFiles.length > 0) {
+        const synthesized = buildAutomaticTestEnvironment({
+          files: envSourceFiles,
+          env,
+          backendUrl: `http://localhost:${allocatedDefaultPort}`,
+          frontendUrl: "http://localhost:3000",
+        });
+        for (const [k, v] of Object.entries(synthesized)) {
+          if (k === "NODE_ENV" || k === "PORT") continue;
+          if (!env[k] && typeof v === "string" && v) env[k] = v;
+        }
+        if (!env.REDIS_URL && envSourceFiles.some((f) => /\bREDIS_URL\b/.test(f.content))) {
+          env.REDIS_URL = process.env.REDIS_URL || "redis://127.0.0.1:6379";
+        }
+      }
+    } catch (_) {}
 
     if (usesEsm && !dbSession?.useLiveDatabase) {
       try {
@@ -604,17 +698,79 @@ export const runSupertest = async (
 
     const startedAt = Date.now();
     let result;
+    const timeoutBudgetMs = Number.isFinite(options?.timeoutMs)
+      ? Math.max(30_000, Math.min(SUPERTEST_TIMEOUT_MS, options.timeoutMs))
+      : SUPERTEST_TIMEOUT_MS;
     try {
-      result = await dockerRunner.run({
-        snapshotPath: resolvedRoot,
-        command: jestCmd,
-        timeoutMs: Number.isFinite(options?.timeoutMs)
-          ? Math.max(30_000, Math.min(SUPERTEST_TIMEOUT_MS, options.timeoutMs))
-          : SUPERTEST_TIMEOUT_MS,
-        jobId,
-        env,
-        signal: abortSignal,
-      });
+      if (vitestNormalizedFiles.length > 0 && vitestBinPath && jestNormalizedFiles.length === 0) {
+        const owningSub =
+          candidateSubdirs
+            .filter(Boolean)
+            .find((sub) =>
+              vitestNormalizedFiles.every((f) => f.startsWith(`${sub}/`)),
+            ) || "";
+        const vitestWorkDir = owningSub
+          ? path.join(resolvedRoot, owningSub)
+          : resolvedRoot;
+        const vitestConfigCand = [
+          "vitest.integration.config.mjs",
+          "vitest.integration.config.js",
+          "vitest.integration.config.ts",
+          "vitest.config.mjs",
+          "vitest.config.js",
+          "vitest.config.ts",
+        ].find((cfg) => fs.existsSync(path.join(vitestWorkDir, cfg)));
+        const relVitestFiles = vitestNormalizedFiles.map((f) =>
+          owningSub && f.startsWith(`${owningSub}/`)
+            ? f.slice(owningSub.length + 1)
+            : f,
+        );
+        const vitestEnv = { ...env };
+        if (vitestEnv.NODE_OPTIONS) {
+          vitestEnv.NODE_OPTIONS = vitestEnv.NODE_OPTIONS
+            .replace(/--experimental-vm-modules/g, "")
+            .trim();
+          if (!vitestEnv.NODE_OPTIONS) delete vitestEnv.NODE_OPTIONS;
+        }
+        const vitestCmdParts = [
+          quoteForShell(process.execPath),
+          quoteForShell(vitestBinPath.replace(/\\/g, "/")),
+          "run",
+          ...(vitestConfigCand ? ["--config", quoteForShell(vitestConfigCand)] : []),
+          "--passWithNoTests",
+          "--reporter=default",
+          "--reporter=json",
+          `--outputFile=${quoteForShell(resultsPath.replace(/\\/g, "/"))}`,
+          "--coverage.enabled=true",
+          "--coverage.provider=v8",
+          `--coverage.reportsDirectory=${quoteForShell(path.resolve(coverageDir).replace(/\\/g, "/"))}`,
+          "--coverage.reporter=json-summary",
+          "--coverage.reporter=json",
+          "--coverage.reporter=lcov",
+          "--coverage.reportOnFailure=true",
+          ...(requestedTestNamePattern
+            ? ["-t", quoteForShell(requestedTestNamePattern)]
+            : []),
+          ...relVitestFiles.map(quoteForShell),
+        ];
+        result = await dockerRunner.run({
+          snapshotPath: vitestWorkDir,
+          command: vitestCmdParts.join(" "),
+          timeoutMs: timeoutBudgetMs,
+          jobId,
+          env: vitestEnv,
+          signal: abortSignal,
+        });
+      } else {
+        result = await dockerRunner.run({
+          snapshotPath: resolvedRoot,
+          command: jestCmd,
+          timeoutMs: timeoutBudgetMs,
+          jobId,
+          env,
+          signal: abortSignal,
+        });
+      }
     } catch (error) {
       await addJobLog(
         jobId,

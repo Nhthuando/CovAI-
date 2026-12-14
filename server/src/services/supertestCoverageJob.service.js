@@ -1224,56 +1224,10 @@ export const processSupertestCoverageJob = async (jobId) => {
       }
 
       if (matchedFiles.length === 0) {
-        await stagePreparedPublication(async (tx) => {
-          await tx.testRun.create({
-            data: {
-              id: randomUUID(),
-              snapshotId,
-              type: "SUPERTEST",
-              totalTests: 0,
-              passedTests: 0,
-              failedTests: 0,
-              skippedTests: 0,
-              durationMs: 0,
-              status: "PASSED",
-              startedAt: job.startedAt || new Date(),
-              finishedAt: new Date(),
-            },
-          });
-        });
-
-        await markJobSuccess(jobId, {
-          coverage: { lines: 0, branches: 0, functions: 0, statements: 0 },
-          supertest: {
-            version: supertestInfo.version,
-            testFileCount: 0,
-            configFile: supertestInfo.configFile,
-            exitCode: 0,
-          },
-          analyzedEndpoints: targetEndpoints,
-        });
-
-        await addJobLog(
-          jobId,
-          "INFO",
-          JSON.stringify({
-            stage: "COMPLETE",
-            label:
-              "Selected endpoints analyzed (0 test scenarios found; marked Uncovered).",
-            progress: 100,
-          }),
+        throw new ServiceError(
+          "Selected API endpoint(s) have no integration test scenarios yet. Generate or add tests before running.",
+          422,
         );
-
-        try {
-          const { invalidateCoverageCache } =
-            await import("../controllers/coverage.controller.js");
-          invalidateCoverageCache(snapshotId);
-          const { invalidateEndpointCache } =
-            await import("./integrationWorkspace.service.js");
-          invalidateEndpointCache(snapshotId);
-        } catch (_) {}
-
-        return;
       }
 
       supertestFiles.splice(0, supertestFiles.length, ...matchedFiles);

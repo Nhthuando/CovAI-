@@ -13,6 +13,7 @@ import {
   Clock,
   Download,
   FileCheck,
+  FileText,
   History,
   Layers,
   Loader2,
@@ -23,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { useTheme } from "../../../contexts/ThemeContext";
+import UnifiedExecutionBanner from "../shared/UnifiedExecutionBanner.jsx";
 import { useRunningProcess } from "../../../contexts/RunningProcessContext.jsx";
 import { useGlobalJobIndicator } from "../../../hooks/useGlobalJobIndicator.js";
 import { useProjectAccess } from "../../../hooks/useProjectAccess";
@@ -39,6 +41,7 @@ import {
   addUnitTestCaseApi,
   updateUnitTestCaseApi,
   deleteUnitTestCaseApi,
+  bulkDeleteUnitTestCasesApi,
   getUnitTestVersions,
   installMissingDependencies,
   runCoverageByType,
@@ -77,6 +80,7 @@ import {
   splitDraftsByFreshness,
 } from "../../../services/unitDraftFreshness.js";
 import { needsUnitTestSuggestion } from "../../../services/unitTestSuggestionQueue.js";
+import { downloadUnitTestPdfApi } from "../../../services/report.service.js";
 import { getAccessToken } from "../../../lib/authSession.js";
 import { saveMatrixSelection } from "../../../lib/matrixSelectionStorage.js";
 import { getTestGenerationMode } from "../../../lib/testGenerationPreferences.js";
@@ -292,6 +296,28 @@ export default function UnitTestWorkspace({
   const [simulationTarget, setSimulationTarget] = useState(null);
   const [diffReviewFilePath, setDiffReviewFilePath] = useState(null);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  const handleDirectExportPdf = useCallback(async () => {
+    if (!projectId || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const filename = await downloadUnitTestPdfApi(projectId, { snapshotId });
+      addToast?.({
+        type: "success",
+        title: "PDF Report Exported",
+        message: `Downloaded ${filename} successfully.`,
+      });
+    } catch (err) {
+      addToast?.({
+        type: "error",
+        title: "Export Failed",
+        message: err?.message || "Could not export Unit Test PDF report.",
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  }, [projectId, snapshotId, exportingPdf, addToast]);
   const [selectedZeroTestFramework, setSelectedZeroTestFramework] =
     useState(null);
   const [unitRunnerPreference, setUnitRunnerPreference] = useState(() => {
@@ -1078,10 +1104,28 @@ export default function UnitTestWorkspace({
         const latestSugByFw = new Map();
         for (const s of Array.isArray(rawSugs) ? rawSugs : [rawSugs]) {
           if (!s || typeof s !== "object") continue;
+          const sCode = String(
+            s.fullUpdatedContent ||
+              s.suggestedTestCode ||
+              s.generatedCode ||
+              s.testCode ||
+              s.code ||
+              "",
+          );
+          const inferredFw =
+            /\bfrom\s+['"]vitest['"]|\bimport\s*\(\s*['"]vitest['"]|\bvi\s*\.\s*(?:fn|mock|spyOn|hoisted|stubGlobal|useFakeTimers)\b/.test(
+              sCode,
+            )
+              ? "vitest"
+              : /\bfrom\s+['"]@jest\/globals['"]|\bjest\s*\.\s*(?:fn|mock|spyOn|unstable_mockModule|doMock)\b/.test(
+                    sCode,
+                  )
+                ? "jest"
+                : null;
           const fw = String(
-            s.framework || activeFramework || "jest",
+            inferredFw || s.framework || activeFramework || "jest",
           ).toLowerCase();
-          latestSugByFw.set(fw, s);
+          latestSugByFw.set(fw, inferredFw ? { ...s, framework: inferredFw } : s);
         }
         const dedupedSugs = Array.from(latestSugByFw.values());
 
@@ -1368,6 +1412,7 @@ export default function UnitTestWorkspace({
     allExecutedScenarios,
     inlineSuggestions,
     pendingUnitOps,
+    hiddenUnitTests,
     focusFile,
     activeFramework,
     testTotals.total,
@@ -1483,13 +1528,24 @@ export default function UnitTestWorkspace({
               (srcBase && targetBasenames.has(srcBase));
             if (!matched) continue;
           }
+          const codeSyntaxFw =
+            /\bfrom\s+['"]vitest['"]|\bimport\s*\(\s*['"]vitest['"]|\bvi\s*\.\s*(?:fn|mock|spyOn|hoisted|stubGlobal|useFakeTimers)\b/.test(
+              code,
+            )
+              ? "vitest"
+              : /\bfrom\s+['"]@jest\/globals['"]|\bjest\s*\.\s*(?:fn|mock|spyOn|unstable_mockModule|doMock)\b/.test(
+                    code,
+                  )
+                ? "jest"
+                : null;
           byTestFile.set(testFile.toLowerCase(), {
             sourceFile,
             testFile,
             framework:
-              sug.framework === "vitest" || sug.framework === "jest"
+              codeSyntaxFw ||
+              (sug.framework === "vitest" || sug.framework === "jest"
                 ? sug.framework
-                : null,
+                : null),
             code,
           });
         }
@@ -1591,7 +1647,7 @@ export default function UnitTestWorkspace({
 
       return [...Array.from(byTestFile.values()), ...extraDraftOps];
     },
-    [inlineSuggestions, pendingUnitOps, hiddenUnitTests, activeFramework],
+    [inlineSuggestions, pendingUnitOps, activeFramework],
   );
 
   // Select all business logic files & their existing tests when top Run Coverage is clicked (mirrors Integration)
@@ -2093,22 +2149,29 @@ export default function UnitTestWorkspace({
       return;
     }
 
-    // Hide project-owned test in draft workspace only (never mutate main source/test files)
-    setHiddenUnitTests((prev) =>
-      hideProjectTestEntries(prev, [
-        {
-          key: tc.id,
-          id: tc.id,
-          sourceFile: entry?.filePath || "",
-          testFile: tc.testFile,
-          testName: tc.title || tc.testName,
-          title: tc.title || tc.testName,
-        },
-      ]),
-    );
-    setNotice(
-      `Removed "${tc.title}" from draft view (main code untouched; Rescan Functions to restore).`,
-    );
+    const targetTestFile = tc.testFile || entry?.associatedTestFile || "";
+    const targetTestName = tc.title || tc.testName || "";
+    if (!targetTestFile || !targetTestName) {
+      setError("Could not resolve target test file for deletion.");
+      return;
+    }
+    try {
+      await bulkDeleteUnitTestCasesApi(snapshotId, {
+        items: [
+          {
+            sourceFile: entry?.filePath || tc.sourceFile || "",
+            testFile: targetTestFile,
+            testName: targetTestName,
+          },
+        ],
+      });
+      await loadUnitTestVersions();
+      invalidateCoverageQueries(snapshotId);
+      await refetch();
+      setNotice(`Deleted unit test "${targetTestName}". Saved backup to Version History.`);
+    } catch (err) {
+      setError(err.message || "Failed to delete unit test scenario.");
+    }
   };
 
   const handleBulkDeleteTestCases = async (selectedItems = []) => {
@@ -2225,29 +2288,37 @@ export default function UnitTestWorkspace({
           return next;
         });
       }
-
-      setNotice(
-        `Removed ${aiCount} AI draft${aiCount === 1 ? "" : "s"}${existingItems.length > 0 ? `; kept ${existingItems.length} existing project test${existingItems.length === 1 ? "" : "s"}.` : "."}`,
-      );
-      return;
     }
 
+    let diskDeletedCount = 0;
     if (existingItems.length > 0) {
-      setHiddenUnitTests((prev) =>
-        hideProjectTestEntries(
-          prev,
-          existingItems.map((tc) => ({
-            key: tc.id,
-            id: tc.id,
+      try {
+        const itemsPayload = existingItems
+          .map((tc) => ({
             sourceFile: tc.sourceFile || "",
-            testFile: tc.testFile,
-            testName: tc.title || tc.testName,
-            title: tc.title || tc.testName,
-          })),
-        ),
-      );
+            testFile: tc.testFile || "",
+            testName: tc.title || tc.testName || "",
+          }))
+          .filter((item) => item.testFile && item.testName);
+        if (itemsPayload.length > 0) {
+          const res = await bulkDeleteUnitTestCasesApi(snapshotId, {
+            items: itemsPayload,
+          });
+          diskDeletedCount = res?.data?.deletedCount ?? itemsPayload.length;
+          await loadUnitTestVersions();
+          invalidateCoverageQueries(snapshotId);
+          await refetch();
+        }
+      } catch (err) {
+        setError(err.message || "Failed to delete selected unit test scenarios.");
+        return;
+      }
+    }
+
+    const totalRemoved = aiCount + diskDeletedCount;
+    if (totalRemoved > 0) {
       setNotice(
-        `Removed ${existingItems.length} project test${existingItems.length === 1 ? "" : "s"} from draft view (main code untouched; Rescan Functions to restore).`,
+        `Deleted ${totalRemoved} unit test scenario${totalRemoved === 1 ? "" : "s"}${diskDeletedCount > 0 ? " (Version History saved for rollback)" : ""}.`,
       );
     }
   };
@@ -2576,13 +2647,18 @@ export default function UnitTestWorkspace({
                     !projectAccess.can("tests.run") ||
                     isJobActive ||
                     pendingAction === "RUN" ||
+                    ((displayTestTotals?.total || 0) === 0 &&
+                      !fileEntries.some((fe) => (fe.testCases || []).length > 0)) ||
                     Boolean(unitGenerationSetup && !unitGenerationSetup.readyForExecution)
                   }
                   className={TEST_UI.btnPrimary}
                   title={
                     unitGenerationSetup && !unitGenerationSetup.readyForExecution
                       ? "Complete the detected test setup before running coverage"
-                      : "Run Jest / Vitest unit test suite and measure code coverage"
+                      : (displayTestTotals?.total || 0) === 0 &&
+                          !fileEntries.some((fe) => (fe.testCases || []).length > 0)
+                        ? "No unit test scenarios exist yet. Generate or add tests first."
+                        : "Run Jest / Vitest unit test suite and measure code coverage"
                   }
                 >
                   {pendingAction === "RUN" ||
@@ -2599,18 +2675,35 @@ export default function UnitTestWorkspace({
                         : "Run Coverage"}
                   </span>
                 </button>
-
-                <button
-                  type="button"
-                  data-guide="unit-export"
-                  onClick={() => setIsExportModalOpen(true)}
-                  className={TEST_UI.btnSecondary}
-                >
-                  <Download size={13} />
-                  <span className="hidden md:inline">Export</span>
-                </button>
               </>
             )}
+
+            <button
+              type="button"
+              data-guide="unit-export-pdf"
+              onClick={handleDirectExportPdf}
+              disabled={exportingPdf || !projectId}
+              className={TEST_UI.btnSecondary}
+              title="Download formatted A4 PDF report"
+            >
+              {exportingPdf ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <FileText size={13} />
+              )}
+              <span>{exportingPdf ? "Generating PDF..." : "Export PDF"}</span>
+            </button>
+
+            <button
+              type="button"
+              data-guide="unit-export"
+              onClick={() => setIsExportModalOpen(true)}
+              className={TEST_UI.btnSecondary}
+              title="Export in HTML, Markdown, JSON, or PDF formats"
+            >
+              <Download size={13} />
+              <span className="hidden lg:inline">Formats</span>
+            </button>
 
             <button
               type="button"
@@ -2950,7 +3043,7 @@ export default function UnitTestWorkspace({
             <div className="space-y-1 pl-5 font-mono text-[11px] text-[var(--color-text-secondary)]">
               {suiteLoadErrors.slice(0, 3).map((item, i) => (
                 <div key={`${item.testFile}-${i}`} className="truncate">
-                  <span className="text-rose-400/80">{item.testFile}:</span>{" "}
+                  <span className="text-[var(--color-danger)]">{item.testFile}:</span>{" "}
                   {item.message}
                 </div>
               ))}
@@ -2970,69 +3063,30 @@ export default function UnitTestWorkspace({
           />
         )}
 
-        {/* Live Job Progress Strip */}
+        {/* Live Job Progress Banner (Unified across Unit, Integration & System) */}
         {isJobActive && (
-          <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <Loader2
-                  size={15}
-                  className="animate-spin text-[var(--color-primary)]"
-                />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--color-text)]">
-                    {activeJobType === "SCAN"
-                      ? "Scanning Business Logic Files & Unit Functions..."
-                      : activeJobType === "GENERATE"
-                        ? "Generating AI Unit Test Drafts..."
-                        : activeJobType === "APPLY"
-                          ? "Verifying & Applying Unit Tests..."
-                          : "Running Unit Test Coverage Analysis..."}
-                  </div>
-                  <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
-                    {statusLabel || "Processing job..."} (
-                    {Math.max(5, Math.min(100, Math.round(progress || 10)))}%)
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowLogs((v) => !v)}
-                  className="px-2.5 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[11px] text-[var(--color-text-secondary)] cursor-pointer"
-                >
-                  {showLogs ? "Hide logs" : `View logs (${logs.length})`}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    activeJobId && cancelJobApi(activeJobId).catch(() => {})
-                  }
-                  className="px-2.5 py-1 rounded border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-[11px] text-rose-400 cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-
-            <div className="h-1.5 rounded-sm bg-[var(--color-surface-secondary)] overflow-hidden">
-              <div
-                className="h-full bg-[var(--color-primary)] transition-all duration-300"
-                style={{
-                  width: `${Math.max(8, Math.min(100, progress || 15))}%`,
-                }}
-              />
-            </div>
-
-            {showLogs && logs.length > 0 && (
-              <div className="p-2.5 rounded bg-[#0B0F14] border border-[var(--color-border)] max-h-40 overflow-y-auto font-mono text-[11px] text-[var(--color-text-secondary)] space-y-1">
-                {logs.slice(-40).map((log, i) => (
-                  <div key={log.id || i}>{log.message}</div>
-                ))}
-              </div>
-            )}
-          </div>
+          <UnifiedExecutionBanner
+            title={
+              activeJobType === "SCAN"
+                ? "Scanning Business Logic Files & Unit Functions..."
+                : activeJobType === "GENERATE"
+                  ? "Generating AI Unit Test Drafts..."
+                  : activeJobType === "APPLY"
+                    ? "Verifying & Applying Unit Tests..."
+                    : "Running Unit Test Coverage Analysis..."
+            }
+            subtitle={statusLabel || "Processing unit test pipeline..."}
+            progress={Math.max(5, Math.min(100, Math.round(progress || 10)))}
+            jobId={activeJobId}
+            logs={logs}
+            showLogs={showLogs}
+            onToggleLogs={setShowLogs}
+            onCancel={
+              activeJobId
+                ? () => cancelJobApi(activeJobId).catch(() => {})
+                : null
+            }
+          />
         )}
 
         {/* TAB 1: FILES & TESTS MATRIX */}
@@ -3235,6 +3289,8 @@ export default function UnitTestWorkspace({
             isPeakReport={usePeakUnitReport}
             peakMeta={peakUnitReport?.peakMeta || null}
             onRunCoverage={() => handleRunCoverage()}
+            onExportPdf={handleDirectExportPdf}
+            exportingPdf={exportingPdf}
             onOpenExportModal={() => setIsExportModalOpen(true)}
             onAIFixTestCase={handleAIFixTestCase}
             onRunTestCase={(tc, entry) =>

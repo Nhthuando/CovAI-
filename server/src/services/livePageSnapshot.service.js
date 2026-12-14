@@ -19,16 +19,43 @@ export const selectSnapshotRoutes = (routes = [], targetRoutes = []) => {
 const playwrightEsm = new URL('../../node_modules/playwright/index.mjs', import.meta.url);
 const playwrightCjs = new URL('../../node_modules/playwright/index.js', import.meta.url);
 
-const snapshotScript = ({ origins, backendUrl }) => `
+const snapshotScript = ({ rootDir, origins, backendUrl }) => `
 import fs from 'node:fs';
-${fs.existsSync(playwrightEsm)
-    ? `import { chromium } from ${JSON.stringify(pathToFileURL(fileURLToPath(playwrightEsm)).href)};`
-    : `import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(${JSON.stringify(fileURLToPath(playwrightCjs))});`}
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+const loadChromium = async () => {
+    try {
+        const autReq = createRequire(pathToFileURL(path.join(${JSON.stringify(path.resolve(rootDir))}, 'package.json')).href);
+        for (const mod of ['@playwright/test', 'playwright']) {
+            try {
+                const pw = autReq(mod);
+                if (pw?.chromium) return pw.chromium;
+            } catch {}
+        }
+    } catch {}
+    ${fs.existsSync(playwrightEsm)
+        ? `const pw = await import(${JSON.stringify(pathToFileURL(fileURLToPath(playwrightEsm)).href)}); return pw.chromium;`
+        : `const pw = createRequire(import.meta.url)(${JSON.stringify(fileURLToPath(playwrightCjs))}); return pw.chromium;`}
+};
+
+const chromium = await loadChromium();
+const launchBrowser = async () => {
+    let lastError;
+    for (const opts of [{ headless: true }, { headless: true, channel: 'chrome' }, { headless: true, channel: 'msedge' }]) {
+        try {
+            return await chromium.launch(opts);
+        } catch (err) {
+            lastError = err;
+        }
+    }
+    throw lastError;
+};
 
 const [inputPath, outputPath] = process.argv.slice(2);
 const { baseURL, routes } = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
-const browser = await chromium.launch({ headless: true });
+const browser = await launchBrowser();
 const snapshots = [];
 try {
     const context = await browser.newContext(${origins.length ? "{ serviceWorkers: 'block' }" : ''});
@@ -63,7 +90,7 @@ export const captureLivePageSnapshots = async ({ rootDir, stack, routes, signal,
             const baseURL = `http://127.0.0.1:${stack.frontendPort}`;
             const { backendUrl, frontendPort, frontendRoot = rootDir } = stack;
             const origins = prepareHardcodedBackendForwarding({ rootDir: frontendRoot, backendUrl, frontendPort });
-            fs.writeFileSync(script, snapshotScript({ origins, backendUrl }));
+            fs.writeFileSync(script, snapshotScript({ rootDir, origins, backendUrl }));
             fs.writeFileSync(inputPath, JSON.stringify({ baseURL, routes }));
             const browserEnv = await (dependencies.prepareBrowsers || preparePlaywrightBrowsers)(rootDir, null, { signal });
             signal?.throwIfAborted();

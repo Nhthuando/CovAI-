@@ -9,7 +9,9 @@ import { extractProjectCoverageExclusions } from "../utils/businessLogicFileDete
 const SYSTEM_NON_ELIGIBLE_DIR_RE =
   /(?:^|\/)(?:__tests__|tests?|e2e|fixtures|__mocks__|mocks?|stubs?|types|typings|migrations|prisma|dist|build|coverage|playwright-report|test-results|\.covai[^/]*)(?:\/|$)/i;
 const SYSTEM_NON_ELIGIBLE_FILE_RE =
-  /\.(?:test|spec|cy|d)\.[cm]?[jt]sx?$|(?:^|\/)(?:[^/]*\.config|setupTests?|vitest\.setup|jest\.setup)\.[cm]?[jt]sx?$/i;
+  /\.(?:test|spec|cy|d)\.[cm]?[jt]sx?$|(?:^|\/)(?:[^/]*\.config|setupTests?|vitest\.setup|jest\.setup|serviceWorker(?:Registration)?|reportWebVitals|middleware|instrumentation)\.[cm]?[jt]sx?$/i;
+const NEXT_STATIC_EXPORT_RE =
+  /^([ \t]*)(export\s+const\s+(?:dynamic|dynamicParams|revalidate|fetchCache|runtime|preferredRegion|maxDuration|experimental_ppr|config)\b)/gm;
 const BACKEND_BOILERPLATE_RE =
   /(?:^|\/)(?:cron|jobs|config)\/|(?:^|\/)middlewares\/error\.middleware\.[cm]?[jt]s$/i;
 const BACKEND_BUSINESS_DIR_RE =
@@ -63,30 +65,56 @@ export const prepareSystemCoverage = ({
       (scope.root === "." ? "" : scope.root + "/") +
       (scope.sourceDirectory === "." ? "" : scope.sourceDirectory + "/");
     if (tier === "frontend" && scope.root === ".") {
-      const hasDirectVite = (() => {
+      const hasFrontendBundler = (pkg, viteOnly = false) =>
+        Boolean(
+          pkg?.dependencies?.vite ||
+          pkg?.devDependencies?.vite ||
+          (!viteOnly &&
+            (pkg?.dependencies?.next ||
+              pkg?.devDependencies?.next ||
+              pkg?.dependencies?.["react-scripts"] ||
+              pkg?.devDependencies?.["react-scripts"] ||
+              pkg?.dependencies?.webpack ||
+              pkg?.devDependencies?.webpack ||
+              pkg?.dependencies?.parcel ||
+              pkg?.devDependencies?.parcel)),
+        );
+      const hasDirectBundler = (() => {
         try {
           const p = JSON.parse(
             fs.readFileSync(path.join(root, "package.json"), "utf8"),
           );
-          return Boolean(p.dependencies?.vite || p.devDependencies?.vite);
+          return hasFrontendBundler(p);
         } catch {
           return false;
         }
       })();
-      if (!hasDirectVite) {
-        const sub = ["client", "frontend", "web", "ui", "app"].find((n) => {
-          try {
-            const p = JSON.parse(
-              fs.readFileSync(
-                path.join(workspace.rootDir, n, "package.json"),
-                "utf8",
-              ),
-            );
-            return Boolean(p.dependencies?.vite || p.devDependencies?.vite);
-          } catch {
-            return false;
-          }
-        });
+      if (!hasDirectBundler) {
+        const subCandidates = [
+          "client",
+          "frontend",
+          "web",
+          "ui",
+          "app",
+          "apps/web",
+          "apps/client",
+          "apps/frontend",
+        ];
+        const findSub = (viteOnly) =>
+          subCandidates.find((n) => {
+            try {
+              const p = JSON.parse(
+                fs.readFileSync(
+                  path.join(workspace.rootDir, n, "package.json"),
+                  "utf8",
+                ),
+              );
+              return hasFrontendBundler(p, viteOnly);
+            } catch {
+              return false;
+            }
+          });
+        const sub = findSub(true) || findSub(false);
         if (sub) {
           root = path.join(workspace.rootDir, sub);
           prefix = `${sub}/${fs.existsSync(path.join(root, "src")) ? "src/" : scope.sourceDirectory === "." ? "" : scope.sourceDirectory + "/"}`;
@@ -152,6 +180,7 @@ export const prepareSystemCoverage = ({
         continue;
       }
     }
+    let isNextFrontend = false;
     if (tier === "frontend") {
       try {
         const pkg = JSON.parse(
@@ -160,21 +189,23 @@ export const prepareSystemCoverage = ({
         const hasVite = Boolean(
           pkg.dependencies?.vite || pkg.devDependencies?.vite,
         );
-        const hasUnsupportedBundler = Boolean(
+        isNextFrontend = Boolean(
+          pkg.dependencies?.next || pkg.devDependencies?.next,
+        );
+        const hasSupportedBundler = Boolean(
+          hasVite ||
+          isNextFrontend ||
           pkg.dependencies?.["react-scripts"] ||
           pkg.devDependencies?.["react-scripts"] ||
           pkg.dependencies?.webpack ||
           pkg.devDependencies?.webpack ||
-          pkg.dependencies?.next ||
-          pkg.devDependencies?.next ||
           pkg.dependencies?.parcel ||
           pkg.devDependencies?.parcel,
         );
         const hasStaticBrowserJs =
-          !hasUnsupportedBundler &&
           inventory.length > 0 &&
           inventory.every((f) => /\.[cm]?js$/i.test(f.path));
-        if (!hasVite && !hasStaticBrowserJs) throw new Error();
+        if (!hasSupportedBundler && !hasStaticBrowserJs) throw new Error();
       } catch {
         tiers[tier] = {
           ...unknownMeasurement("UNSUPPORTED", "FRONTEND_REQUIRES_VITE"),
@@ -212,8 +243,18 @@ export const prepareSystemCoverage = ({
           coverageGlobalScopeFunc: false,
           preserveComments: true,
         });
-        // Instrument the original syntax before Vite strips TS/JSX. Statement locations refer to source, not compiled bundles.
-        const code = instrumenter.instrumentSync(source, file.path);
+        // Instrument the original syntax before Vite/Next/Webpack compiles TS/JSX. Statement locations refer to source, not compiled bundles.
+        // Preserve Next.js static route-segment config literals on the exact same line so SWC static extraction succeeds without shifting line numbers.
+        const instrumentableSource = isNextFrontend
+          ? source.replace(
+              NEXT_STATIC_EXPORT_RE,
+              "$1/* istanbul ignore next */ $2",
+            )
+          : source;
+        const code = instrumenter.instrumentSync(
+          instrumentableSource,
+          file.path,
+        );
         const map = instrumenter.lastFileCoverage();
         zeroMaps[file.path] = map;
         const sourceMap = instrumenter.lastSourceMap();
@@ -248,17 +289,48 @@ export const prepareSystemCoverage = ({
     coverageScope,
     directory,
   };
+  const backendAllowed = Array.isArray(tiers.backend?.inventory)
+    ? tiers.backend.inventory
+    : null;
   const backendPreload = path.join(directory, "coverage-preload.cjs");
   fs.writeFileSync(
     backendPreload,
     `const fs=require('node:fs');
 const file=${JSON.stringify(path.join(directory, "runtime-backend.json"))};
 const identity=${JSON.stringify({ tier: "backend", measurementId, sourceHash: workspace.sourceHash })};
+const allowed=${backendAllowed ? `new Set(${JSON.stringify(backendAllowed)})` : "null"};
 const http=require('node:http');const emit=http.Server.prototype.emit;
 http.Server.prototype.emit=function(event,...args){if(event==='request')args[1].setHeader('X-Covai-Measurement-Id',identity.measurementId);return emit.call(this,event,...args);};
-function flush(){if(globalThis.__coverage__){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify({...identity,coverage:globalThis.__coverage__,activeMutations:[...(globalThis.__covaiMutations || [])]}));fs.renameSync(tmp,file);}}
+function pickCoverage(raw){if(!raw||!allowed)return raw;const out={};for(const [k,v] of Object.entries(raw))if(allowed.has(k))out[k]=v;return out;}
+function flush(){if(globalThis.__coverage__){const cov=pickCoverage(globalThis.__coverage__);const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify({...identity,coverage:cov,activeMutations:[...(globalThis.__covaiMutations || [])]}));fs.renameSync(tmp,file);}}
 const timer=setInterval(flush,250);timer.unref();process.on('exit',flush);`,
     "utf8",
   );
-  return { directory, manifest, tiers, workspace, backendPreload };
+  const frontendAllowed = Array.isArray(tiers.frontend?.inventory)
+    ? tiers.frontend.inventory
+    : null;
+  let frontendPreload = null;
+  if (frontendAllowed && frontendAllowed.length > 0 && !tiers.frontend?.status) {
+    frontendPreload = path.join(directory, "coverage-frontend-preload.cjs");
+    fs.writeFileSync(
+      frontendPreload,
+      `const fs=require('node:fs');
+const path=require('node:path');
+const dir=${JSON.stringify(directory)};
+const file=path.join(dir,'runtime-frontend-node-'+process.pid+'.json');
+const identity=${JSON.stringify({ tier: "frontend", measurementId, sourceHash: workspace.sourceHash })};
+const allowed=new Set(${JSON.stringify(frontendAllowed)});
+function flush(){try{if(!globalThis.__coverage__)return;const cov={};let count=0;for(const [k,v] of Object.entries(globalThis.__coverage__)){if(allowed.has(k)){cov[k]=v;count++;}}if(!count)return;const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify({...identity,coverage:cov}));fs.renameSync(tmp,file);}catch{}}
+const timer=setInterval(flush,250);timer.unref();process.on('exit',flush);`,
+      "utf8",
+    );
+  }
+  return {
+    directory,
+    manifest,
+    tiers,
+    workspace,
+    backendPreload,
+    frontendPreload,
+  };
 };

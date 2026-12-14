@@ -101,15 +101,25 @@ export function buildSystemTestPlan(input = {}) {
   const componentError = [];
   const componentEdge = [];
 
-  const nonRootRoutes = [...knownRoutes].filter(
-    r => r !== '/' && !r.includes(':') && !r.includes('['),
-  );
+  const nonRootRoutes = [...knownRoutes]
+    .filter(r => r !== '/' && !r.includes(':') && !r.includes('['))
+    .sort((a, b) => {
+      const aDepth = a.split('/').filter(Boolean).length;
+      const bDepth = b.split('/').filter(Boolean).length;
+      return bDepth - aDepth || b.length - a.length || a.localeCompare(b);
+    });
   const inferComponentRoute = (component) => {
     const explicit = normalizePlanRoute(component?.route);
     if (explicit) return explicit;
     const fp = String(component?.filePath || '').replaceAll('\\', '/').toLowerCase();
     if (!fp || !nonRootRoutes.length) return null;
     const pathSegments = fp.replace(/\.[^.]+$/, '').split('/').filter(Boolean);
+    for (const route of nonRootRoutes) {
+      const routeSegs = route.toLowerCase().split('/').filter(Boolean);
+      if (routeSegs.length > 0 && routeSegs.every(seg => pathSegments.includes(seg))) {
+        return route;
+      }
+    }
     for (const route of nonRootRoutes) {
       const routeSegs = route.toLowerCase().split('/').filter(Boolean);
       if (routeSegs.length > 0 && routeSegs.every(seg => pathSegments.some(ps => ps === seg || ps.includes(seg)))) {

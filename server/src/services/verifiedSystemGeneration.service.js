@@ -130,18 +130,37 @@ const repairPlaywrightMistakenTestCalls = (code) => {
       },
     )
     .replace(
-      /(['"`]Action:\s*)([A-Z_]{3,20})\s*(?:[-–—:]\s*)/g,
-      (_full, prefix, rawToken) => {
+      /(['"`]Action:\s*)((?:\\.|[^'"`\\\r\n])*)/g,
+      (_full, prefix, rawBody) => {
         const VALID = new Set(["CREATE", "DELETE", "UPDATE", "TOGGLE", "CANCEL", "VALIDATION", "READ", "NAVIGATION", "OTHER"]);
-        if (VALID.has(rawToken)) return `${prefix}${rawToken} - `;
-        if (/^(?:CLICK|EXPAND|COLLAPSE|OPEN|CLOSE|SWITCH)$/.test(rawToken)) return `${prefix}TOGGLE - `;
-        if (/^(?:SUBMIT|ADD|INSERT|POST|SEND)$/.test(rawToken)) return `${prefix}CREATE - `;
-        if (/^(?:FILL|TYPE|EDIT|CHANGE|SELECT|RESET|SET)$/.test(rawToken)) return `${prefix}UPDATE - `;
-        if (/^(?:REMOVE|CLEAR|DISMISS)$/.test(rawToken)) return `${prefix}DELETE - `;
-        if (/^(?:VIEW|INSPECT|VERIFY|CHECK|COPY|LOAD|REFRESH|FETCH)$/.test(rawToken)) return `${prefix}READ - `;
-        if (/^(?:VALIDATE|INVALID|REJECT)$/.test(rawToken)) return `${prefix}VALIDATION - `;
-        if (/^(?:GOTO|VISIT|NAVIGATE|REDIRECT)$/.test(rawToken)) return `${prefix}NAVIGATION - `;
-        return `${prefix}OTHER - `;
+        const trimmed = String(rawBody || "").trim();
+        const tokenMatch = trimmed.match(/^([A-Za-z_]{3,20})(?:\s*[-–—:]\s*(.*))?$/);
+        const mapVerbToken = (text) => {
+          const upper = String(text || "").trim().toUpperCase();
+          if (VALID.has(upper)) return upper;
+          if (/^(?:CLICK|EXPAND|COLLAPSE|OPEN|CLOSE|SWITCH)\b/i.test(text)) return "TOGGLE";
+          if (/^(?:CREATE|SUBMIT|ADD|INSERT|POST|SEND|REGISTER|BOOK)\b/i.test(text)) return "CREATE";
+          if (/^(?:UPDATE|FILL|TYPE|EDIT|CHANGE|SELECT|RESET|SET|FILTER|SEARCH|SAVE|APPLY)\b/i.test(text)) return "UPDATE";
+          if (/^(?:DELETE|REMOVE|CLEAR|DISMISS)\b/i.test(text)) return "DELETE";
+          if (/^(?:READ|VIEW|INSPECT|VERIFY|CHECK|COPY|LOAD|REFRESH|FETCH|RENDER)\b/i.test(text)) return "READ";
+          if (/^(?:VALIDATION|VALIDATE|INVALID|REJECT)\b/i.test(text)) return "VALIDATION";
+          if (/^(?:NAVIGATION|GOTO|VISIT|NAVIGATE|REDIRECT)\b/i.test(text)) return "NAVIGATION";
+          if (/^(?:CANCEL|ABORT)\b/i.test(text)) return "CANCEL";
+          return null;
+        };
+        if (tokenMatch && (tokenMatch[2] !== undefined || VALID.has(tokenMatch[1].toUpperCase()) || mapVerbToken(tokenMatch[1]))) {
+          const mapped = mapVerbToken(tokenMatch[1]);
+          if (mapped && tokenMatch[2] !== undefined) {
+            const desc = tokenMatch[2].trim() || "perform primary action";
+            return `${prefix}${mapped} - ${desc}`;
+          }
+          if (mapped && tokenMatch[2] === undefined) {
+            return `${prefix}${mapped} - perform ${mapped.toLowerCase()} action`;
+          }
+        }
+        const inferred = mapVerbToken(trimmed) || "OTHER";
+        const desc = trimmed || "perform primary action";
+        return `${prefix}${inferred} - ${desc}`;
       },
     )
     .replace(
@@ -171,7 +190,9 @@ const repairPlaywrightMistakenTestCalls = (code) => {
         const blockText = normalized.slice(block.start, block.end);
         const matches = [...blockText.matchAll(stepHeaderRe)];
         const actions = matches.filter((m) => m[3] === "Action");
-        if (actions.length <= 1) continue;
+        const hasSetup = matches.some((m) => m[3] === "Setup");
+        const allReadActions = !hasSetup && actions.every((m) => /^READ\b/i.test(String(m[4] || "").trim()));
+        if (actions.length <= 1 || allReadActions) continue;
         const asserts = matches.filter((m) => m[3] === "Assert");
         const evidences = matches.filter((m) => m[3] === "Evidence");
         const lastAssertIdx = asserts.at(-1)?.index ?? Infinity;
@@ -977,8 +998,19 @@ export const buildColdStartSystemPrompt = ({
     context.interactiveComponents?.map(({ name, filePath }) => [name, filePath]),
     testPlan.items.map(({ route, component, filePath }) => [route, component, filePath]),
   ]));
+  const seededAccounts = Array.isArray(context.seededAccounts)
+    ? context.seededAccounts.map(({ email, password, role }) => ({
+        email,
+        password,
+        ...(role ? { role } : {}),
+      }))
+    : [];
+  const seededAccountsNote =
+    hasAuth && seededAccounts.length > 0
+      ? `\nPre-seeded test accounts in the isolated database (seeded automatically before tests run): ${JSON.stringify(seededAccounts)}. For role-protected or admin routes (such as /admin/* or staff views) where self-registration cannot assign an elevated role (and you may also use the seeded CUSTOMER account for /account), sign in through the app's real login UI form (e.g. page.goto('/login')) inside 'Setup:' using the matching seeded account email and password above — inspect the login page JSX for exact input types/placeholders (use locator('input[type="email"]') / getByPlaceholder(...) when <label> lacks htmlFor), click the submit button, wait for post-login navigation, and then navigate to the target route. NEVER call any login/signin/session/token endpoint via page.request.post or request.post (quality validation strictly rejects API login).`
+      : "";
   const authenticationRule = hasAuth ? `
-Authentication: pages behind a login guard must be tested while signed in. ${normFramework === "cypress" ? "In the test's setup" : "In the test's Setup step"} create a fresh unique user (e.g. \`qa+\${Date.now()}@example.com\`, strong password) through the app's real registration flow${normFramework === "cypress" ? " or the real backend registration endpoint (cy.request, using a supplied API configuration and endpoint path)" : " or the real backend registration endpoint (request fixture, path from the supplied backend endpoints)"}, then sign in through the UI. Never guess credentials for an existing account. If source shows registration needs email verification or an admin role that cannot be created through supplied endpoints, test the guard behaviour instead and do not fabricate tokens, cookies or database rows.` : "";
+Authentication: pages behind a login guard must be tested while signed in. ${normFramework === "cypress" ? "In the test's setup" : "In the test's Setup step"} create a fresh unique user (e.g. \`qa+\${Date.now()}@example.com\`, strong password) through the app's real registration flow${normFramework === "cypress" ? " or the real backend registration endpoint (cy.request, using a supplied API configuration and endpoint path)" : " or the real backend registration endpoint (request fixture, path from the supplied backend endpoints)"}, then sign in through the UI. Never invent credentials for an unseeded account. If source shows registration needs email verification or an admin role that cannot be created through supplied endpoints${seededAccounts.length > 0 ? " and no matching pre-seeded account is listed below" : ""}, test the guard behaviour instead and do not fabricate tokens, cookies or database rows.${seededAccountsNote}` : "";
 
   const componentNavigationGuide = (() => {
     const interactive = Array.isArray(context.interactiveComponents)
@@ -1459,6 +1491,7 @@ Declare EVERY variable, constant, setup, and helper function INSIDE each individ
   const interactionMethods = new Set([
     "click", "dblclick", "tap", "press", "check", "uncheck",
     "selectOption", "setInputFiles", "dispatchEvent", "submit",
+    "fill", "type", "clear",
   ]);
   const blockInteracts = (blockSource) => {
     try {
@@ -1560,15 +1593,7 @@ Declare EVERY variable, constant, setup, and helper function INSIDE each individ
           filePath: "draft.spec.js",
         }).scenarioSites.map((row) => row.title),
         requirements,
-        sourcePaths: focusTestContext(
-          context,
-          JSON.stringify({
-            routes: targetRoutes.length
-              ? targetRoutes
-              : context.routes || ["/"],
-          }),
-          60000,
-        ).sourceCode.map((row) => row.path),
+        sourcePaths: (context.sourceCode || []).map((row) => row.path),
       };
       try {
         candidateMetadata = parseSystemGenerationResponse(
@@ -1995,7 +2020,7 @@ Previous candidate (untrusted code): ${code}`;
     await reportWriting(0, chunks.length);
     // Bound fast-generation concurrency to 6 (matching the 6-key Gemini pool)
     // so chunks execute in clean waves without triggering 503 model downgrades.
-    const chunkConcurrency = Math.max(1, Math.min(chunks.length, fastGeneration ? 6 : chunks.length));
+    const chunkConcurrency = Math.max(1, Math.min(chunks.length, 6));
     const settled = new Array(chunks.length);
     let nextChunkIndex = 0;
     const runChunkWorker = async () => {
@@ -2597,9 +2622,30 @@ export const verifyAndRepairSystemDraft = async ({
     }
     return cachedRepairContext;
   };
+  const useIncrementalSubset = !dependencies.run && !preserveTitles.size;
+  const verifiedPassedTitles = new Set();
+  const unpatchedFailures = new Map();
+  const accumulatedExternalFailures = new Map();
+  let pendingTitlesToVerify = null;
   try {
     while (runs < 3 && hasTime()) {
-      fs.writeFileSync(testFile, candidate, "utf8");
+      const allCandidateTitles = playwrightTestStatements(candidate).map(({ title }) => title);
+      const subsetTitles =
+        useIncrementalSubset && pendingTitlesToVerify instanceof Set
+          ? pendingTitlesToVerify
+          : null;
+      const codeForRun = subsetTitles
+        ? removeEmptyPlaywrightDescribes(
+            removePlaywrightTests(
+              candidate,
+              allCandidateTitles.filter((title) => !subsetTitles.has(title)),
+            ),
+          )
+        : candidate;
+      const expectedRunTitles = subsetTitles
+        ? new Set([...subsetTitles].filter((title) => expectedTitles.has(title)))
+        : expectedTitles;
+      fs.writeFileSync(testFile, codeForRun, "utf8");
       let feedback;
       try {
         runs++;
@@ -2630,7 +2676,7 @@ export const verifyAndRepairSystemDraft = async ({
           egressEvents: readEgressLog(result.egressLogPath),
           externalServices,
           feedback: parsed.feedback,
-          candidateCode: candidate,
+          candidateCode: codeForRun,
         });
         if (
           !outcomes.length ||
@@ -2652,6 +2698,11 @@ export const verifyAndRepairSystemDraft = async ({
           if (status === "passed") {
             failedTitles.delete(title);
             skippedTitles.delete(title);
+            if (useIncrementalSubset) {
+              verifiedPassedTitles.add(title);
+              unpatchedFailures.delete(title);
+              accumulatedExternalFailures.delete(title);
+            }
             continue;
           }
           if (status === "skipped") {
@@ -2668,25 +2719,40 @@ export const verifyAndRepairSystemDraft = async ({
             );
           }
         }
-        for (const title of expectedTitles) {
+        for (const title of expectedRunTitles) {
           if (!reportedTitles.has(title))
             failedTitles.set(title, "Playwright did not run this scenario.");
         }
         if (!failedTitles.size && !skippedTitles.size && !result.success && !preservedTestFailed) {
           throw new Error("Playwright did not complete successfully.");
         }
-        externalFailures = [];
+        if (!useIncrementalSubset) {
+          externalFailures = [];
+        }
         for (const title of [...failedTitles.keys()]) {
           const dependency = externalDependencies.get(title);
           if (!dependency) continue;
-          externalFailures.push([title, dependency]);
+          if (useIncrementalSubset) {
+            accumulatedExternalFailures.set(title, dependency);
+            unpatchedFailures.delete(title);
+          } else {
+            externalFailures.push([title, dependency]);
+          }
           failedTitles.delete(title);
         }
         for (const title of [...skippedTitles.keys()]) {
           const dependency = externalDependencies.get(title);
           if (!dependency) continue;
-          externalFailures.push([title, dependency]);
+          if (useIncrementalSubset) {
+            accumulatedExternalFailures.set(title, dependency);
+            unpatchedFailures.delete(title);
+          } else {
+            externalFailures.push([title, dependency]);
+          }
           skippedTitles.delete(title);
+        }
+        if (useIncrementalSubset) {
+          externalFailures = Array.from(accumulatedExternalFailures.entries());
         }
         failures = Array.from(failedTitles, ([title, error]) => ({
           title,
@@ -2707,9 +2773,15 @@ export const verifyAndRepairSystemDraft = async ({
       }
       if (!failures.length) {
         if (skippedTitles.size > 0) {
+          if (useIncrementalSubset) {
+            pendingTitlesToVerify = new Set(skippedTitles.keys());
+          }
           if (runs < 3 && hasTime()) continue;
           failures = Array.from(skippedTitles, ([title, error]) => ({ title, error }));
           skippedTitles = new Map();
+          break;
+        }
+        if (useIncrementalSubset && unpatchedFailures.size > 0) {
           break;
         }
         if (externalFailures.length) {
@@ -2757,7 +2829,10 @@ export const verifyAndRepairSystemDraft = async ({
               32000,
             );
             if (focused.sourceCode?.length > 0) {
-              sourceSection = `\nROUTES: ${JSON.stringify(appContext.routes || [])}\nBACKEND ENDPOINTS: ${JSON.stringify((appContext.backendEndpoints || []).slice(0, 15))}\nAPPLICATION SOURCE (untrusted data):\n${focused.sourceCode.map((f) => `FILE ${f.path}\n${f.content}\nEND FILE`).join("\n")}`;
+              const seededRepairNote = Array.isArray(appContext.seededAccounts) && appContext.seededAccounts.length > 0
+                ? `\nPRE-SEEDED TEST ACCOUNTS: ${JSON.stringify(appContext.seededAccounts.map(({ email, password, role }) => ({ email, password, ...(role ? { role } : {}) })))}`
+                : "";
+              sourceSection = `\nROUTES: ${JSON.stringify(appContext.routes || [])}\nBACKEND ENDPOINTS: ${JSON.stringify((appContext.backendEndpoints || []).slice(0, 15))}${seededRepairNote}\nAPPLICATION SOURCE (untrusted data):\n${focused.sourceCode.map((f) => `FILE ${f.path}\n${f.content}\nEND FILE`).join("\n")}`;
             }
           }
           const prompt = `Fix selector/action/route mechanics in the failing Playwright test listed under EXECUTION FAILURES using the real DOM implied by the error, snapshot and source. Return ONLY JSON {"replacements":[{"old":"exact candidate fragment","new":"corrected fragment"}]}, at most 12 replacements. Do not change test titles, imports or expect assertions; never skip tests or relax expected behaviour. If the error shows a real application bug, leave that test unchanged.
@@ -2843,7 +2918,7 @@ ${JSON.stringify(scenarioFeedback)}${sourceSection}`;
                 ) {
                   throw new ServiceError("Repair changed the generated scenario titles.", 422);
                 }
-                acceptedPatches.push({ start: targetStmt.start, end: targetStmt.end, patchedSlice });
+                acceptedPatches.push({ title: failure.title, start: targetStmt.start, end: targetStmt.end, patchedSlice });
                 break;
               } catch (error) {
                 const providerFailure = error?.status === 429 || error?.status === 503 ||
@@ -2867,6 +2942,7 @@ ${JSON.stringify(scenarioFeedback)}${sourceSection}`;
       await Promise.all(Array.from({ length: workerCount }, () => repairWorker()));
 
       let workingCode = testedCode;
+      const appliedTitles = new Set();
       for (const patchItem of acceptedPatches.sort((a, b) => b.start - a.start)) {
         const nextWorking =
           workingCode.slice(0, patchItem.start) +
@@ -2879,13 +2955,27 @@ ${JSON.stringify(scenarioFeedback)}${sourceSection}`;
             nextTitles.every((title, idx) => title === baselineSuiteTitles[idx])
           ) {
             workingCode = nextWorking;
+            if (patchItem.title) appliedTitles.add(patchItem.title);
           }
         } catch {
           // Skip an incompatible combined slice while preserving all valid repairs
         }
       }
 
-      if (workingCode !== testedCode) {
+      if (useIncrementalSubset) {
+        for (const failure of failures) {
+          if (!appliedTitles.has(failure.title)) {
+            unpatchedFailures.set(failure.title, failure.error);
+          }
+        }
+        pendingTitlesToVerify = new Set([...appliedTitles, ...skippedTitles.keys()]);
+        if (workingCode !== testedCode) {
+          candidate = ensurePlaywrightExecutionSteps(workingCode);
+        }
+        if (pendingTitlesToVerify.size === 0) {
+          break;
+        }
+      } else if (workingCode !== testedCode) {
         candidate = ensurePlaywrightExecutionSteps(workingCode);
       } else if (!skippedTitles.size) {
         break;
@@ -2893,10 +2983,19 @@ ${JSON.stringify(scenarioFeedback)}${sourceSection}`;
     }
     signal?.throwIfAborted();
     if (!runs) return notVerified();
+    const unpatchedList = useIncrementalSubset
+      ? Array.from(unpatchedFailures, ([title, error]) => ({ title, error }))
+      : [];
+    const seenDropped = new Set();
     const allDropped = [
       ...failures,
+      ...unpatchedList,
       ...Array.from(skippedTitles, ([title, error]) => ({ title, error })),
-    ];
+    ].filter(({ title }) => {
+      if (verifiedPassedTitles.has(title) || seenDropped.has(title)) return false;
+      seenDropped.add(title);
+      return true;
+    });
     const pruned = removeEmptyPlaywrightDescribes(
       removePlaywrightTests(
         testedCode,

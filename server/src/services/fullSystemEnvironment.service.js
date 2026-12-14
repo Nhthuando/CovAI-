@@ -38,16 +38,33 @@ const requireSpecifier = node => node?.type === 'CallExpression' && node.callee.
 const routeMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'all']);
 const memberName = node => node.computed ? node.property.value : node.property.name;
 
-// `const env = process.env` and `function load(env = process.env)` make `env.X` an environment read.
+const isEnvironmentInit = node => {
+    if (!node) return false;
+    if (isEnvironment(node)) return true;
+    if (node.type === 'ObjectExpression') {
+        return (node.properties || []).some(prop => prop.type === 'SpreadElement' && isEnvironment(prop.argument));
+    }
+    if (
+        node.type === 'CallExpression' &&
+        node.callee?.type === 'MemberExpression' &&
+        node.callee.object?.name === 'Object' &&
+        node.callee.property?.name === 'assign'
+    ) {
+        return (node.arguments || []).some(arg => isEnvironment(arg));
+    }
+    return false;
+};
+
+// `const env = process.env`, `const raw = { ...process.env, ...overrides }`, and `function load(env = process.env)` make `env.X` an environment read.
 const isEnvironmentAlias = p => {
     const object = p.node.object;
     if (object?.type !== 'Identifier' || object.name === 'process') return false;
     const binding = p.scope.getBinding(object.name);
     if (!binding) return false;
-    if (binding.path.isVariableDeclarator()) return isEnvironment(binding.path.node.init);
+    if (binding.path.isVariableDeclarator()) return isEnvironmentInit(binding.path.node.init);
     const pattern = binding.path.isAssignmentPattern() ? binding.path.node
         : binding.path.parentPath?.isAssignmentPattern() ? binding.path.parentPath.node : null;
-    return Boolean(pattern && isEnvironment(pattern.right));
+    return Boolean(pattern && isEnvironmentInit(pattern.right));
 };
 const aliasEnvName = p => isEnvironmentAlias(p) ? memberName(p.node) : null;
 
@@ -294,6 +311,8 @@ export const buildAutomaticTestEnvironment = ({files=[],env={},resources={},port
     };
     for(const file of files) {
         const parsed=parseFile(file);if(!parsed.success)continue;
+        const fileText = String(file.content || '');
+        const touchesProcessEnv = /\bprocess\.env\b|\bimport\.meta\.env\b/.test(fileText);
         traverse(parsed.ast,{
             MemberExpression(p){
                 const name=envName(p.node) ?? aliasEnvName(p);
@@ -306,6 +325,17 @@ export const buildAutomaticTestEnvironment = ({files=[],env={},resources={},port
                     if(name)names.add(name);
                 }
             },
+            ObjectProperty(p){
+                if(!touchesProcessEnv)return;
+                const keyName = !p.node.computed
+                    ? (p.node.key?.type === 'Identifier' ? p.node.key.name : p.node.key?.type === 'StringLiteral' ? p.node.key.value : null)
+                    : null;
+                if(!keyName || !/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(keyName))return;
+                const valType = p.node.value?.type;
+                if(valType === 'CallExpression' || valType === 'MemberExpression' || valType === 'Identifier') {
+                    names.add(keyName);
+                }
+            },
         });
     }
     const backendUrlFor = (key) => {
@@ -313,14 +343,30 @@ export const buildAutomaticTestEnvironment = ({files=[],env={},resources={},port
         const suffix = apiPathSuffixes.get(key);
         return suffix ? backendUrl.replace(/\/+$/, '') + suffix : backendUrl;
     };
+    const buildCorsOriginList = (primaryUrl) => {
+        if (!primaryUrl) return primaryUrl;
+        try {
+            const parsedUrl = new URL(primaryUrl);
+            if (parsedUrl.hostname === '127.0.0.1') {
+                const alt = `${parsedUrl.protocol}//localhost${parsedUrl.port ? `:${parsedUrl.port}` : ''}`;
+                return `${primaryUrl},${alt}`;
+            }
+            if (parsedUrl.hostname === 'localhost') {
+                const alt = `${parsedUrl.protocol}//127.0.0.1${parsedUrl.port ? `:${parsedUrl.port}` : ''}`;
+                return `${primaryUrl},${alt}`;
+            }
+        } catch {}
+        return primaryUrl;
+    };
     for(const name of names) {
-        if((/^(?:JWT(?:_[A-Z]+)*|TOKEN|SESSION|COOKIE|AUTH|NEXTAUTH|BETTER_AUTH|PASSPORT|CSRF|SIGNING|HMAC|ENCRYPTION|ACCESS_TOKEN|REFRESH_TOKEN)_SECRET(?:_KEY)?$/.test(name) || ['SECRET','SECRET_KEY','APP_SECRET','APP_KEY','JWT_KEY','JWT_PRIVATE_KEY','SESSION_KEY','COOKIE_KEY','ENCRYPTION_KEY','TOKEN_SECRET'].includes(name)) && !result[name])result[name]=crypto.randomBytes(32).toString('hex');
+        if((/^(?:JWT(?:_[A-Z0-9]+)*|TOKEN|SESSION|COOKIE|AUTH|OAUTH(?:_[A-Z0-9]+)*|NEXTAUTH|BETTER_AUTH|PASSPORT|CSRF|SIGNING|HMAC|CRON(?:_[A-Z0-9]+)*|ENCRYPTION|ACCESS_TOKEN|REFRESH_TOKEN)_(?:SECRET(?:_KEY)?|PEPPER|SIGNING_KEY)$/.test(name) || ['SECRET','SECRET_KEY','APP_SECRET','APP_KEY','JWT_KEY','JWT_PRIVATE_KEY','SESSION_KEY','COOKIE_KEY','ENCRYPTION_KEY','TOKEN_SECRET','TOKEN_PEPPER'].includes(name)) && !result[name])result[name]=crypto.randomBytes(32).toString('hex');
         if((name==='SALT_ROUNDS' || name==='BCRYPT_ROUNDS') && !result[name])result[name]='10';
         if(/^(?:PORT|SERVER_PORT|HTTP_PORT|API_PORT|BACKEND_PORT|APP_PORT|WEB_PORT|VITE_PORT)$/.test(name) && port)result[name]=String(port);
         if(/^(?:HOST|HOSTNAME|SERVER_HOST|BIND_HOST|LISTEN_HOST)$/.test(name) && !result[name])result[name]='127.0.0.1';
-        if(/^(?:VITE_|REACT_APP_|NEXT_PUBLIC_|NUXT_PUBLIC_|PUBLIC_)?(?:API|BACKEND|SERVER)_(?:BASE_)?(?:URL|URI|ORIGIN|HOST|ENDPOINT)$/.test(name) && backendUrl && !env[name])result[name]=backendUrlFor(name);
+        if(/^(?:VITE_|REACT_APP_|NEXT_PUBLIC_|NUXT_PUBLIC_|PUBLIC_|INTERNAL_|PRIVATE_|SSR_)?(?:API|BACKEND|SERVER)_(?:BASE_)?(?:URL|URI|ORIGIN|HOST|ENDPOINT)$/.test(name) && backendUrl && !env[name])result[name]=backendUrlFor(name);
         if(/^(?:VITE_|REACT_APP_|NEXT_PUBLIC_)?(?:DEV_)?API_PROXY(?:_TARGET|_URL)?$/.test(name) && backendUrl && !env[name])result[name]=backendUrl;
-        if(/^(?:CLIENT_URL|FRONTEND_URL|CORS_ORIGIN|APP_ORIGIN|APP_URL|BASE_URL|PUBLIC_URL|NEXTAUTH_URL|AUTH_URL|BETTER_AUTH_URL)$/.test(name) && (frontendUrl || backendUrl))result[name]=frontendUrl || backendUrl;
+        if(/^(?:CORS_(?:ALLOWED_)?ORIGINS|ALLOWED_ORIGINS)$/.test(name) && (frontendUrl || backendUrl))result[name]=buildCorsOriginList(frontendUrl || backendUrl);
+        else if(/^(?:CLIENT_URL|FRONTEND_URL|CORS_(?:ALLOWED_)?ORIGIN|ALLOWED_ORIGIN|APP_ORIGIN|APP_URL|BASE_URL|PUBLIC_URL|NEXTAUTH_URL|AUTH_URL|BETTER_AUTH_URL)$/.test(name) && (frontendUrl || backendUrl))result[name]=frontendUrl || backendUrl;
         if(/^(?:MONGO|MONGODB)_(?:URI|URL|CONNECTION_STRING)$/.test(name) && resources.MONGODB_URI)result[name]=resources.MONGODB_URI;
     }
     if(port)result.PORT=String(port);

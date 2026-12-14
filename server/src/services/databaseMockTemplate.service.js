@@ -750,7 +750,19 @@ export const detectProjectDatabase = (rootDir) => {
     return result;
   }
 
-  const candidateDirs = ["", "server", "backend", "api", "app", "src"];
+  const monorepoSubdirs = [];
+  for (const container of ["apps", "services", "packages"]) {
+    const containerAbs = path.join(rootDir, container);
+    if (!fs.existsSync(containerAbs)) continue;
+    try {
+      for (const ent of fs.readdirSync(containerAbs, { withFileTypes: true })) {
+        if (ent.isDirectory()) {
+          monorepoSubdirs.push(`${container}/${ent.name}`);
+        }
+      }
+    } catch (_) {}
+  }
+  const candidateDirs = ["", "server", "backend", "api", "app", "src", ...monorepoSubdirs];
   const allDependencies = new Set();
 
   for (const cand of candidateDirs) {
@@ -773,6 +785,11 @@ export const detectProjectDatabase = (rootDir) => {
     path.join(rootDir, "prisma", "schema.prisma"),
     path.join(rootDir, "server", "prisma", "schema.prisma"),
     path.join(rootDir, "backend", "prisma", "schema.prisma"),
+    path.join(rootDir, "api", "prisma", "schema.prisma"),
+    ...monorepoSubdirs.flatMap((sub) => [
+      path.join(rootDir, sub, "prisma", "schema.prisma"),
+      path.join(rootDir, sub, "schema.prisma"),
+    ]),
     path.join(rootDir, "schema.prisma"),
     path.join(rootDir, "server", "schema.prisma"),
   ];
@@ -811,6 +828,7 @@ export const detectProjectDatabase = (rootDir) => {
     allDependencies.has("drizzle-orm");
   result.hasRedis =
     allDependencies.has("redis") ||
+    allDependencies.has("@redis/client") ||
     allDependencies.has("ioredis") ||
     allDependencies.has("bull") ||
     allDependencies.has("bullmq");
@@ -2480,28 +2498,78 @@ const saveState = (state) => {
 };
 
 // 1. File-backed Prisma Mock
+const _ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+const _hydratePrismaDates = (val) => {
+  if (!val || typeof val !== 'object' || val instanceof Date) return val;
+  if (Array.isArray(val)) return val.map(_hydratePrismaDates);
+  const out = { ...val };
+  for (const [k, v] of Object.entries(out)) {
+    if (typeof v === 'string' && _ISO_DATE_RE.test(v)) {
+      out[k] = new Date(v);
+    } else if (v && typeof v === 'object' && !(v instanceof Date)) {
+      out[k] = _hydratePrismaDates(v);
+    }
+  }
+  return out;
+};
+const _serializeDates = (val) => {
+  if (val instanceof Date) return val.toISOString();
+  if (!val || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return val.map(_serializeDates);
+  const out = {};
+  for (const [k, v] of Object.entries(val)) {
+    out[k] = _serializeDates(v);
+  }
+  return out;
+};
+
 const createRuntimePrismaMock = () => {
+  const _crypto = require('crypto');
   const getTable = (state, modelName) => {
     const key = String(modelName).toLowerCase();
     if (!Array.isArray(state.prisma[key])) {
-      state.prisma[key] = [{ id: 1, name: 'Sample ' + modelName, status: 'ACTIVE', createdAt: new Date().toISOString() }];
+      state.prisma[key] = [];
     }
     return state.prisma[key];
   };
 
+  const toComparable = (x) => (x instanceof Date ? x.getTime() : (typeof x === 'string' && _ISO_DATE_RE.test(x) ? new Date(x).getTime() : x));
+
   const matches = (item, where, idField = 'id') => {
     if (!where || typeof where !== 'object') return true;
     for (const [k, v] of Object.entries(where)) {
+      if (v === undefined) continue;
       if (k === 'AND' && Array.isArray(v)) { if (!v.every(s => matches(item, s, idField))) return false; continue; }
       if (k === 'OR' && Array.isArray(v)) { if (!v.some(s => matches(item, s, idField))) return false; continue; }
-      const itemVal = item[k] !== undefined ? item[k] : (k === 'id' ? item[idField] : undefined);
-      if (v && typeof v === 'object' && !(v instanceof Date)) {
-        if (v.equals !== undefined && itemVal != v.equals) return false;
-        if (v.contains !== undefined && !String(itemVal || '').toLowerCase().includes(String(v.contains).toLowerCase())) return false;
-        if (v.in && Array.isArray(v.in) && !v.in.includes(itemVal)) return false;
+      if (k === 'NOT') {
+        const list = Array.isArray(v) ? v : [v];
+        if (list.some(s => matches(item, s, idField))) return false;
         continue;
       }
-      if (itemVal !== undefined && itemVal != v) return false;
+      const itemVal = item[k] !== undefined ? item[k] : (k === 'id' ? item[idField] : undefined);
+      if (v === null) {
+        if (itemVal !== null && itemVal !== undefined) return false;
+        continue;
+      }
+      if (typeof v === 'object' && !(v instanceof Date)) {
+        if (v.equals !== undefined) {
+          if (v.equals === null ? (itemVal !== null && itemVal !== undefined) : itemVal != v.equals) return false;
+        }
+        if (v.not !== undefined) {
+          if (v.not === null ? (itemVal === null || itemVal === undefined) : itemVal == v.not) return false;
+        }
+        if (v.contains !== undefined && !String(itemVal || '').toLowerCase().includes(String(v.contains).toLowerCase())) return false;
+        if (v.startsWith !== undefined && !String(itemVal || '').startsWith(String(v.startsWith))) return false;
+        if (v.endsWith !== undefined && !String(itemVal || '').endsWith(String(v.endsWith))) return false;
+        if (v.in && Array.isArray(v.in) && !v.in.includes(itemVal)) return false;
+        if (v.notIn && Array.isArray(v.notIn) && v.notIn.includes(itemVal)) return false;
+        if (v.gte !== undefined && !(toComparable(itemVal) >= toComparable(v.gte))) return false;
+        if (v.gt !== undefined && !(toComparable(itemVal) > toComparable(v.gt))) return false;
+        if (v.lte !== undefined && !(toComparable(itemVal) <= toComparable(v.lte))) return false;
+        if (v.lt !== undefined && !(toComparable(itemVal) < toComparable(v.lt))) return false;
+        continue;
+      }
+      if (itemVal === undefined || toComparable(itemVal) != toComparable(v)) return false;
     }
     return true;
   };
@@ -2509,7 +2577,13 @@ const createRuntimePrismaMock = () => {
   const makeModel = (modelName) => {
     const lower = String(modelName).toLowerCase();
     const meta = SCHEMA_MODELS['__meta_' + lower] || {};
+    const fieldsMeta = SCHEMA_MODELS[lower] || {};
     const idField = meta.idField || 'id';
+    const isStringId = fieldsMeta[idField]?.type === 'String';
+    const allocNextId = (rows) =>
+      isStringId
+        ? _crypto.randomUUID()
+        : rows.reduce((m, r) => Math.max(m, Number(r[idField] || r.id) || 0), 0) + 1;
     return {
       findMany: async (params = {}) => {
         const state = loadState();
@@ -2517,35 +2591,40 @@ const createRuntimePrismaMock = () => {
         if (params.where) rows = rows.filter(r => matches(r, params.where, idField));
         const skip = params.skip || 0;
         const take = params.take !== undefined ? params.take : rows.length;
-        return rows.slice(skip, skip + take);
+        return rows.slice(skip, skip + take).map(_hydratePrismaDates);
       },
       findUnique: async (params = {}) => {
         const state = loadState();
         const rows = getTable(state, modelName);
-        return rows.find(r => matches(r, params.where || {}, idField)) || null;
+        const hit = rows.find(r => matches(r, params.where || {}, idField));
+        return hit ? _hydratePrismaDates(hit) : null;
       },
       findFirst: async (params = {}) => {
         const state = loadState();
         const rows = getTable(state, modelName);
-        return rows.find(r => matches(r, params.where || {}, idField)) || null;
+        const hit = rows.find(r => matches(r, params.where || {}, idField));
+        return hit ? _hydratePrismaDates(hit) : null;
       },
       create: async (params = {}) => {
         const state = loadState();
         const rows = getTable(state, modelName);
-        const data = params.data || {};
-        const nextId = data[idField] !== undefined ? data[idField] : (rows.reduce((m, r) => Math.max(m, Number(r[idField] || r.id) || 0), 0) + 1);
-        const rec = { [idField]: nextId, id: nextId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ...data };
+        const data = _serializeDates(params.data || {});
+        const nextId = data[idField] !== undefined ? data[idField] : allocNextId(rows);
+        const nowIso = new Date().toISOString();
+        const rec = { [idField]: nextId, id: nextId, createdAt: nowIso, updatedAt: nowIso, ...data };
         rows.push(rec);
         saveState(state);
-        return rec;
+        return _hydratePrismaDates(rec);
       },
       createMany: async (params = {}) => {
         const state = loadState();
         const rows = getTable(state, modelName);
         const list = Array.isArray(params.data) ? params.data : [];
-        list.forEach(d => {
-          const nextId = d[idField] !== undefined ? d[idField] : (rows.reduce((m, r) => Math.max(m, Number(r[idField] || r.id) || 0), 0) + 1);
-          rows.push({ [idField]: nextId, id: nextId, ...d });
+        const nowIso = new Date().toISOString();
+        list.forEach(raw => {
+          const d = _serializeDates(raw || {});
+          const nextId = d[idField] !== undefined ? d[idField] : allocNextId(rows);
+          rows.push({ [idField]: nextId, id: nextId, createdAt: nowIso, updatedAt: nowIso, ...d });
         });
         saveState(state);
         return { count: list.length };
@@ -2554,23 +2633,25 @@ const createRuntimePrismaMock = () => {
         const state = loadState();
         const rows = getTable(state, modelName);
         const idx = rows.findIndex(r => matches(r, params.where || {}, idField));
+        const patch = _serializeDates(params.data || {});
         if (idx === -1) {
-          const fallback = { [idField]: params.where?.[idField] || 1, ...(params.data || {}) };
+          const fallback = { [idField]: params.where?.[idField] || allocNextId(rows), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ...patch };
           rows.push(fallback);
           saveState(state);
-          return fallback;
+          return _hydratePrismaDates(fallback);
         }
-        rows[idx] = { ...rows[idx], ...(params.data || {}), updatedAt: new Date().toISOString() };
+        rows[idx] = { ...rows[idx], ...patch, updatedAt: new Date().toISOString() };
         saveState(state);
-        return rows[idx];
+        return _hydratePrismaDates(rows[idx]);
       },
       updateMany: async (params = {}) => {
         const state = loadState();
         const rows = getTable(state, modelName);
+        const patch = _serializeDates(params.data || {});
         let count = 0;
         rows.forEach((r, i) => {
           if (!params.where || matches(r, params.where, idField)) {
-            rows[i] = { ...r, ...(params.data || {}) };
+            rows[i] = { ...r, ...patch, updatedAt: new Date().toISOString() };
             count++;
           }
         });
@@ -2582,23 +2663,24 @@ const createRuntimePrismaMock = () => {
         const rows = getTable(state, modelName);
         const idx = rows.findIndex(r => matches(r, params.where || {}, idField));
         if (idx >= 0) {
-          rows[idx] = { ...rows[idx], ...(params.update || {}) };
+          rows[idx] = { ...rows[idx], ..._serializeDates(params.update || {}), updatedAt: new Date().toISOString() };
           saveState(state);
-          return rows[idx];
+          return _hydratePrismaDates(rows[idx]);
         }
-        const nextId = rows.reduce((m, r) => Math.max(m, Number(r[idField] || r.id) || 0), 0) + 1;
-        const created = { [idField]: nextId, id: nextId, ...(params.create || {}) };
+        const nextId = allocNextId(rows);
+        const nowIso = new Date().toISOString();
+        const created = { [idField]: nextId, id: nextId, createdAt: nowIso, updatedAt: nowIso, ..._serializeDates(params.create || {}) };
         rows.push(created);
         saveState(state);
-        return created;
+        return _hydratePrismaDates(created);
       },
       delete: async (params = {}) => {
         const state = loadState();
         const rows = getTable(state, modelName);
         const idx = rows.findIndex(r => matches(r, params.where || {}, idField));
-        const removed = idx >= 0 ? rows.splice(idx, 1)[0] : { id: 1 };
+        const removed = idx >= 0 ? rows.splice(idx, 1)[0] : { id: allocNextId(rows) };
         saveState(state);
-        return removed;
+        return _hydratePrismaDates(removed);
       },
       deleteMany: async (params = {}) => {
         const state = loadState();
@@ -3182,16 +3264,72 @@ try {
 
 // Redis runtime mock
 const redisMem = new Map();
+const redisExp = new Map();
 const createRedisMock = () => {
   const c = {
     status: 'ready', isOpen: true, isReady: true,
     connect: async () => c, quit: async () => 'OK', disconnect: async () => {}, ping: async () => 'PONG',
     get: async (k) => redisMem.get(k) ?? null,
-    set: async (k, v) => { redisMem.set(k, String(v)); return 'OK'; },
-    setEx: async (k, _t, v) => { redisMem.set(k, String(v)); return 'OK'; },
-    setex: async (k, _t, v) => { redisMem.set(k, String(v)); return 'OK'; },
-    del: async (k) => (redisMem.delete(k) ? 1 : 0),
-    expire: async () => 1, incr: async (k) => { const n = (Number(redisMem.get(k)) || 0) + 1; redisMem.set(k, String(n)); return n; },
+    set: async (k, v, ...rest) => {
+      redisMem.set(k, String(v));
+      for (let i = 0; i < rest.length - 1; i++) {
+        const flag = String(rest[i]).toUpperCase();
+        if (flag === 'EX') redisExp.set(k, Date.now() + Number(rest[i + 1]) * 1000);
+        if (flag === 'PX') redisExp.set(k, Date.now() + Number(rest[i + 1]));
+      }
+      return 'OK';
+    },
+    setEx: async (k, t, v) => { redisMem.set(k, String(v)); redisExp.set(k, Date.now() + (Number(t) || 60) * 1000); return 'OK'; },
+    setex: async (k, t, v) => { redisMem.set(k, String(v)); redisExp.set(k, Date.now() + (Number(t) || 60) * 1000); return 'OK'; },
+    psetex: async (k, ms, v) => { redisMem.set(k, String(v)); redisExp.set(k, Date.now() + (Number(ms) || 60000)); return 'OK'; },
+    del: async (...keys) => { let n = 0; for (const k of keys.flat()) { redisExp.delete(k); if (redisMem.delete(k)) n++; } return n; },
+    exists: async (...keys) => keys.flat().filter((k) => redisMem.has(k)).length,
+    expire: async (k, s) => { redisExp.set(k, Date.now() + (Number(s) || 60) * 1000); return 1; },
+    pexpire: async (k, ms) => { redisExp.set(k, Date.now() + (Number(ms) || 60000)); return 1; },
+    ttl: async (k) => (redisExp.has(k) ? Math.max(1, Math.ceil((redisExp.get(k) - Date.now()) / 1000)) : 60),
+    pttl: async (k) => (redisExp.has(k) ? Math.max(1, redisExp.get(k) - Date.now()) : 60000),
+    incr: async (k) => { const n = (Number(redisMem.get(k)) || 0) + 1; redisMem.set(k, String(n)); return n; },
+    eval: async (_script, _numKeys, key, timeWindow) => {
+      const k = String(key || '__eval__');
+      const n = (Number(redisMem.get(k)) || 0) + 1;
+      redisMem.set(k, String(n));
+      const ttlMs = Number(timeWindow) || 60000;
+      if (!redisExp.has(k)) redisExp.set(k, Date.now() + ttlMs);
+      return [n, Math.max(1, redisExp.get(k) - Date.now()), false];
+    },
+    defineCommand: (name) => {
+      c[name] = (...args) => {
+        const cb = typeof args[args.length - 1] === 'function' ? args.pop() : null;
+        const key = String(args[0] || name);
+        const windowMs = Number(args[1]) || 60000;
+        const max = Number(args[2]) || 0;
+        const ban = Number(args[3]) || -1;
+        const now = Date.now();
+        if (redisExp.has(key) && redisExp.get(key) <= now) {
+          redisMem.delete(key);
+          redisExp.delete(key);
+        }
+        const current = (Number(redisMem.get(key)) || 0) + 1;
+        redisMem.set(key, String(current));
+        if (!redisExp.has(key)) redisExp.set(key, now + windowMs);
+        const ttl = Math.max(1, redisExp.get(key) - now);
+        const isBanned = ban >= 0 && max > 0 && current - max > ban;
+        const res = [current, ttl, isBanned];
+        if (cb) { cb(null, res); return undefined; }
+        return Promise.resolve(res);
+      };
+    },
+    multi: () => {
+      const ops = [];
+      const chain = new Proxy({}, {
+        get(_t, prop) {
+          if (prop === 'exec') return async () => Promise.all(ops.map(async (fn) => [null, await fn()]));
+          return (...a) => { ops.push(() => (typeof c[prop] === 'function' ? c[prop](...a) : 'OK')); return chain; };
+        },
+      });
+      return chain;
+    },
+    pipeline: () => c.multi(),
     on: (ev, cb) => { if (ev === 'ready' || ev === 'connect') setImmediate(cb); return c; },
     once: () => c, off: () => c, duplicate: () => createRedisMock(),
   };
@@ -3210,6 +3348,7 @@ global.__COVAI_RUNTIME_MOCKS__ = {
   'mysql': mysqlPkgMock,
   'ioredis': RedisCtor,
   'redis': RedisCtor,
+  '@redis/client': RedisCtor,
 };
 
 const originalLoad = Module._load;
@@ -3231,7 +3370,7 @@ try {
 `;
 
   const esmLoaderScript = `// [CovAI System Runtime ESM Loader Hook]
-const MOCKED_SPECIFIERS = new Set(['@prisma/client', 'mongoose', 'pg', 'mysql2', 'mysql2/promise', 'mysql', 'ioredis', 'redis']);
+const MOCKED_SPECIFIERS = new Set(['@prisma/client', 'mongoose', 'pg', 'mysql2', 'mysql2/promise', 'mysql', 'ioredis', 'redis', '@redis/client']);
 
 export async function resolve(specifier, context, nextResolve) {
   if (MOCKED_SPECIFIERS.has(specifier)) {
@@ -3253,7 +3392,7 @@ export async function load(url, context, nextLoad) {
       pkg === 'mongoose' ? \`export const Schema = m.Schema; export const model = m.model; export const connect = m.connect; export const disconnect = m.disconnect; export const Types = m.Types; export const connection = m.connection; export const models = m.models;\` : '',
       pkg === 'pg' ? \`export const Pool = m.Pool; export const Client = m.Client;\` : '',
       (pkg === 'mysql2' || pkg === 'mysql2/promise' || pkg === 'mysql') ? \`export const createPool = m.createPool; export const createConnection = m.createConnection;\` : '',
-      (pkg === 'redis' || pkg === 'ioredis') ? \`export const createClient = m.createClient;\` : '',
+      (pkg === 'redis' || pkg === 'ioredis' || pkg === '@redis/client') ? \`export const createClient = m.createClient;\` : '',
     ].filter(Boolean).join('\\n');
     return {
       format: 'module',

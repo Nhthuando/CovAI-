@@ -10,10 +10,20 @@ import { projectFileError } from './projectFileVersion.service.js';
 import { recoverProjectMutationMarkers } from './projectMutationRecovery.service.js';
 import { measureUnitTestPhase } from './unitTestWork.service.js';
 
+const sanitizeForPrismaJson = value => {
+    if (value === undefined) return undefined;
+    try {
+        return JSON.parse(JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? Number.isSafeInteger(Number(v)) ? Number(v) : `${v}n` : v)));
+    } catch {
+        return value;
+    }
+};
+
 export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,capability = 'files.write',
     expectedWorkspaceRevision,type = 'PREPARE_WORKSPACE',input = {},publish = true,includeGitMetadata = false,primaryJobId,requestId, resume = false,validateSnapshot},run) => {
     if (!Number.isSafeInteger(expectedWorkspaceRevision)) throw projectFileError('FILE_VERSION_REQUIRED','Regenerate the proposal to capture the current workspace version',428);
-    const semanticKey = requestId ? createHash('sha256').update(JSON.stringify({ type, snapshotId, input })).digest('hex') : null;
+    const safeInput = sanitizeForPrismaJson(input);
+    const semanticKey = requestId ? createHash('sha256').update(JSON.stringify({ type, snapshotId, input: safeInput })).digest('hex') : null;
     let resuming = false;
     const operation = await withProjectGuard({projectId,userId,capability,maxWait:30000,timeout:60000},async(tx,access) => {
         if (requestId) {
@@ -58,7 +68,7 @@ export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,
         const snapshot = await tx.projectSnapshot.findFirst({where:{id:snapshotId,projectId}});
         if (!snapshot?.rootDir) throw projectFileError('SNAPSHOT_CHANGED','Snapshot is unavailable');
         const nonce = randomUUID();
-        return tx.projectOperation.create({data:{projectId,snapshotId,actorId:userId,capability,type,inputJson:input,
+        return tx.projectOperation.create({data:{projectId,snapshotId,actorId:userId,capability,type,inputJson:safeInput,
             requestId:requestId || nonce,semanticKey:semanticKey || nonce,capturedWorkspaceRevision:effectiveAdmissionRevision,status:'QUEUED',primaryJobId}});
     });
     if (requestId && !resuming && ['SUCCESS','FAILED','WAITING_FOR_ENV'].includes(operation.status)) return { ...operation.resultJson, operationId: operation.id, requestId, reused: true };
@@ -75,10 +85,10 @@ export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,
             const baseWorkspaceRevision = publication.baseWorkspaceRevision ?? context.workspaceRevision ?? expectedWorkspaceRevision;
             publication.workspaceRevision = current.workspaceRevision + (publication.changedPaths.length ? 1 : 0);
             const status = result?.status === 'WAITING_FOR_ENV' ? 'WAITING_FOR_ENV' : result?.success === false ? 'FAILED' : 'SUCCESS';
-            await tx.projectOperation.update({where:{id:operation.id},data:{status,resultJson:{ ...(requestId ? result : {}),
+            await tx.projectOperation.update({where:{id:operation.id},data:{status,resultJson:sanitizeForPrismaJson({ ...(requestId ? result : {}),
                 ...(result?.qualityGate ? {qualityGate:result.qualityGate} : {}),
                 baseWorkspaceRevision,
-                workspaceRevision:publication.workspaceRevision,changedPaths:publication.changedPaths}}});
+                workspaceRevision:publication.workspaceRevision,changedPaths:publication.changedPaths})}});
             const event = await publishProjectEvent({tx,projectId,type:'operation.finished',actorId:userId,resourceId:primaryJobId || operation.id,
                 revision:publication.workspaceRevision,payload:{operationId:operation.id,status}});
             deferPreparedCommit(()=>deliverProjectEvent(event));
@@ -101,12 +111,12 @@ export const withPreparedProjectWorkspace = async ({projectId,snapshotId,userId,
                 where: { id: operation.id },
                 data: {
                     status,
-                    resultJson: {
+                    resultJson: sanitizeForPrismaJson({
                         ...(requestId ? result : {}),
                         ...(persistedQualityGate ? { qualityGate: persistedQualityGate } : {}),
                         workspaceRevision: effectiveRev,
                         changedPaths: []
-                    }
+                    })
                 }
             });
             const event = await publishProjectEvent({

@@ -104,6 +104,9 @@ export const projectSourceRules = (rootDir) =>
  * @param {string} filePath
  * @returns {boolean}
  */
+const DOMAIN_LAYER_SOURCE_SUFFIX_RE =
+    /\.(?:service|services|repository|repositories|repo|controller|controllers|routes?|router|mapper|mappers|schema|schemas|model|models|middleware|middlewares|adapter|adapters|entity|entities|dto|provider|providers|plugin|plugins|guard|guards|interceptor|interceptors|pipe|pipes|filter|filters|gateway|gateways|resolver|resolvers|module|modules|validator|validators|helper|helpers|util|utils|handler|handlers|store|slice|reducer|selector|action|actions)\.[cm]?[jt]sx?$/i;
+
 export const isTestFilePath = (filePath = "") => {
     if (!filePath || typeof filePath !== "string") return false;
     const cleanStorage = cleanStoragePath(filePath);
@@ -114,6 +117,14 @@ export const isTestFilePath = (filePath = "") => {
     // 1. Test directory pattern
     if (/(^|\/)(?:tests?|__tests__|specs?|__specs__|e2e|cypress|playwright|step-definitions?|step_definitions|fixtures?|mocks?|__mocks__|test[-_]data|test[-_]utils?|testing|test[-_]helpers?|(?:[a-z0-9_-]+[-_])?tests?)(?:\/|$)/i.test(norm)) {
         return true;
+    }
+    // Domain source modules whose feature name begins with "test-" (e.g. test-rides.service.js, test-ride.schema.js)
+    // are application source files, not test suites, unless they carry an explicit .test./.spec. suffix.
+    if (
+        DOMAIN_LAYER_SOURCE_SUFFIX_RE.test(rawBase) &&
+        !/\.(?:tests?|specs?|steps?|cy)\.[cm]?[jt]sx?$/i.test(rawBase)
+    ) {
+        return false;
     }
     // 2. Token-separated test file name (e.g. test-api.ts, api-test.ts, test.ts, auth.test.js, test_runner.js)
     if (/(?:^|[._-])(?:tests?|specs?|testcase|steps?)(?:[._-]|$)/i.test(rawBase)) {
@@ -270,11 +281,19 @@ export const isBusinessLogicSourceFile = (filePath = "", configExclusions = []) 
         return false;
     }
 
-    // 9. Reject route and server entry files (reserved for integration/system testing)
-    const isTopLevelEntry = /^(?:[a-z0-9_-]+\/)?(?:src\/)?(index|main)\.[cm]?[jt]sx?$/i.test(norm.replace(/^\.?\//, ""));
+    // 9. Reject route, CLI/seed scripts, and server entry files (reserved for integration/system testing)
+    const cleanRelNorm = norm.replace(/^\.?\//, "");
+    const isTopLevelEntry =
+        /^(?:(?:apps|services)\/[a-z0-9_-]+\/|[a-z0-9_-]+\/)?(?:src\/)?(index|main)\.[cm]?[jt]sx?$/i.test(
+            cleanRelNorm,
+        );
+    const isCliOrSeedScript =
+        /(^|\/)(?:scripts|bin)\//i.test(norm) ||
+        /(^|\/)prisma\/seed\.[cm]?[jt]s$/i.test(norm);
     const isRouteOrEntry = /(^|\/)(routes?|endpoints?)(\/|\.|$)/i.test(norm) ||
         /\.(route|routes)\.[cm]?[jt]sx?$/i.test(norm) ||
         /(^|\/)(app|server)\.[cm]?[jt]sx?$/i.test(norm) ||
+        isCliOrSeedScript ||
         isTopLevelEntry;
     if (isRouteOrEntry) {
         return false;

@@ -2780,6 +2780,7 @@ const suggestUnitTestcasesInternal = async ({
       };
       return walk(snapshot.rootDir, 0);
     })();
+    const skippedNonBusinessFiles = [];
     const eligibleTargetFiles = [];
     for (const fileItem of targetFiles) {
       const role = classifyUnitTestPath(
@@ -2804,7 +2805,7 @@ const suggestUnitTestcasesInternal = async ({
         !isBusinessLogicFile(fileItem.filePath, sourceRules) &&
         !allowedAsFallbackSource
       ) {
-        failedFiles.push({
+        skippedNonBusinessFiles.push({
           filePath: fileItem.filePath,
           status: "FAILED",
           message: `Unit test generation is only available for business logic files (services, handlers, controllers, utils, helpers, models, middlewares). Non-business files (${fileItem.filePath}) are excluded or should be tested via Integration/System tests.`,
@@ -2813,6 +2814,11 @@ const suggestUnitTestcasesInternal = async ({
         continue;
       }
       eligibleTargetFiles.push(fileItem);
+    }
+    // Only surface non-business rejections as failures when no eligible business files were selected
+    // (prevents noisy multi-file error banners if stale/mixed route or UI files were included in a bulk selection).
+    if (eligibleTargetFiles.length === 0 && skippedNonBusinessFiles.length > 0) {
+      failedFiles.push(...skippedNonBusinessFiles);
     }
 
     if (completedCount > 0 && typeof onProgress === "function") {

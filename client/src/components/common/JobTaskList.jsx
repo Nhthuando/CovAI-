@@ -65,16 +65,16 @@ const STATUS_BADGE = {
   },
   PARTIAL: {
     label: "Partial",
-    textClass: "text-amber-300/90",
-    dotClass: "bg-amber-400/80",
-    iconClass: "text-amber-300/90",
+    textClass: "text-[var(--color-warning)]",
+    dotClass: "bg-[var(--color-warning)]",
+    iconClass: "text-[var(--color-warning)]",
     icon: AlertCircle,
   },
   FAILED: {
     label: "Failed",
-    textClass: "text-rose-300/90",
-    dotClass: "bg-rose-400/80",
-    iconClass: "text-rose-400/85",
+    textClass: "text-[var(--color-danger)]",
+    dotClass: "bg-[var(--color-danger)]",
+    iconClass: "text-[var(--color-danger)]",
     icon: XCircle,
   },
   CANCELED: {
@@ -86,9 +86,9 @@ const STATUS_BADGE = {
   },
   PAUSED: {
     label: "Paused",
-    textClass: "text-amber-300/90",
-    dotClass: "bg-amber-400/80",
-    iconClass: "text-amber-300/90",
+    textClass: "text-[var(--color-warning)]",
+    dotClass: "bg-[var(--color-warning)]",
+    iconClass: "text-[var(--color-warning)]",
     icon: Pause,
   },
 };
@@ -553,7 +553,7 @@ export default function JobTaskList({
                     type="button"
                     onClick={() => handleResumeJob(job.id)}
                     disabled={mutatingJobId === job.id}
-                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-500/15 disabled:opacity-50 cursor-pointer transition-colors duration-150"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 px-2 py-1 text-[11px] font-medium text-[var(--color-warning)] hover:bg-[var(--color-warning)]/15 disabled:opacity-50 cursor-pointer transition-colors duration-150"
                   >
                     <Play size={11} />
                     {mutatingJobId === job.id ? "Resuming..." : "Resume"}
@@ -565,7 +565,7 @@ export default function JobTaskList({
                     type="button"
                     onClick={() => handlePauseJob(job.id)}
                     disabled={mutatingJobId === job.id}
-                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-500/15 disabled:opacity-50 cursor-pointer transition-colors duration-150"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 px-2 py-1 text-[11px] font-medium text-[var(--color-warning)] hover:bg-[var(--color-warning)]/15 disabled:opacity-50 cursor-pointer transition-colors duration-150"
                   >
                     <Pause size={11} />
                     {mutatingJobId === job.id ? "Pausing..." : "Pause"}
@@ -577,7 +577,7 @@ export default function JobTaskList({
                     type="button"
                     onClick={() => handleCancelJob(job.id)}
                     disabled={cancelingId === job.id || mutatingJobId === job.id}
-                    className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[11px] font-medium text-rose-400/85 hover:bg-rose-500/10 hover:border-rose-500/25 disabled:opacity-50 cursor-pointer transition-colors duration-150"
+                    className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[11px] font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger)]/10 hover:border-[var(--color-danger)]/30 disabled:opacity-50 cursor-pointer transition-colors duration-150"
                   >
                     {cancelingId === job.id ? "Canceling..." : "Cancel"}
                   </button>
@@ -622,7 +622,7 @@ export default function JobTaskList({
             )}
 
             {errText && !isExpanded && (
-              <div className="mt-2 ml-7 rounded-md border border-rose-500/20 bg-rose-500/[0.04] px-2.5 py-1.5 text-[11px] text-rose-300/85 truncate">
+              <div className="mt-2 ml-7 rounded-md border border-[var(--color-danger)]/25 bg-[var(--color-danger)]/[0.06] px-2.5 py-1.5 text-[11px] text-[var(--color-danger)] truncate">
                 {errText}
               </div>
             )}
@@ -630,7 +630,7 @@ export default function JobTaskList({
             {isExpanded && (
               <div className="mt-3 ml-7 space-y-2">
                 {errText && (
-                  <div className="rounded-md border border-rose-500/20 bg-rose-500/[0.04] px-3 py-2 text-[11px] font-mono text-rose-300/85 whitespace-pre-wrap break-words">
+                  <div className="rounded-md border border-[var(--color-danger)]/25 bg-[var(--color-danger)]/[0.06] px-3 py-2 text-[11px] font-mono text-[var(--color-danger)] whitespace-pre-wrap break-words">
                     {errText}
                   </div>
                 )}
@@ -748,8 +748,10 @@ export default function JobTaskList({
                           <span
                             className={`min-w-0 flex-1 break-words ${
                               entry.level === "ERROR"
-                                ? "text-rose-400/85"
-                                : "text-[var(--color-text-secondary)]"
+                                ? "text-[var(--color-danger)]"
+                                : entry.level === "WARN"
+                                  ? "text-[var(--color-warning)]"
+                                  : "text-[var(--color-text-secondary)]"
                             }`}
                           >
                             {entry.message}

@@ -14,8 +14,10 @@ const literal = node => node?.type === "NullLiteral" ? null :
     ["StringLiteral", "NumericLiteral", "BooleanLiteral"].includes(node?.type) ? node.value :
         node?.type === "UnaryExpression" && node.operator === "-" && node.argument.type === "NumericLiteral"
             ? -node.argument.value : undefined;
-const astSignature = node => JSON.stringify(node, (key, value) =>
-    ["start", "end", "loc", "extra", "leadingComments", "trailingComments", "innerComments"].includes(key) ? undefined : value);
+const astSignature = node => JSON.stringify(node, (key, value) => {
+    if (["start", "end", "loc", "extra", "leadingComments", "trailingComments", "innerComments"].includes(key)) return undefined;
+    return typeof value === "bigint" ? `${value}n` : value;
+});
 
 function inExpectedArgument(p) {
     for (let parent = p.parentPath; parent; parent = parent.parentPath) {

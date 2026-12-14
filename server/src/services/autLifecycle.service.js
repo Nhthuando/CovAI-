@@ -157,7 +157,17 @@ export const waitForHttpHealthy = async ({
  * falling back to the default port (4173).
  */
 export const detectAutPort = (snapshotDir, defaultPort = 4173) => {
-  const candidateDirs = ["", "client", "frontend", "web", "ui", "app"];
+  const candidateDirs = [
+    "",
+    "client",
+    "frontend",
+    "web",
+    "ui",
+    "app",
+    "apps/web",
+    "apps/frontend",
+    "apps/client",
+  ];
   const playwrightConfigs = [
     "playwright.config.js",
     "playwright.config.ts",
@@ -286,7 +296,18 @@ export const prepareAutEnvironment = async (snapshotDir, port = 4173, jobId = nu
 const SEED_SCRIPT_NAMES = ["seed", "db:seed", "prisma:seed", "seed:dev", "database:seed", "data:seed"];
 
 export const runSeedDataIfPresent = async ({ snapshotDir, repositoryRoot=snapshotDir, jobId = null, isolatedDatabase=false, env={}, signal, dependencies={} }) => {
-  const candidateDirs = ["", "server", "backend", "api", "client", "frontend"];
+  const candidateDirs = [
+    "",
+    "server",
+    "backend",
+    "api",
+    "apps/api",
+    "apps/server",
+    "apps/backend",
+    "packages/api",
+    "client",
+    "frontend",
+  ];
   let chosenDir = null;
   let seedScript = null;
 
@@ -362,7 +383,11 @@ export const autRuntimeCompatibilityHint = (output = "") => {
 export const startAutServer = async ({ snapshotDir, port = 4173, jobId = null, healthTimeoutMs = 120000, env = {}, healthPath = "/", requireHealthy = false, preferStart = false, allowNodeEntry = preferStart, signal, repositoryRoot = snapshotDir, dependencies = {}, allowHttpNotFound = false, allowHttpClientError = false }) => {
   if (signal?.aborted) throw new ServiceError('AUT startup canceled',409);
   const selected = !preferStart ? selectFrontendPackage({rootDir:snapshotDir}) : null;
-  const candidateDirs = selected ? [path.relative(snapshotDir,selected)] : ["", "client", "frontend", "web", "ui", "app"];
+  const candidateDirs = selected
+    ? [path.relative(snapshotDir, selected)]
+    : preferStart
+      ? ["", "server", "backend", "api", "apps/api", "apps/server", "apps/backend", "client", "frontend", "web", "apps/web"]
+      : ["", "client", "frontend", "web", "ui", "app", "apps/web", "apps/frontend", "apps/client"];
   let chosenScript, chosenMetadata;
   let chosenDir = null;
   let entryFallback;
@@ -448,6 +473,7 @@ export const startAutServer = async ({ snapshotDir, port = 4173, jobId = null, h
     env: {
       ...isolatedProcessEnvironment(),
       PORT: String(port),
+      HOST: "127.0.0.1",
       NODE_ENV: "development",
       BROWSER: "none",
       ...startupEnv,

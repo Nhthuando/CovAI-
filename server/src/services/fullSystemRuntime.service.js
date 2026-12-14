@@ -76,11 +76,31 @@ export const prepareFullSystemPackage = async ({directory, repositoryRoot=direct
     const variable=datasource.match(/\burl\s*=\s*env\("([A-Za-z_]\w*)"\)/)?.[1];
     if (!variable && !isMockDb) throw new ServiceError('Automatic Prisma database setup requires the datasource URL to use an environment variable, such as env("DATABASE_URL"). Configure the schema for the isolated test database.',422);
     if (variable) env[variable]=env.DATABASE_URL;
+    for (const m of datasource.matchAll(/\b(?:directUrl|shadowDatabaseUrl)\s*=\s*env\("([A-Za-z_]\w*)"\)/g)) {
+        if (m[1] && env.DATABASE_URL) env[m[1]] = env.DATABASE_URL;
+    }
     if (isMockDb) return;
     const cli=resolveProjectPrismaCli(directory,repositoryRoot);
     const command=`"${process.execPath}" "${cli}"`;
     await run(`${command} generate --schema "${schema}"`,'Prisma Client generation');
     const migrations=path.join(path.dirname(schema),'migrations');
-    const hasMigrations=fs.existsSync(migrations) && fs.readdirSync(migrations,{withFileTypes:true}).some(item=>item.isDirectory() && fs.existsSync(path.join(migrations,item.name,'migration.sql')));
-    await run(`${command} ${hasMigrations && schemaStrategy!=='push' ? 'migrate deploy' : 'db push --accept-data-loss'} --schema "${schema}"`,'Isolated test database schema setup');
+    const migrationSqlFiles = fs.existsSync(migrations)
+        ? fs.readdirSync(migrations,{withFileTypes:true})
+            .filter(item=>item.isDirectory() && fs.existsSync(path.join(migrations,item.name,'migration.sql')))
+            .map(item=>path.join(migrations,item.name,'migration.sql'))
+        : [];
+    const hasMigrations = migrationSqlFiles.length > 0;
+    const customDdlRe = /CREATE\s+UNIQUE\s+INDEX\b[^;]*\bWHERE\b|\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|TRIGGER|EXTENSION|POLICY)\b|\bEXCLUDE\s+USING\b/i;
+    const hasCustomMigrationDdl = migrationSqlFiles.some(f => {
+        try { return customDdlRe.test(fs.readFileSync(f, 'utf8')); } catch { return false; }
+    });
+    if (hasMigrations && (schemaStrategy !== 'push' || hasCustomMigrationDdl)) {
+        try {
+            await run(`${command} migrate deploy --schema "${schema}"`,'Isolated test database schema setup');
+        } catch {
+            await run(`${command} db push --accept-data-loss --schema "${schema}"`,'Isolated test database schema setup');
+        }
+    } else {
+        await run(`${command} db push --accept-data-loss --schema "${schema}"`,'Isolated test database schema setup');
+    }
 };

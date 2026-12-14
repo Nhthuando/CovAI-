@@ -1556,6 +1556,10 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
         ['start', 'dev', 'serve'].some(script => typeof m.pkg.scripts?.[script] === 'string'),
     );
 
+    const recommendedPacing = routeHasRateLimit
+        ? { delayMs: 2000, maxConcurrency: 1, mode: 'SAFE_SEQUENTIAL' }
+        : { delayMs: DEFAULT_EVALUATION_CONFIG.delayMs, maxConcurrency: DEFAULT_EVALUATION_CONFIG.maxConcurrency, mode: 'BALANCED' };
+
     const launchability = hasNodeSdk && runnablePkg
         ? {
             mode: 'MANAGED_PROJECT',
@@ -1564,6 +1568,8 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
             startScript: ['start', 'dev', 'serve'].find(s => typeof runnablePkg.pkg.scripts?.[s] === 'string'),
             requiredLlmEnvVars: [...requiredLlmEnvVars],
             llmBaseUrlEnvVars: [...llmBaseUrlEnvVars],
+            hasRateLimitMiddleware: Boolean(routeHasRateLimit),
+            recommendedPacing,
             note: 'CovAI can boot this Node.js chatbot automatically on an isolated 127.0.0.1 port with your LLM API key injected in RAM only.',
         }
         : {
@@ -1571,6 +1577,8 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
             ready: false,
             requiredLlmEnvVars: [...requiredLlmEnvVars],
             llmBaseUrlEnvVars: [...llmBaseUrlEnvVars],
+            hasRateLimitMiddleware: Boolean(routeHasRateLimit),
+            recommendedPacing,
             reason: hasOnlyPython
                 ? 'Python AI project detected. Express/Node AST route parsing and Node auto-startup do not boot Python runtimes in MVP; start your Python server and connect via External URL (cloudflared / ngrok).'
                 : 'No runnable backend start/dev script was found in package.json; use External URL mode to test the deployed chatbot.',
@@ -1697,8 +1705,12 @@ export async function analyzeChatbotWorkspace(workspaceRoot, options = {}) {
         llmEnvVars: [...requiredLlmEnvVars],
         llmBaseUrlEnvVars: [...llmBaseUrlEnvVars],
         requiresRouteAuth: Boolean(primaryEndpoint?.requiresRouteAuth),
+        hasRateLimitMiddleware: Boolean(routeHasRateLimit),
+        recommendedPacing,
         recommendedSourcePaths: candidateDocs.filter(d => d.priority === 'HIGH').slice(0, 5).map(d => d.path),
         ...DEFAULT_EVALUATION_CONFIG,
+        delayMs: recommendedPacing.delayMs,
+        maxConcurrency: recommendedPacing.maxConcurrency,
     };
 
     return {

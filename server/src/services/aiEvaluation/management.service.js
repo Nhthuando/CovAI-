@@ -10,11 +10,14 @@ import {
     targetSchema,
     profileInputSchema,
     definitionSchema,
+    pacingSchema,
+    quickSetupSchema,
     validateApproval,
     assertDistinctGeneratorAndJudgeModels,
     runSchema,
     reviewSchema,
 } from './contracts.js';
+import { createProjectProfileSource } from './projectProfile.service.js';
 import { DEFAULT_EVALUATION_CONFIG, enabled, fail, hash, serial, VERSIONS, TERMINAL, redact, lastLogLines, same, isBehaviorOnly } from './common.js';
 import { validateEndpoint, executeTurn, targetErrorSnippet } from './httpJson.adapter.js';
 import { discoverWorkingConfig, isTerminalFailure, connectionReplyError } from './connectionDiscovery.js';
@@ -831,7 +834,7 @@ export function applySourcesToCase(caseDef, replaced) {
     };
 }
 
-export async function createProfile(db, projectId, name) {
+export async function createProfile(db, projectId, name, options = {}) {
     if (typeof name !== 'string' || !name.trim() || name.length > 150) fail('INVALID_NAME', 'Enter a benchmark name (1-150 characters)');
     const sources = await db.aiEvaluationKnowledgeSource.findMany({
         where: { projectId, status: 'READY' },
@@ -839,10 +842,233 @@ export async function createProfile(db, projectId, name) {
         orderBy: { createdAt: 'asc' },
     });
     const sourceIds = currentSources(sources).slice(0, 30).map(source => source.id);
+    let recommendedPacing = null;
+    try {
+        if (db?.aiEvaluationDesignAudit?.findFirst || db?.projectSnapshot?.findFirst) {
+            const audit = await getChatbotDesignAudit(db, projectId, { autoScan: false });
+            recommendedPacing = audit?.autoFillConfig?.recommendedPacing || audit?.summary?.launchability?.recommendedPacing || null;
+        }
+    } catch {
+        recommendedPacing = null;
+    }
+    const limits = {
+        ...(recommendedPacing?.delayMs !== undefined ? { delayMs: recommendedPacing.delayMs } : {}),
+        ...(recommendedPacing?.maxConcurrency !== undefined ? { maxConcurrency: recommendedPacing.maxConcurrency } : {}),
+        ...(options.limits || {}),
+    };
+    const initialDef = parse(definitionSchema, {
+        sourceIds,
+        ...(options.scenarioCount !== undefined ? { scenarioCount: options.scenarioCount } : {}),
+        ...(options.repetitions !== undefined ? { repetitions: options.repetitions } : {}),
+        ...(Object.keys(limits).length ? { limits } : {}),
+        scoring: { threshold: 70 },
+        ...(options.enableJudgeConsents
+            ? { judge: { enabled: true, generationConsent: true, judgingConsent: true } }
+            : {}),
+    });
     return db.aiEvaluationProfile.create({
-        data: { projectId, name: name.trim(), versions: { create: { version: 1, definition: parse(definitionSchema, { sourceIds, scoring: { threshold: 70 } }) } } },
+        data: { projectId, name: name.trim(), versions: { create: { version: 1, definition: initialDef } } },
         select: { ...PROFILE_SELECT, versions: { select: PROFILE_VERSION_SELECT } },
     });
+}
+
+/**
+ * Updates request pacing (delayMs / maxConcurrency) on either a DRAFT or an APPROVED test set.
+ * Past runs retain their own frozen manifest.limits, so adjusting anti-spam pacing never forces
+ * the user to clone and re-approve a new test set version.
+ */
+export async function updateProfilePacing(db, projectId, id, input) {
+    const pacing = parse(pacingSchema, input);
+    return serial(db, async tx => {
+        const current = await versionFor(tx, projectId, id);
+        if (!['DRAFT', 'APPROVED'].includes(current.status)) {
+            fail('IMMUTABLE_VERSION', 'Archived benchmark versions cannot be updated', 409);
+        }
+        const nextLimits = {
+            ...(current.definition?.limits || {}),
+            delayMs: pacing.delayMs,
+            ...(pacing.maxConcurrency !== undefined ? { maxConcurrency: pacing.maxConcurrency } : {}),
+        };
+        const nextDefinition = {
+            ...current.definition,
+            limits: nextLimits,
+        };
+        await tx.aiEvaluationProfileVersion.update({
+            where: { id: current.id },
+            data: {
+                definition: nextDefinition,
+                ...(current.status === 'DRAFT' ? { revision: { increment: 1 } } : {}),
+            },
+            select: { id: true },
+        });
+        return versionFor(tx, projectId, current.id);
+    });
+}
+
+/**
+ * One-step auto-setup from repository scan:
+ * 1) Creates the detected chatbot connection if none exists
+ * 2) Imports recommended repository knowledge docs / seeded knowledge (or system-prompt profile fallback)
+ * 3) Creates a default benchmark test set with AI consents & anti-spam pacing pre-configured
+ * 4) Optionally queues AI question generation immediately
+ */
+export async function bootstrapEvaluationSetup(db, projectId, userId, input = {}, enqueue = enqueueStrict) {
+    const opts = parse(quickSetupSchema, input || {});
+    const audit = await getChatbotDesignAudit(db, projectId, { autoScan: true });
+    const project = await db.project?.findUnique?.({ where: { id: projectId }, select: { name: true } }).catch(() => null);
+    const baseLabel = (project?.name || 'Project').trim().slice(0, 80) || 'Project';
+
+    let targetCreated = false;
+    let activeTarget = await db.aiEvaluationTarget.findFirst({
+        where: { projectId, archivedAt: null, versions: { some: {} } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, versions: { orderBy: { version: 'desc' }, take: 1, select: { id: true } } },
+    });
+    if (!activeTarget && audit?.detected) {
+        const auto = audit.autoFillConfig || {};
+        const config = {
+            executionMode: auto.executionMode || 'MANAGED_PROJECT',
+            endpointPath: auto.endpointPath || '/api/chat',
+            llmEnvVars: auto.llmEnvVars || [],
+            environment: {},
+            auth: { type: auto.requiresRouteAuth ? 'bearer' : 'none', header: 'X-API-Key' },
+            requestTemplate: auto.requestTemplate || {},
+            bindings: auto.bindings || {
+                '/messages': 'messages',
+                '/conversationId': 'conversationId',
+                '/requestId': 'requestId',
+                '/evaluationContext': 'evaluationContext',
+            },
+            response: {
+                format: auto.responseFormat || 'json',
+                answer: auto.responsePointer || '/answer',
+                ...(auto.responseConversationIdPointer ? { conversationId: auto.responseConversationIdPointer } : {}),
+            },
+            conversationMode: auto.conversationMode || 'messages',
+            ...(auto.session ? { session: auto.session } : {}),
+            ...(auto.historyFormat !== undefined ? { historyFormat: auto.historyFormat } : {}),
+            mockGateway: false,
+            testEnvironmentConfirmed: false,
+            targetVersion: 'v1',
+        };
+        if (config.executionMode === 'MANAGED_PROJECT') {
+            const savedTarget = await saveTarget(db, projectId, { name: `${baseLabel} chatbot`, config });
+            activeTarget = { id: savedTarget.targetId, versions: [{ id: savedTarget.versionId }] };
+            targetCreated = true;
+        }
+    }
+
+    let existingSources = currentSources(
+        await db.aiEvaluationKnowledgeSource.findMany({
+            where: { projectId, status: { not: 'ARCHIVED' } },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true, name: true, sourceKey: true, version: true, status: true },
+        }),
+    );
+    let readySources = existingSources.filter(s => s.status === 'READY');
+    let importedSourcesCount = 0;
+
+    if (!readySources.length && audit?.snapshotId) {
+        const candidateDocs = (audit.summary?.candidateDocs || []).filter(doc => doc.recommended).slice(0, 10);
+        for (const doc of candidateDocs) {
+            try {
+                const label = doc.kind === 'SEEDED_KNOWLEDGE' ? doc.name : doc.path;
+                const created = await createKnowledgeSourceFromInput(db, projectId, {
+                    name: label,
+                    snapshotId: audit.snapshotId,
+                    filePath: doc.path,
+                    ...(doc.kind === 'SEEDED_KNOWLEDGE' ? { extract: 'SEEDED_KNOWLEDGE' } : {}),
+                });
+                if (created?.status === 'READY') {
+                    readySources.push(created);
+                    importedSourcesCount++;
+                }
+            } catch (err) {
+                console.warn('[Evaluation] Quick-setup skipped candidate doc:', doc.path, err?.message || err);
+            }
+        }
+        if (!readySources.length) {
+            try {
+                const profileSource = await createProjectProfileSource(db, projectId, { snapshotId: audit.snapshotId });
+                if (profileSource?.status === 'READY') {
+                    readySources.push(profileSource);
+                    importedSourcesCount++;
+                }
+            } catch {
+                // Project has neither recommended docs nor extractable system prompt/README; user can upload manually.
+            }
+        }
+    }
+
+    const readySourceIds = currentSources(readySources).slice(0, 30).map(s => s.id);
+    let activeProfile = await db.aiEvaluationProfile.findFirst({
+        where: { projectId, archivedAt: null },
+        orderBy: { createdAt: 'desc' },
+        select: {
+            ...PROFILE_SELECT,
+            versions: {
+                orderBy: { version: 'desc' },
+                select: { ...PROFILE_VERSION_SELECT, _count: { select: { cases: true } } },
+            },
+        },
+    });
+    let profileCreated = false;
+    let targetVersionRow = activeProfile?.versions?.[0] || null;
+
+    if (!activeProfile) {
+        const created = await createProfile(db, projectId, `${baseLabel} benchmark`, {
+            enableJudgeConsents: true,
+            scenarioCount: opts.scenarioCount,
+            repetitions: opts.repetitions,
+        });
+        activeProfile = created;
+        targetVersionRow = created.versions[0];
+        profileCreated = true;
+    } else if (targetVersionRow?.status === 'DRAFT' && (targetVersionRow._count?.cases ?? 0) === 0) {
+        const mergedSourceIds = [...new Set([...(targetVersionRow.definition?.sourceIds || []), ...readySourceIds])].slice(0, 30);
+        const updatedDef = parse(definitionSchema, {
+            ...targetVersionRow.definition,
+            sourceIds: mergedSourceIds,
+            ...(opts.scenarioCount !== undefined ? { scenarioCount: opts.scenarioCount } : {}),
+            ...(opts.repetitions !== undefined ? { repetitions: opts.repetitions } : {}),
+            judge: {
+                ...(targetVersionRow.definition?.judge || {}),
+                enabled: true,
+                generationConsent: true,
+                judgingConsent: true,
+            },
+        });
+        await db.aiEvaluationProfileVersion.update({
+            where: { id: targetVersionRow.id },
+            data: { definition: updatedDef, revision: { increment: 1 } },
+            select: { id: true },
+        });
+        targetVersionRow = await versionFor(db, projectId, targetVersionRow.id);
+    }
+
+    let preparationJobId = null;
+    if (opts.generateQuestions && targetVersionRow && targetVersionRow.status === 'DRAFT') {
+        const latestVersion = await versionWithPreparation(db, projectId, targetVersionRow.id);
+        const alreadyPreparing = ['QUEUED', 'RUNNING'].includes(latestVersion.latestPreparation?.status);
+        if (!alreadyPreparing && latestVersion.cases.length === 0 && latestVersion.definition?.sourceIds?.length > 0) {
+            const proposed = await requestBenchmarkProposal(db, projectId, userId, latestVersion.id, enqueue);
+            preparationJobId = proposed.jobId;
+        } else if (alreadyPreparing) {
+            preparationJobId = latestVersion.latestPreparation.id;
+        }
+    }
+
+    return {
+        targetId: activeTarget?.id || null,
+        targetVersionId: activeTarget?.versions?.[0]?.id || null,
+        targetCreated,
+        importedSourcesCount,
+        readySourceCount: readySourceIds.length,
+        profileId: activeProfile.id,
+        profileVersionId: targetVersionRow?.id || null,
+        profileCreated,
+        preparationJobId,
+    };
 }
 
 export async function getProfileWithVersions(db, projectId, id) {
@@ -1148,7 +1374,9 @@ export async function createRun(db, projectId, userId, input, { enqueue = enqueu
             existing.targetVersionId !== data.targetVersionId ||
             existing.profileVersionId !== data.profileVersionId ||
             (existing.snapshotId || null) !== (data.snapshotId || null) ||
-            Boolean(existing.manifest?.skipKnowledgeProbe) !== Boolean(data.skipKnowledgeProbe)
+            Boolean(existing.manifest?.skipKnowledgeProbe) !== Boolean(data.skipKnowledgeProbe) ||
+            (data.delayMs !== undefined && existing.manifest?.limits?.delayMs !== data.delayMs) ||
+            (data.maxConcurrency !== undefined && existing.manifest?.limits?.maxConcurrency !== data.maxConcurrency)
         ) {
             fail('IDEMPOTENCY_CONFLICT', 'This request key was used with different versions', 409);
         }
@@ -1257,7 +1485,11 @@ export async function createRun(db, projectId, userId, input, { enqueue = enqueu
                             profileVersion: profile.version,
                             sourceHashes: profile.sourceManifest.map(s => ({ id: s.id, hash: s.contentHash })),
                             caseHashes: profile.cases.map(c => c.definitionHash),
-                            limits: definition.limits,
+                            limits: {
+                                ...definition.limits,
+                                ...(data.delayMs !== undefined ? { delayMs: data.delayMs } : {}),
+                                ...(data.maxConcurrency !== undefined ? { maxConcurrency: data.maxConcurrency } : {}),
+                            },
                             scoring: definition.scoring,
                             judge: definition.judge,
                             skipKnowledgeProbe: data.skipKnowledgeProbe,
@@ -1377,6 +1609,8 @@ export async function rerunEvaluation(db, projectId, userId, runId, body, { enqu
             ...(body?.llmApiKey ? { llmApiKey: body.llmApiKey } : {}),
             ...(body?.targetAuthToken ? { targetAuthToken: body.targetAuthToken } : {}),
             ...(body?.skipKnowledgeProbe !== undefined ? { skipKnowledgeProbe: body.skipKnowledgeProbe } : {}),
+            ...(body?.delayMs !== undefined ? { delayMs: body.delayMs } : {}),
+            ...(body?.maxConcurrency !== undefined ? { maxConcurrency: body.maxConcurrency } : {}),
         },
         { enqueue, parentRunId: run.id },
     );

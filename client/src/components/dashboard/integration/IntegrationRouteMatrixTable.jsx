@@ -752,11 +752,8 @@ const IntegrationRouteMatrixTable = forwardRef(
       [selectedScenariosList],
     );
 
-    // Two-step deletion: delete AI drafts first; once only project tests remain, allow workspace-only deletion.
-    const deletableSelectedScenarios =
-      selectedDraftScenarios.length > 0
-        ? selectedDraftScenarios
-        : selectedProjectScenarios;
+    // All selected scenarios (AI drafts, applied AI tests, and existing project tests) are physically deletable with Version History saved for rollback.
+    const deletableSelectedScenarios = selectedScenariosList;
     const isProjectOnlyBulkDelete =
       selectedDraftScenarios.length === 0 &&
       selectedProjectScenarios.length > 0;
@@ -996,32 +993,50 @@ const IntegrationRouteMatrixTable = forwardRef(
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() =>
+              {(() => {
+                const runnableSelectedScenarioCount =
                   selectedScenariosList.length > 0
-                    ? onRunSelectedScenarios?.(selectedScenariosList)
-                    : onRunSelected?.(selectedEndpointsList)
-                }
-                disabled={
-                  isRunning ||
-                  isGenerating ||
-                  (selectedScenariosList.length > 0
-                    ? !onRunSelectedScenarios
-                    : !onRunSelected || selectedEndpointsList.length === 0)
-                }
-                title="Run selected integration tests in isolated runner"
-                className={TEST_UI.btnWhite}
-              >
-                <Play size={11} fill="currentColor" />
-                <span className="tabular-nums">
-                  Run Selected Tests (
-                  {selectedScenariosList.length > 0
                     ? selectedScenariosList.length
-                    : selectedEndpointsList.length}
-                  )
-                </span>
-              </button>
+                    : selectedEndpointsList.reduce(
+                        (sum, ep) =>
+                          sum +
+                          (Array.isArray(ep?.scenarios)
+                            ? ep.scenarios.filter((s) => s?.enabled !== false)
+                                .length
+                            : 0),
+                        0,
+                      );
+                const noScenariosSelected = runnableSelectedScenarioCount === 0;
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      selectedScenariosList.length > 0
+                        ? onRunSelectedScenarios?.(selectedScenariosList)
+                        : onRunSelected?.(selectedEndpointsList)
+                    }
+                    disabled={
+                      isRunning ||
+                      isGenerating ||
+                      noScenariosSelected ||
+                      (selectedScenariosList.length > 0
+                        ? !onRunSelectedScenarios
+                        : !onRunSelected || selectedEndpointsList.length === 0)
+                    }
+                    title={
+                      noScenariosSelected
+                        ? "Selected endpoints have no test scenarios yet. Generate or add tests first."
+                        : "Run selected integration tests in isolated runner"
+                    }
+                    className={TEST_UI.btnWhite}
+                  >
+                    <Play size={11} fill="currentColor" />
+                    <span className="tabular-nums">
+                      Run Selected Tests ({runnableSelectedScenarioCount})
+                    </span>
+                  </button>
+                );
+              })()}
 
               {(onApplySelectedScenarios || onApplyScenario) && (
                 <button
@@ -1080,10 +1095,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                   setPendingDelete({
                     kind: "bulk",
                     items: deletableSelectedScenarios,
-                    protectedCount:
-                      selectedDraftScenarios.length > 0
-                        ? selectedProjectScenarios.length
-                        : 0,
+                    protectedCount: 0,
                     isProjectOnly: isProjectOnlyBulkDelete,
                   })
                 }
@@ -2326,7 +2338,7 @@ const IntegrationRouteMatrixTable = forwardRef(
                 !pendingDelete.isProjectOnly &&
                 Number(pendingDelete.protectedCount || 0) > 0;
               const ok = await onDeleteSelectedScenarios(items, {
-                includeProjectScenarios: Boolean(pendingDelete.isProjectOnly),
+                includeProjectScenarios: true,
               });
               setPendingDelete(null);
               if (ok !== false) {
@@ -2358,23 +2370,13 @@ const IntegrationRouteMatrixTable = forwardRef(
           }}
           title={
             pendingDelete?.kind === "bulk"
-              ? pendingDelete.isProjectOnly
-                ? `Remove ${pendingDelete.items?.length || 0} Project Test${pendingDelete.items?.length === 1 ? "" : "s"} from Draft`
-                : `Delete ${pendingDelete.items?.length || 0} Integration Scenarios`
-              : pendingDelete?.isProjectOnly
-                ? "Remove Project Test from Draft"
-                : "Delete Integration Scenario"
+              ? `Delete ${pendingDelete.items?.length || 0} Integration Scenario${pendingDelete.items?.length === 1 ? "" : "s"}`
+              : "Delete Integration Scenario"
           }
           message={
             pendingDelete?.kind === "bulk"
-              ? pendingDelete.isProjectOnly
-                ? `Hide ${pendingDelete.items?.length || 0} existing project test${pendingDelete.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository test files will NOT be modified and will reappear on Rescan.`
-                : `Delete ${pendingDelete.items?.length || 0} AI-generated scenario${pendingDelete.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingDelete.protectedCount ? ` (${pendingDelete.protectedCount} protected scenario${pendingDelete.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
-              : pendingDelete?.isProjectOnly ||
-                  (pendingDelete?.sc &&
-                    !isAiGeneratedScenario(pendingDelete.sc))
-                ? "Hide this existing project test from the workspace draft? Main repository test files will NOT be modified and will reappear on Rescan."
-                : "Delete this AI-generated integration test scenario? Existing project tests are protected."
+              ? `Remove ${pendingDelete.items?.length || 0} selected integration test scenario${pendingDelete.items?.length === 1 ? "" : "s"} from the workspace test files? A snapshot is saved to Version History so you can roll back anytime.`
+              : "Remove this integration test scenario from the workspace test file? A snapshot is saved to Version History so you can roll back anytime."
           }
           confirmText="Delete"
           variant="danger"

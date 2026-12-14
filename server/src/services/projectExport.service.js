@@ -3,6 +3,12 @@ import path from "node:path";
 import prisma from "../config/prisma.js";
 import { ServiceError } from "../utils/serviceError.js";
 import { systemAssessmentEnabled } from "./systemFeatureFlags.service.js";
+import { resolveSnapshotRootDir } from "../utils/projectRootResolver.js";
+import {
+    extractProjectCoverageExclusions,
+    isBusinessLogicSourceFile,
+    isUnitScanSourceFile,
+} from "../utils/businessLogicFileDetector.js";
 
 const projectSelect = { id: true, name: true, description: true, repoUrl: true, createdAt: true, updatedAt: true };
 const snapshotSelect = { id: true, projectId: true, source: true, checksum: true, commitSha: true, createdAt: true, rootDir: true, storagePath: true };
@@ -65,7 +71,7 @@ const safeRepositoryUrl = (value) => {
     } catch { return null; }
 };
 
-export const collectAnalysisExport = async ({ project, snapshot }) => {
+export const collectAnalysisExport = async ({ project, snapshot }, { summaryOnly = false } = {}) => {
     const where = { snapshotId: snapshot.id };
     const [coverage, files, functions, complexity, structure, quality, testRuns, suggestions, cfgs, performance, vulnerabilities, jobs] = await Promise.all([
         prisma.coverageSummary.findUnique({ where, select: { linesPct: true, branchesPct: true, funcsPct: true, stmtsPct: true, createdAt: true } }),
@@ -78,24 +84,52 @@ export const collectAnalysisExport = async ({ project, snapshot }) => {
             id: true, type: true, executionMode: true, totalTests: true, passedTests: true, failedTests: true, flakyTests: true, skippedTests: true,
             durationMs: true, status: true, startedAt: true, finishedAt: true, createdAt: true,
             coverageLinesPct: true, coverageBranchesPct: true, coverageStatementsPct: true, coverageFunctionsPct: true,
-            ...(systemAssessmentEnabled() ? {systemMeasurement:true} : {}),
+            ...(!summaryOnly && systemAssessmentEnabled() ? {systemMeasurement:true} : {}),
             scenarios: { orderBy: { createdAt: "asc" }, select: { title: true, suiteName: true, status: true, testFile: true, durationMs: true, failureCategory: true } },
         } }),
         prisma.aiSuggestion.findMany({ where, orderBy: { createdAt: "desc" }, select: { filePath: true, functionName: true, priority: true, message: true, createdAt: true } }),
-        prisma.cfg.findMany({ where, orderBy: { filePath: "asc" }, select: { filePath: true, functionName: true, startLine: true, endLine: true, graphJson: true } }),
-        prisma.performanceMetric.findUnique({ where, select: { metricsJson: true, createdAt: true } }),
+        summaryOnly ? Promise.resolve([]) : prisma.cfg.findMany({ where, orderBy: { filePath: "asc" }, select: { filePath: true, functionName: true, startLine: true, endLine: true, graphJson: true } }),
+        summaryOnly ? Promise.resolve(null) : prisma.performanceMetric.findUnique({ where, select: { metricsJson: true, createdAt: true } }),
         prisma.vulnerability.findMany({ where, orderBy: { file: "asc" }, select: { type: true, severity: true, file: true, line: true, description: true } }),
         prisma.job.findMany({ where: { ...where, status: { in: ["QUEUED", "RUNNING"] } }, select: { type: true, status: true } }),
     ]);
     const warnings = [];
     if (jobs.length) warnings.push("Analysis jobs are still queued or running. This export contains currently saved results; export again after completion.");
+    let scopedFiles = files;
+    let scopedFunctions = functions;
+    if (summaryOnly && files.length > 0) {
+        const effectiveRoot = snapshot.rootDir ? (resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir) : "";
+        const configExclusions = extractProjectCoverageExclusions(effectiveRoot);
+        const toRelPath = (fp) => sanitizeExportData(fp, effectiveRoot || snapshot.rootDir, "filePath");
+        const hasStrictUnitBusinessFiles =
+            !configExclusions?.includeEntrySources &&
+            files.some((f) => Boolean(isBusinessLogicSourceFile(toRelPath(f.filePath), configExclusions)));
+        const isEligibleFile = hasStrictUnitBusinessFiles ? isBusinessLogicSourceFile : isUnitScanSourceFile;
+        const dedupedByPath = new Map();
+        for (const f of files) {
+            const rel = toRelPath(f.filePath);
+            if (!isEligibleFile(rel, configExclusions)) continue;
+            const candidate = { ...f, filePath: rel };
+            const prev = dedupedByPath.get(rel);
+            const candScore = Number(candidate.linesPct || 0) + Number(candidate.branchesPct || 0) + Number(candidate.funcsPct || 0) + Number(candidate.stmtsPct || 0);
+            const prevScore = prev ? Number(prev.linesPct || 0) + Number(prev.branchesPct || 0) + Number(prev.funcsPct || 0) + Number(prev.stmtsPct || 0) : -1;
+            if (!prev || candScore > prevScore) {
+                dedupedByPath.set(rel, candidate);
+            }
+        }
+        if (dedupedByPath.size > 0) {
+            scopedFiles = [...dedupedByPath.values()];
+            const keptPaths = new Set(dedupedByPath.keys());
+            scopedFunctions = functions.filter((fn) => keptPaths.has(toRelPath(fn.filePath)));
+        }
+    }
     const analysis = {
-        coverage: { summary: coverage, files, functions },
+        coverage: { summary: coverage, files: scopedFiles, functions: scopedFunctions },
         complexity,
         structure: parseJson(structure?.resultJson, "Structure analysis", warnings),
         quality: quality ? { ...quality, recommendations: parseJson(quality.recommendations, "Quality recommendations", warnings) } : null,
         testRuns: testRuns.map(run=>['PLAYWRIGHT','CYPRESS'].includes(run.type) ? {...run,coverageLinesPct:null,coverageBranchesPct:null,coverageStatementsPct:null,coverageFunctionsPct:null,coverageProvenance:run.systemMeasurement ? 'RUN_INSTRUMENTATION' : 'LEGACY_UNVERIFIED'} : run),
-        systemAssessments: systemAssessmentEnabled() ? await prisma.systemTestAssessment.findMany({where,orderBy:{createdAt:'desc'},select:{id:true,status:true,sourceHash:true,testHash:true,scopeHash:true,reportJson:true,createdAt:true}}) : [],
+        systemAssessments: !summaryOnly && systemAssessmentEnabled() ? await prisma.systemTestAssessment.findMany({where,orderBy:{createdAt:'desc'},select:{id:true,status:true,sourceHash:true,testHash:true,scopeHash:true,reportJson:true,createdAt:true}}) : [],
         suggestions,
         controlFlow: cfgs.map(({ graphJson, ...cfg }) => ({ ...cfg, graph: parseJson(graphJson, "Control flow", warnings) })),
         performance: performance ? { createdAt: performance.createdAt, metrics: parseJson(performance.metricsJson, "Performance", warnings) } : null,
