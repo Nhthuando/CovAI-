@@ -3,6 +3,7 @@ import _traverse from '@babel/traverse';
 
 const traverse = _traverse.default || _traverse;
 const moduleBodies = new WeakMap();
+const moduleCallSites = new WeakMap();
 const wrappers = new Set(['AwaitExpression', 'TSAsExpression', 'TSTypeAssertion', 'TSNonNullExpression', 'TSSatisfiesExpression', 'TSInstantiationExpression', 'ParenthesizedExpression', 'TypeCastExpression']);
 const builtIns = new Set(['length', 'map', 'then', 'toString', 'hasOwnProperty', 'filter', 'slice', 'constructor', 'valueOf', 'catch', 'finally', 'toLocaleString', 'isPrototypeOf', 'propertyIsEnumerable', '__proto__']);
 const replyKeys = ['reply', 'answer', 'botReply', 'aiResponse', 'assistantMessage', 'response', 'output', 'completion', 'message', 'text', 'content', 'result', 'data'];
@@ -111,11 +112,76 @@ function exportedValues(file, name) {
     return values;
 }
 
-function createResolver(modules, functionsOnly) {
+function callableNames(targetPath, file, wantNew) {
+    const names = new Set();
+    if (!targetPath?.node) return names;
+    if (targetPath.node.id?.name) names.add(targetPath.node.id.name);
+    const parent = targetPath.parentPath;
+    if (parent?.isVariableDeclarator() && parent.node.id?.type === 'Identifier') names.add(parent.node.id.name);
+    if (parent?.isObjectProperty() || targetPath.isObjectMethod()) {
+        const key = propertyName(targetPath.isObjectMethod() ? targetPath : parent);
+        if (key) names.add(key);
+    }
+    if (parent?.isExportDefaultDeclaration()) {
+        names.add('default');
+        if (file?.path) names.add(path.posix.basename(file.path, path.posix.extname(file.path)));
+    }
+    if (wantNew && targetPath.isClass()) {
+        for (const stmt of programBody(file)) {
+            if (!stmt.isExpressionStatement() || !stmt.get('expression').isAssignmentExpression({ operator: '=' })) continue;
+            const expr = stmt.get('expression');
+            if (expr.get('right').isIdentifier({ name: targetPath.node.id?.name })) {
+                const prop = memberName(expr.get('left'));
+                if (prop && prop !== 'exports') names.add(prop);
+            }
+        }
+    }
+    return names;
+}
+
+function getModuleCallSites(modules) {
+    if (!modules) return new Map();
+    if (moduleCallSites.has(modules)) return moduleCallSites.get(modules);
+    const index = new Map();
+    const record = (name, entry) => {
+        if (!name) return;
+        let list = index.get(name);
+        if (!list) {
+            list = [];
+            index.set(name, list);
+        }
+        if (!list.includes(entry)) list.push(entry);
+    };
+    const visitCall = (p, file, isNew) => {
+        if (!p.node.arguments?.length) return;
+        const callee = unwrap(p.get('callee'));
+        const entry = { callPath: p, file, isNew, targetResolved: false, targetNode: null };
+        if (callee?.isIdentifier()) {
+            const localName = callee.node.name;
+            record(localName, entry);
+            const imp = file.imports?.get(localName);
+            if (imp?.imported && imp.imported !== '*') record(imp.imported, entry);
+        } else if (isMember(callee)) {
+            record(memberName(callee), entry);
+        }
+    };
+    for (const file of modules.values()) {
+        if (!file?.ast) continue;
+        traverse(file.ast, {
+            CallExpression(p) { visitCall(p, file, false); },
+            NewExpression(p) { visitCall(p, file, true); },
+        });
+    }
+    moduleCallSites.set(modules, index);
+    return index;
+}
+
+function createResolver(modules, functionsOnly, sharedActiveParams = new Set()) {
     const active = new Set();
+    const MAX_RESOLVE_DEPTH = 20;
 
     function fromExport(file, name, keys, depth, instance = false) {
-        if (!file || !name || depth > 8) return null;
+        if (!file || !name || depth > MAX_RESOLVE_DEPTH) return null;
         if (name === '*') return fromExport(file, keys[0], keys.slice(1), depth, instance);
         const marker = JSON.stringify([file.path, name, keys]);
         if (active.has(marker)) return null;
@@ -133,20 +199,72 @@ function createResolver(modules, functionsOnly) {
         }
     }
 
+    function resolveInjectedParameter(bindingObj, identName, file, keys, depth, instance) {
+        const ownerFn = bindingObj?.scope?.path;
+        if (!ownerFn?.isFunction()) return null;
+        const params = ownerFn.get('params');
+        let paramIdx = -1;
+        let paramKeys = null;
+        for (let i = 0; i < params.length; i++) {
+            const matched = patternBinding(params[i], identName);
+            if (matched) {
+                paramIdx = i;
+                paramKeys = matched;
+                break;
+            }
+        }
+        if (paramIdx < 0 || !paramKeys) return null;
+        const isCtor = ownerFn.isClassMethod() && ownerFn.node.kind === 'constructor';
+        const targetPath = isCtor ? ownerFn.findParent(parent => parent.isClass()) : ownerFn;
+        if (!targetPath?.node) return null;
+        const paramMarker = `${file.path}:${targetPath.node.start ?? 0}:${paramIdx}:${identName}`;
+        if (sharedActiveParams.has(paramMarker)) return null;
+        sharedActiveParams.add(paramMarker);
+        try {
+            const callIndex = getModuleCallSites(modules);
+            const candidates = new Set();
+            for (const candidateName of callableNames(targetPath, file, isCtor)) {
+                for (const entry of callIndex.get(candidateName) || []) {
+                    if (entry.isNew === isCtor) candidates.add(entry);
+                }
+            }
+            for (const entry of candidates) {
+                if (!entry.targetResolved) {
+                    entry.targetResolved = true;
+                    const resolvedCallee = createResolver(modules, !isCtor, sharedActiveParams).resolve(entry.callPath.get('callee'), entry.file);
+                    entry.targetNode = resolvedCallee?.path?.node || null;
+                }
+                if (entry.targetNode !== targetPath.node) continue;
+                const callArgs = entry.callPath.get('arguments');
+                const argPath = callArgs[paramIdx];
+                if (!argPath?.node || argPath.isSpreadElement()) continue;
+                const found = resolve(argPath, entry.file, [...paramKeys, ...keys], depth + 1, instance);
+                if (found) return found;
+            }
+            return null;
+        } finally {
+            sharedActiveParams.delete(paramMarker);
+        }
+    }
+
     function resolve(p, file, keys = [], depth = 0, instance = false) {
         p = unwrap(p);
-        if (!p?.node || depth > 8 || active.has(p.node)) return null;
+        if (!p?.node || depth > MAX_RESOLVE_DEPTH || active.has(p.node)) return null;
         active.add(p.node);
         try {
             const next = (value, remaining = keys, asInstance = instance) => resolve(value, file, remaining, depth + 1, asInstance);
             if (!keys.length && p.isFunction()) return { path: p, file };
             if (p.isIdentifier()) {
-                const binding = p.scope.getBinding(p.node.name)?.path;
+                const bindingObj = p.scope.getBinding(p.node.name);
+                const binding = bindingObj?.path;
                 if (binding?.isVariableDeclarator()) {
                     const props = patternBinding(binding.get('id'), p.node.name);
                     return props ? next(binding.get('init'), [...props, ...keys]) : null;
                 }
                 if (binding?.isFunctionDeclaration() || binding?.isClassDeclaration()) return next(binding);
+                if (bindingObj?.kind === 'param') {
+                    return resolveInjectedParameter(bindingObj, p.node.name, file, keys, depth, instance);
+                }
                 if (!binding || binding.isImportSpecifier() || binding.isImportDefaultSpecifier() || binding.isImportNamespaceSpecifier()) {
                     const imported = file.imports.get(p.node.name);
                     if (imported) return fromExport(modules.get(resolveRelativeSource(file.path, imported.source, modules)), imported.imported, keys, depth + 1, instance);
@@ -165,6 +283,33 @@ function createResolver(modules, functionsOnly) {
                 matches.sort((a, b) => Number(Boolean(a.node.static) === instance) - Number(Boolean(b.node.static) === instance));
                 for (const item of matches) {
                     const found = next(item.isClassMethod() ? item : item.get('value'), keys.slice(1), false);
+                    if (found) return found;
+                }
+                if (instance) {
+                    const ctor = p.get('body.body').find(item => item.isClassMethod() && item.node.kind === 'constructor');
+                    if (ctor) {
+                        const assigned = [];
+                        walkFunction(ctor, {
+                            AssignmentExpression(assignPath) {
+                                if (assignPath.node.operator !== '=') return;
+                                const left = assignPath.get('left');
+                                if (isMember(left) && left.get('object').isThisExpression() && memberName(left) === keys[0]) {
+                                    assigned.push(assignPath.get('right'));
+                                }
+                            },
+                        });
+                        for (const rhs of assigned) {
+                            const found = next(rhs, keys.slice(1), false);
+                            if (found) return found;
+                        }
+                    }
+                }
+            } else if (p.isLogicalExpression() || p.isConditionalExpression()) {
+                const branches = p.isLogicalExpression()
+                    ? [p.get('left'), p.get('right')]
+                    : [p.get('consequent'), p.get('alternate')];
+                for (const branch of branches) {
+                    const found = next(branch);
                     if (found) return found;
                 }
             } else if (p.isObjectExpression() && keys.length) {

@@ -3886,10 +3886,48 @@ export const getCoverageTestSuites = async (req, res) => {
         [];
 
       const mappedSuite = mapCoverageSuiteResult(suiteResult);
-      const sourceAssertions =
-        mappedSuite.assertions.length > 0
-          ? mappedSuite.assertions
-          : staticAssertions;
+      const matchesLiveStaticAssertion = (a) => {
+        if (staticByTitle.size === 0) return true;
+        const rawT = String(a?.title || a?.fullName || "").trim().toLowerCase();
+        if (!rawT) return false;
+        if (staticByTitle.has(rawT)) return true;
+        for (const stKey of staticByTitle.keys()) {
+          if (
+            rawT.endsWith(` > ${stKey}`) ||
+            rawT.endsWith(`>${stKey}`) ||
+            rawT.endsWith(` ${stKey}`)
+          ) {
+            return true;
+          }
+        }
+        return false;
+      };
+      const sourceAssertions = (() => {
+        if (mappedSuite.assertions.length === 0) return staticAssertions;
+        if (staticAssertions.length === 0) return mappedSuite.assertions;
+        const liveMapped = mappedSuite.assertions.filter(matchesLiveStaticAssertion);
+        const coveredStaticKeys = new Set();
+        for (const lm of liveMapped) {
+          const rawT = String(lm?.title || lm?.fullName || "").trim().toLowerCase();
+          if (staticByTitle.has(rawT)) {
+            coveredStaticKeys.add(rawT);
+          } else {
+            for (const stKey of staticByTitle.keys()) {
+              if (
+                rawT.endsWith(` > ${stKey}`) ||
+                rawT.endsWith(`>${stKey}`) ||
+                rawT.endsWith(` ${stKey}`)
+              ) {
+                coveredStaticKeys.add(stKey);
+              }
+            }
+          }
+        }
+        const addedStatic = staticAssertions.filter(
+          (sa) => !coveredStaticKeys.has(String(sa?.title || "").trim().toLowerCase()),
+        );
+        return [...liveMapped, ...addedStatic];
+      })();
 
       const assertions = sourceAssertions.map((a) => {
         const matchedStatic = staticByTitle.get(
@@ -7716,6 +7754,7 @@ export const switchUnitTestVersionController = async (req, res) => {
 
     const resolvedTargetVersion =
       result?.targetVersion ?? parsedTargetVersion ?? 1;
+    invalidateCoverageCache(snapshot.id, snapshot.rootDir);
 
     let coverage = result?.coverage || null;
     if (!coverage) {
@@ -8202,6 +8241,7 @@ export const addUnitTestCaseController = async (req, res) => {
     const { addUnitTestCase } =
       await import("../services/unitTestCaseOperations.service.js");
     const data = await addUnitTestCase({ snapshot, ...(req.body || {}) });
+    invalidateCoverageCache(snapshot.id, snapshot.rootDir);
     return res.status(201).json({ success: true, data });
   } catch (error) {
     console.error("[addUnitTestCaseController] Error:", error);
@@ -8227,6 +8267,7 @@ export const updateUnitTestCaseController = async (req, res) => {
     const { updateUnitTestCase } =
       await import("../services/unitTestCaseOperations.service.js");
     const data = await updateUnitTestCase({ snapshot, ...(req.body || {}) });
+    invalidateCoverageCache(snapshot.id, snapshot.rootDir);
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[updateUnitTestCaseController] Error:", error);
@@ -8253,6 +8294,7 @@ export const deleteUnitTestCaseController = async (req, res) => {
       await import("../services/unitTestCaseOperations.service.js");
     const bodyOrQuery = { ...(req.query || {}), ...(req.body || {}) };
     const data = await deleteUnitTestCase({ snapshot, ...bodyOrQuery });
+    invalidateCoverageCache(snapshot.id, snapshot.rootDir);
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[deleteUnitTestCaseController] Error:", error);
@@ -8279,6 +8321,7 @@ export const bulkDeleteUnitTestCasesController = async (req, res) => {
       await import("../services/unitTestCaseOperations.service.js");
     const items = Array.isArray(req.body?.items) ? req.body.items : [];
     const data = await bulkDeleteUnitTestCases({ snapshot, items });
+    invalidateCoverageCache(snapshot.id, snapshot.rootDir);
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[bulkDeleteUnitTestCasesController] Error:", error);
@@ -8315,6 +8358,7 @@ export const aiFixUnitTestCaseController = async (req, res) => {
       ...(req.body || {}),
       model: requestedAiModel(req),
     });
+    invalidateCoverageCache(snapshot.id, snapshot.rootDir);
     return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error("[aiFixUnitTestCaseController] Error:", error);

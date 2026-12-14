@@ -534,11 +534,7 @@ export default function UnitTestWorkspace({
   }, [workspaceRevision, inlineSuggestions]);
 
   useEffect(() => {
-    if (
-      snapshotId &&
-      inlineSuggestions &&
-      Object.keys(inlineSuggestions).length > 0
-    ) {
+    if (snapshotId && inlineSuggestions && typeof inlineSuggestions === "object") {
       saveSuggestions(snapshotId, inlineSuggestions);
     }
   }, [snapshotId, inlineSuggestions, saveSuggestions]);
@@ -1260,6 +1256,8 @@ export default function UnitTestWorkspace({
             draftCases.push({
               id: `draft::${cleanPath}::${sug.suggestionId || sug.id || sIdx}::${tIdx}`,
               title,
+              testName: title,
+              sourceFile: cleanPath,
               caseKey:
                 tc.caseKey ||
                 classifyUnitTestCase({ title, category: tc.category }).key,
@@ -1361,6 +1359,8 @@ export default function UnitTestWorkspace({
           .map((a) => ({
             id: a.id,
             title: a.testName || a.title,
+            testName: a.testName || a.title,
+            sourceFile: cleanPath,
             category: classifyUnitTestCase({ title: a.testName || a.title })
               .category,
             status: "draft",
@@ -2069,7 +2069,9 @@ export default function UnitTestWorkspace({
       };
 
       setInlineSuggestions((prev) => {
-        const key = cleanDisplayPath(entry?.filePath || "");
+        const key = cleanDisplayPath(
+          entry?.filePath || tc.sourceFile || tc.suggestionObj?.sourceFile || "",
+        );
         const list = Array.isArray(prev[key]) ? prev[key] : [];
         const targetSugId =
           tc.suggestionObj?.suggestionId || tc.suggestionObj?.id;
@@ -2130,7 +2132,30 @@ export default function UnitTestWorkspace({
           [key]: updatedList,
         };
       });
-      setNotice(`Removed AI draft scenario "${tc.title}" (Temp).`);
+      try {
+        await bulkDeleteUnitTestCasesApi(snapshotId, {
+          items: [
+            {
+              sourceFile:
+                entry?.filePath ||
+                tc.sourceFile ||
+                tc.suggestionObj?.sourceFile ||
+                "",
+              testFile: tc.testFile || entry?.associatedTestFile || "",
+              testName: tc.title || tc.testName || "",
+              isDraft: true,
+            },
+          ],
+        });
+        invalidateCoverageQueries(snapshotId);
+        await refetch();
+      } catch (draftCleanErr) {
+        console.warn(
+          "[UnitTestWorkspace] Server draft cleanup warning:",
+          draftCleanErr?.message || draftCleanErr,
+        );
+      }
+      setNotice(`Removed AI draft scenario "${tc.title}".`);
       return;
     }
 
@@ -2197,7 +2222,10 @@ export default function UnitTestWorkspace({
         setInlineSuggestions((prev) => {
           const next = { ...prev };
           for (const tc of draftItems) {
-            const key = cleanDisplayPath(tc.sourceFile || "");
+            const key = cleanDisplayPath(
+              tc.sourceFile || tc.suggestionObj?.sourceFile || "",
+            );
+            if (!key) continue;
             const list = Array.isArray(next[key]) ? next[key] : [];
             const targetTitleNorm = String(tc.title || tc.testName || "")
               .trim()
@@ -2291,27 +2319,43 @@ export default function UnitTestWorkspace({
     }
 
     let diskDeletedCount = 0;
-    if (existingItems.length > 0) {
+    const serverCleanupItems = [
+      ...existingItems.map((tc) => ({
+        sourceFile: tc.sourceFile || "",
+        testFile: tc.testFile || "",
+        testName: tc.title || tc.testName || "",
+        isExisting: true,
+      })),
+      ...draftItems.map((tc) => ({
+        sourceFile: tc.sourceFile || tc.suggestionObj?.sourceFile || "",
+        testFile: tc.testFile || tc.suggestionObj?.testFile || "",
+        testName: tc.title || tc.testName || "",
+        isExisting: false,
+      })),
+    ].filter((item) => item.testName && (item.testFile || item.sourceFile));
+
+    if (serverCleanupItems.length > 0) {
       try {
-        const itemsPayload = existingItems
-          .map((tc) => ({
-            sourceFile: tc.sourceFile || "",
-            testFile: tc.testFile || "",
-            testName: tc.title || tc.testName || "",
-          }))
-          .filter((item) => item.testFile && item.testName);
-        if (itemsPayload.length > 0) {
-          const res = await bulkDeleteUnitTestCasesApi(snapshotId, {
-            items: itemsPayload,
-          });
-          diskDeletedCount = res?.data?.deletedCount ?? itemsPayload.length;
+        const res = await bulkDeleteUnitTestCasesApi(snapshotId, {
+          items: serverCleanupItems,
+        });
+        if (existingItems.length > 0) {
+          diskDeletedCount =
+            res?.data?.deletedCount ??
+            existingItems.filter((tc) => tc.testFile && (tc.title || tc.testName)).length;
           await loadUnitTestVersions();
-          invalidateCoverageQueries(snapshotId);
-          await refetch();
         }
+        invalidateCoverageQueries(snapshotId);
+        await refetch();
       } catch (err) {
-        setError(err.message || "Failed to delete selected unit test scenarios.");
-        return;
+        if (existingItems.length > 0) {
+          setError(err.message || "Failed to delete selected unit test scenarios.");
+          return;
+        }
+        console.warn(
+          "[UnitTestWorkspace] Draft DB cleanup warning:",
+          err?.message || err,
+        );
       }
     }
 

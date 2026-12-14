@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import {readAssessmentTestEnvironment} from '../services/fullSystemRuntime.servi
 import {__clearAllSystemTestSecretsForTest} from '../services/systemTestSecrets.service.js';
 import {systemTestEnvironmentDirectory} from '../services/systemTestEnvironmentRoot.service.js';
 import {createSystemSetupControllers} from '../controllers/systemSetup.controller.js';
+import {buildAutomaticTestEnvironment} from '../services/fullSystemEnvironment.service.js';
 
 afterEach(__clearAllSystemTestSecretsForTest);
 
@@ -304,4 +306,81 @@ it('exposes backend external service key inputs even when frontend files exceed 
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
+});
+
+it('auto-manages internal crypto/PEM/origin/callback settings and never prompts for mockable flags as external keys', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'covai-auto-mockable-'));
+    try {
+        write(root, 'frontend/package.json', JSON.stringify({ scripts: { dev: 'vite' }, dependencies: { vite: '1' } }));
+        write(root, 'frontend/src/cfg.js', 'export const hosts = import.meta.env.VITE_APPROVED_IMAGE_HOSTS;');
+        write(root, 'backend/package.json', JSON.stringify({
+            scripts: { start: 'node app.js' },
+            dependencies: { express: '1', stripe: '1', '@google/generative-ai': '1' },
+        }));
+        write(root, 'backend/app.js', [
+            "import express from 'express';",
+            "const app = express();",
+            "app.get('/orders', (_req, res) => {",
+            "  return res.json({",
+            "    aiFlag: process.env.AI_SUPPORT_ENABLED,",
+            "    cdn: process.env.APPROVED_IMAGE_CDN_ORIGINS,",
+            "    devMfa: process.env.DEV_ADMIN_MFA_ASSURANCE,",
+            "    enc: process.env.ENCRYPTION_MASTER_KEY,",
+            "    hmac: process.env.AUTH_EMAIL_HMAC_SECRET,",
+            "    privPem: process.env.JWT_PRIVATE_KEY_PEM,",
+            "    pubPem: process.env.JWT_PUBLIC_KEY_PEM,",
+            "    cb: process.env.GOOGLE_REDIRECT_URI,",
+            "    proxy: process.env.TRUST_PROXY,",
+            "    llmGeneric: process.env.LLM_PROVIDER_API_KEY,",
+            "    geminiModel: process.env.GEMINI_MODEL,",
+            "    geminiKey: process.env.GEMINI_API_KEY,",
+            "    stripeKey: process.env.STRIPE_SECRET_KEY,",
+            "  });",
+            "});",
+            "app.listen(4000);",
+        ].join('\n'));
+
+        const report = await inspectSystemSetup({ rootDir: root, dependencies });
+        expect(report.ready).toBe(true);
+        const serviceIds = report.externalServices.map((s) => s.id);
+        expect(serviceIds).toEqual(['gemini', 'stripe']);
+        const serviceVarNames = report.externalServices.flatMap((s) => s.variables.map((v) => v.name));
+        expect(serviceVarNames).toEqual(['GEMINI_API_KEY', 'STRIPE_SECRET_KEY']);
+
+        for (const managedName of [
+            'APPROVED_IMAGE_CDN_ORIGINS',
+            'ENCRYPTION_MASTER_KEY',
+            'AUTH_EMAIL_HMAC_SECRET',
+            'JWT_PRIVATE_KEY_PEM',
+            'JWT_PUBLIC_KEY_PEM',
+            'GOOGLE_REDIRECT_URI',
+            'TRUST_PROXY',
+            'VITE_APPROVED_IMAGE_HOSTS',
+        ]) {
+            expect(report.environment.find((e) => e.name === managedName)?.status).toBe('MANAGED');
+        }
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+it('generates EC P-256 PEM keypairs when project JWT code specifies ES256 and RSA otherwise', () => {
+    const es256Env = buildAutomaticTestEnvironment({
+        files: [
+            { path: 'src/env.js', content: 'const k1 = process.env.JWT_PRIVATE_KEY_PEM; const k2 = process.env.JWT_PUBLIC_KEY_PEM;' },
+            { path: 'src/crypto.js', content: "const header = { alg: 'ES256', typ: 'JWT' };" },
+        ],
+        port: 4000,
+    });
+    expect(crypto.createPrivateKey(es256Env.JWT_PRIVATE_KEY_PEM).asymmetricKeyType).toBe('ec');
+    expect(crypto.createPublicKey(es256Env.JWT_PUBLIC_KEY_PEM).asymmetricKeyType).toBe('ec');
+
+    const rsaEnv = buildAutomaticTestEnvironment({
+        files: [
+            { path: 'src/env.js', content: 'const k1 = process.env.JWT_PRIVATE_KEY_PEM; const k2 = process.env.JWT_PUBLIC_KEY_PEM;' },
+        ],
+        port: 4000,
+    });
+    expect(crypto.createPrivateKey(rsaEnv.JWT_PRIVATE_KEY_PEM).asymmetricKeyType).toBe('rsa');
+    expect(crypto.createPublicKey(rsaEnv.JWT_PUBLIC_KEY_PEM).asymmetricKeyType).toBe('rsa');
 });

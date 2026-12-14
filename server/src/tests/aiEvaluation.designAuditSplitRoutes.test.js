@@ -181,6 +181,103 @@ main();`,
     expect(docs['docs/api/contract.md']).toEqual(expect.objectContaining({ usedByChatbot: false, recommended: false }));
 });
 
+test('detects dependency-injected HTTP LLM client using this.fetchImpl, array.join system prompt, and { data: result } service response', async () => {
+    const dir = fixture({
+        'src/config/env.js': `module.exports = {
+  config: {
+    ai: {
+      enabled: Boolean(process.env.GEMINI_API_KEY),
+      apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      apiKey: process.env.GEMINI_API_KEY || '',
+      model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    },
+  },
+};`,
+        'src/integrations/llm/llm.client.js': `const { config } = require('../../config/env');
+class LlmClient {
+  constructor(aiConfig = config.ai, fetchImpl = global.fetch) {
+    this.aiConfig = aiConfig;
+    this.fetchImpl = fetchImpl;
+  }
+  async generateGroundedAnswer({ redactedQuestion, chunks }) {
+    const systemPrompt = [
+      'You are a store support assistant.',
+      'Answer strictly using the provided context documents. Do not invent policies and refuse out-of-scope requests.',
+    ].join(' ');
+    const baseUrl = (this.aiConfig.apiBaseUrl || 'https://generativelanguage.googleapis.com/v1beta').replace(/\\/+$/, '');
+    const endpoint = \`\${baseUrl}/models/\${encodeURIComponent(this.aiConfig.model)}:generateContent\`;
+    try {
+      const response = await this.fetchImpl(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.aiConfig.apiKey },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: redactedQuestion }] }],
+          generationConfig: { temperature: 0.3 },
+        }),
+      });
+      const data = await response.json();
+      return { answer: data?.candidates?.[0]?.content?.parts?.[0]?.text || '', citationIds: chunks.map(c => c.id) };
+    } catch {
+      throw new Error('AI unavailable');
+    }
+  }
+}
+module.exports = { LlmClient };`,
+        'src/modules/chat/chat.service.js': `class ChatService {
+  constructor({ llmClient }) {
+    this.llmClient = llmClient;
+  }
+  async answerMessage({ message }) {
+    const out = await this.llmClient.generateGroundedAnswer({ redactedQuestion: message, chunks: [] });
+    return { answer: out?.answer || 'No evidence', citations: [], escalated: false };
+  }
+}
+module.exports = { ChatService };`,
+        'src/modules/chat/chat.routes.js': `const express = require('express');
+function createChatRouter({ chatService, authMiddleware }) {
+  const router = express.Router();
+  router.post('/messages', authMiddleware.requireOriginOnly, authMiddleware.optionalAuth, async (req, res) => {
+    const result = await chatService.answerMessage({ message: req.validatedBody.message });
+    return res.status(200).json({ data: result });
+  });
+  return router;
+}
+module.exports = { createChatRouter };`,
+        'src/app.js': `const express = require('express');
+const { LlmClient } = require('./integrations/llm/llm.client');
+const { ChatService } = require('./modules/chat/chat.service');
+const { createChatRouter } = require('./modules/chat/chat.routes');
+function createApp(overrides = {}) {
+  const llmClient = overrides.llmClient || new LlmClient();
+  const chatService = overrides.chatService || new ChatService({ llmClient });
+  const authMiddleware = { requireOriginOnly: (_req, _res, next) => next(), optionalAuth: (_req, _res, next) => next() };
+  const app = express();
+  app.use('/api/v1/support', createChatRouter({ chatService, authMiddleware }));
+  return { app };
+}
+module.exports = { createApp };`,
+        'server.js': `const { createApp } = require('./src/app');
+createApp().app.listen(process.env.PORT || 4000);`,
+    }, { express: '*' });
+    const audit = await analyzeChatbotWorkspace(dir);
+    expect(audit.detected).toBe(true);
+    expect(audit.summary.sdks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ provider: 'Google Gemini', origin: 'src/integrations/llm/llm.client.js' }),
+    ]));
+    expect(audit.summary.systemPrompts.length).toBeGreaterThan(0);
+    expect(audit.findings.map(f => f.ruleId)).not.toContain('CB-SEC-02');
+    expect(audit.summary.launchability).toMatchObject({ mode: 'MANAGED_PROJECT', ready: true });
+    expect(audit.autoFillConfig).toMatchObject({
+        executionMode: 'MANAGED_PROJECT',
+        endpointPath: '/api/v1/support/messages',
+        bindings: { '/message': 'latestUserMessage' },
+        responsePointer: '/data/answer',
+        requiresRouteAuth: false,
+    });
+    expect(audit.autoFillConfig.llmEnvVars).toContain('GEMINI_API_KEY');
+});
+
 test('without usage evidence, non-draft knowledge folders are recommended', async () => {
     const dir = fixture({
         'server.js': `const express = require('express'); const OpenAI = require('openai');
