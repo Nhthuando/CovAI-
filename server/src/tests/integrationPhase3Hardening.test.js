@@ -8,6 +8,7 @@ import { coverageHitMetrics } from "../services/integrationCoverageRound.service
 import { pruneScenariosFromCode } from "../services/scenarioManager.service.js";
 import { discoverProjectIntegrationTests } from "../services/integrationWorkspace.service.js";
 import { detectIntegrationFrameworks } from "../services/integrationDetection.service.js";
+import { isTargetedEndpointSelection } from "../services/integrationApiService.service.js";
 
 describe("Phase 3 Integration Engine Hardening (Fastify/Vitest Monorepo, Targeted Scope, Discovery)", () => {
   test("extractValidEndpoints propagates Fastify encapsulated plugin prefixes (/api/v1) and populates file metadata", () => {
@@ -227,5 +228,44 @@ describe("Phase 3 Integration Engine Hardening (Fastify/Vitest Monorepo, Targete
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  test("isTargetedEndpointSelection treats partial subset as targeted and 100% endpoint selection as full-project generation", () => {
+    const singleEndpointProject = [{ method: "GET", fullPath: "/api/products" }];
+    // Selecting 1/1 endpoints via "+ Generate Selected (1)" covers the entire project -> full coverage boosting enabled
+    expect(
+      isTargetedEndpointSelection({
+        targetEndpoints: ["GET /api/products"],
+        allEndpoints: singleEndpointProject,
+        endpointsToGenerate: singleEndpointProject,
+      }),
+    ).toBe(false);
+
+    const multiEndpointProject = [
+      { method: "GET", fullPath: "/api/v1/accessories" },
+      { method: "POST", fullPath: "/api/v1/accessories" },
+      { method: "GET", fullPath: "/api/v1/orders" },
+    ];
+    // Selecting 1/3 endpoints -> strict targeted batch (must not leak unselected routes)
+    expect(
+      isTargetedEndpointSelection({
+        targetEndpoints: ["GET /api/v1/accessories"],
+        allEndpoints: multiEndpointProject,
+        endpointsToGenerate: [multiEndpointProject[0]],
+      }),
+    ).toBe(true);
+
+    // Selecting all 3/3 endpoints -> full-project generation
+    expect(
+      isTargetedEndpointSelection({
+        targetEndpoints: [
+          "GET /api/v1/accessories",
+          "POST /api/v1/accessories",
+          "GET /api/v1/orders",
+        ],
+        allEndpoints: multiEndpointProject,
+        endpointsToGenerate: multiEndpointProject,
+      }),
+    ).toBe(false);
   });
 });
