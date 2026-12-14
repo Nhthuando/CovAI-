@@ -26,13 +26,13 @@
 <body>
 <main>
   <h1>CovAI Speaker Script</h1>
-  <div class="subtitle">Slides 10–19 · Runtime, evaluation, results, and QA</div>
+  <div class="subtitle">TEST COVERAGE ANALYSIS AND AI-DRIVEN TEST GENERATION SYSTEM · Slides 10–19 · Runtime, evaluation, results, and QA</div>
   <p class="intro">This part moves from the system design, to one complete execution flow, to the way CovAI measures coverage and evaluates a chatbot. It then defines the acceptance gates and closes with the team’s Scrum and QA results.</p>
 
   <section><h2>Slide 10 — CovAI Runtime Architecture</h2>
     <p>After identifying the problem, the users, and the solution, the next step is to design the system that can deliver it. We use a simplified C4 Level 2 view to separate three things clearly: the people who use CovAI, the main CovAI system, and the external systems that CovAI connects to.</p>
     <p>The main users are Developers and QA, who run tests and approve generated tests. The Manager has a read-only role and views dashboards and reports. The Domain Expert owns the chatbot rules and reviews whether the chatbot evaluation reflects the intended domain policy.</p>
-    <p>All three roles enter through the React web application. The browser communicates with the Express API through HTTPS and REST, with Socket.IO providing live progress. The API sends heavy work to Redis and BullMQ, and workers then run tests, analyze the code, calculate coverage, and call the AI provider pool. PostgreSQL stores runs, coverage and scores; file storage keeps snapshots and artifacts. GitHub, the email service, the AI providers, and the target chatbot are the external systems around the boundary.</p>
+    <p>All three roles enter through the React web application. The browser communicates with the Express API through HTTPS and REST, with Socket.IO providing live progress. The API sends heavy work to Redis and BullMQ, and workers then run tests, analyze the code, calculate coverage, and call the AI provider pool. PostgreSQL stores runs, coverage and scores; the local File Storage container keeps snapshots and artifacts inside the CovAI system. When the production storage driver is enabled, Firebase Storage is the external object-storage service outside the boundary. GitHub, the email service, the AI providers, the target chatbot, and Firebase Storage are the five external systems around the boundary.</p>
     <p>The important design decision is to keep the user interface separate from heavy processing. Users can continue working while queued workers handle analysis in the background. <span class="transition">Now that the system structure is clear, the next question is how one uploaded project moves through it.</span></p>
   </section>
 

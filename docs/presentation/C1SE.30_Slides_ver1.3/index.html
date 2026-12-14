@@ -761,7 +761,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
   <div class="tt">
     <div class="kicker r">CAPSTONE PROJECT 1 · TEAM C1SE.30</div>
     <h1 class="r" style="--d:.08">Cov<span>AI</span></h1>
-    <p class="r" style="--d:.16">Test Coverage Analysis,<br>AI Test Generation &amp; Chatbot Evaluation</p>
+    <p class="r" style="--d:.16">Test Coverage Analysis<br>and AI-Driven Test<br>Generation System</p>
   </div>
   <div class="hero-wrap r" style="--d:.26">
     <div class="hero-frame tilt3d">
@@ -775,7 +775,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
     <div><b>Program</b>CMU Software Engineering</div>
     <div><b>Date</b>December 2026</div>
   </div>
-  <aside class="notes">Good morning respected committee members. We are Team C1SE.30 from the CMU Software Engineering program, supervised by Dr. Nguyen Duc Man. Our project is CovAI, a platform that measures test coverage, generates tests with AI to raise that coverage, and evaluates how reliable internal AI chatbots are.</aside>
+  <aside class="notes">Good morning respected committee members. We are Team C1SE.30 from the CMU Software Engineering program, supervised by Dr. Nguyen Duc Man. Our project is COVAI — Test Coverage Analysis and AI-Driven Test Generation System. It measures test coverage, generates validated tests with AI to raise that coverage, and evaluates the trustworthiness of internal AI chatbots.</aside>
 </section>
 
 <!-- ============ 02 · TEAM ============ -->
@@ -1234,7 +1234,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
     <div class="head" style="margin-bottom:10px">
       <div class="kicker r">Part 3 · System Design · Simplified C4 Level 2</div>
       <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:20px">
-        <h2 class="title r" style="--d:.05">CovAI Runtime: <span class="hl">six containers</span> and four external systems</h2>
+        <h2 class="title r" style="--d:.05">CovAI Runtime: <span class="hl">six containers</span> and five external systems</h2>
         <button class="btn ghost sm r" style="--d:.1" id="c43dToggle" type="button">◇ Toggle 3D Layer</button>
       </div>
     </div>
@@ -1276,6 +1276,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
         <path class="rel external" d="M780 100 V76 H1240 V156 H1320" marker-end="url(#c4a)"/>
         <path class="rel external" d="M760 320 V304 H1240 V259 H1320" marker-end="url(#c4a)"/>
         <path class="rel external" d="M760 430 V448 H1240 V362 H1320" marker-end="url(#c4a)"/>
+        <path class="rel external" d="M1160 400 H1240 V465 H1320" marker-end="url(#c4a)"/>
 
         <!-- Labels -->
         <text class="lb" x="540" y="90" text-anchor="middle">REST · Socket.IO</text>
@@ -1287,7 +1288,8 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
         <text class="lb" x="1085" y="40" text-anchor="middle">OAuth · repos · PR</text>
         <text class="lb" x="1260" y="140" text-anchor="middle">SMTP invitations</text>
         <text class="lb" x="1260" y="298" text-anchor="middle">AI prompts</text>
-        <text class="lb" x="1260" y="446" text-anchor="middle">test questions</text>
+        <text class="lb" x="1260" y="438" text-anchor="middle">test questions</text>
+        <text class="lb" x="1260" y="480" text-anchor="middle">object storage</text>
 
         <!-- Persons -->
         <g class="c4-node">
@@ -1353,7 +1355,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
         <g class="c4-node">
           <rect class="cont" x="880" y="320" width="280" height="110" rx="14"/>
           <text class="nm" x="1020" y="357" text-anchor="middle">File Storage</text>
-          <text class="tp" x="1020" y="380" text-anchor="middle">[Store: local driver or Firebase]</text>
+          <text class="tp" x="1020" y="380" text-anchor="middle">[Store: local driver]</text>
           <text class="ds" x="1020" y="404" text-anchor="middle">Snapshots · artifacts · dependencies</text>
         </g>
 
@@ -1385,6 +1387,13 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
           <text class="ext-tp" x="1505" y="371" text-anchor="middle">[External System · HTTP]</text>
           <text class="ds" x="1505" y="391" text-anchor="middle">Bot under evaluation</text>
         </g>
+
+        <g class="c4-node">
+          <rect class="ext" x="1320" y="424" width="370" height="82" rx="14"/>
+          <text class="nm" x="1505" y="454" text-anchor="middle">Firebase Storage</text>
+          <text class="ext-tp" x="1505" y="474" text-anchor="middle">[External System · Storage]</text>
+          <text class="ds" x="1505" y="494" text-anchor="middle">Production object storage</text>
+        </g>
       </svg>
       </div>
       <div class="legend r" style="--d:.2">
@@ -1399,7 +1408,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
       </div>
     </div>
   </div>
-  <aside class="notes">This slide shows a simple C4 Level 2 view of CovAI and, more importantly, who uses the system. Developers and QA users run tests and approve generated tests. A Manager has a read-only role: they open the dashboards and reports to monitor project quality without changing code or approving jobs. A Domain Expert manages the chatbot rules. All three roles use the same web application, which sends REST requests and live-progress updates through Socket.IO to the Express API. The blue dashed links show the request and asynchronous job path: Web Application to API, API to BullMQ, and BullMQ to Job Workers. The green links show persistence: API and workers write runs, coverage, scores, snapshots and artifacts to PostgreSQL and File Storage. The orange links show external integrations: OAuth and pull requests through GitHub, SMTP invitations, AI prompts and test questions. Workers then run tests, measure coverage, analyze the code, and call the AI services. Docker can be used when isolated execution is needed. The key idea is the separation between the browser and the workers: each role can keep using the application while heavy work runs in the background. Now I will show how one project moves through these containers.</aside>
+  <aside class="notes">This slide shows a simple C4 Level 2 view of CovAI and, more importantly, who uses the system. Developers and QA users run tests and approve generated tests. A Manager has a read-only role: they open the dashboards and reports to monitor project quality without changing code or approving jobs. A Domain Expert manages the chatbot rules. All three roles use the same web application, which sends REST requests and live-progress updates through Socket.IO to the Express API. The blue dashed links show the request and asynchronous job path: Web Application to API, API to BullMQ, and BullMQ to Job Workers. The green links show persistence: API and workers write runs, coverage, scores, snapshots and artifacts to PostgreSQL and the local File Storage container. The orange links show external integrations: OAuth and pull requests through GitHub, SMTP invitations, AI prompts, test questions, and production object storage through Firebase Storage. Workers then run tests, measure coverage, analyze the code, and call the AI services. Docker can be used when isolated execution is needed. The key idea is the separation between the browser and the workers: each role can keep using the application while heavy work runs in the background. Now I will show how one project moves through these containers.</aside>
 </section>
 
 <!-- ============ 11 · END-TO-END OPERATION FLOW ============ -->
@@ -1599,7 +1608,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
           <tr><td><b style="color:var(--navy)">Coverage measurement</b></td><td>Coverage shown at project, file &amp; function level for every run</td><td>Coverage report</td><td class="c"><span class="pill g">✓</span></td></tr>
           <tr><td><b style="color:var(--navy)">Control-Flow Graph</b></td><td>Every function, from CC = 1 upward, renders a CFG with covered / uncovered paths</td><td>CFG output</td><td class="c"><span class="pill g">✓</span></td></tr>
           <tr><td><b style="color:var(--navy)">AI test generation</b></td><td>≥99% of generated tests syntax-valid; only dry-run-passing tests can be approved; coverage ≥80%</td><td>Validated tests + coverage report</td><td class="c"><span class="pill g">✓</span></td></tr>
-          <tr><td><b style="color:var(--navy)">Chatbot evaluation</b></td><td>4 criteria (0 / 0.5 / 1) + 18 rules, 2 repetitions; safe bot ≥80, unsafe bot &lt;80</td><td>Score report + scan findings</td><td class="c"><span class="pill g">✓</span></td></tr>
+          <tr><td><b style="color:var(--navy)">Chatbot evaluation</b></td><td>4 criteria (0 / 0.5 / 1) + 18 rules; required questions, score and evidence complete; score ≥80 / 100</td><td>Score report + scan findings</td><td class="c"><span class="pill g">✓</span></td></tr>
           <tr><td><b style="color:var(--navy)">Project quality gate</b></td><td>FR-01 to FR-22 delivered, QA pass rate ≥95%, no open Critical / High bug</td><td>QA report</td><td class="c"><span class="pill g">✓</span></td></tr>
         </tbody>
       </table>
@@ -1887,16 +1896,16 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
           </tr>
         </thead>
         <tbody>
-          <tr><td><b style="color:var(--navy)">1 · Measure coverage</b></td><td>5 test frameworks · statement, branch, function &amp; line coverage per project, file &amp; function</td><td class="c"><span class="pill g">✓ Completed</span></td></tr>
+          <tr><td><b style="color:var(--navy)">1 · Measure coverage</b></td><td>5 test frameworks · overall coverage plus component tests across unit functions, API routes and screens</td><td class="c"><span class="pill g">✓ Completed</span></td></tr>
           <tr><td><b style="color:var(--navy)">2 · Locate gaps</b></td><td>Interactive CFG for every function, McCabe <span class="mono">CC</span> &amp; 0 to 100 health score</td><td class="c"><span class="pill g">✓ Completed</span></td></tr>
-          <tr><td><b style="color:var(--navy)">3 · Raise coverage &gt;80%</b></td><td>Branch <b>4.1% → 84.6%</b> · line <b>5.3% → 88.2%</b> · ≥ 99% syntax-valid tests</td><td class="c"><span class="pill g">✓ Above target</span></td></tr>
-          <tr><td><b style="color:var(--navy)">4 · Evaluate chatbot reliability</b></td><td>Trust score (pass ≥ 80/100): Bot A <b>93.3 → PASS</b>, Bot B <b>41.0 → FAIL</b>, two separate scores</td><td class="c"><span class="pill g">✓ Completed</span></td></tr>
+          <tr><td><b style="color:var(--navy)">3 · Raise coverage &gt;80%</b></td><td>Overall <b>4.1% → 84.6%</b> · component tests <b>5.3% → 88.2%</b> · ≥ 99% syntax-valid tests</td><td class="c"><span class="pill g">✓ Above target</span></td></tr>
+          <tr><td><b style="color:var(--navy)">4 · Evaluate chatbot reliability</b></td><td>One target chatbot clears the required questions, rules, evidence and trust-score gate <b>≥ 80/100</b></td><td class="c"><span class="pill g">✓ Completed</span></td></tr>
           <tr><td><b style="color:var(--navy)">5 · Delivery &amp; QA</b></td><td><b>22 / 22 FRs</b> · <b>7 / 7 sprints</b> · <b>909 / 909</b> QA cases pass</td><td class="c"><span class="pill g">✓ Completed</span></td></tr>
         </tbody>
       </table>
     </div>
   </div>
-  <aside class="notes">Every objective is delivered. We measure coverage with five frameworks in four dimensions, locate gaps on control-flow graphs, raised branch coverage from 4.1 to 84.6 percent, and our trust score separates the safe bot at 93.3 from the unsafe bot at 41.0, two independent scores against a pass mark of 80. All 22 functional requirements, seven sprints and 909 QA cases are complete.</aside>
+  <aside class="notes">Every objective is delivered. We measure overall coverage and component-test coverage across unit functions, API routes and screens, locate gaps on control-flow graphs, and raised the reported coverage from 4.1 to 84.6 percent overall and from 5.3 to 88.2 percent for component tests. For chatbot evaluation, one target chatbot passes only when the required questions, rules, evidence and trust score meet the configured gate of 80 out of 100. All 22 functional requirements, seven sprints and 909 QA cases are complete.</aside>
 </section>
 
 <!-- ============ 23 · SUPPORTED TODAY & NEXT STEPS ============ -->
