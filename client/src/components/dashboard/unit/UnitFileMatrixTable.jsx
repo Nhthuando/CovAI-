@@ -38,6 +38,7 @@ import ConfirmDialog from "../../common/ConfirmDialog.jsx";
 import {
   diagnoseUnitFailure,
   getFileUnitCaseCoverage,
+  getUnitFileRowStatus,
   isUnitTestFailed,
   isUnitTestPassed,
   isUnitTestPending,
@@ -68,64 +69,6 @@ function inferRoleBadge(filePath = "") {
   if (lower.includes("util") || lower.includes("helper") || lower.includes("lib")) return { label: "UTIL", style: METHOD_LIKE_FILE_BADGES.util };
   if (lower.endsWith(".jsx") || lower.endsWith(".tsx")) return { label: "UI", style: METHOD_LIKE_FILE_BADGES.component };
   return { label: "SRC", style: METHOD_LIKE_FILE_BADGES.default };
-}
-
-function getFileRowStatus(entry, caseCov = null) {
-  const hasFailures = (entry.testCases || []).some(isUnitTestFailed);
-  const linesPct = Number(entry.linesPct ?? 0);
-  const stmtsPct = Number(entry.stmtsPct ?? 0);
-  const funcsPct = Number(entry.funcsPct ?? 0);
-  const branchesPct = Number(entry.branchesPct ?? 0);
-  const branchesTotal = Number(entry.branchesTotal || 0);
-  const fnCov = caseCov?.functionCoverage;
-  const funcsTotal = Number(
-    fnCov?.totalFunctions ?? entry.funcsTotal ?? (entry.functions || []).length ?? 0,
-  );
-  const funcsCovered = Number(
-    fnCov?.coveredFunctions ??
-      entry.funcsCovered ??
-      (entry.functions || []).filter((f) => Number(f.hit || 0) > 0).length ??
-      0,
-  );
-  const effectiveFuncsPct =
-    funcsTotal > 0 ? (funcsCovered / funcsTotal) * 100 : funcsPct;
-  const allFuncsCovered =
-    funcsTotal === 0 || funcsCovered >= funcsTotal || effectiveFuncsPct >= 100;
-
-  if (hasFailures) return "FAIL";
-  if (
-    linesPct >= 100 &&
-    allFuncsCovered &&
-    (branchesTotal === 0 || branchesPct >= 100)
-  ) {
-    return "PASS";
-  }
-  // If all x/x unit functions are covered cleanly without failures, mark Covered
-  if (
-    funcsTotal > 0 &&
-    funcsCovered >= funcsTotal &&
-    (linesPct > 0 || Number(caseCov?.passedCount || 0) > 0)
-  ) {
-    return "PASS";
-  }
-  // For files with 0 extracted functions, require >= 80% line & branch coverage with passing tests
-  if (
-    allFuncsCovered &&
-    linesPct >= 80 &&
-    (branchesTotal === 0 || branchesPct >= 80) &&
-    Number(caseCov?.passedCount || 0) > 0
-  ) {
-    return "PASS";
-  }
-  if (
-    linesPct > 0 ||
-    stmtsPct > 0 ||
-    funcsCovered > 0 ||
-    Number(caseCov?.passedCount || 0) > 0
-  ) {
-    return "PARTIAL";
-  }
-  return "UNCOVERED";
 }
 
 function pctColorClass(pct) {
@@ -341,7 +284,7 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
   const enrichedEntries = useMemo(() => {
     return (fileEntries || []).map((entry) => {
       const caseCov = getFileUnitCaseCoverage(entry, entry.functions || [], entry.testCases || []);
-      const status = getFileRowStatus(entry, caseCov);
+      const status = getUnitFileRowStatus(entry, caseCov);
       return { ...entry, caseCov, status };
     });
   }, [fileEntries]);
@@ -428,9 +371,34 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
     setSelectedTestIds(next.children);
   };
 
+  const validFilePathSet = useMemo(
+    () => new Set(enrichedEntries.map((e) => e.filePath).filter(Boolean)),
+    [enrichedEntries],
+  );
+
+  useEffect(() => {
+    if (enrichedEntries.length === 0) return;
+    const validTestKeys = new Set();
+    for (const entry of enrichedEntries) {
+      for (const tc of entry.testCases || []) {
+        const selKey = getUnitTestSelectionKey(tc, entry);
+        if (selKey) validTestKeys.add(selKey);
+        if (tc?.id) validTestKeys.add(tc.id);
+      }
+    }
+    setSelectedFiles((prev) => {
+      const next = new Set(Array.from(prev).filter((fp) => validFilePathSet.has(fp)));
+      return next.size === prev.size ? prev : next;
+    });
+    setSelectedTestIds((prev) => {
+      const next = new Set(Array.from(prev).filter((id) => validTestKeys.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [enrichedEntries, validFilePathSet]);
+
   const selectedFileList = useMemo(
-    () => Array.from(selectedFiles),
-    [selectedFiles],
+    () => Array.from(selectedFiles).filter((fp) => validFilePathSet.has(fp)),
+    [selectedFiles, validFilePathSet],
   );
 
   const selectedDraftSuggestions = useMemo(() => {
@@ -503,13 +471,12 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
     [selectedTestCasesList],
   );
 
-  // Two-step deletion: delete AI drafts first; once only project tests remain, hide them in workspace draft view.
-  const deletableSelectedTestCases =
-    selectedDraftTestCases.length > 0
-      ? selectedDraftTestCases
-      : selectedProjectTestCases;
+  // Delete all selected unit tests in one action (AI drafts deleted; project tests hidden in view without mutating code).
+  const deletableSelectedTestCases = selectedTestCasesList;
   const isProjectOnlyBulkDelete =
     selectedDraftTestCases.length === 0 && selectedProjectTestCases.length > 0;
+  const hasMixedBulkDelete =
+    selectedDraftTestCases.length > 0 && selectedProjectTestCases.length > 0;
 
   const selectedDraftTestCount = useMemo(
     () =>
@@ -761,11 +728,9 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                   setPendingDelete({
                     kind: "bulk",
                     items: deletableSelectedTestCases,
-                    protectedCount:
-                      selectedDraftTestCases.length > 0
-                        ? selectedProjectTestCases.length
-                        : 0,
+                    protectedCount: 0,
                     isProjectOnly: isProjectOnlyBulkDelete,
+                    hasMixed: hasMixedBulkDelete,
                   })
                 }
                 disabled={!onBulkDeleteTestCases || deletableSelectedTestCases.length === 0 || isRunning || isApplying}
@@ -773,7 +738,9 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
                 title={
                   isProjectOnlyBulkDelete
                     ? `Remove ${deletableSelectedTestCases.length} project unit test(s) from draft view (source files untouched)`
-                    : `Delete ${deletableSelectedTestCases.length} AI-generated unit test draft(s)`
+                    : hasMixedBulkDelete
+                      ? `Delete ${selectedDraftTestCases.length} AI draft(s) and hide ${selectedProjectTestCases.length} project test(s) from view`
+                      : `Delete ${deletableSelectedTestCases.length} AI-generated unit test draft(s)`
                 }
               >
                 <Trash2 size={12} />
@@ -1653,28 +1620,9 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
           if (!pendingDelete) return;
           if (pendingDelete.kind === "bulk" && onBulkDeleteTestCases) {
             const items = pendingDelete.items || [];
-            const keepRemaining =
-              !pendingDelete.isProjectOnly &&
-              Number(pendingDelete.protectedCount || 0) > 0;
             onBulkDeleteTestCases(items);
-            if (keepRemaining) {
-              const removedKeys = new Set();
-              for (const tc of items) {
-                if (tc?.id) removedKeys.add(tc.id);
-                if (tc?.sourceFile || tc?.testFile) {
-                  removedKeys.add(
-                    getUnitTestSelectionKey(tc, { filePath: tc.sourceFile }),
-                  );
-                }
-              }
-              setSelectedTestIds(
-                (prev) =>
-                  new Set(Array.from(prev).filter((key) => !removedKeys.has(key))),
-              );
-            } else {
-              setSelectedFiles(new Set());
-              setSelectedTestIds(new Set());
-            }
+            setSelectedFiles(new Set());
+            setSelectedTestIds(new Set());
           } else if (pendingDelete.kind === "single" && onDeleteTestCase) {
             onDeleteTestCase(pendingDelete.tc, pendingDelete.entry);
           }
@@ -1684,7 +1632,7 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
           pendingDelete?.kind === "bulk"
             ? pendingDelete.isProjectOnly
               ? `Remove ${pendingDelete.items?.length || 0} Project Test${pendingDelete.items?.length === 1 ? "" : "s"} from Draft`
-              : `Delete ${pendingDelete.items?.length || 0} Unit Test Draft${pendingDelete.items?.length === 1 ? "" : "s"}`
+              : `Delete ${pendingDelete.items?.length || 0} Unit Test${pendingDelete.items?.length === 1 ? "" : "s"}`
             : pendingDelete?.isProjectOnly
               ? "Remove Project Test from Draft"
               : "Delete Unit Test Draft"
@@ -1692,10 +1640,12 @@ const UnitFileMatrixTable = forwardRef(function UnitFileMatrixTable(
         message={
           pendingDelete?.kind === "bulk"
             ? pendingDelete.isProjectOnly
-              ? `Hide ${pendingDelete.items?.length || 0} existing project unit test${pendingDelete.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository test files will NOT be modified and will reappear on Rescan.`
-              : `Delete ${pendingDelete.items?.length || 0} AI-generated unit test draft${pendingDelete.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingDelete.protectedCount ? ` (${pendingDelete.protectedCount} project test${pendingDelete.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
+              ? `Hide ${pendingDelete.items?.length || 0} existing project unit test${pendingDelete.items?.length === 1 ? "" : "s"} from this workspace view? Main repository test files will NOT be modified and will reappear on Rescan.`
+              : pendingDelete.hasMixed
+                ? `Delete ${pendingDelete.items?.length || 0} selected unit test(s) from this workspace view? AI drafts will be deleted and existing project tests will stay untouched in your code (reappear on Rescan).`
+                : `Delete ${pendingDelete.items?.length || 0} AI-generated unit test draft${pendingDelete.items?.length === 1 ? "" : "s"}?`
             : pendingDelete?.isProjectOnly
-              ? "Hide this existing project unit test from the workspace draft? Main repository test files will NOT be modified and will reappear on Rescan."
+              ? "Hide this existing project unit test from the workspace view? Main repository test files will NOT be modified and will reappear on Rescan."
               : "Delete this AI-generated unit test draft?"
         }
         confirmText="Delete"

@@ -148,6 +148,7 @@ import {
   isBusinessLogicSourceFile,
   isUnitScanSourceFile,
   extractProjectCoverageExclusions,
+  createUnitFileFilter,
 } from "../utils/businessLogicFileDetector.js";
 
 const UNIT_ARTIFACT_FILE_EXCLUSIONS = [
@@ -2456,6 +2457,32 @@ export const getCoverageFiles = async (req, res) => {
           : "";
         const configExclusions =
           extractProjectCoverageExclusions(effectiveRoot);
+        const strictDiskLogicFiles =
+          effectiveRoot && fs.existsSync(effectiveRoot)
+            ? findLogicSourceFiles(effectiveRoot)
+            : [];
+        const candidateUnitPaths = [
+          ...dbFiles.map(
+            (f) =>
+              resolveProjectRelativePath(f.filePath, effectiveRoot) ||
+              f.filePath,
+          ),
+          ...(dbUnitFunctionFiles || []).map(
+            (row) =>
+              resolveProjectRelativePath(row?.filePath, effectiveRoot) ||
+              row?.filePath,
+          ),
+        ].filter(Boolean);
+        const { useBroadFallback, isEligible: isEligibleUnitFile } =
+          createUnitFileFilter({
+            rootDir: effectiveRoot,
+            candidatePaths: candidateUnitPaths,
+            configExclusions,
+            hasStrictFiles:
+              effectiveRoot && fs.existsSync(effectiveRoot)
+                ? strictDiskLogicFiles.length > 0
+                : undefined,
+          });
         const unitArtifacts = findUnitCoverageArtifacts(effectiveRoot);
         const hasUnitRun = await hasUnitExecutionEvidence(
           snapshotId,
@@ -2555,7 +2582,7 @@ export const getCoverageFiles = async (req, res) => {
         for (const f of dbFiles) {
           const can =
             resolveProjectRelativePath(f.filePath, effectiveRoot) || f.filePath;
-          if (!isUnitScanSourceFile(can, configExclusions)) continue;
+          if (!isEligibleUnitFile(can)) continue;
           const sanitizedFile = applyUnitMetrics(can, f);
 
           const matchKey = getNormalizedMatchKey(can);
@@ -2602,7 +2629,7 @@ export const getCoverageFiles = async (req, res) => {
         // the Unit matrix empty.
         for (const row of dbUnitFunctionFiles || []) {
           const can = resolveProjectRelativePath(row?.filePath, effectiveRoot) || row?.filePath;
-          if (!can || !isUnitScanSourceFile(can, configExclusions)) continue;
+          if (!can || !isEligibleUnitFile(can)) continue;
           const matchKey = getNormalizedMatchKey(can);
           if (seen.has(can) || seenByMatchKey.has(matchKey)) continue;
           seen.set(
@@ -2628,16 +2655,18 @@ export const getCoverageFiles = async (req, res) => {
           !activeUnitScanJob &&
           dbFiles.length === 0;
         if (shouldAugmentFromDisk) {
-          const logicFiles = findLogicSourceFiles(effectiveRoot, {
-            includeAllAppDirs: true,
-          });
+          const logicFiles = useBroadFallback
+            ? findLogicSourceFiles(effectiveRoot, {
+                includeAllAppDirs: true,
+              })
+            : strictDiskLogicFiles;
           for (let idx = 0; idx < logicFiles.length; idx++) {
             const lf = logicFiles[idx];
             const can = resolveProjectRelativePath(
               lf.relativePath,
               effectiveRoot,
             );
-            if (!isUnitScanSourceFile(can, configExclusions)) continue;
+            if (!isEligibleUnitFile(can)) continue;
 
             const matchKey = getNormalizedMatchKey(can);
             const existingKey = seen.has(can)
@@ -3887,12 +3916,12 @@ export const getCoverageFunctions = async (req, res) => {
     };
 
     // ── Milestone 1 (F3): Safe database pagination without synchronous Babel AST parsing ──
+    const isUnitFuncsQuery = typeFilter === "unit";
     let [functions, total, cycRecords, cfgRecords] = await Promise.all([
       prisma.coverageFunction.findMany({
         where,
         orderBy: { [sortBy]: order },
-        skip,
-        take: limit,
+        ...(isUnitFuncsQuery ? {} : { skip, take: limit }),
         select: {
           id: true,
           filePath: true,
@@ -3902,7 +3931,9 @@ export const getCoverageFunctions = async (req, res) => {
           hit: true,
         },
       }),
-      prisma.coverageFunction.count({ where }),
+      isUnitFuncsQuery
+        ? Promise.resolve(0)
+        : prisma.coverageFunction.count({ where }),
       prisma.cyclomatic?.findMany
         ? prisma.cyclomatic
             .findMany({
@@ -3950,6 +3981,39 @@ export const getCoverageFunctions = async (req, res) => {
     const effectiveRootForFuncs = snapshot.rootDir
       ? resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir
       : "";
+    const configExclForFuncs = isUnitFuncsQuery
+      ? extractProjectCoverageExclusions(effectiveRootForFuncs)
+      : [];
+    const strictDiskForFuncs =
+      isUnitFuncsQuery &&
+      effectiveRootForFuncs &&
+      fs.existsSync(effectiveRootForFuncs)
+        ? findLogicSourceFiles(effectiveRootForFuncs)
+        : [];
+    const unitFuncFilter = isUnitFuncsQuery
+      ? createUnitFileFilter({
+          rootDir: effectiveRootForFuncs,
+          candidatePaths: functions.map(
+            (f) =>
+              resolveProjectRelativePath(f.filePath, effectiveRootForFuncs) ||
+              f.filePath,
+          ),
+          configExclusions: configExclForFuncs,
+          hasStrictFiles:
+            effectiveRootForFuncs && fs.existsSync(effectiveRootForFuncs)
+              ? strictDiskForFuncs.length > 0
+              : undefined,
+        })
+      : null;
+    if (isUnitFuncsQuery) {
+      functions = functions.filter((f) => {
+        const can =
+          resolveProjectRelativePath(f.filePath, effectiveRootForFuncs) ||
+          f.filePath;
+        return unitFuncFilter.isEligible(can);
+      });
+      total = functions.length;
+    }
     const hasUnitFuncEvidence =
       typeFilter === "unit"
         ? await hasUnitExecutionEvidence(snapshot.id, effectiveRootForFuncs)
@@ -3971,8 +4035,6 @@ export const getCoverageFunctions = async (req, res) => {
             return `${String(c).toLowerCase()}::${String(f.functionName || "").toLowerCase()}::${Number(f.startLine || 0)}`;
           }),
         );
-        const configExclForFuncs =
-          extractProjectCoverageExclusions(effectiveRootForFuncs);
         for (const [fp, fileCov] of Object.entries(finalJson || {})) {
           const can =
             resolveProjectRelativePath(fp, effectiveRootForFuncs) || fp;
@@ -3995,7 +4057,7 @@ export const getCoverageFunctions = async (req, res) => {
             if (
               (!filePathFilter ||
                 can.toLowerCase().includes(filePathFilter.toLowerCase())) &&
-              isBusinessLogicSourceFile(can, configExclForFuncs)
+              unitFuncFilter.isEligible(can)
             ) {
               const fnKey = `${can.toLowerCase()}::${name}::${line}`;
               if (!existingFnKeys.has(fnKey)) {
@@ -4015,6 +4077,10 @@ export const getCoverageFunctions = async (req, res) => {
         }
         total = Math.max(total, functions.length);
       } catch (_) {}
+    }
+    if (isUnitFuncsQuery) {
+      total = functions.length;
+      functions = functions.slice(skip, skip + limit);
     }
 
     // Return an empty dataset instead of a 404 so the UI can render a valid
@@ -5502,7 +5568,7 @@ export const deleteScenario = async (req, res) => {
 export const bulkDeleteIntegrationScenarios = async (req, res) => {
   try {
     const { snapshotId } = req.params;
-    const { scenarios } = req.body || {};
+    const { scenarios, includeProjectScenarios } = req.body || {};
     if (!Array.isArray(scenarios)) {
       return res.status(400).json({
         success: false,
@@ -5514,6 +5580,7 @@ export const bulkDeleteIntegrationScenarios = async (req, res) => {
       snapshotId,
       userId: req.user.id,
       scenarios,
+      includeProjectScenarios: Boolean(includeProjectScenarios),
     });
     return res.status(200).json({ success: true, data: result });
   } catch (error) {
@@ -6190,6 +6257,96 @@ export const getSystemTestSummary = async (req, res) => {
       }
     }
 
+    const peakReport = (() => {
+      let best = null;
+      let bestRank = null;
+      for (const run of testRuns) {
+        const covSum =
+          run.id === latestRun.id
+            ? coverageSummary
+            : coverageSummaryFor(run.systemMeasurement);
+        const covAvailable = Object.values(covSum?.tiers || {}).some(
+          (tier) => tier.status === "MEASURED",
+        );
+        const covComposite = covAvailable
+          ? Number(covSum?.linesPct ?? 0) * 0.4 +
+            Number(covSum?.branchesPct ?? 0) * 0.25 +
+            Number(covSum?.functionsPct ?? 0) * 0.2 +
+            Number(covSum?.statementsPct ?? 0) * 0.15
+          : -1;
+        const rTotal = Number(run.totalTests || 0);
+        const rPassed = Number(run.passedTests || 0);
+        const rFailed = Number(run.failedTests || 0);
+        const rPassRate = rTotal > 0 ? (rPassed / rTotal) * 100 : 0;
+        const rank = [
+          covAvailable ? 1 : 0,
+          covComposite,
+          rPassed,
+          rPassRate,
+          -rFailed,
+        ];
+        const firstDiff = bestRank ? rank.findIndex((val, i) => val !== bestRank[i]) : -1;
+        const isBetter = !bestRank || (firstDiff !== -1 && rank[firstDiff] > bestRank[firstDiff]);
+        if (isBetter) {
+          best = { run, covSum, covAvailable };
+          bestRank = rank;
+        }
+      }
+      if (!best) return null;
+      const bRun = best.run;
+      const bTotal = bRun.totalTests || 0;
+      const bPassed = bRun.passedTests || 0;
+      const bFailed = bRun.failedTests || 0;
+      const bFlaky = bRun.flakyTests || 0;
+      const bCovSum = best.covSum;
+      if (best.covAvailable && !bCovSum.coverageGaps) {
+        try {
+          const resolvedSystemRoot =
+            resolveSnapshotRootDir(snapshot.rootDir) || snapshot.rootDir;
+          const bGaps = explainSystemCoverageGaps({
+            measurement: bRun.systemMeasurement,
+            rootDir: resolvedSystemRoot,
+          });
+          if (bGaps) bCovSum.coverageGaps = bGaps;
+        } catch (_) {}
+      }
+      return {
+        isPeakCoverageReport: true,
+        testRunId: bRun.id,
+        runner: bRun.type.toLowerCase(),
+        executionMode: bRun.executionMode || "frontend",
+        status: bRun.status,
+        runStartedAt: bRun.startedAt || bRun.createdAt,
+        totalTests: bTotal,
+        passedTests: bPassed,
+        failedTests: bFailed,
+        flakyTests: bFlaky,
+        durationMs: bRun.durationMs || 0,
+        passRatePct:
+          bTotal > 0 ? Number(((bPassed / bTotal) * 100).toFixed(2)) : null,
+        coverageAvailable: best.covAvailable,
+        coverageSummary: bCovSum,
+        testFiles: (bRun.testFiles || []).filter(hasSourceSpec).map((file) => ({
+          ...file,
+          coverageLinesPct: null,
+        })),
+        scenarios: (bRun.scenarios || []).map((s) => ({
+          id: s.id,
+          title: s.title,
+          suiteName: s.suiteName,
+          file: s.testFile ? cleanStoragePath(s.testFile) : "",
+          durationMs: s.durationMs || 0,
+          status: s.status?.toLowerCase() || "unknown",
+          failureMessages: s.failureMessages || [],
+          hasEvidence: Boolean(s.screenshotPath),
+          failureStep: s.failureStep || null,
+          failureCategory: s.failureCategory || null,
+          failureCodeSnippet: s.failureCodeSnippet || null,
+          domSnapshot: s.domSnapshot || null,
+        })),
+      };
+    })();
+
     return res.status(200).json({
       success: true,
       data: {
@@ -6231,6 +6388,7 @@ export const getSystemTestSummary = async (req, res) => {
           })),
         })),
         scenarios,
+        ...(peakReport ? { peakReport } : {}),
         latestRun: {
           ...latestRun,
           testFiles: systemTestFiles,
@@ -6660,6 +6818,8 @@ export const generateColdStartSystemTestsController = async (req, res) => {
         .json({ success: false, message: "snapshotId is required." });
     }
     const userId = req.user.id;
+    const validationMode = String(req.body?.validationMode || "").toLowerCase();
+    const hasExplicitMode = validationMode === "fast" || validationMode === "full" || typeof req.body?.fastGeneration === "boolean";
     const snapshotAccess = await resolveSnapshotAccess({ snapshotId, userId, capability: "ai.use" });
     const data = await enqueueSystemGenerationTask({
       snapshotId,
@@ -6669,6 +6829,9 @@ export const generateColdStartSystemTestsController = async (req, res) => {
       targetRoutes,
       executionMode,
       model: requestedAiModel(req),
+      ...(hasExplicitMode
+        ? { fastGeneration: validationMode === "fast" || req.body?.fastGeneration === true }
+        : {}),
     });
     return res.status(202).json({ success: true, data });
   } catch (error) {

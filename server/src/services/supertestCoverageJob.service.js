@@ -89,13 +89,17 @@ export const ensureProjectDependencies = async (jobId, rootDir) => {
             env: { NODE_ENV: "development" },
           });
           const origRoot = currentProjectOperation()?.originalRootDir;
-          if (origRoot && path.resolve(origRoot) !== path.resolve(rootDir)) {
-            const { publishInstalledNodeModulesAtomically } =
+          if (
+            !currentProjectOperation() &&
+            origRoot &&
+            path.resolve(origRoot) !== path.resolve(rootDir)
+          ) {
+            const { publishInstalledNodeModulesInBackground } =
               await import("./dependencyResolution.service.js");
             const targetModules = rel
               ? path.join(origRoot, rel, "node_modules")
               : path.join(origRoot, "node_modules");
-            publishInstalledNodeModulesAtomically(
+            void publishInstalledNodeModulesInBackground(
               path.join(dir, "node_modules"),
               targetModules,
             );
@@ -701,6 +705,9 @@ export const processSupertestCoverageJob = async (jobId) => {
   let snapshotId;
   let stagedIntegrationDir = null;
   let restoreExpressEntries = null;
+  const createdNodeModulesLinks = [];
+  let publishableWorkRoot = null;
+  let publishableOrigRoot = null;
 
   try {
     if (isJobCanceled(jobId, abortController.signal)) return;
@@ -768,36 +775,15 @@ export const processSupertestCoverageJob = async (jobId) => {
     if (currentProjectOperation()) {
       ensureMinimalPackageJson(rootDir);
       if (origRootDir && path.resolve(origRootDir) !== path.resolve(rootDir)) {
+        publishableWorkRoot = rootDir;
+        publishableOrigRoot = origRootDir;
         try {
           const { ensureWorkspaceNodeModulesLinked } =
             await import("./dependencyResolution.service.js");
-          ensureWorkspaceNodeModulesLinked(origRootDir, rootDir);
+          createdNodeModulesLinks.push(
+            ...ensureWorkspaceNodeModulesLinked(origRootDir, rootDir),
+          );
         } catch (_) {}
-        for (const sub of ["", "server", "backend", "api"]) {
-          const srcNm = sub
-            ? path.join(origRootDir, sub, "node_modules")
-            : path.join(origRootDir, "node_modules");
-          const dstNm = sub
-            ? path.join(rootDir, sub, "node_modules")
-            : path.join(rootDir, "node_modules");
-          if (fs.existsSync(srcNm) && !fs.existsSync(dstNm)) {
-            try {
-              if (dockerRunner.containerEnabled) {
-                fs.cpSync(srcNm, dstNm, { recursive: true, dereference: true });
-              } else {
-                fs.symlinkSync(
-                  srcNm,
-                  dstNm,
-                  process.platform === "win32" ? "junction" : "dir",
-                );
-              }
-            } catch (_) {
-              try {
-                fs.cpSync(srcNm, dstNm, { recursive: true, dereference: true });
-              } catch (_) {}
-            }
-          }
-        }
       }
       const hasJestAndSupertest = ["", "server", "backend", "api"].some(
         (sub) => {
@@ -838,18 +824,7 @@ export const processSupertestCoverageJob = async (jobId) => {
       })();
       if (!hasJestAndSupertest && !(covaiHostRunnerReady && areDeclaredDepsSatisfied)) {
         const { runNpmInstall } = await import("./runTestsJob.service.js");
-        const { publishInstalledNodeModulesAtomically } =
-          await import("./dependencyResolution.service.js");
         await runNpmInstall(jobId, rootDir);
-        if (
-          origRootDir &&
-          path.resolve(origRootDir) !== path.resolve(rootDir)
-        ) {
-          publishInstalledNodeModulesAtomically(
-            path.join(rootDir, "node_modules"),
-            path.join(origRootDir, "node_modules"),
-          );
-        }
       }
     }
 
@@ -2065,6 +2040,33 @@ export const processSupertestCoverageJob = async (jobId) => {
     unregisterJobAbortController(jobId);
     if (typeof restoreExpressEntries === "function") {
       restoreExpressEntries();
+    }
+    if (
+      publishableWorkRoot &&
+      publishableOrigRoot &&
+      fs.existsSync(publishableOrigRoot)
+    ) {
+      try {
+        const { publishWorkspaceNodeModulesToOriginal } =
+          await import("./dependencyResolution.service.js");
+        await publishWorkspaceNodeModulesToOriginal(
+          publishableWorkRoot,
+          publishableOrigRoot,
+          { move: true },
+        );
+      } catch (publishErr) {
+        console.warn(
+          `[SupertestCoverageJob ${jobId}] Node modules publish skipped:`,
+          publishErr?.message || publishErr,
+        );
+      }
+    }
+    if (createdNodeModulesLinks.length > 0) {
+      try {
+        const { cleanupWorkspaceNodeModulesLinks } =
+          await import("./dependencyResolution.service.js");
+        cleanupWorkspaceNodeModulesLinks(createdNodeModulesLinks);
+      } catch (_) {}
     }
     if (stagedIntegrationDir && fs.existsSync(stagedIntegrationDir)) {
       try {

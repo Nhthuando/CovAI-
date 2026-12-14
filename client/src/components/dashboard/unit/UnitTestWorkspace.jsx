@@ -32,6 +32,7 @@ import {
   invalidateCoverageQueries,
   invalidateProjectTree,
   updateCoverageFilesData,
+  updateUnitDraftVerificationCache,
 } from "../../../hooks/useCoverageQuery.js";
 import {
   applyUnitTestSuggestion,
@@ -99,6 +100,9 @@ import { cleanDisplayPath } from "../CoverageTypeDashboard.jsx";
 import { extractMissingPackageFromError } from "../UnitTestTraceabilityMatrix.jsx";
 import {
   classifyUnitTestCase,
+  getUnitFileRowStatus,
+  isUnitTestFailed,
+  isUnitTestPassed,
   summarizeUnitFailure,
 } from "./unitTestCaseCoverage.js";
 
@@ -504,7 +508,9 @@ export default function UnitTestWorkspace({
   // Drafts from before the last workspace change can never be applied again.
   const workspaceRevision = executions?.workspaceRevision ?? null;
   useEffect(() => {
-    setInlineSuggestions((prev) => pruneOutdatedDrafts(prev, workspaceRevision));
+    setInlineSuggestions((prev) =>
+      pruneOutdatedDrafts(prev, workspaceRevision),
+    );
   }, [workspaceRevision, inlineSuggestions]);
 
   useEffect(() => {
@@ -580,7 +586,9 @@ export default function UnitTestWorkspace({
           saveHiddenProjectTests("unit", snapshotId, []);
           invalidateCoverageQueries(snapshotId);
           await refetch();
-          const detail = await getJobDetailApi(completedJobId).catch(() => null);
+          const detail = await getJobDetailApi(completedJobId).catch(
+            () => null,
+          );
           const resultData = parseJobResultPayload(detail);
           const fileCount = Number(resultData?.fileCount ?? 0);
           const functionCount = Number(resultData?.functionCount ?? 0);
@@ -604,11 +612,77 @@ export default function UnitTestWorkspace({
           const sugList = Array.isArray(resultData?.suggestions)
             ? resultData.suggestions
             : [];
-          if (sugList.length > 0) {
+          const topValidation =
+            resultData?.validation || sugList[0]?.validation || null;
+          const verifiedDraftCoverage = topValidation?.draftCoverage || null;
+          const verifiedScenarios = Array.isArray(
+            topValidation?.testResults?.scenarios,
+          )
+            ? topValidation.testResults.scenarios
+            : [];
+          const verifiedScenarioByTitle = new Map();
+          for (const vs of verifiedScenarios) {
+            const titleKey = String(vs?.title || "")
+              .trim()
+              .toLowerCase();
+            if (titleKey && !verifiedScenarioByTitle.has(titleKey)) {
+              verifiedScenarioByTitle.set(titleKey, vs);
+            }
+            const strippedKey = stripCasePrefix(vs?.title || "");
+            if (strippedKey && !verifiedScenarioByTitle.has(strippedKey)) {
+              verifiedScenarioByTitle.set(strippedKey, vs);
+            }
+          }
+          const enrichedSugList = verifiedDraftCoverage
+            ? sugList.map((s) => {
+                const rawCode =
+                  s.fullUpdatedContent ||
+                  s.suggestedTestCode ||
+                  s.generatedCode ||
+                  s.testCode ||
+                  s.code ||
+                  "";
+                const baseCases =
+                  Array.isArray(s.testCases) && s.testCases.length > 0
+                    ? s.testCases
+                    : rawCode
+                      ? extractTestCasesFromCode(rawCode).map((b) => ({
+                          title: b.title,
+                          code: b.rawBlock || b.code || null,
+                          category: classifyUnitTestCase({ title: b.title })
+                            .category,
+                        }))
+                      : [];
+                const nextCases = baseCases.map((tc) => {
+                  const rawTitle = String(
+                    tc?.title || tc?.testName || "",
+                  ).trim();
+                  const match =
+                    verifiedScenarioByTitle.get(rawTitle.toLowerCase()) ||
+                    verifiedScenarioByTitle.get(stripCasePrefix(rawTitle));
+                  if (!match) return tc;
+                  return {
+                    ...tc,
+                    status: match.status || "passed",
+                    duration: Number(match.duration || tc.duration || 0),
+                    ...(Array.isArray(match.failureMessages) &&
+                    match.failureMessages.length > 0
+                      ? { failureMessages: match.failureMessages }
+                      : {}),
+                  };
+                });
+                return {
+                  ...s,
+                  testCases: nextCases,
+                };
+              })
+            : sugList;
+
+          if (enrichedSugList.length > 0) {
             setInlineSuggestions((prev) => {
               const next = { ...prev };
               const grouped = new Map();
-              for (const s of sugList) {
+              for (const s of enrichedSugList) {
                 const key = cleanDisplayPath(s.sourceFile || "");
                 if (!key) continue;
                 if (!grouped.has(key)) grouped.set(key, []);
@@ -621,18 +695,43 @@ export default function UnitTestWorkspace({
               }
               return next;
             });
+            setHiddenUnitTests((prev) =>
+              (prev || []).filter((h) => !h?.isAiDraft),
+            );
+            if (verifiedDraftCoverage) {
+              updateUnitDraftVerificationCache(snapshotId, topValidation);
+            }
+            const verifiedAvg = verifiedDraftCoverage
+              ? (
+                  (Number(verifiedDraftCoverage.lines || 0) +
+                    Number(verifiedDraftCoverage.branches || 0) +
+                    Number(verifiedDraftCoverage.functions || 0) +
+                    Number(verifiedDraftCoverage.statements || 0)) /
+                  4
+                ).toFixed(1)
+              : null;
+            const verifiedPassCount = verifiedScenarios.filter(
+              (s) => String(s?.status).toLowerCase() === "passed",
+            ).length;
             setNotice(
               failedFiles.length > 0
-                ? `Generated ${sugList.length} AI unit test draft(s); ${failedFiles.length} file(s) failed. Review the failure details below.`
-                : `Generated ${sugList.length} AI unit test draft(s). Review or click Apply in the matrix.`,
+                ? `Generated ${enrichedSugList.length} AI unit test draft(s); ${failedFiles.length} file(s) failed. Review the failure details below.`
+                : verifiedAvg !== null
+                  ? `Generated & verified ${enrichedSugList.length} AI unit test draft(s) (${verifiedPassCount}/${verifiedScenarios.length || verifiedPassCount} passed, ${verifiedAvg}% avg coverage). Review or click Apply in the matrix.`
+                  : `Generated ${enrichedSugList.length} AI unit test draft(s). Review or click Apply in the matrix.`,
             );
             addToast?.({
               type: failedFiles.length > 0 ? "warning" : "success",
-              title: "AI Unit Tests Generated",
+              title:
+                verifiedAvg !== null
+                  ? "AI Unit Tests Generated & Verified"
+                  : "AI Unit Tests Generated",
               message:
                 failedFiles.length > 0
-                  ? `${sugList.length} draft(s) ready; ${failedFiles.length} file(s) need retry.`
-                  : `${sugList.length} test draft(s) ready to review & apply.`,
+                  ? `${enrichedSugList.length} draft(s) ready; ${failedFiles.length} file(s) need retry.`
+                  : verifiedAvg !== null
+                    ? `Measured ${verifiedAvg}% avg coverage (${verifiedPassCount} passed). Ready to review & apply.`
+                    : `${enrichedSugList.length} test draft(s) ready to review & apply.`,
             });
           } else {
             setNotice(
@@ -694,7 +793,9 @@ export default function UnitTestWorkspace({
                   const hasPreviewedDraft = suggestions.some((suggestion) =>
                     draftPreviewFiles.has(
                       String(
-                        suggestion?.targetTestFile || suggestion?.testFile || "",
+                        suggestion?.targetTestFile ||
+                          suggestion?.testFile ||
+                          "",
                       )
                         .replace(/\\/g, "/")
                         .replace(/^\/+/, "")
@@ -705,7 +806,9 @@ export default function UnitTestWorkspace({
                   next[sourceFile] = suggestions.map((suggestion) =>
                     draftPreviewFiles.has(
                       String(
-                        suggestion?.targetTestFile || suggestion?.testFile || "",
+                        suggestion?.targetTestFile ||
+                          suggestion?.testFile ||
+                          "",
                       )
                         .replace(/\\/g, "/")
                         .replace(/^\/+/, "")
@@ -982,6 +1085,14 @@ export default function UnitTestWorkspace({
           line: a.line || a.startLine || null,
           code: a.code || null,
           duration: Number(a.duration || 0),
+          ...(Array.isArray(a.failureMessages) && a.failureMessages.length > 0
+            ? { failureMessages: a.failureMessages }
+            : typeof a.message === "string" && a.message.trim()
+              ? { failureMessages: [a.message.trim()] }
+              : {}),
+          ...(typeof a.failureSummary === "string" && a.failureSummary.trim()
+            ? { failureSummary: a.failureSummary.trim() }
+            : {}),
         };
         if (assocSrc) {
           if (!staticCasesBySource.has(assocSrc))
@@ -1024,7 +1135,9 @@ export default function UnitTestWorkspace({
       );
 
     const rawFilePathSet = new Set(
-      (rawFiles || []).map((f) => cleanDisplayPath(f.filePath || "")).filter(Boolean),
+      (rawFiles || [])
+        .map((f) => cleanDisplayPath(f.filePath || ""))
+        .filter(Boolean),
     );
     const fnOnlyFiles = [];
     for (const fp of fnMap.keys()) {
@@ -1053,22 +1166,28 @@ export default function UnitTestWorkspace({
           : staticCasesByBase.get(base) || [];
 
         const executedKeySet = new Set(
-          rawExecutedForFile.map(
-            (ex) =>
-              `${cleanDisplayPath(ex.testFile || "").toLowerCase()}::${String(
-                ex.title || "",
-              )
-                .trim()
-                .toLowerCase()}`,
-          ),
+          rawExecutedForFile.flatMap((ex) => {
+            const normTitle = String(ex.title || "")
+              .trim()
+              .toLowerCase();
+            const tfKey = cleanDisplayPath(ex.testFile || "").toLowerCase();
+            const baseKey = baseNameNoTestExt(ex.testFile || "");
+            return [
+              `${tfKey}::${normTitle}`,
+              ...(baseKey ? [`${baseKey}::${normTitle}`] : []),
+            ];
+          }),
         );
         const unexecutedStatic = staticForFile.filter((st) => {
-          const key = `${cleanDisplayPath(st.testFile || "").toLowerCase()}::${String(
-            st.title || "",
-          )
+          const normTitle = String(st.title || "")
             .trim()
-            .toLowerCase()}`;
-          return !executedKeySet.has(key);
+            .toLowerCase();
+          const tfKey = cleanDisplayPath(st.testFile || "").toLowerCase();
+          const baseKey = baseNameNoTestExt(st.testFile || "");
+          return (
+            !executedKeySet.has(`${tfKey}::${normTitle}`) &&
+            (!baseKey || !executedKeySet.has(`${baseKey}::${normTitle}`))
+          );
         });
         const rawMatchedExecuted = [...rawExecutedForFile, ...unexecutedStatic];
 
@@ -1220,7 +1339,13 @@ export default function UnitTestWorkspace({
                 tc.caseKey ||
                 classifyUnitTestCase({ title, category: tc.category }).key,
               category: tc.category || classifyUnitTestCase({ title }).category,
-              status: isApplied ? "applied" : "draft",
+              status: isApplied
+                ? "applied"
+                : ["passed", "failed", "skipped"].includes(
+                      String(tc.status || "").toLowerCase(),
+                    )
+                  ? String(tc.status).toLowerCase()
+                  : "draft",
               origin: "AI_DRAFT",
               isApplied,
               code: tc.code || null,
@@ -1260,8 +1385,19 @@ export default function UnitTestWorkspace({
             if (matchingDraft) {
               matchingDraft.status = ex.status || matchingDraft.status;
               matchingDraft.duration = ex.duration || matchingDraft.duration;
-              matchingDraft.failureMessages = ex.failureMessages || [];
-              matchingDraft.failureSummary = ex.failureSummary || "";
+              if (
+                Array.isArray(ex.failureMessages) &&
+                ex.failureMessages.length > 0
+              ) {
+                matchingDraft.failureMessages = ex.failureMessages;
+              } else if (!Array.isArray(matchingDraft.failureMessages)) {
+                matchingDraft.failureMessages = [];
+              }
+              if (ex.failureSummary) {
+                matchingDraft.failureSummary = ex.failureSummary;
+              } else if (!matchingDraft.failureSummary) {
+                matchingDraft.failureSummary = "";
+              }
               continue;
             }
             // If the test file didn't exist on disk at all prior to this unapplied draft,
@@ -1353,14 +1489,19 @@ export default function UnitTestWorkspace({
         };
       });
 
+    const unitEntries = entries.filter(
+      (entry) =>
+        (entry.functions?.length || 0) > 0 || Number(entry.funcsTotal || 0) > 0,
+    );
+
     if (focusFile) {
       const cleanFocus = cleanDisplayPath(focusFile);
-      entries.sort((a, b) =>
+      unitEntries.sort((a, b) =>
         a.filePath === cleanFocus ? -1 : b.filePath === cleanFocus ? 1 : 0,
       );
     }
 
-    return entries;
+    return unitEntries;
   }, [
     rawFiles,
     functionsList,
@@ -1393,10 +1534,7 @@ export default function UnitTestWorkspace({
   const buildDraftTestsForRun = useCallback(
     (
       targetFiles = [],
-      {
-        pendingOps = pendingUnitOps,
-        suggestions = inlineSuggestions,
-      } = {},
+      { pendingOps = pendingUnitOps, suggestions = inlineSuggestions } = {},
     ) => {
       const normalizedTargets = Array.isArray(targetFiles)
         ? targetFiles
@@ -1692,21 +1830,35 @@ export default function UnitTestWorkspace({
     setGenerationFailures([]);
     const hasExplicitTargets =
       Array.isArray(targetFilePaths) && targetFilePaths.length > 0;
-    // The first dashboard response is intentionally paginated while the full
-    // inventory is loaded in the background. For "Generate Uncovered", an
-    // incomplete rawFiles array would silently limit generation to page one.
-    // An empty filePaths payload tells the server to resolve the complete
-    // candidate inventory from the snapshot instead.
-    const paths = hasExplicitTargets ? targetFilePaths : [];
-    const visibleCandidateCount = rawFiles.filter(needsUnitTestSuggestion).length;
+    const eligiblePathSet = new Set(
+      fileEntries.map((e) => cleanDisplayPath(e.filePath)),
+    );
+    const paths = hasExplicitTargets
+      ? targetFilePaths.filter((p) => eligiblePathSet.has(cleanDisplayPath(p)))
+      : fileEntries
+          .filter(needsUnitTestSuggestion)
+          .map((e) => e.rawFilePath || e.filePath)
+          .filter(Boolean);
+    const visibleCandidateCount = fileEntries.filter(
+      needsUnitTestSuggestion,
+    ).length;
 
-    if (hasExplicitTargets && paths.length === 0) {
+    if (
+      paths.length === 0 &&
+      (hasExplicitTargets || dashboardData?.hasScannedUnit)
+    ) {
       setNotice("All analyzed source files already meet target unit coverage.");
       return;
     }
 
-    if (!hasExplicitTargets && visibleCandidateCount === 0 && !dashboardData?.hasScannedUnit) {
-      setNotice("Unit function discovery is still running. Try again when the scan completes.");
+    if (
+      !hasExplicitTargets &&
+      visibleCandidateCount === 0 &&
+      !dashboardData?.hasScannedUnit
+    ) {
+      setNotice(
+        "Unit function discovery is still running. Try again when the scan completes.",
+      );
       return;
     }
 
@@ -1989,91 +2141,156 @@ export default function UnitTestWorkspace({
     }
   };
 
+  const stripUnitTitlePrefix = (t = "") =>
+    String(t || "")
+      .trim()
+      .replace(/^\[[^\]]+\]\s*[:-]?\s*/i, "")
+      .replace(/^TC-[A-Z0-9_/&\s-]+:\s*/i, "")
+      .trim()
+      .toLowerCase();
+
+  const matchesUnitDraftTitle = (a = "", b = "") => {
+    const normA = String(a || "")
+      .trim()
+      .toLowerCase();
+    const normB = String(b || "")
+      .trim()
+      .toLowerCase();
+    if (!normA || !normB) return false;
+    if (normA === normB) return true;
+    const strippedA = stripUnitTitlePrefix(normA);
+    const strippedB = stripUnitTitlePrefix(normB);
+    return Boolean(strippedA && strippedA === strippedB);
+  };
+
+  const removeDraftCasesFromSuggestionList = (
+    list = [],
+    itemsToRemove = [],
+  ) => {
+    const updatedList = [];
+    for (const s of Array.isArray(list) ? list : []) {
+      const sid = s?.suggestionId || s?.id;
+      const matchingItems = itemsToRemove.filter((tc) => {
+        const targetSid =
+          tc?.suggestionObj?.suggestionId || tc?.suggestionObj?.id;
+        return !targetSid || !sid || targetSid === sid;
+      });
+      if (matchingItems.length === 0) {
+        updatedList.push(s);
+        continue;
+      }
+      const codeStr =
+        s.fullUpdatedContent ||
+        s.suggestedTestCode ||
+        s.generatedCode ||
+        s.testCode ||
+        "";
+      let nextFull = codeStr;
+      for (const tc of matchingItems) {
+        const blocks = extractTestCasesFromCode(nextFull);
+        const targetBlock = blocks.find((b) =>
+          matchesUnitDraftTitle(b.title, tc.title || tc.testName),
+        );
+        if (targetBlock) {
+          nextFull = (
+            nextFull.slice(0, targetBlock.startIndex) +
+            nextFull.slice(targetBlock.endIndex)
+          ).replace(/\n{3,}/g, "\n\n");
+        }
+      }
+      const nextTestCases = Array.isArray(s.testCases)
+        ? s.testCases.filter(
+            (item) =>
+              !matchingItems.some((tc) =>
+                matchesUnitDraftTitle(
+                  item.title || item.testName,
+                  tc.title || tc.testName,
+                ),
+              ),
+          )
+        : [];
+      const origTitles = new Set(
+        extractTestCasesFromCode(s.originalCode || "").map((b) =>
+          String(b.title || "")
+            .trim()
+            .toLowerCase(),
+        ),
+      );
+      const remainingAiBlocks = extractTestCasesFromCode(nextFull).filter(
+        (b) =>
+          !origTitles.has(
+            String(b.title || "")
+              .trim()
+              .toLowerCase(),
+          ),
+      );
+      const extractedOriginalTotal = extractTestCasesFromCode(codeStr).filter(
+        (b) =>
+          !origTitles.has(
+            String(b.title || "")
+              .trim()
+              .toLowerCase(),
+          ),
+      ).length;
+      const removedAllKnownBlocks =
+        extractedOriginalTotal > 0 &&
+        matchingItems.length >= extractedOriginalTotal &&
+        (!Array.isArray(s.testCases) || nextTestCases.length === 0);
+
+      if (
+        removedAllKnownBlocks ||
+        (remainingAiBlocks.length === 0 && nextTestCases.length === 0)
+      ) {
+        continue;
+      }
+      updatedList.push({
+        ...s,
+        fullUpdatedContent: nextFull,
+        suggestedTestCode: nextFull,
+        generatedCode: nextFull,
+        testCode: nextFull,
+        ...(Array.isArray(s.testCases) ? { testCases: nextTestCases } : {}),
+      });
+    }
+    return updatedList;
+  };
+
   const handleDeleteTestCase = async (tc, entry) => {
     if (!snapshotId) return;
     setError("");
     if (tc.origin === "AI_DRAFT" && !tc.isApplied) {
-      const targetTitleNorm = String(tc.title || tc.testName || "")
-        .trim()
-        .toLowerCase();
-      const removeSingleBlockFromCode = (codeStr = "") => {
-        if (!codeStr || typeof codeStr !== "string") return codeStr;
-        const blocks = extractTestCasesFromCode(codeStr);
-        const targetBlock = blocks.find(
-          (b) =>
-            String(b.title || "")
-              .trim()
-              .toLowerCase() === targetTitleNorm,
-        );
-        if (!targetBlock) return codeStr;
-        return (
-          codeStr.slice(0, targetBlock.startIndex) +
-          codeStr.slice(targetBlock.endIndex)
-        ).replace(/\n{3,}/g, "\n\n");
-      };
-
+      const targetKey = cleanDisplayPath(
+        entry?.filePath || tc.sourceFile || tc.suggestionObj?.sourceFile || "",
+      );
       setInlineSuggestions((prev) => {
-        const key = cleanDisplayPath(entry?.filePath || "");
-        const list = Array.isArray(prev[key]) ? prev[key] : [];
-        const targetSugId =
-          tc.suggestionObj?.suggestionId || tc.suggestionObj?.id;
-        const updatedList = [];
-
-        for (const s of list) {
-          const sid = s?.suggestionId || s?.id;
-          if (sid !== targetSugId) {
-            updatedList.push(s);
-            continue;
+        const next = { ...(prev || {}) };
+        if (targetKey && Array.isArray(next[targetKey])) {
+          next[targetKey] = removeDraftCasesFromSuggestionList(
+            next[targetKey],
+            [tc],
+          );
+        } else {
+          for (const [k, list] of Object.entries(next)) {
+            if (Array.isArray(list)) {
+              next[k] = removeDraftCasesFromSuggestionList(list, [tc]);
+            }
           }
-          const nextFull = removeSingleBlockFromCode(
-            s.fullUpdatedContent ||
-              s.suggestedTestCode ||
-              s.generatedCode ||
-              s.testCode ||
-              "",
-          );
-          const nextTestCases = Array.isArray(s.testCases)
-            ? s.testCases.filter(
-                (item) =>
-                  String(item.title || item.testName || "")
-                    .trim()
-                    .toLowerCase() !== targetTitleNorm,
-              )
-            : [];
-          const origTitles = new Set(
-            extractTestCasesFromCode(s.originalCode || "").map((b) =>
-              String(b.title || "")
-                .trim()
-                .toLowerCase(),
-            ),
-          );
-          const remainingAiBlocks = extractTestCasesFromCode(nextFull).filter(
-            (b) =>
-              !origTitles.has(
-                String(b.title || "")
-                  .trim()
-                  .toLowerCase(),
-              ),
-          );
-
-          if (remainingAiBlocks.length === 0 && nextTestCases.length === 0) {
-            continue;
-          }
-          updatedList.push({
-            ...s,
-            fullUpdatedContent: nextFull,
-            suggestedTestCode: nextFull,
-            generatedCode: nextFull,
-            testCode: nextFull,
-            ...(Array.isArray(s.testCases) ? { testCases: nextTestCases } : {}),
-          });
         }
-
-        return {
-          ...prev,
-          [key]: updatedList,
-        };
+        return next;
       });
+      setHiddenUnitTests((prev) =>
+        hideProjectTestEntries(prev, [
+          {
+            key: tc.id,
+            id: tc.id,
+            sourceFile: targetKey,
+            testFile: tc.testFile,
+            testName: tc.title || tc.testName,
+            title: tc.title || tc.testName,
+            isAiDraft: true,
+          },
+        ]),
+      );
       setNotice(`Removed AI draft scenario "${tc.title}" (Temp).`);
       return;
     }
@@ -2124,128 +2341,88 @@ export default function UnitTestWorkspace({
     const existingItems = [];
     for (const tc of selectedItems) {
       if (tc?.origin === "AI_DRAFT" && !tc?.isApplied) draftItems.push(tc);
-      else if (tc?.origin === "STAGED_ADD" || tc?.stagedTemp) stagedAddItems.push(tc);
+      else if (tc?.origin === "STAGED_ADD" || tc?.stagedTemp)
+        stagedAddItems.push(tc);
       else if (tc) existingItems.push(tc);
     }
 
-    const aiCount = draftItems.length + stagedAddItems.length;
-    if (aiCount > 0) {
-      if (draftItems.length > 0) {
-        setInlineSuggestions((prev) => {
-          const next = { ...prev };
-          for (const tc of draftItems) {
-            const key = cleanDisplayPath(tc.sourceFile || "");
-            const list = Array.isArray(next[key]) ? next[key] : [];
-            const targetTitleNorm = String(tc.title || tc.testName || "")
-              .trim()
-              .toLowerCase();
-            const targetSugId =
-              tc.suggestionObj?.suggestionId || tc.suggestionObj?.id;
-            const updatedList = [];
-            for (const s of list) {
-              const sid = s?.suggestionId || s?.id;
-              if (targetSugId && sid && sid !== targetSugId) {
-                updatedList.push(s);
-                continue;
+    if (draftItems.length > 0) {
+      setInlineSuggestions((prev) => {
+        const next = { ...(prev || {}) };
+        const groupedBySource = new Map();
+        for (const tc of draftItems) {
+          const key = cleanDisplayPath(
+            tc.sourceFile || tc.suggestionObj?.sourceFile || "",
+          );
+          if (!groupedBySource.has(key)) groupedBySource.set(key, []);
+          groupedBySource.get(key).push(tc);
+        }
+        for (const [key, items] of groupedBySource.entries()) {
+          if (key && Array.isArray(next[key])) {
+            next[key] = removeDraftCasesFromSuggestionList(next[key], items);
+          } else {
+            for (const [k, list] of Object.entries(next)) {
+              if (Array.isArray(list)) {
+                next[k] = removeDraftCasesFromSuggestionList(list, items);
               }
-              const codeStr =
-                s.fullUpdatedContent ||
-                s.suggestedTestCode ||
-                s.generatedCode ||
-                s.testCode ||
-                "";
-              const blocks = extractTestCasesFromCode(codeStr);
-              const targetBlock = blocks.find(
-                (b) =>
-                  String(b.title || "")
-                    .trim()
-                    .toLowerCase() === targetTitleNorm,
-              );
-              const nextFull = targetBlock
-                ? (
-                    codeStr.slice(0, targetBlock.startIndex) +
-                    codeStr.slice(targetBlock.endIndex)
-                  ).replace(/\n{3,}/g, "\n\n")
-                : codeStr;
-              const nextTestCases = Array.isArray(s.testCases)
-                ? s.testCases.filter(
-                    (item) =>
-                      String(item.title || item.testName || "")
-                        .trim()
-                        .toLowerCase() !== targetTitleNorm,
-                  )
-                : [];
-              const origTitles = new Set(
-                extractTestCasesFromCode(s.originalCode || "").map((b) =>
-                  String(b.title || "")
-                    .trim()
-                    .toLowerCase(),
-                ),
-              );
-              const remainingAiBlocks = extractTestCasesFromCode(nextFull).filter(
-                (b) =>
-                  !origTitles.has(
-                    String(b.title || "")
-                      .trim()
-                      .toLowerCase(),
-                  ),
-              );
-              if (remainingAiBlocks.length === 0 && nextTestCases.length === 0)
-                continue;
-              updatedList.push({
-                ...s,
-                fullUpdatedContent: nextFull,
-                suggestedTestCode: nextFull,
-                generatedCode: nextFull,
-                testCode: nextFull,
-                ...(Array.isArray(s.testCases)
-                  ? { testCases: nextTestCases }
-                  : {}),
-              });
             }
-            next[key] = updatedList;
           }
-          return next;
-        });
-      }
-
-      if (stagedAddItems.length > 0) {
-        setPendingUnitOps((prev) => {
-          let next = prev;
-          for (const tc of stagedAddItems) {
-            next = stageDeleteOp(next, {
-              key: tc.id,
-              id: tc.id,
-              sourceFile: tc.sourceFile || "",
-              testFile: tc.testFile,
-              testName: tc.title || tc.testName,
-              title: tc.title || tc.testName,
-            });
-          }
-          return next;
-        });
-      }
-
-      setNotice(
-        `Removed ${aiCount} AI draft${aiCount === 1 ? "" : "s"}${existingItems.length > 0 ? `; kept ${existingItems.length} existing project test${existingItems.length === 1 ? "" : "s"}.` : "."}`,
-      );
-      return;
+        }
+        return next;
+      });
     }
 
-    if (existingItems.length > 0) {
-      setHiddenUnitTests((prev) =>
-        hideProjectTestEntries(
-          prev,
-          existingItems.map((tc) => ({
+    if (stagedAddItems.length > 0) {
+      setPendingUnitOps((prev) => {
+        let next = prev;
+        for (const tc of stagedAddItems) {
+          next = stageDeleteOp(next, {
             key: tc.id,
             id: tc.id,
             sourceFile: tc.sourceFile || "",
             testFile: tc.testFile,
             testName: tc.title || tc.testName,
             title: tc.title || tc.testName,
-          })),
+          });
+        }
+        return next;
+      });
+    }
+
+    const toHide = [
+      ...draftItems.map((tc) => ({
+        key: tc.id,
+        id: tc.id,
+        sourceFile: cleanDisplayPath(
+          tc.sourceFile || tc.suggestionObj?.sourceFile || "",
         ),
+        testFile: tc.testFile,
+        testName: tc.title || tc.testName,
+        title: tc.title || tc.testName,
+        isAiDraft: true,
+      })),
+      ...existingItems.map((tc) => ({
+        key: tc.id,
+        id: tc.id,
+        sourceFile: tc.sourceFile || "",
+        testFile: tc.testFile,
+        testName: tc.title || tc.testName,
+        title: tc.title || tc.testName,
+      })),
+    ];
+
+    if (toHide.length > 0) {
+      setHiddenUnitTests((prev) => hideProjectTestEntries(prev, toHide));
+    }
+
+    const aiCount = draftItems.length + stagedAddItems.length;
+    if (aiCount > 0 && existingItems.length > 0) {
+      setNotice(
+        `Removed ${aiCount} AI draft${aiCount === 1 ? "" : "s"} and hid ${existingItems.length} project test${existingItems.length === 1 ? "" : "s"} from view (main code untouched; Rescan Functions to restore).`,
       );
+    } else if (aiCount > 0) {
+      setNotice(`Removed ${aiCount} AI draft${aiCount === 1 ? "" : "s"}.`);
+    } else if (existingItems.length > 0) {
       setNotice(
         `Removed ${existingItems.length} project test${existingItems.length === 1 ? "" : "s"} from draft view (main code untouched; Rescan Functions to restore).`,
       );
@@ -2419,52 +2596,90 @@ export default function UnitTestWorkspace({
     testTotals,
   });
 
-  const coveredFilesCount = hasExecuted
-    ? fileEntries.filter((f) => Number(f.linesPct ?? 0) > 0).length
-    : 0;
-  const totalFilesCount = fileEntries.length;
+  const matrixStatusCounts = useMemo(() => {
+    let covered = 0;
+    let partial = 0;
+    let failed = 0;
+    let uncovered = 0;
+    let passedTests = 0;
+    let failedTests = 0;
+    let totalTests = 0;
+
+    for (const entry of fileEntries) {
+      const status = getUnitFileRowStatus(entry);
+      if (status === "PASS") covered += 1;
+      else if (status === "PARTIAL") partial += 1;
+      else if (status === "FAIL") failed += 1;
+      else uncovered += 1;
+
+      for (const tc of entry.testCases || []) {
+        totalTests += 1;
+        if (isUnitTestPassed(tc)) passedTests += 1;
+        else if (isUnitTestFailed(tc)) failedTests += 1;
+      }
+    }
+
+    return {
+      covered,
+      partial,
+      failed,
+      uncovered,
+      total: fileEntries.length,
+      testStats: {
+        total: totalTests > 0 ? totalTests : testTotals.total,
+        passed: totalTests > 0 ? passedTests : testTotals.passed,
+        failed: totalTests > 0 ? failedTests : testTotals.failed,
+        durationMs: testTotals.durationMs,
+      },
+    };
+  }, [fileEntries, testTotals]);
+
+  const coveredFilesCount = hasExecuted ? matrixStatusCounts.covered : 0;
+  const partialFilesCount = hasExecuted ? matrixStatusCounts.partial : 0;
+  const failedFilesCount = hasExecuted ? matrixStatusCounts.failed : 0;
+  const uncoveredFilesCount = hasExecuted
+    ? matrixStatusCounts.uncovered
+    : fileEntries.length;
+  const totalFilesCount = matrixStatusCounts.total;
   const hasScannedUnit = Boolean(
     dashboardData?.hasScannedUnit ||
-      rawFiles.length > 0 ||
-      functionsList.length > 0 ||
-      hasExecuted ||
-      usePeakUnitReport ||
-      Number(summary?.totalLines || 0) > 0 ||
-      Number(summary?.linesPct || 0) > 0,
+    rawFiles.length > 0 ||
+    functionsList.length > 0 ||
+    hasExecuted ||
+    usePeakUnitReport ||
+    Number(summary?.totalLines || 0) > 0 ||
+    Number(summary?.linesPct || 0) > 0,
   );
   const workspaceLoading = isFetching || !hasScannedUnit;
 
-  // Header telemetry ALWAYS shows real project-wide Unit Coverage across ALL business logic files
-  // consistently across both "Files & Tests Matrix" and "Executive Report" tabs.
-  const isScopedHeaderActive = Boolean(lastScopedAnalysis?.files?.length > 0);
-  const isCumulativeReportStrip = !isScopedHeaderActive && usePeakUnitReport;
+  // Main "Files & Tests Matrix" KPIs track the active scenarios & files in the matrix;
+  // "Executive Report" tab preserves the highest-coverage best run snapshot.
+  const isCumulativeReportStrip = activeTab === "report" && usePeakUnitReport;
   const reportCoveredFilesCount = reportFileEntries.filter(
-    (f) => Number(f.linesPct ?? 0) > 0,
+    (f) => getUnitFileRowStatus(f) === "PASS",
+  ).length;
+  const reportPartialFilesCount = reportFileEntries.filter(
+    (f) => getUnitFileRowStatus(f) === "PARTIAL",
+  ).length;
+  const reportFailedFilesCount = reportFileEntries.filter(
+    (f) => getUnitFileRowStatus(f) === "FAIL",
   ).length;
 
   const displayHasExecuted = isCumulativeReportStrip
     ? hasExecuted || usePeakUnitReport
-    : hasExecuted || isScopedHeaderActive;
+    : hasExecuted;
   const displayLinesPct = isCumulativeReportStrip
     ? reportCoverageSummary.lines
-    : isScopedHeaderActive
-      ? Number(lastScopedAnalysis.total?.lines?.pct ?? linesPct)
-      : linesPct;
+    : linesPct;
   const displayBranchesPct = isCumulativeReportStrip
     ? reportCoverageSummary.branches
-    : isScopedHeaderActive
-      ? Number(lastScopedAnalysis.total?.branches?.pct ?? branchesPct)
-      : branchesPct;
+    : branchesPct;
   const displayFuncsPct = isCumulativeReportStrip
     ? reportCoverageSummary.functions
-    : isScopedHeaderActive
-      ? Number(lastScopedAnalysis.total?.functions?.pct ?? funcsPct)
-      : funcsPct;
+    : funcsPct;
   const displayStmtsPct = isCumulativeReportStrip
     ? reportCoverageSummary.statements
-    : isScopedHeaderActive
-      ? Number(lastScopedAnalysis.total?.statements?.pct ?? stmtsPct)
-      : stmtsPct;
+    : stmtsPct;
   const displayAvgCoveragePct =
     computeFourMetricAveragePct({
       branches: displayBranchesPct,
@@ -2474,22 +2689,30 @@ export default function UnitTestWorkspace({
     }) ?? 0;
   const displayCoveredFilesCount = isCumulativeReportStrip
     ? reportCoveredFilesCount
-    : isScopedHeaderActive
-      ? Number(
-          lastScopedAnalysis.coveredFilesCount ??
-            lastScopedAnalysis.files.filter(
-              (sf) => Number(sf.linesPct || 0) > 0 || Number(sf.stmtsPct || 0) > 0,
-            ).length,
-        )
-      : coveredFilesCount;
-  const displayTotalFilesCount = isScopedHeaderActive
-    ? lastScopedAnalysis.files.length
+    : coveredFilesCount;
+  const displayPartialFilesCount = isCumulativeReportStrip
+    ? reportPartialFilesCount
+    : partialFilesCount;
+  const displayFailedFilesCount = isCumulativeReportStrip
+    ? reportFailedFilesCount
+    : failedFilesCount;
+  const displayUncoveredFilesCount = isCumulativeReportStrip
+    ? Math.max(
+        0,
+        reportFileEntries.length -
+          reportCoveredFilesCount -
+          reportPartialFilesCount -
+          reportFailedFilesCount,
+      )
+    : uncoveredFilesCount;
+  const displayTotalFilesCount = isCumulativeReportStrip
+    ? reportFileEntries.length
     : totalFilesCount;
   const displayFunctionsCount = functionsList.length;
   const displaySuitesCount = testSuites.length;
   const baseDisplayTestTotals = isCumulativeReportStrip
     ? reportTestStats
-    : testTotals;
+    : matrixStatusCounts.testStats;
   const displayTestTotals =
     baseDisplayTestTotals.total === 0 && preRunSuiteTestCount > 0
       ? { ...baseDisplayTestTotals, total: preRunSuiteTestCount }
@@ -2576,11 +2799,15 @@ export default function UnitTestWorkspace({
                     !projectAccess.can("tests.run") ||
                     isJobActive ||
                     pendingAction === "RUN" ||
-                    Boolean(unitGenerationSetup && !unitGenerationSetup.readyForExecution)
+                    Boolean(
+                      unitGenerationSetup &&
+                      !unitGenerationSetup.readyForExecution,
+                    )
                   }
                   className={TEST_UI.btnPrimary}
                   title={
-                    unitGenerationSetup && !unitGenerationSetup.readyForExecution
+                    unitGenerationSetup &&
+                    !unitGenerationSetup.readyForExecution
                       ? "Complete the detected test setup before running coverage"
                       : "Run Jest / Vitest unit test suite and measure code coverage"
                   }
@@ -2629,136 +2856,147 @@ export default function UnitTestWorkspace({
 
         {/* ── 2. UNIFIED TELEMETRY STRIP (Unit Metrics Preserved) ── */}
         {hasScannedUnit ? (
-        <div
-          data-guide="unit-telemetry"
-          className="px-5 py-3 border-t border-[var(--color-border)] bg-[var(--color-bg)]/60"
-        >
-          <div className="rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--color-border)] overflow-hidden">
-            {/* Primary Anchor: Line Coverage + Stmts/Branches/Funcs */}
-            <div className="lg:col-span-5 px-4 py-3 flex flex-col justify-between gap-2">
-              <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)] gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span>Unit code coverage</span>
-                  {isScopedHeaderActive && (
-                    <button
-                      type="button"
-                      onClick={() => setLastScopedAnalysis(null)}
-                      title="Showing coverage for selected file(s) only. Click to return to full-project coverage."
-                      className="px-1.5 py-0.5 rounded bg-[var(--color-primary)]/15 border border-[var(--color-primary)]/30 text-[10px] font-mono text-[var(--color-primary)] hover:bg-[var(--color-primary)]/25 cursor-pointer shrink-0"
-                    >
-                      Scoped ({lastScopedAnalysis.files.length}) ×
-                    </button>
+          <div
+            data-guide="unit-telemetry"
+            className="px-5 py-3 border-t border-[var(--color-border)] bg-[var(--color-bg)]/60"
+          >
+            <div className="rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--color-border)] overflow-hidden">
+              {/* Primary Anchor: Line Coverage + Stmts/Branches/Funcs */}
+              <div className="lg:col-span-5 px-4 py-3 flex flex-col justify-between gap-2">
+                <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)] gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span>Unit code coverage</span>
+                  </div>
+                  <span className="font-mono tabular-nums text-[var(--color-text-muted)] text-[11px] shrink-0">
+                    B {displayBranchesPct.toFixed(0)}% · L{" "}
+                    {displayLinesPct.toFixed(0)}% · F{" "}
+                    {displayFuncsPct.toFixed(0)}% · S{" "}
+                    {displayStmtsPct.toFixed(0)}%
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                    <span className="text-2xl font-bold tracking-tight text-[var(--color-text)]">
+                      {displayAvgCoveragePct.toFixed(1)}%
+                    </span>
+                    <span className="text-xs text-[var(--color-text-muted)]">
+                      avg (B·L·F·S)
+                    </span>
+                  </div>
+                  <div
+                    className={`flex-1 max-w-[160px] ${TEST_UI.progressTrack}`}
+                  >
+                    <div
+                      className={calmProgressFillClass(displayAvgCoveragePct)}
+                      style={{
+                        width: `${Math.min(100, Math.max(0, displayAvgCoveragePct))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Source Files & Functions */}
+              <div className="lg:col-span-3 px-4 py-3 flex flex-col justify-between gap-1">
+                <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)]">
+                  <span>Source files</span>
+                  <span className="font-mono tabular-nums text-[11px] text-[var(--color-text-muted)]">
+                    {displayFunctionsCount} fns · {displaySuitesCount} suites
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 font-mono tabular-nums">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-xl font-bold text-[var(--color-text)]">
+                      {displayCoveredFilesCount}/{displayTotalFilesCount}
+                    </span>
+                    <span className="text-[11px] text-[var(--color-text-muted)]">
+                      covered
+                    </span>
+                  </div>
+                  {(displayFailedFilesCount > 0 ||
+                    displayPartialFilesCount > 0 ||
+                    displayUncoveredFilesCount > 0) && (
+                    <span className="text-[11px] text-[var(--color-text-muted)] truncate">
+                      {[
+                        displayFailedFilesCount > 0
+                          ? `${displayFailedFilesCount} failed`
+                          : null,
+                        displayPartialFilesCount > 0
+                          ? `${displayPartialFilesCount} partial`
+                          : null,
+                        displayUncoveredFilesCount > 0
+                          ? `${displayUncoveredFilesCount} uncovered`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
                   )}
                 </div>
-                <span className="font-mono tabular-nums text-[var(--color-text-muted)] text-[11px] shrink-0">
-                  B {displayBranchesPct.toFixed(0)}% · L{" "}
-                  {displayLinesPct.toFixed(0)}% · F{" "}
-                  {displayFuncsPct.toFixed(0)}% · S{" "}
-                  {displayStmtsPct.toFixed(0)}%
-                </span>
               </div>
-              <div className="flex items-baseline justify-between gap-3">
-                <div className="flex items-baseline gap-2 font-mono tabular-nums">
-                  <span className="text-2xl font-bold tracking-tight text-[var(--color-text)]">
-                    {displayAvgCoveragePct.toFixed(1)}%
+
+              {/* Scenarios / Assertions */}
+              <div className="lg:col-span-2 px-4 py-3 flex flex-col justify-between gap-1">
+                <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)]">
+                  <span>Tests</span>
+                  {displayTestTotals.total > 0 && (
+                    <span className="font-mono tabular-nums text-[11px] text-[var(--color-text-muted)]">
+                      {passRate}%
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-baseline gap-1 font-mono tabular-nums">
+                  <span className="text-xl font-bold text-[var(--color-text)]">
+                    {displayTestTotals.passed}
                   </span>
-                  <span className="text-xs text-[var(--color-text-muted)]">
-                    avg (B·L·F·S)
+                  <span className="text-[11px] text-[var(--color-text-muted)]">
+                    / {displayTestTotals.total} passed
                   </span>
                 </div>
-                <div
-                  className={`flex-1 max-w-[160px] ${TEST_UI.progressTrack}`}
-                >
-                  <div
-                    className={calmProgressFillClass(displayAvgCoveragePct)}
-                    style={{
-                      width: `${Math.min(100, Math.max(0, displayAvgCoveragePct))}%`,
-                    }}
+              </div>
+
+              {/* Health */}
+              <button
+                type="button"
+                onClick={() => setActiveTab("report")}
+                className="lg:col-span-2 px-4 py-3 flex flex-col justify-between gap-1 text-left hover:bg-[var(--color-surface-secondary)]/50 transition-colors cursor-pointer"
+                title="Open Executive Report & root cause diagnostics"
+              >
+                <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)]">
+                  <span>Health</span>
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-muted)]">
+                    {(displayTestTotals.durationMs / 1000).toFixed(1)}s
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 font-mono tabular-nums">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      suiteLoadErrors.length > 0 || displayTestTotals.failed > 0
+                        ? "bg-[var(--color-text)]"
+                        : !displayHasExecuted
+                          ? "bg-[var(--color-text-muted)]"
+                          : "bg-[var(--color-text-secondary)]"
+                    }`}
                   />
-                </div>
-              </div>
-            </div>
-
-            {/* Source Files & Functions */}
-            <div className="lg:col-span-3 px-4 py-3 flex flex-col justify-between gap-1">
-              <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)]">
-                <span>Source files</span>
-                <span className="font-mono tabular-nums text-[11px] text-[var(--color-text-muted)]">
-                  {displayFunctionsCount} fns · {displaySuitesCount} suites
-                </span>
-              </div>
-              <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
-                <span className="text-xl font-bold text-[var(--color-text)]">
-                  {displayCoveredFilesCount}/{displayTotalFilesCount}
-                </span>
-                <span className="text-[11px] text-[var(--color-text-muted)]">
-                  covered
-                </span>
-              </div>
-            </div>
-
-            {/* Scenarios / Assertions */}
-            <div className="lg:col-span-2 px-4 py-3 flex flex-col justify-between gap-1">
-              <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)]">
-                <span>Tests</span>
-                {displayTestTotals.total > 0 && (
-                  <span className="font-mono tabular-nums text-[11px] text-[var(--color-text-muted)]">
-                    {passRate}%
-                  </span>
-                )}
-              </div>
-              <div className="flex items-baseline gap-1 font-mono tabular-nums">
-                <span className="text-xl font-bold text-[var(--color-text)]">
-                  {displayTestTotals.passed}
-                </span>
-                <span className="text-[11px] text-[var(--color-text-muted)]">
-                  / {displayTestTotals.total} passed
-                </span>
-              </div>
-            </div>
-
-            {/* Health */}
-            <button
-              type="button"
-              onClick={() => setActiveTab("report")}
-              className="lg:col-span-2 px-4 py-3 flex flex-col justify-between gap-1 text-left hover:bg-[var(--color-surface-secondary)]/50 transition-colors cursor-pointer"
-              title="Open Executive Report & root cause diagnostics"
-            >
-              <div className="flex items-center justify-between text-xs font-medium text-[var(--color-text-secondary)]">
-                <span>Health</span>
-                <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-muted)]">
-                  {(displayTestTotals.durationMs / 1000).toFixed(1)}s
-                </span>
-              </div>
-              <div className="flex items-center gap-2 font-mono tabular-nums">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    suiteLoadErrors.length > 0 || displayTestTotals.failed > 0
-                      ? "bg-[var(--color-text)]"
+                  <span
+                    className={`text-sm font-medium truncate ${
+                      suiteLoadErrors.length > 0 || displayTestTotals.failed > 0
+                        ? "text-[var(--color-text)]"
+                        : "text-[var(--color-text-secondary)]"
+                    }`}
+                  >
+                    {suiteLoadErrors.length > 0
+                      ? `Suite load error (${suiteLoadErrors.length})`
                       : !displayHasExecuted
-                        ? "bg-[var(--color-text-muted)]"
-                        : "bg-[var(--color-text-secondary)]"
-                  }`}
-                />
-                <span
-                  className={`text-sm font-medium truncate ${
-                    suiteLoadErrors.length > 0 || displayTestTotals.failed > 0
-                      ? "text-[var(--color-text)]"
-                      : "text-[var(--color-text-secondary)]"
-                  }`}
-                >
-                  {suiteLoadErrors.length > 0
-                    ? `Suite load error (${suiteLoadErrors.length})`
-                    : !displayHasExecuted
-                      ? "Not run yet"
-                      : displayTestTotals.failed === 0
-                        ? "All healthy"
-                        : `${displayTestTotals.failed} failed`}
-                </span>
-              </div>
-            </button>
+                        ? "Not run yet"
+                        : displayTestTotals.failed === 0
+                          ? "All healthy"
+                          : `${displayTestTotals.failed} failed`}
+                  </span>
+                </div>
+              </button>
+            </div>
           </div>
-        </div>
         ) : (
           <div
             data-guide="unit-telemetry-loading"
@@ -2770,7 +3008,11 @@ export default function UnitTestWorkspace({
 
         {/* ── 3. TWO-TAB NAVIGATION BAR ── */}
         <div className="px-5 border-t border-[var(--color-border)] bg-[var(--color-surface)] flex items-center justify-between">
-          <div data-guide="unit-tabs" className="flex items-center gap-5 text-xs" role="tablist">
+          <div
+            data-guide="unit-tabs"
+            className="flex items-center gap-5 text-xs"
+            role="tablist"
+          >
             {[
               {
                 id: "files",
@@ -2829,7 +3071,11 @@ export default function UnitTestWorkspace({
           {workspaceLoading && (
             <span className="flex items-center gap-1 text-[11px] font-mono text-[var(--color-text-muted)]">
               <RefreshCw size={11} className="animate-spin" />
-              <span>{isFetching ? "Loading unit data..." : "Discovering unit functions..."}</span>
+              <span>
+                {isFetching
+                  ? "Loading unit data..."
+                  : "Discovering unit functions..."}
+              </span>
             </span>
           )}
         </div>
@@ -2869,49 +3115,63 @@ export default function UnitTestWorkspace({
 
         {generationFailures.length > 0 &&
           dismissedGenerationFailureKey !== generationFailureKey && (
-          <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-4 py-3 text-xs space-y-2">
-            <div className="flex items-center gap-2 font-medium text-[var(--color-text-secondary)]">
-              <AlertTriangle size={14} className="text-[var(--color-text-muted)] shrink-0" />
-              <span>
-                {generationFailures.length} selected source file(s) did not produce a draft
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  handleSuggestFiles(
-                    generationFailures.map((item) => item.filePath).filter(Boolean),
-                  )
-                }
-                disabled={isJobActive || pendingAction === "GENERATE"}
-                className={`${TEST_UI.btnSecondary} ml-auto`}
-              >
-                Retry failed
-              </button>
-              <button
-                type="button"
-                onClick={() => setDismissedGenerationFailureKey(generationFailureKey)}
-                aria-label="Dismiss generation failures"
-                title="Dismiss"
-                className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 active:scale-[0.98]"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
+            <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-4 py-3 text-xs space-y-2">
+              <div className="flex items-center gap-2 font-medium text-[var(--color-text-secondary)]">
+                <AlertTriangle
+                  size={14}
+                  className="text-[var(--color-text-muted)] shrink-0"
+                />
+                <span>
+                  {generationFailures.length} selected source file(s) did not
+                  produce a draft
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSuggestFiles(
+                      generationFailures
+                        .map((item) => item.filePath)
+                        .filter(Boolean),
+                    )
+                  }
+                  disabled={isJobActive || pendingAction === "GENERATE"}
+                  className={`${TEST_UI.btnSecondary} ml-auto`}
+                >
+                  Retry failed
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDismissedGenerationFailureKey(generationFailureKey)
+                  }
+                  aria-label="Dismiss generation failures"
+                  title="Dismiss"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 active:scale-[0.98]"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="space-y-1 pl-5 font-mono text-[11px] text-[var(--color-text-secondary)]">
+                {generationFailures.slice(0, 8).map((item, index) => (
+                  <div
+                    key={`${item.filePath || "file"}-${index}`}
+                    className="break-words"
+                  >
+                    <span className="text-[var(--color-text-secondary)]">
+                      {item.filePath || "Unknown file"}:
+                    </span>{" "}
+                    {item.message || "Generation failed."}
+                  </div>
+                ))}
+                {generationFailures.length > 8 && (
+                  <div className="text-[var(--color-text-muted)]">
+                    +{generationFailures.length - 8} more failure(s) in the job
+                    log.
+                  </div>
+                )}
+              </div>
             </div>
-            <div className="space-y-1 pl-5 font-mono text-[11px] text-[var(--color-text-secondary)]">
-              {generationFailures.slice(0, 8).map((item, index) => (
-                <div key={`${item.filePath || "file"}-${index}`} className="break-words">
-                  <span className="text-[var(--color-text-secondary)]">{item.filePath || "Unknown file"}:</span>{" "}
-                  {item.message || "Generation failed."}
-                </div>
-              ))}
-              {generationFailures.length > 8 && (
-                <div className="text-[var(--color-text-muted)]">
-                  +{generationFailures.length - 8} more failure(s) in the job log.
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+          )}
 
         {/* Suite-Level Load Failure Warning Banner (matches Integration Test) */}
         {showSuiteLoadErrorBanner && (
@@ -2938,7 +3198,9 @@ export default function UnitTestWorkspace({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDismissedSuiteLoadErrorKey(suiteLoadErrorKey)}
+                  onClick={() =>
+                    setDismissedSuiteLoadErrorKey(suiteLoadErrorKey)
+                  }
                   aria-label="Dismiss suite load errors"
                   title="Dismiss"
                   className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 active:scale-[0.98]"
@@ -3055,8 +3317,9 @@ export default function UnitTestWorkspace({
                       Avg (B·L·F·S):{" "}
                       <strong className="text-[var(--color-text)]">
                         {(
-                          computeFourMetricAveragePct(lastScopedAnalysis.total) ??
-                          0
+                          computeFourMetricAveragePct(
+                            lastScopedAnalysis.total,
+                          ) ?? 0
                         ).toFixed(1)}
                         %
                       </strong>
@@ -3091,129 +3354,130 @@ export default function UnitTestWorkspace({
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {lastScopedAnalysis.files.map((sf) => (
-                    <div
-                      key={sf.filePath}
-                      className="px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] flex items-center justify-between gap-2 text-xs font-mono tabular-nums"
-                    >
-                      <span
-                        className="truncate text-[var(--color-text-secondary)]"
-                        title={sf.filePath}
+                  {lastScopedAnalysis.files.map((sf) => {
+                    const chipAvgPct =
+                      computeFourMetricAveragePct(sf) ??
+                      Number(sf.linesPct ?? 0);
+                    return (
+                      <div
+                        key={sf.filePath}
+                        className="px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] flex items-center justify-between gap-2 text-xs font-mono tabular-nums"
                       >
-                        {cleanDisplayPath(sf.filePath)}
-                      </span>
-                      <span
-                        className={`shrink-0 font-semibold ${
-                          Number(sf.linesPct || 0) >= 80
-                            ? "text-emerald-400"
-                            : Number(sf.linesPct || 0) > 0
-                              ? "text-[var(--color-text-secondary)]"
-                              : "text-rose-400"
-                        }`}
-                      >
-                        {Number(sf.linesPct ?? 0).toFixed(1)}%
-                      </span>
-                    </div>
-                  ))}
+                        <span
+                          className="truncate text-[var(--color-text-secondary)]"
+                          title={sf.filePath}
+                        >
+                          {cleanDisplayPath(sf.filePath)}
+                        </span>
+                        <span
+                          className={`shrink-0 font-semibold ${
+                            chipAvgPct >= 80
+                              ? "text-emerald-400"
+                              : chipAvgPct > 0
+                                ? "text-[var(--color-text-secondary)]"
+                                : "text-rose-400"
+                          }`}
+                        >
+                          {Number(chipAvgPct).toFixed(1)}%
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
             <div data-guide="unit-matrix">
               <UnitFileMatrixTable
-              ref={matrixRef}
-              key={snapshotId || "unit"}
-              snapshotId={snapshotId}
-              fileEntries={fileEntries}
-              hasExecuted={hasExecuted}
-              hasScanned={hasScannedUnit}
-              isScanning={
-                isJobActive && activeJobType === "SCAN"
-              }
-              onScanFunctions={handleScanFunctions}
-              onSuggestSelected={(paths) => handleSuggestFiles(paths)}
-              onSuggestAllUncovered={() => handleSuggestFiles(null)}
-              onApplySelected={(sugs) => handleApplySuggestions(sugs)}
-              onRunSelectedTests={(tests) => {
-                const targetFiles = [
-                  ...new Set(
-                    tests
-                      .map((t) => t.sourceFile || t.testFile)
-                      .filter(Boolean),
-                  ),
-                ];
-                const selectedSourceSet = new Set(
-                  targetFiles.map((p) => cleanDisplayPath(p)),
-                );
-                const totalCasesInSelectedFiles = fileEntries
-                  .filter((e) =>
-                    selectedSourceSet.has(cleanDisplayPath(e.filePath)),
-                  )
-                  .reduce((sum, e) => sum + (e.testCases?.length || 0), 0);
-                const isAllTestsOfSelectedFiles =
-                  totalCasesInSelectedFiles > 0 &&
-                  tests.length >= totalCasesInSelectedFiles;
-                const includesUnappliedDraft = tests.some(
-                  (t) =>
-                    (t?.origin === "AI_DRAFT" && !t?.isApplied) ||
-                    t?.origin === "STAGED_ADD" ||
-                    Boolean(t?.stagedTemp) ||
-                    Boolean(t?.stagedEdit),
-                );
-                handleRunCoverage({
-                  targetFiles,
-                  targetTestNames: isAllTestsOfSelectedFiles
-                    ? []
-                    : tests.map((t) => t.title || t.testName).filter(Boolean),
-                  selectedScenarioIds: tests
-                    .map((t) => t.id)
-                    .filter(Boolean),
-                  selectionMode: "selected",
-                  includeDrafts: includesUnappliedDraft,
-                });
-              }}
-              onOpenAddTest={(entry) =>
-                setEditorModalState({
-                  isOpen: true,
-                  mode: "add",
-                  sourceFile: entry.filePath,
-                  testCase: { testFile: entry.associatedTestFile || "" },
-                })
-              }
-              onOpenEditTest={(tc, entry) =>
-                setEditorModalState({
-                  isOpen: true,
-                  mode: "edit",
-                  sourceFile: entry.filePath,
-                  testCase: tc,
-                })
-              }
-              onDeleteTestCase={handleDeleteTestCase}
-              onBulkDeleteTestCases={handleBulkDeleteTestCases}
-              onAIFixTestCase={handleAIFixTestCase}
-              onOpenFileAnalysis={(entry) => setAnalysisFile(entry)}
-              onOpenSourceFile={onOpenFile}
-              onOpenDiffReview={(filePath) => setDiffReviewFilePath(filePath)}
-              isGenerating={
-                pendingAction === "GENERATE" ||
-                (isJobActive && activeJobType === "GENERATE")
-              }
-              isApplying={
-                pendingAction === "APPLY" ||
-                (isJobActive && activeJobType === "APPLY")
-              }
-              isRunning={
-                pendingAction === "RUN" ||
-                (isJobActive && activeJobType === "RUN")
-              }
-              fixingTestId={fixingTestId}
-              pendingOpsCount={pendingOpsCount}
-              isApplyingPending={isApplyingPending}
-              onApplyPendingChanges={() =>
-                flushPendingUnitOps({ reload: true })
-              }
-              onDiscardPendingChanges={() => setShowDiscardConfirm(true)}
-            />
+                ref={matrixRef}
+                key={snapshotId || "unit"}
+                snapshotId={snapshotId}
+                fileEntries={fileEntries}
+                hasExecuted={hasExecuted}
+                hasScanned={hasScannedUnit}
+                isScanning={isJobActive && activeJobType === "SCAN"}
+                onScanFunctions={handleScanFunctions}
+                onSuggestSelected={(paths) => handleSuggestFiles(paths)}
+                onSuggestAllUncovered={() => handleSuggestFiles(null)}
+                onApplySelected={(sugs) => handleApplySuggestions(sugs)}
+                onRunSelectedTests={(tests) => {
+                  const targetFiles = [
+                    ...new Set(
+                      tests
+                        .map((t) => t.sourceFile || t.testFile)
+                        .filter(Boolean),
+                    ),
+                  ];
+                  const selectedSourceSet = new Set(
+                    targetFiles.map((p) => cleanDisplayPath(p)),
+                  );
+                  const totalCasesInSelectedFiles = fileEntries
+                    .filter((e) =>
+                      selectedSourceSet.has(cleanDisplayPath(e.filePath)),
+                    )
+                    .reduce((sum, e) => sum + (e.testCases?.length || 0), 0);
+                  const isAllTestsOfSelectedFiles =
+                    totalCasesInSelectedFiles > 0 &&
+                    tests.length >= totalCasesInSelectedFiles;
+                  const includesUnappliedDraft = tests.some(
+                    (t) =>
+                      (t?.origin === "AI_DRAFT" && !t?.isApplied) ||
+                      t?.origin === "STAGED_ADD" ||
+                      Boolean(t?.stagedTemp) ||
+                      Boolean(t?.stagedEdit),
+                  );
+                  handleRunCoverage({
+                    targetFiles,
+                    targetTestNames: isAllTestsOfSelectedFiles
+                      ? []
+                      : tests.map((t) => t.title || t.testName).filter(Boolean),
+                    selectedScenarioIds: tests.map((t) => t.id).filter(Boolean),
+                    selectionMode: "selected",
+                    includeDrafts: includesUnappliedDraft,
+                  });
+                }}
+                onOpenAddTest={(entry) =>
+                  setEditorModalState({
+                    isOpen: true,
+                    mode: "add",
+                    sourceFile: entry.filePath,
+                    testCase: { testFile: entry.associatedTestFile || "" },
+                  })
+                }
+                onOpenEditTest={(tc, entry) =>
+                  setEditorModalState({
+                    isOpen: true,
+                    mode: "edit",
+                    sourceFile: entry.filePath,
+                    testCase: tc,
+                  })
+                }
+                onDeleteTestCase={handleDeleteTestCase}
+                onBulkDeleteTestCases={handleBulkDeleteTestCases}
+                onAIFixTestCase={handleAIFixTestCase}
+                onOpenFileAnalysis={(entry) => setAnalysisFile(entry)}
+                onOpenSourceFile={onOpenFile}
+                onOpenDiffReview={(filePath) => setDiffReviewFilePath(filePath)}
+                isGenerating={
+                  pendingAction === "GENERATE" ||
+                  (isJobActive && activeJobType === "GENERATE")
+                }
+                isApplying={
+                  pendingAction === "APPLY" ||
+                  (isJobActive && activeJobType === "APPLY")
+                }
+                isRunning={
+                  pendingAction === "RUN" ||
+                  (isJobActive && activeJobType === "RUN")
+                }
+                fixingTestId={fixingTestId}
+                pendingOpsCount={pendingOpsCount}
+                isApplyingPending={isApplyingPending}
+                onApplyPendingChanges={() =>
+                  flushPendingUnitOps({ reload: true })
+                }
+                onDiscardPendingChanges={() => setShowDiscardConfirm(true)}
+              />
             </div>
           </div>
         )}
@@ -3581,7 +3845,10 @@ export default function UnitTestWorkspace({
                   </span>
                   {detectedUnitFrameworks.length > 0 ? (
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
-                      Detected: {detectedUnitFrameworks.map((f) => f.toUpperCase()).join(" + ")}
+                      Detected:{" "}
+                      {detectedUnitFrameworks
+                        .map((f) => f.toUpperCase())
+                        .join(" + ")}
                     </span>
                   ) : (
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--color-surface-secondary)] text-[var(--color-text-muted)] border border-[var(--color-border)]">
@@ -3589,7 +3856,9 @@ export default function UnitTestWorkspace({
                     </span>
                   )}
                 </div>
-                <div className={`grid grid-cols-1 ${detectedUnitFrameworks.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-2.5`}>
+                <div
+                  className={`grid grid-cols-1 ${detectedUnitFrameworks.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-2.5`}
+                >
                   {(detectedUnitFrameworks.length > 0
                     ? [
                         {
@@ -3632,7 +3901,8 @@ export default function UnitTestWorkspace({
                     const effectiveChoice =
                       detectedUnitFrameworks.length > 0
                         ? unitRunnerPreference
-                        : unitRunnerPreference === "jest" || unitRunnerPreference === "vitest"
+                        : unitRunnerPreference === "jest" ||
+                            unitRunnerPreference === "vitest"
                           ? unitRunnerPreference
                           : selectedZeroTestFramework || "jest";
                     const selected = effectiveChoice === opt.id;

@@ -18,8 +18,8 @@ import { ServiceError } from "../utils/serviceError.js";
 import { extractFunctions } from "./cyclomaticFunctionExtractor.service.js";
 import {
   isBusinessLogicSourceFile,
-  isUnitScanSourceFile,
   extractProjectCoverageExclusions,
+  createUnitFileFilter,
 } from "../utils/businessLogicFileDetector.js";
 import { findLogicSourceFiles } from "./runTestsJob.service.js";
 import {
@@ -180,20 +180,30 @@ export const processParseCoverageJob = async (jobId) => {
     }
 
     const configExclusions = extractProjectCoverageExclusions(effectiveRoot);
-    const discoveredLogicFiles = findLogicSourceFiles(effectiveRoot, {
+    const strictLogicFiles = findLogicSourceFiles(effectiveRoot, {
       bypassCache: true,
-      includeAllAppDirs: true,
     });
+    const { useBroadFallback, isEligible: isEligibleUnitFile } =
+      createUnitFileFilter({
+        rootDir: effectiveRoot,
+        configExclusions,
+        hasStrictFiles: strictLogicFiles.length > 0,
+      });
+    const discoveredLogicFiles = useBroadFallback
+      ? findLogicSourceFiles(effectiveRoot, {
+          bypassCache: true,
+          includeAllAppDirs: true,
+        })
+      : strictLogicFiles;
     const targetFiles = [];
     const seenPaths = new Set();
 
     for (const lf of discoveredLogicFiles) {
       const can = resolveProjectRelativePath(lf.relativePath, effectiveRoot);
-      // Deep Unit Function scanning covers all supported JS/TS user source
-      // files (including frontend components, routes, and app/server entrypoints);
-      // line 275 ensures non-business-logic files are only persisted when they
-      // actually declare functions.
-      if (!can || !isUnitScanSourceFile(can, configExclusions)) continue;
+      // Unit scanning aligns with Unit Test generation boundaries: only include
+      // non-business files (routes, app/server entrypoints, JSX) when the
+      // project has no strict business-logic source files.
+      if (!can || !isEligibleUnitFile(can)) continue;
       if (seenPaths.has(can)) continue;
       seenPaths.add(can);
       targetFiles.push({ relativePath: can, absolutePath: lf.absolutePath });

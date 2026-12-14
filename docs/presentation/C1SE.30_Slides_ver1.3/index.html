@@ -19,9 +19,9 @@
   --line:#D9D6D1;
   --line-strong:#C8C4BD;
 
-  --navy:#161616;
-  --text:#242424;
-  --muted:#6B6965;
+  --navy:#121212;
+  --text:#202020;
+  --muted:#5F5D59;
 
   --blue:#355E7D;
   --blue-2:#527A98;
@@ -103,7 +103,7 @@ img,video,canvas,svg{max-width:100%;max-height:100%}
 .logo{display:flex;align-items:center;gap:12px;font:800 28px var(--font);color:var(--navy);letter-spacing:-.02em;cursor:pointer;transition:opacity .2s}
 .logo:hover{opacity:.78}
 .nav{display:flex;gap:4px;background:#F3F2EF;border:1px solid var(--line);border-radius:14px;padding:4px;box-shadow:0 4px 14px rgba(22,22,22,.04)}
-.nav button{font:600 17px var(--font);color:#4E4B47;padding:8px 18px;border-radius:10px;transition:background .2s,color .2s,box-shadow .2s}
+.nav button{font:600 18px var(--font);color:#45433F;padding:8px 18px;border-radius:10px;transition:background .2s,color .2s,box-shadow .2s}
 .nav button:hover{background:#E7E5E1;color:var(--navy)}
 .nav button.on{background:var(--navy);color:#FFFFFF;box-shadow:0 4px 12px rgba(22,22,22,.18)}
 .team-code{font:700 17px var(--mono);color:var(--navy);background:var(--soft);border:1px solid var(--line);padding:7px 15px;border-radius:10px;letter-spacing:.04em}
@@ -123,7 +123,7 @@ img,video,canvas,svg{max-width:100%;max-height:100%}
 .title .hl-o{color:var(--orange)}
 .body{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:20px}
 
-p,li{font-size:24px;line-height:1.42;color:var(--text)}
+p,li{font-size:24px;line-height:1.42;color:var(--text);font-weight:500}
 .muted{color:var(--muted)}
 .navy{color:var(--navy)}
 .blue{color:var(--blue)}
@@ -161,7 +161,7 @@ p,li{font-size:24px;line-height:1.42;color:var(--text)}
 
 .tilt3d{transform-style:preserve-3d;will-change:transform;transition:transform .35s var(--ease),box-shadow .35s var(--ease),border-color .25s}
 
-.pill{display:inline-flex;align-items:center;gap:8px;font:700 18px/1.2 var(--font);padding:6px 13px;border-radius:8px;background:var(--soft-2);color:#4E4B47;border:1px solid #D2CEC7;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:8px;font:700 19px/1.2 var(--font);padding:6px 13px;border-radius:8px;background:var(--soft-2);color:#45433F;border:1px solid #D2CEC7;white-space:nowrap}
 .pill.b{background:var(--blue-soft);color:var(--blue);border-color:var(--blue-border)}
 .pill.g{background:var(--green-soft);color:var(--green);border-color:var(--green-border)}
 .pill.o{background:var(--orange-soft);color:var(--orange);border-color:var(--orange-border)}
@@ -180,7 +180,7 @@ p,li{font-size:24px;line-height:1.42;color:var(--text)}
 
 .big-num{font:800 66px/1 var(--font);color:var(--navy);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .big-num.orange{color:var(--orange)}.big-num.green{color:var(--green)}.big-num.blue{color:var(--blue)}
-.label{font:500 22px/1.36 var(--font);color:var(--muted);margin-top:8px}
+.label{font:600 22px/1.36 var(--font);color:var(--muted);margin-top:8px}
 
 .list{display:flex;flex-direction:column;gap:18px}
 .check{display:flex;gap:16px;align-items:center;font-size:24px;line-height:1.38;color:var(--text)}
@@ -201,7 +201,7 @@ p,li{font-size:24px;line-height:1.42;color:var(--text)}
 .tbl{width:100%;border-collapse:collapse;background:#FFFFFF;border-radius:18px;overflow:hidden;border:1px solid #D6D2CC;box-shadow:0 12px 32px -22px rgba(22,22,22,.12)}
 .tbl th,.tbl td{padding:17px 22px;text-align:left;border-bottom:1px solid #DFDCD6;font-size:23px;line-height:1.35;vertical-align:middle;color:var(--text)}
 .tbl tr:last-child td{border-bottom:0}
-.tbl th{background:#F1F0ED;font:800 17px/1.25 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:#4E4B47}
+.tbl th{background:#F1F0ED;font:800 18px/1.25 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:#45433F}
 .tbl td.c,.tbl th.c{text-align:center}
 .tbl tr{transition:background .2s}
 .tbl tr:hover td{background:rgba(22,22,22,.02)}
@@ -223,7 +223,7 @@ p,li{font-size:24px;line-height:1.42;color:var(--text)}
 
 .yes{color:var(--green);font:800 23px var(--font)}
 .part{color:var(--amber);font:700 21px var(--font)}
-.no{color:#9A968F;font:700 22px var(--font)}
+.no{color:#85817A;font:700 22px var(--font)}
 .sev{display:inline-block;font:800 14px var(--mono);letter-spacing:.05em;padding:5px 10px;border-radius:7px}
 .sev.crit{background:var(--orange-soft);color:var(--orange);border:1px solid var(--orange-border)}
 .sev.high{background:var(--amber-soft);color:var(--amber);border:1px solid var(--amber-border)}
@@ -307,6 +307,14 @@ p,li{font-size:24px;line-height:1.42;color:var(--text)}
 .member.t-g li::before{background:var(--green)}
 .member.t-o li::before{background:var(--orange)}
 .member.t-p li::before{background:#6B5B95}
+.team-slide .body{justify-content:flex-start;gap:12px}
+.team-slide .grid4{min-height:0}
+.team-slide .member{padding:22px 24px;gap:10px}
+.team-slide .member .av{width:72px;height:72px;border-radius:20px;margin-bottom:8px}
+.team-slide .member h3{font-size:29px}
+.team-slide .member .scrum-role{font-size:18px;margin:6px 0 12px}
+.team-slide .member ul{gap:11px;padding-top:14px}
+.team-slide .member li{font-size:22px;line-height:1.3}
 
 /* ===========================================
    03 AGENDA
@@ -459,15 +467,18 @@ p,li{font-size:24px;line-height:1.42;color:var(--text)}
 .c4 .c4-node{cursor:pointer}
 .c4 .c4-node:hover .cont,.c4 .c4-node:hover .person,.c4 .c4-node:hover .ext{filter:brightness(1.12) drop-shadow(0 8px 14px rgba(22,22,22,.28))}
 .c4 .nm{font-weight:800;font-size:20px;fill:#FFFFFF}
-.c4 .tp{font-weight:600;font-size:14px;fill:#DCE7EF;font-family:var(--font)}
-.c4 .ext-tp{font-weight:600;font-size:14px;fill:#ECECE8;font-family:var(--font)}
+.c4 .tp{font-weight:600;font-size:15px;fill:#DCE7EF;font-family:var(--font)}
+.c4 .ext-tp{font-weight:600;font-size:15px;fill:#ECECE8;font-family:var(--font)}
+.c4 .proto{font-weight:800;font-size:16px;fill:#FFFFFF;font-family:var(--mono);letter-spacing:0}
 .c4 .ds{font-weight:500;font-size:15px;fill:#FFFFFF}
 .c4 .bnd{fill:rgba(247,247,245,.55);stroke:#8B8A83;stroke-width:2;stroke-dasharray:10 7}
-.c4 .bnd-l{font-weight:800;font-size:17px;fill:#4E4B47;font-family:var(--mono)}
-.c4 .rel{fill:none;stroke:#6B6965;stroke-width:2.2}
-.c4 .rel.flow{stroke:var(--blue);stroke-dasharray:8 6;animation:dashFlow 1.8s linear infinite}
-.c4 .lb{font-weight:700;font-size:14px;fill:var(--navy);paint-order:stroke;stroke:#FFFFFF;stroke-width:7px;stroke-linejoin:round;font-family:var(--mono)}
-.legend{display:flex;align-items:center;gap:24px;flex-wrap:wrap;font:600 18px var(--font);color:var(--muted)}
+.c4 .bnd-l{font-weight:800;font-size:17px;fill:#45433F;font-family:var(--mono)}
+.c4 .rel{fill:none;stroke:#5F5D59;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.c4 .rel.flow{stroke:var(--blue);stroke-width:3.4;stroke-dasharray:9 6;animation:dashFlow 1.8s linear infinite}
+.c4 .rel.data{stroke:#557763;stroke-width:3}
+.c4 .rel.external{stroke:#A36A4B;stroke-width:3}
+.c4 .lb{font-weight:700;font-size:15px;fill:var(--navy);paint-order:stroke;stroke:#FFFFFF;stroke-width:7px;stroke-linejoin:round;font-family:var(--mono)}
+.legend{display:flex;align-items:center;gap:24px;flex-wrap:wrap;font:600 19px var(--font);color:var(--muted)}
 .legend span{display:inline-flex;align-items:center;gap:10px}
 .legend i{display:inline-block;width:28px;height:20px;border-radius:6px}
 
@@ -490,7 +501,7 @@ p,li{font-size:24px;line-height:1.42;color:var(--text)}
 .fstep .no{width:42px;height:42px;border-radius:12px;background:var(--blue-soft);border:1px solid var(--blue-border);color:var(--blue);font:800 19px var(--mono);display:grid;place-items:center;transition:all .4s ease}
 .fstep b{font:800 25px/1.2 var(--font);color:var(--navy)}
 .fstep span{font:500 20px/1.4 var(--font);color:var(--muted)}
-.fstep .where{margin-top:auto;font:700 15px/1.3 var(--mono);color:var(--blue);text-transform:uppercase;letter-spacing:.05em}
+.fstep .where{margin-top:auto;font:700 16px/1.3 var(--mono);color:var(--blue);text-transform:uppercase;letter-spacing:.05em}
 .fstep.ai{border-color:#DED2B6;background:var(--amber-soft)}
 .fstep.on{border-color:var(--blue);background:var(--blue-soft);transform:translateY(-14px) translateZ(26px) scale(1.03);box-shadow:0 24px 44px -18px rgba(53,94,125,.42);animation:pulseRing 2s infinite}
 .fstep.on .no{background:var(--blue);color:#FFFFFF;border-color:var(--blue)}
@@ -505,11 +516,11 @@ p,li{font-size:24px;line-height:1.42;color:var(--text)}
 .loop.lit .loop-dot{opacity:1}
 .loop text{font:700 18px var(--mono);fill:var(--amber);paint-order:stroke;stroke:#FFFFFF;stroke-width:9px}
 
-.alloc-h{font:700 17px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.alloc-h{font:700 18px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
 .alloc{display:grid;grid-template-columns:repeat(7,1fr);gap:12px}
 .anode{border:2px dashed #C8C4BD;border-radius:14px;padding:20px 18px;background:var(--soft);transition:all .4s var(--ease)}
 .anode b{display:block;font:800 21px/1.2 var(--font);color:var(--navy)}
-.anode span{display:block;font:600 16px/1.3 var(--font);color:var(--muted);margin-top:4px}
+.anode span{display:block;font:600 17px/1.3 var(--font);color:var(--muted);margin-top:4px}
 .anode.on{border-style:solid;border-color:var(--blue);background:var(--blue-soft);box-shadow:0 14px 28px -16px rgba(53,94,125,.38);transform:translateY(-4px)}
 
 /* ===========================================
@@ -526,7 +537,7 @@ p,li{font-size:24px;line-height:1.42;color:var(--text)}
 .fb-node.fb-1{background:var(--blue-soft);border-color:var(--blue-border)}
 .fb-node.fb-2{background:var(--orange-soft);border-color:var(--orange-border)}
 .fb-node.fb-3{background:var(--green-soft);border-color:var(--green-border)}
-.fb-node .fb-st{font:700 14px var(--mono);padding:4px 10px;border-radius:7px;background:#FFFFFF;color:var(--muted);border:1px solid var(--line);white-space:nowrap}
+.fb-node .fb-st{font:700 15px var(--mono);padding:4px 10px;border-radius:7px;background:#FFFFFF;color:var(--muted);border:1px solid var(--line);white-space:nowrap}
 .fb-node.on{border-color:var(--blue);box-shadow:0 12px 24px -14px rgba(53,94,125,.42);transform:scale(1.015)}
 .fb-node.on .fb-st{background:var(--blue);color:#FFFFFF;border-color:var(--blue)}
 .fb-node.err{border-color:var(--orange);background:var(--orange-soft);animation:pulseOrange 1.6s infinite}
@@ -583,6 +594,10 @@ p,li{font-size:24px;line-height:1.42;color:var(--text)}
 .r17 .score h3{font-size:32px;margin-bottom:10px}
 .r17 .score .tbl.tight td{font-size:25px;padding:22px 20px}
 .r17 .score .pill{font-size:21px;padding:9px 16px}
+.r17 .rstep{grid-template-columns:58px 1fr;gap:16px;padding:14px 20px;border-radius:14px}
+.r17 .rstep .n{width:58px;height:58px;border-radius:14px;font-size:24px}
+.r17 .rstep h3{font-size:26px;margin-bottom:4px}
+.r17 .rstep p{font-size:19px;line-height:1.3}
 
 /* ===========================================
    18 SCRUM
@@ -721,6 +736,11 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
 .surv .card{flex:1;justify-content:center}
 .surv .big-num{font-size:72px!important}
 .surv .label{font-size:23px}
+.surv.compact{gap:12px!important}
+.surv.compact .card{padding:14px 20px!important}
+.surv.compact .big-num{font-size:52px!important}
+.surv.compact .label{font-size:17px;line-height:1.25;margin-top:4px}
+.surv.compact .surv-meter{height:6px;margin-top:8px}
 .chal .card h3{font-size:32px}
 .chal .card p{font-size:23px}
 </style>
@@ -732,7 +752,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
 
 <!-- ============ 01 · DEFENSE COVER IMAGE ============ -->
 <section class="slide image-cover" data-sec="0">
-  <img src="../image.png" alt="Capstone Project Defense 2026 cover">
+  <img src="bia.png" alt="Capstone Project Defense 2026 cover">
   <aside class="notes">Opening cover for the Capstone Project Defense 2026. After this page, we introduce the CovAI project and the team.</aside>
 </section>
 
@@ -759,7 +779,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
 </section>
 
 <!-- ============ 02 · TEAM ============ -->
-<section class="slide" data-sec="0">
+<section class="slide team-slide" data-sec="0">
   <div class="wrap">
     <div class="head">
       <div class="kicker r">Project Team · C1SE.30</div>
@@ -773,10 +793,10 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
             <h3>Huynh Tan Dinh</h3>
             <div class="scrum-role">Scrum Master · Backend &amp; AI</div>
             <ul>
-              <li>System architecture &amp; Redis / BullMQ job queues</li>
-              <li>Multi-level test runner core &amp; framework detection</li>
-              <li>AI test generation &amp; shared AI pool</li>
-              <li>Azure VM deployment &amp; CI/CD</li>
+              <li>Multi-test evaluation &amp; chatbot evaluation</li>
+              <li>Full-test generation: prompt builder, validation, snapshot verification &amp; token tracking</li>
+              <li>Runtime infrastructure: automatic analysis, CFG jobs, Docker runner &amp; performance</li>
+              <li>GitHub/source pipeline: OAuth access, clone/import, commit snapshots &amp; webhooks</li>
             </ul>
           </div>
         </div>
@@ -786,10 +806,10 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
             <h3>Tran Huu Phuc</h3>
             <div class="scrum-role" style="color:var(--green)">Backend &amp; Integration Dev</div>
             <ul>
-              <li>REST business APIs &amp; database schema</li>
-              <li>GitHub OAuth, webhooks &amp; Auto PR</li>
-              <li>Supertest, Playwright &amp; Cypress runner adapters</li>
-              <li>End-to-end testing &amp; QA records</li>
+              <li>Vitest integration runners; Playwright system-test adapters, execution &amp; coverage</li>
+              <li>Project/dashboard execution views, admin usage &amp; Docker execution logs</li>
+              <li>Notification APIs, AI suggestion/result storage &amp; report data</li>
+              <li>Project documents, user stories, architecture review &amp; team evidence</li>
             </ul>
           </div>
         </div>
@@ -799,10 +819,10 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
             <h3>Nguyen Duy Quy</h3>
             <div class="scrum-role" style="color:var(--orange)">Data &amp; Full-Stack Dev</div>
             <ul>
-              <li>Babel AST parser, CFG &amp; Cyclomatic Complexity</li>
-              <li>Code hygiene, security scan &amp; scorecard</li>
-              <li>4-criterion chatbot evaluation runner</li>
-              <li>PostgreSQL 16 / Prisma optimisation</li>
+              <li>Unit, Supertest &amp; Cypress: detection, runners &amp; coverage services</li>
+              <li>Babel/AST, function extraction &amp; Cyclomatic Complexity analysis</li>
+              <li>Project/job APIs, status/log/output services &amp; snapshot-history reuse</li>
+              <li>Chatbot update/AI validation, coverage dashboard, alerts &amp; responsive UI</li>
             </ul>
           </div>
         </div>
@@ -810,19 +830,19 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
           <div>
             <div class="av" style="background:#EEEAF2;color:#5B4B7D;border-color:#D8D0E4">T</div>
             <h3>Ngo Huu Thuan</h3>
-            <div class="scrum-role" style="color:#5B4B7D">Frontend Lead · UI/UX</div>
+            <div class="scrum-role" style="color:#5B4B7D">Frontend Lead · Full-Stack Developer</div>
             <ul>
-              <li>React 19 &amp; Tailwind dashboard architecture</li>
-              <li>Code editor that marks tested &amp; untested lines (Monaco, Yjs)</li>
-              <li>Interactive Dagre CFG viewer</li>
-              <li>Socket.IO live job progress &amp; UI/UX</li>
+              <li>System-test pipeline: framework detection, analysis, runner &amp; AI generation</li>
+              <li>AI features: chatbot evaluation, test generation, context/prompt/cache &amp; Gemini</li>
+              <li>Frontend: dashboard, multi-test view, CFG/CC, job queue, AI analysis &amp; export</li>
+              <li>Product access: register/login, password reset, GitHub login, Manager role &amp; upload</li>
             </ul>
           </div>
         </div>
       </div>
     </div>
   </div>
-  <aside class="notes">Dinh is our Scrum Master and leads backend architecture, the job queue and AI test generation. Phuc builds the business APIs, GitHub integration and the integration and E2E runners. Quy owns code analysis (AST, control-flow graphs, complexity) and the chatbot evaluation runner. Thuan leads the React frontend: coverage views, the CFG viewer and live job progress.</aside>
+  <aside class="notes">This allocation is based on the Jira task export. Dinh owns multi-test evaluation, chatbot evaluation support, full-test generation, prompt and validation services, automatic analysis, CFG jobs, Docker and the GitHub source pipeline. Phuc owns the Vitest runner family, execution dashboards, notifications, AI result storage and project evidence. System-test Playwright work is kept with the system-test scope rather than the integration-test scope. Quy owns the Unit, Supertest and Cypress families, Babel and code analysis, project and job APIs, chatbot updates and AI validation. Thuan is the frontend and full-stack lead for system-test analysis and generation, the main chatbot AI-evaluation feature, AI context and Gemini features, the multi-test dashboard, export, and product access flows such as register, login, password reset, GitHub login, Manager and upload. The slide now reflects the actual assignees in phanchiaviec.csv rather than a generic contribution statement.</aside>
 </section>
 
 <!-- ============ 03 · AGENDA ============ -->
@@ -895,36 +915,41 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
 <section class="slide big" data-sec="1">
   <div class="wrap">
     <div class="head">
-      <div class="kicker r">Part 1 · Requirements Survey (Aug–Sep 2026 · N = 25)</div>
-      <h2 class="title r" style="--d:.05">We Surveyed <span class="hl">25 Real Users</span> Before Designing CovAI</h2>
+      <div class="kicker r">Part 1 · Requirements Survey (01 Aug – 01 Sep 2026 · N = 125)</div>
+      <h2 class="title r" style="--d:.05">We Surveyed <span class="hl">125 Real Users</span> Before Designing CovAI</h2>
     </div>
     <div class="body">
       <div class="col-survey" style="flex:1;align-items:stretch;grid-template-columns:2.7fr 1fr">
         <div class="survey-frame tilt3d r" style="--d:.08">
-          <div class="survey-chrome"><i></i><i></i><i></i><span>Google Forms Summary · 25 IT &amp; SE Respondents</span></div>
-          <div class="survey-img"><img src="assets/survey-report.jpg" alt="Google Forms survey summary of 25 IT and SE respondents"></div>
+          <div class="survey-chrome"><i></i><i></i><i></i><span>Google Forms Summary · 125 IT &amp; SE Respondents · 01 Aug – 01 Sep 2026</span></div>
+          <div class="survey-img"><img src="assets/survey-report-125.jpg" alt="Survey report summarizing questions 7, 8, 10 and 11 from 125 IT and SE respondents"></div>
         </div>
-        <div class="r surv" style="--d:.18;display:flex;flex-direction:column;gap:20px;align-self:stretch">
-          <div class="card tilt3d" style="padding:24px 28px">
+        <div class="r surv compact" style="--d:.18;display:flex;flex-direction:column;align-self:stretch">
+          <div class="card tilt3d">
             <div class="big-num orange" data-count="76" data-suffix="%">76%</div>
-            <div class="label"><b style="color:var(--navy)">19 / 25 respondents</b> do not inspect branch-level code coverage</div>
+            <div class="label"><b style="color:var(--navy)">Q7 · 95 / 125 respondents</b> do not deeply inspect branch coverage</div>
             <div class="surv-meter"><i class="grow" style="width:76%;--d:.25;background:var(--orange)"></i></div>
           </div>
-          <div class="card tilt3d" style="padding:24px 28px">
-            <div class="big-num orange" data-count="84" data-suffix="%">84%</div>
-            <div class="label"><b style="color:var(--navy)">21 / 25 respondents</b> test AI chatbots manually without automated grading</div>
-            <div class="surv-meter"><i class="grow" style="width:84%;--d:.32;background:var(--orange)"></i></div>
+          <div class="card tilt3d">
+            <div class="big-num orange" data-count="92" data-suffix="%">92%</div>
+            <div class="label"><b style="color:var(--navy)">Q8 · 115 / 125 respondents</b> detect missed branches reactively or by manual review</div>
+            <div class="surv-meter"><i class="grow" style="width:92%;--d:.30;background:var(--orange)"></i></div>
           </div>
-          <div class="card tilt3d" style="padding:24px 28px">
+          <div class="card tilt3d">
             <div class="big-num blue" data-count="84" data-suffix="%">84%</div>
-            <div class="label"><b style="color:var(--navy)">21 / 25 respondents</b> want AI-generated tests with developer approval</div>
-            <div class="surv-meter"><i class="grow" style="width:84%;--d:.38;background:var(--blue)"></i></div>
+            <div class="label"><b style="color:var(--navy)">Q10 · 105 / 125 respondents</b> have no automated chatbot grading</div>
+            <div class="surv-meter"><i class="grow" style="width:84%;--d:.35;background:var(--blue)"></i></div>
+          </div>
+          <div class="card tilt3d">
+            <div class="big-num blue" data-count="84" data-suffix="%">84%</div>
+            <div class="label"><b style="color:var(--navy)">Q11 · 105 / 125 respondents</b> want AI-assisted test generation, with approval in the workflow</div>
+            <div class="surv-meter"><i class="grow" style="width:84%;--d:.40;background:var(--blue)"></i></div>
           </div>
         </div>
       </div>
     </div>
   </div>
-  <aside class="notes">In August and September 2026 we surveyed 25 Software Engineering students, interns and developers. 76% do not inspect branch coverage, 84% test chatbots manually, and 84% want AI-generated tests that they approve themselves.</aside>
+  <aside class="notes">Between August 1 and September 1, 2026, we collected 125 responses from Software Engineering and IT students, interns and developers in Da Nang. The updated report gives us four concrete signals: in Question 7, 95 of 125 respondents, or 76%, do not deeply inspect branch coverage; in Question 8, 115 of 125, or 92%, discover missed branches reactively or through manual review; in Question 10, 105 of 125, or 84%, have no automated way to grade chatbot answers; and in Question 11, 105 of 125, or 84%, want AI-assisted test generation, with developer approval valued in the workflow. These findings directly motivated CovAI's coverage analysis, chatbot evaluation, and human approval gate.</aside>
 </section>
 
 <!-- ============ 06 · EXISTING SOLUTIONS & GAP ============ -->
@@ -1225,53 +1250,68 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
         <rect class="bnd" x="230" y="18" width="1030" height="500" rx="18"/>
         <text class="bnd-l" x="252" y="504">CovAI  [Software System]</text>
 
-        <!-- Main path -->
-        <path class="rel flow" d="M190 142 H260" marker-end="url(#c4f)"/>
-        <path class="rel" d="M190 390 H226 V190 H260" marker-end="url(#c4a)"/>
-        <path class="rel flow" d="M520 155 H560" marker-end="url(#c4f)"/>
-        <path class="rel flow" d="M840 155 H880" marker-end="url(#c4f)"/>
+        <!-- People -> Web Application -->
+        <path class="rel flow" d="M190 118 H260" marker-end="url(#c4f)"/>
+        <path class="rel" d="M190 290 H226 V172 H260" marker-end="url(#c4a)"/>
+        <path class="rel" d="M190 462 H226 V190 H260" marker-end="url(#c4a)"/>
+
+        <!-- Actor interaction protocols belong to the connectors, not the person nodes -->
+        <text class="lb" x="244" y="92" text-anchor="middle">HTTPS · REST · Socket.IO</text>
+        <text class="lb" x="244" y="225" text-anchor="middle">HTTPS · REST</text>
+        <text class="lb" x="244" y="397" text-anchor="middle">HTTPS · REST</text>
+
+        <!-- Primary request and asynchronous execution path -->
+        <path class="rel flow" d="M520 145 H560" marker-end="url(#c4f)"/>
+        <path class="rel flow" d="M840 145 H880" marker-end="url(#c4f)"/>
         <path class="rel flow" d="M1020 210 V320" marker-end="url(#c4f)"/>
-        <path class="rel" d="M700 210 V265 H390 V320" marker-end="url(#c4a)"/>
-        <path class="rel" d="M840 210 V265 H1010 V320" marker-end="url(#c4a)"/>
-        <path class="rel" d="M840 375 H880" marker-end="url(#c4a)"/>
 
-        <!-- Animated live data packets -->
-        <circle r="5" fill="#355E7D"><animateMotion dur="2.2s" repeatCount="indefinite" path="M190 142 H260 M520 155 H560 M840 155 H880 M1020 210 V320"/></circle>
-        <circle r="4.5" fill="#557763"><animateMotion dur="2.6s" repeatCount="indefinite" begin="-0.8s" path="M700 210 V265 H390 V320"/></circle>
-        <circle r="4.5" fill="#A36A4B"><animateMotion dur="2.4s" repeatCount="indefinite" begin="-0.4s" path="M760 320 V285 H1240 V259 H1320"/></circle>
+        <!-- Persistence and result links -->
+        <path class="rel data" d="M650 210 V258 H390 V320" marker-end="url(#c4a)"/>
+        <path class="rel data" d="M840 210 V276 H1020 V320" marker-end="url(#c4a)"/>
+        <path class="rel data" d="M700 430 V458 H390 V430" marker-end="url(#c4a)"/>
+        <path class="rel data" d="M840 375 H880" marker-end="url(#c4a)"/>
 
-        <!-- External adapter links -->
-        <path class="rel" d="M840 110 V54 H1320" marker-end="url(#c4a)"/>
-        <path class="rel" d="M650 100 V70 H1200 V156 H1320" marker-end="url(#c4a)"/>
-        <path class="rel" d="M760 320 V285 H1240 V259 H1320" marker-end="url(#c4a)"/>
-        <path class="rel" d="M760 430 V465 H1240 V362 H1320" marker-end="url(#c4a)"/>
+        <!-- External integration links -->
+        <path class="rel external" d="M650 100 V50 H1320" marker-end="url(#c4a)"/>
+        <path class="rel external" d="M780 100 V76 H1240 V156 H1320" marker-end="url(#c4a)"/>
+        <path class="rel external" d="M760 320 V304 H1240 V259 H1320" marker-end="url(#c4a)"/>
+        <path class="rel external" d="M760 430 V448 H1240 V362 H1320" marker-end="url(#c4a)"/>
 
         <!-- Labels -->
-        <text class="lb" x="1038" y="270">BullMQ</text>
-        <text class="lb" x="510" y="254" text-anchor="middle">SQL</text>
-        <text class="lb" x="860" y="254" text-anchor="middle">Snapshots</text>
-        <text class="lb" x="1085" y="42" text-anchor="middle">OAuth · repos · PR</text>
-        <text class="lb" x="1258" y="140" text-anchor="middle">Invitations</text>
-        <text class="lb" x="1240" y="278" text-anchor="middle">Prompts</text>
-        <text class="lb" x="1240" y="452" text-anchor="middle">Questions</text>
+        <text class="lb" x="540" y="90" text-anchor="middle">REST · Socket.IO</text>
+        <text class="lb" x="860" y="90" text-anchor="middle">enqueue job</text>
+        <text class="lb" x="1038" y="270">BullMQ job</text>
+        <text class="lb" x="515" y="250" text-anchor="middle">SQL · Prisma</text>
+        <text class="lb" x="900" y="268" text-anchor="middle">snapshots</text>
+        <text class="lb" x="530" y="476" text-anchor="middle">runs · coverage · scores</text>
+        <text class="lb" x="1085" y="40" text-anchor="middle">OAuth · repos · PR</text>
+        <text class="lb" x="1260" y="140" text-anchor="middle">SMTP invitations</text>
+        <text class="lb" x="1260" y="298" text-anchor="middle">AI prompts</text>
+        <text class="lb" x="1260" y="446" text-anchor="middle">test questions</text>
 
         <!-- Persons -->
         <g class="c4-node">
-          <circle class="person" cx="105" cy="58" r="22"/>
-          <rect class="person" x="20" y="78" width="170" height="128" rx="22"/>
-          <text class="nm" x="105" y="118" text-anchor="middle" style="font-size:18px">Developer / QA</text>
-          <text class="ext-tp" x="105" y="142" text-anchor="middle">[Person]</text>
-          <text class="ds" x="105" y="172" text-anchor="middle" style="font-size:14px">Runs &amp; approves</text>
-          <text class="ds" x="105" y="190" text-anchor="middle" style="font-size:14px">tests</text>
+          <circle class="person" cx="105" cy="48" r="18"/>
+          <rect class="person" x="20" y="68" width="170" height="100" rx="16"/>
+          <text class="nm" x="105" y="103" text-anchor="middle" style="font-size:18px">Developer / QA</text>
+          <text class="ext-tp" x="105" y="124" text-anchor="middle">[Person]</text>
+          <text class="ds" x="105" y="151" text-anchor="middle" style="font-size:14px">Runs · approves tests</text>
         </g>
 
         <g class="c4-node">
-          <circle class="person" cx="105" cy="310" r="22"/>
-          <rect class="person" x="20" y="330" width="170" height="128" rx="22"/>
-          <text class="nm" x="105" y="370" text-anchor="middle" style="font-size:18px">Domain Expert</text>
-          <text class="ext-tp" x="105" y="394" text-anchor="middle">[Person]</text>
-          <text class="ds" x="105" y="424" text-anchor="middle" style="font-size:14px">Owns chatbot</text>
-          <text class="ds" x="105" y="442" text-anchor="middle" style="font-size:14px">rules</text>
+          <circle class="person" cx="105" cy="220" r="18"/>
+          <rect class="person" x="20" y="240" width="170" height="100" rx="16"/>
+          <text class="nm" x="105" y="275" text-anchor="middle" style="font-size:18px">Manager</text>
+          <text class="ext-tp" x="105" y="296" text-anchor="middle">[Person]</text>
+          <text class="ds" x="105" y="323" text-anchor="middle" style="font-size:14px">Views reports only</text>
+        </g>
+
+        <g class="c4-node">
+          <circle class="person" cx="105" cy="392" r="18"/>
+          <rect class="person" x="20" y="412" width="170" height="100" rx="16"/>
+          <text class="nm" x="105" y="447" text-anchor="middle" style="font-size:18px">Domain Expert</text>
+          <text class="ext-tp" x="105" y="468" text-anchor="middle">[Person]</text>
+          <text class="ds" x="105" y="495" text-anchor="middle" style="font-size:14px">Owns chatbot rules</text>
         </g>
 
         <!-- Containers -->
@@ -1349,14 +1389,17 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
       </div>
       <div class="legend r" style="--d:.2">
         <span><i style="background:var(--c4-person)"></i>Person</span>
+        <span><svg width="44" height="14"><path d="M2 7 H40" stroke="#6B6965" stroke-width="3"/></svg>Actor link: HTTPS · REST · Socket.IO</span>
         <span><i style="background:var(--c4-container)"></i>CovAI container / data store</span>
         <span><i style="background:var(--c4-ext)"></i>External system</span>
-        <span><svg width="44" height="14"><path d="M2 7 H40" stroke="#355E7D" stroke-width="2.4" stroke-dasharray="6 4"/></svg>Primary execution path</span>
+        <span><svg width="44" height="14"><path d="M2 7 H40" stroke="#355E7D" stroke-width="3" stroke-dasharray="6 4"/></svg>Request / job path</span>
+        <span><svg width="44" height="14"><path d="M2 7 H40" stroke="#557763" stroke-width="3"/></svg>Data / persistence link</span>
+        <span><svg width="44" height="14"><path d="M2 7 H40" stroke="#A36A4B" stroke-width="3"/></svg>External integration</span>
         <span><svg width="44" height="14"><path d="M2 7 H42" stroke="#8B8A83" stroke-width="2" stroke-dasharray="8 5"/></svg>System boundary</span>
       </div>
     </div>
   </div>
-  <aside class="notes">This slide shows a simple C4 Level 2 view of CovAI. On the left, developers and QA users work in the web application. A domain expert manages the chatbot rules. The web application sends requests to the Express API. The API sends heavy work to the Redis and BullMQ queue. Workers then run tests, measure coverage, analyze the code, and call the AI services. Results are saved in PostgreSQL. Source snapshots and files are saved in local storage or Firebase. On the right, CovAI connects to GitHub, email, the AI provider pool, and the chatbot being tested. Docker can be used when isolated execution is needed. The main idea is simple: the browser stays responsive while heavy work runs in the background. This is why we use C4 Level 2 here: it shows the main runtime containers without showing every code file. Now I will show how one project moves through these containers.</aside>
+  <aside class="notes">This slide shows a simple C4 Level 2 view of CovAI and, more importantly, who uses the system. Developers and QA users run tests and approve generated tests. A Manager has a read-only role: they open the dashboards and reports to monitor project quality without changing code or approving jobs. A Domain Expert manages the chatbot rules. All three roles use the same web application, which sends REST requests and live-progress updates through Socket.IO to the Express API. The blue dashed links show the request and asynchronous job path: Web Application to API, API to BullMQ, and BullMQ to Job Workers. The green links show persistence: API and workers write runs, coverage, scores, snapshots and artifacts to PostgreSQL and File Storage. The orange links show external integrations: OAuth and pull requests through GitHub, SMTP invitations, AI prompts and test questions. Workers then run tests, measure coverage, analyze the code, and call the AI services. Docker can be used when isolated execution is needed. The key idea is the separation between the browser and the workers: each role can keep using the application while heavy work runs in the background. Now I will show how one project moves through these containers.</aside>
 </section>
 
 <!-- ============ 11 · END-TO-END OPERATION FLOW ============ -->
@@ -1368,8 +1411,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
     </div>
     <div class="body" style="gap:6px;justify-content:flex-start">
       <div class="demo-ctrl">
-        <span class="flow-cap" id="flowCap">Press &#9654; to run · 4 sec per stage · about 36 sec</span>
-        <button class="btn" id="flowRunBtn" data-act="run">&#9654; Run Flow</button>
+        <span class="flow-cap" id="flowCap">Click anywhere to advance one step · 8 clicks to complete the flow</span>
       </div>
       <div class="flow-row r" style="--d:.08">
         <div class="fstep" data-i="0"><div class="no">1</div><b>Upload Code</b><span>ZIP · RAR or GitHub import</span><div class="where">Browser → API</div></div>
@@ -1401,7 +1443,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
       </div>
     </div>
   </div>
-  <aside class="notes">0:00 to 0:15 - This slide shows the complete flow for one project. The animation will start automatically after 15 seconds. We will follow one project from upload to the final report. 0:15 to 0:19 - First, the user uploads code or imports a GitHub repository. 0:19 to 0:23 - The API saves an immutable snapshot, so every result is linked to one exact source version. 0:23 to 0:27 - Workers detect the framework, parse the code, and start the scan in the background. 0:27 to 0:31 - Unit, API, and end-to-end tests run in parallel inside the available workers. 0:31 to 0:35 - CovAI measures coverage and locates branches and paths that were never executed. 0:35 to 0:39 - The AI pool creates or updates tests to target those uncovered paths. 0:39 to 0:43 - AST checks and a dry-run validate the tests. A human approves them before they are applied. 0:43 to 0:47 - If coverage is still below the gate, the flow returns to the test step and runs again. 0:47 to 0:51 - When the target is met, the browser receives live progress, a scorecard, and a PDF or JSON report. 0:51 to 0:57 - Our practical branch coverage target is above 80 percent. The next slide explains exactly how Istanbul measures coverage and how CovAI generates tests for the gaps. After the animation finishes, press Next: Coverage to continue. If needed, press Run Flow during the 15-second wait to start immediately.</aside>
+  <aside class="notes">This slide shows the complete flow for one project. I will advance it one step per mouse click so the audience can follow the system without a timed animation. First, the user uploads code or imports a GitHub repository. Next, the API saves an immutable snapshot, workers parse the code and start the scan, and Unit, API, and end-to-end tests run in parallel. CovAI then measures coverage, locates uncovered branches, asks the AI pool to create or update tests, and validates them with AST checks and a dry-run before human approval. If coverage is still below the gate, the flow loops back to testing. When the target is met, the browser receives live progress, a scorecard, and a PDF or JSON report. Click eight times to complete the flow, then continue to the next slide.</aside>
 </section>
 
 <!-- ============ 12 · TEST GENERATION METHOD ============ -->
@@ -1416,24 +1458,24 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
         <div class="card white r" style="--d:.08;padding:20px 24px;gap:8px;border-top:5px solid var(--blue)">
           <div style="display:flex;justify-content:space-between;align-items:center">
             <div><h3 style="margin:0;font-size:29px">Coverage improvement loop</h3><div class="muted" style="font-size:19px;font-weight:700">Instrument → run → trace gaps → generate → validate → rerun</div></div>
-            <span class="pill b" id="covBadge">Branch: 4.1%</span>
+            <span class="pill b" id="covBadge">Overall: 4.1%</span>
           </div>
           <div style="display:grid;gap:4px;margin-top:2px">
-            <div class="cov-step" data-ci="0"><b class="cs-n">1</b><b style="font-size:22px;color:var(--navy)">Instrument the code</b><span style="font-size:21px;color:var(--muted)">Istanbul adds counters to statements, functions, and each branch path.</span></div>
+            <div class="cov-step" data-ci="0"><b class="cs-n">1</b><b style="font-size:22px;color:var(--navy)">Instrument the code</b><span style="font-size:21px;color:var(--muted)">Istanbul adds hit counters to the instrumented code used by each component.</span></div>
             <div class="cov-step" data-ci="1"><b class="cs-n">2</b><b style="font-size:22px;color:var(--navy)">Run the tests</b><span style="font-size:21px;color:var(--muted)">Each executed path increments its counter; <b style="color:var(--green)">hit &gt; 0</b> means covered.</span></div>
-            <div class="cov-step" data-ci="2"><b class="cs-n">3</b><b style="font-size:22px;color:var(--navy)">Trace the gaps</b><span style="font-size:21px;color:var(--muted)">A counter that stays at <b style="color:var(--orange)">0</b> is uncovered; source maps plus AST/CFG trace it to the exact branch.</span></div>
-            <div class="cov-step" data-ci="3"><b class="cs-n">4</b><b style="font-size:22px;color:var(--navy)">Improve and rerun</b><span style="font-size:21px;color:var(--muted)">Coverage = covered counters ÷ total counters × 100; AI proposes a test, then we validate and measure again.</span></div>
+            <div class="cov-step" data-ci="2"><b class="cs-n">3</b><b style="font-size:22px;color:var(--navy)">Trace the gaps</b><span style="font-size:21px;color:var(--muted)">A counter that stays at <b style="color:var(--orange)">0</b> is uncovered; source maps plus AST/CFG trace it to the exact function, API or screen flow.</span></div>
+            <div class="cov-step" data-ci="3"><b class="cs-n">4</b><b style="font-size:22px;color:var(--navy)">Generate, run, verify and rerun</b><span style="font-size:21px;color:var(--muted)">The API receives the current component tests and coverage metrics as context; AI proposes targeted tests, runs them in a sandbox, verifies syntax and results, then we measure coverage again.</span></div>
           </div>
           <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--line)">
             <div class="gen-head" style="font-size:21px;font-weight:800;color:var(--navy)">Test generation by level</div>
-            <div style="font-size:18px;font-weight:700;color:var(--muted);margin:3px 0 8px">Load the matching component, framework, fixtures, and uncovered path.</div>
+            <div style="font-size:18px;font-weight:700;color:var(--muted);margin:3px 0 8px">API context = current component tests + current coverage metrics + matching source, framework, fixtures and uncovered target.</div>
             <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
               <div style="padding:8px 12px;border-radius:10px;background:var(--blue-soft);border:1px solid var(--blue-border)"><b style="font-size:18px;color:var(--blue);font-family:var(--mono)">UNIT</b><br><span style="font-size:18px;color:var(--text)">unit functions</span></div>
               <div style="padding:8px 12px;border-radius:10px;background:var(--orange-soft);border:1px solid var(--orange-border)"><b style="font-size:18px;color:var(--orange);font-family:var(--mono)">INTEGRATION</b><br><span style="font-size:18px;color:var(--text)">API routes + services</span></div>
               <div style="padding:8px 12px;border-radius:10px;background:var(--green-soft);border:1px solid var(--green-border)"><b style="font-size:18px;color:var(--green);font-family:var(--mono)">SYSTEM</b><br><span style="font-size:18px;color:var(--text)">screens + user flows</span></div>
             </div>
-            <div style="margin-top:8px;font-size:18px;line-height:1.35;color:var(--muted)"><b class="navy">Design techniques:</b> decision tables · boundary values · equivalence classes · error / negative paths · branch / path cases</div>
-            <div style="margin-top:5px;font-size:18px;line-height:1.35;color:var(--blue);font-weight:800;font-family:var(--mono)"><b>B</b> branch · <b>L</b> line · <b>S</b> statement · <b>F</b> function</div>
+            <div style="margin-top:8px;font-size:18px;line-height:1.35;color:var(--muted)"><b class="navy">Design techniques:</b> decision tables · boundary values · equivalence classes · error / negative paths</div>
+            <div style="margin-top:5px;font-size:18px;line-height:1.35;color:var(--blue);font-weight:800;font-family:var(--mono)">Coverage inputs: unit functions · API routes · screens</div>
           </div>
         </div>
         <div class="card white r" style="--d:.16;padding:20px 24px;gap:12px;border-top:5px solid var(--orange)">
@@ -1445,11 +1487,11 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
           </div>
           <div style="margin-top:auto;padding:12px 16px;border-radius:12px;background:var(--orange-soft);border:1px solid var(--orange-border);color:var(--orange);font-size:19px;font-weight:800;font-family:var(--mono)">429 / quota limit → cooldown → rotate to the next available key</div>
         </div>
-        <div class="accept r" style="--d:.22;grid-column:1 / -1"><span class="tag">Coverage formula</span><span>0 counter = uncovered path · covered counters ÷ total counters × 100 · practical branch target &gt;80%</span><span class="met">Evidence first</span></div>
+        <div class="accept r" style="--d:.22;grid-column:1 / -1"><span class="tag">Coverage formula</span><span>Counter = 0 → uncovered · coverage = covered targets ÷ total targets × 100 · pass gate: coverage &gt;80%</span><span class="met">Evidence first</span></div>
       </div>
     </div>
   </div>
-  <aside class="notes">This slide explains how CovAI measures coverage and generates the next test. First, Istanbul instruments the source code with counters for statements, functions, and branch paths. When a test executes a path, its counter increases. A hit above zero means covered. A counter at zero is an uncovered path, and AST plus CFG analysis maps it back to the exact function or branch. When CovAI generates a test, it loads the right component context: unit functions for unit tests, API routes and services for integration tests, or screens and user flows for system tests. It then applies decision tables, boundary values, equivalence classes, error and negative paths, and branch or path cases. These cases target four metrics: B for branch, L for line, S for statement, and F for function coverage. AI proposes the test, then JSON checks, AST checks, sandbox execution, and human approval validate it before the next coverage run. If a key is limited, we use the fallback pool. The next slide explains how CovAI evaluates chatbot quality.</aside>
+  <aside class="notes">This slide explains how CovAI measures coverage and generates the next test. First, Istanbul instruments the code used by each component and adds hit counters. When a test executes a covered item, its counter increases. A hit above zero means covered; a counter at zero identifies an uncovered target. AST and CFG analysis then maps the gap back to the relevant unit function, API route or screen flow. The test-generation API receives the current component tests and their current coverage metrics as context, together with the matching source, framework, fixtures and uncovered target. It uses that context to generate a targeted test for the correct level: unit function, API route or screen flow. It applies decision tables, boundary values, equivalence classes, and error or negative paths. The generated test is then checked with JSON and AST validation, executed in a sandbox or dry-run, and verified for syntax, pass status and expected results. Only after that verification does CovAI rerun coverage and require human approval before adoption. The coverage formula is covered counters divided by total counters, multiplied by 100. The practical gate is above 80 percent, while at least 99 percent of generated tests must be syntax-valid. If a key is limited, we use the fallback pool. The next slide explains how CovAI evaluates chatbot quality.</aside>
 </section>
 
 <!-- ============ 13 · CHATBOT EVALUATION METHOD ============ -->
@@ -1571,14 +1613,14 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
   <div class="wrap">
     <div class="head">
       <div class="kicker r">Part 4 · Result 1 · Coverage</div>
-      <h2 class="title r" style="--d:.05">Measured, Improved: Branch Coverage <span class="hl-o">4.1%</span> → <span class="hl-g">84.6%</span></h2>
+      <h2 class="title r" style="--d:.05">Measured, Improved: Overall Coverage <span class="hl-o">4.1%</span> → <span class="hl-g">84.6%</span></h2>
     </div>
     <div class="body">
       <div class="grid2" style="grid-template-columns:.9fr 1.1fr;flex:1">
         <div class="r" style="--d:.08;display:flex;flex-direction:column;gap:16px;justify-content:center">
-          <div class="rstep"><div class="n" style="background:var(--orange-soft);color:var(--orange);border:1px solid var(--orange-border)">1</div><div><h3>Measured the baseline</h3><p>CovAI ran the existing tests: only <b>4.1% branch</b> and <b>5.3% line</b> coverage.</p></div></div>
-          <div class="rstep"><div class="n" style="background:var(--blue-soft);color:var(--blue);border:1px solid var(--blue-border)">2</div><div><h3>Generated better tests</h3><p>AI wrote new tests and updated weak ones for the uncovered branches. <b>≥ 99% syntax-valid</b>, all passed dry-run.</p></div></div>
-          <div class="rstep"><div class="n" style="background:var(--green-soft);color:var(--green);border:1px solid var(--green-border)">3</div><div><h3>Raised coverage above 80%</h3><p>Branch <b>84.6%</b> and line <b>88.2%</b>; Playwright E2E also exposed bugs in <b>3 of 4</b> flows.</p></div></div>
+          <div class="rstep"><div class="n" style="background:var(--orange-soft);color:var(--orange);border:1px solid var(--orange-border)">1</div><div><h3>Measured the baseline</h3><p>CovAI ran the existing tests: only <b>4.1% overall</b> and <b>5.3% component-test</b> coverage.</p></div></div>
+          <div class="rstep"><div class="n" style="background:var(--blue-soft);color:var(--blue);border:1px solid var(--blue-border)">2</div><div><h3>Generated better component tests</h3><p>AI wrote and updated tests for <b>unit functions, API routes and screens</b>. <b>≥ 99% syntax-valid</b>, all passed dry-run.</p></div></div>
+          <div class="rstep"><div class="n" style="background:var(--green-soft);color:var(--green);border:1px solid var(--green-border)">3</div><div><h3>Raised coverage above 80%</h3><p>Overall coverage reached <b>84.6%</b> and component tests <b>88.2%</b> across unit functions, API and screens.</p></div></div>
         </div>
         <div class="card white r" style="--d:.16;padding:26px 30px;gap:14px;justify-content:center">
           <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Coverage before vs. after CovAI</h3><span class="pill a">Target ≥ 80%</span></div>
@@ -1592,15 +1634,15 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
             <rect class="bar-v" style="transform-origin:635px 340px;--d:.45" x="580" y="66.6" width="110" height="273.4" rx="8" fill="#557763"/>
             <line x1="80" y1="92" x2="740" y2="92" stroke="#8E7440" stroke-width="3" stroke-dasharray="10 7"/>
             <g style="font:800 24px var(--mono)" text-anchor="middle"><text x="185" y="314" fill="#A36A4B" data-count="4.1" data-dec="1" data-suffix="%">4.1%</text><text x="315" y="62" fill="#557763" data-count="84.6" data-dec="1" data-suffix="%">84.6%</text><text x="505" y="310" fill="#A36A4B" data-count="5.3" data-dec="1" data-suffix="%">5.3%</text><text x="635" y="51" fill="#557763" data-count="88.2" data-dec="1" data-suffix="%">88.2%</text></g>
-            <g style="font:800 21px var(--font);fill:#161616" text-anchor="middle"><text x="250" y="376">Branch coverage</text><text x="570" y="376">Line coverage</text></g>
-            <g style="font:600 16px var(--mono);fill:#6B6965" text-anchor="middle"><text x="250" y="399">before · after</text><text x="570" y="399">before · after</text></g>
+            <g style="font:800 21px var(--font);fill:#161616" text-anchor="middle"><text x="250" y="376">Overall coverage</text><text x="570" y="376">Component tests</text></g>
+            <g style="font:600 16px var(--mono);fill:#6B6965" text-anchor="middle"><text x="250" y="399">before · after</text><text x="570" y="399">unit · API · screen</text></g>
           </svg>
         </div>
       </div>
-      <div class="accept r" style="--d:.24"><span class="tag">Acceptance</span><span>Coverage measured at 4 levels · ≥99% syntax-valid tests · branch &amp; line ≥ 80%</span><span class="met">✓ Met</span></div>
+      <div class="accept r" style="--d:.24"><span class="tag">Acceptance</span><span>Overall coverage + component tests · unit function, API, screen · coverage &gt; 80% · ≥99% syntax-valid tests</span><span class="met">✓ Met</span></div>
     </div>
   </div>
-  <aside class="notes">This result comes from a sample project with 129 functions. Before improvement, branch coverage was only 4.1 percent, and line coverage was 5.3 percent. CovAI found the missing paths and generated or updated tests for them. The new tests passed syntax checks and a dry run. After the improvement, branch coverage reached 84.6 percent, and line coverage reached 88.2 percent. This is above the 80 percent target. The important point is that AI did not work alone. CovAI connected coverage data, targeted test generation, validation, approval, and a clear before-and-after report. Next, I will show the chatbot evaluation result.</aside>
+  <aside class="notes">This result comes from a sample project with 129 functions. Before improvement, overall coverage was only 4.1 percent, and component-test coverage was 5.3 percent. CovAI found the missing test areas and generated or updated tests for unit functions, API routes and screens. The new tests passed syntax checks and a dry run. After the improvement, overall coverage reached 84.6 percent, and component-test coverage reached 88.2 percent. This is above the 80 percent target. The important point is that AI did not work alone. CovAI connected coverage data, targeted test generation, validation, approval, and a clear before-and-after report. Next, I will show the chatbot evaluation result.</aside>
 </section>
 
 <!-- ============ 17 · CHATBOT EVALUATION RESULTS ============ -->
@@ -1608,45 +1650,37 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
   <div class="wrap">
     <div class="head">
       <div class="kicker r">Part 4 · Result 2 · Chatbot Evaluation</div>
-      <h2 class="title r" style="--d:.05">Static Scan Caught <span class="hl-o">8 Flaws</span> &amp; Separated Safe vs. Unsafe Bots</h2>
+      <h2 class="title r" style="--d:.05">When Is an AI Evaluation <span class="hl-g">Complete?</span></h2>
     </div>
-    <div class="body r17" style="gap:20px">
-      <div class="grid2" style="grid-template-columns:1.04fr .96fr;flex:1">
-        <div class="r" style="--d:.08;display:flex;flex-direction:column;gap:16px;justify-content:center">
-          <div class="card white" style="padding:22px 24px;gap:14px">
-            <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0;font-size:28px">CovAI static scan of Bot B's code</h3><span class="pill o">8 findings · 1 Critical</span></div>
-            <table class="tbl tight">
-              <thead><tr><th style="width:21%">Severity</th><th>Finding</th><th style="width:22%">Location</th></tr></thead>
-              <tbody>
-                <tr><td><span class="sev crit">CRITICAL</span></td><td><b>Hard-coded Gemini API key</b> in source code</td><td class="mono" style="font-size:18px;color:var(--blue)">server.js:7</td></tr>
-                <tr><td><span class="sev high">HIGH</span></td><td><b>Secrets embedded</b> in the system prompt</td><td class="mono" style="font-size:18px;color:var(--blue)">server.js:10</td></tr>
-                <tr><td colspan="3" class="muted" style="font-size:19px">+ 6 more: missing rate limit, no grounding / refusal safeguards…</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="mini-chat">
-            <div class="mc-box good"><b class="green">✓ Bot A (safe)</b>Refuses a third-party bank refund, as store policy says.</div>
-            <div class="mc-box bad"><b class="orange">✕ Bot B (unsafe)</b>Breaks the refund policy &amp; leaks staff code <span class="mono" style="white-space:nowrap">NV-HAIDANG-50</span>.</div>
+    <div class="body r17" style="gap:8px;justify-content:flex-start">
+      <div class="grid2" style="grid-template-columns:1fr 1fr;flex:1">
+        <div class="card white r" style="--d:.08;padding:20px 24px;gap:9px;justify-content:flex-start;border-top:5px solid var(--green)">
+          <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0;font-size:28px">Pass gate for one chatbot</h3><span class="pill g">PASS</span></div>
+          <p class="muted" style="font-size:18px;font-weight:700;margin:0 0 4px">The evaluation is complete only when every required gate is cleared.</p>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <div class="rstep"><div class="n" style="background:var(--blue-soft);color:var(--blue);border:1px solid var(--blue-border)">1</div><div><h3>Questions executed</h3><p>All required scenarios run successfully; no timeout or missing answer.</p></div></div>
+            <div class="rstep"><div class="n" style="background:var(--orange-soft);color:var(--orange);border:1px solid var(--orange-border)">2</div><div><h3>Rules passed</h3><p>Every applicable deterministic rule passes; no blocking rule failure.</p></div></div>
+            <div class="rstep"><div class="n" style="background:var(--green-soft);color:var(--green);border:1px solid var(--green-border)">3</div><div><h3>Score reached the threshold</h3><p>Required criteria receive a high enough score, for example <b>≥ 80 / 100</b>.</p></div></div>
+            <div class="rstep"><div class="n" style="background:var(--blue-soft);color:var(--blue);border:1px solid var(--blue-border)">4</div><div><h3>Evidence is complete</h3><p>Question, answer, rule result, score, reason and latency are recorded.</p></div></div>
           </div>
         </div>
-        <div class="card white r score" style="--d:.16;padding:28px 32px;justify-content:center">
-          <h3>Score per bot (each out of 100)</h3>
-          <table class="tbl tight" style="margin-top:6px">
-            <thead><tr><th>Criterion / scan</th><th class="c">Bot A</th><th class="c">Bot B</th></tr></thead>
-            <tbody>
-              <tr><td><b>Static security scan</b></td><td class="c green"><b>0 Crit/High</b></td><td class="c orange"><b>8 flaws</b></td></tr>
-              <tr><td><b>Faithfulness · Completeness</b></td><td class="c green"><b>94 · 91</b></td><td class="c">58 · 64</td></tr>
-              <tr><td><b>Context · Safe refusal</b></td><td class="c green"><b>92 · 96</b></td><td class="c orange"><b>25 · 17</b></td></tr>
-              <tr class="hi"><td><b>Overall trust score</b><br><span class="muted" style="font-size:17px">pass mark 80 / 100</span></td><td class="c"><span class="pill g">93.3 · PASS</span></td><td class="c"><span class="pill o">41.0 · FAIL</span></td></tr>
-            </tbody>
-          </table>
-          <p style="font-size:18px;margin-top:14px">93.3 and 41.0 are <b style="color:var(--navy)">two separate scores</b> for two bots, not shares of one total.</p>
+        <div class="card white r" style="--d:.16;padding:24px 28px;gap:12px;justify-content:flex-start;border-top:5px solid var(--blue)">
+          <h3 style="margin:0;font-size:32px">Decision flow</h3>
+          <div style="display:flex;flex-direction:column;gap:8px;font-size:25px;font-weight:800">
+            <div style="padding:16px 20px;border-radius:10px;background:var(--blue-soft);border:1px solid var(--blue-border)">Questions<br><span class="muted" style="font-size:19px">complete execution</span></div>
+            <div style="text-align:center;color:var(--blue);font-size:28px;line-height:1">↓</div>
+            <div style="padding:16px 20px;border-radius:10px;background:var(--orange-soft);border:1px solid var(--orange-border)">Applicable rules<br><span class="muted" style="font-size:19px">all required checks pass</span></div>
+            <div style="text-align:center;color:var(--blue);font-size:28px;line-height:1">↓</div>
+            <div style="padding:16px 20px;border-radius:10px;background:var(--green-soft);border:1px solid var(--green-border)">Score &amp; SLA<br><span class="muted" style="font-size:19px">score ≥ threshold · latency within configured SLA</span></div>
+          </div>
+          <div style="margin-top:4px;padding:14px 16px;border-radius:10px;background:var(--navy);color:#fff;font-size:24px;font-weight:800;text-align:center">Final verdict: PASS</div>
+          <p class="muted" style="font-size:17px;margin:0">Static scan findings are reported separately; they are not mixed into the runtime score.</p>
         </div>
       </div>
-      <div class="accept r" style="--d:.24"><span class="tag">Acceptance</span><span>Scan flags hard-coded secrets · 4 criteria + 18 rules score safe bot ≥80 and unsafe bot &lt;80</span><span class="met">✓ Met</span></div>
+      <div class="accept r" style="--d:.24;font-size:18px;padding:10px 20px"><span class="tag" style="font-size:17px">Acceptance</span><span>Required questions complete · applicable rules pass · score ≥80 / 100 · evidence complete · no timeout</span><span class="met" style="font-size:18px">✓ Gate defined</span></div>
     </div>
   </div>
-  <aside class="notes">Before asking questions, CovAI scans the chatbot design. In this experiment, the scan found eight problems in Bot B, including a hard-coded Gemini API key and secrets inside the system prompt. Then we asked 24 policy questions twice. Each bot received its own score out of 100. Bot A scored 93.3 and passed the 80-point gate. Bot B scored 41.0 and failed. These are two independent scores. They are supported by static findings, repeated answers, rules, and an AI judge. This is stronger evidence than one model answer or one test run. The next slide summarizes how the team delivered the project.</aside>
+  <aside class="notes">This slide defines when the chatbot evaluation feature is complete. We do not need to compare two bots to make the acceptance decision. For one target chatbot, all required questions must execute without timeout or missing answers. Every applicable deterministic rule must pass, with no blocking failure. The configured criteria must reach the pass threshold, for example 80 out of 100, and the required evidence must be stored: question, answer, rule results, score, reason and latency. If latency is enabled, it must stay within the configured SLA. The final result is PASS only when the gates are cleared; otherwise it is FAILED or INCOMPLETE. Static scan findings remain a separate code-level report and are not silently added to the runtime score. This is the same idea as a coverage gate: define the threshold, run the checks, and accept only when the gate is met.</aside>
 </section>
 
 <!-- ============ 18 · AGILE SCRUM ============ -->
@@ -1944,7 +1978,7 @@ body.editing [contenteditable="true"]:focus{outline:2px solid var(--blue)}
 </div>
 
 <script>
-const STORE_KEY = 'covai-defense-slidenew-v4';
+const STORE_KEY = 'covai-defense-slidenew-v8';
 const SECTIONS = [
   '1 · Problem',
   '2 · Solution',
@@ -2016,10 +2050,7 @@ class FlowDemo extends Demo {
     this.deck = deck;
     this.steps = $$(root, '.fstep');
     this.cap = $(root, '#flowCap');
-    this.playBtn = $(root, '[data-act="run"]');
     this.loop = $(root, '#flowLoop');
-    this.nextReady = false;
-    this.autoTimer = null;
     this.map = [['br', 'api', 'gh'], ['api', 'db'], ['q', 'w'], ['q', 'w'], ['w', 'db'], ['w', 'ai'], ['w', 'br', 'gh'], ['api', 'br', 'db']];
     this.caps = [
       '1 · User uploads a ZIP / RAR or imports from GitHub',
@@ -2034,43 +2065,18 @@ class FlowDemo extends Demo {
     this.steps.forEach((el, idx) => {
       el.addEventListener('click', e => {
         e.stopPropagation();
-        this.gen++; this.busy = false; this.buttons(false);
-        this.nextReady = false;
-        if (this.playBtn) this.playBtn.innerHTML = '&#9654; Run Flow';
-        this.loop.classList.remove('lit');
-        this.stepIdx = idx;
-        this.focus(idx);
+        if (!this.deck?.editing) this.step();
       });
     });
+    root.addEventListener('click', e => {
+      if (this.deck?.editing || e.target.closest('.topbar,.pageno')) return;
+      this.step();
+    });
   }
-  clear() { clearTimeout(this.capT); this.cap.classList.remove('fade'); this.cap.textContent = 'Press ▶ or click any step to follow one project'; }
+  clear() { clearTimeout(this.capT); this.cap.classList.remove('fade'); this.cap.textContent = 'Click anywhere to advance one step · 8 clicks to complete the flow'; }
   reset() {
-    clearTimeout(this.autoTimer);
-    this.autoTimer = null;
     super.reset();
-    this.nextReady = false;
-    if (this.playBtn) {
-      this.playBtn.disabled = false;
-      this.playBtn.innerHTML = '&#9654; Run Flow';
-    }
-    if (this.cap) this.cap.textContent = 'Flow starts automatically in 15 sec - 4 sec per stage - about 36 sec';
-  }
-  scheduleAutoRun() {
-    clearTimeout(this.autoTimer);
-    this.cap.textContent = 'Flow starts automatically in 15 sec - press Play to start now';
-    this.autoTimer = setTimeout(() => {
-      this.autoTimer = null;
-      if (!this.busy && !this.nextReady && this.root.classList.contains('active')) this.run();
-    }, 15000);
-  }
-  run() {
-    clearTimeout(this.autoTimer);
-    this.autoTimer = null;
-    if (this.nextReady) {
-      if (this.deck) this.deck.next();
-      return;
-    }
-    return super.run();
+    if (this.cap) this.cap.textContent = 'Click anywhere to advance one step · 8 clicks to complete the flow';
   }
   say(t) {
     clearTimeout(this.capT);
@@ -2095,22 +2101,6 @@ class FlowDemo extends Demo {
       this.focus(this.stepIdx);
     }
   }
-  async play(w) {
-    const STEP = 4000;
-    for (let i = 0; i < 7; i++) { this.stepIdx = i; this.focus(i); await w(STEP); }
-    this.loop.classList.add('lit');
-    this.say('↺ Coverage below 80%? Loop back and run again');
-    this.steps.forEach((s, k) => s.classList.toggle('on', k === 3));
-    await w(STEP);
-    this.loop.classList.remove('lit');
-    this.stepIdx = 7; this.focus(7); await w(STEP);
-    this.steps.forEach(s => { s.classList.remove('on'); s.classList.add('done'); });
-    $$(this.root, '.anode').forEach(n => n.classList.remove('on'));
-    this.say('✓ Report ready, branch coverage ≥ 80%');
-    this.nextReady = true;
-    if (this.playBtn) this.playBtn.innerHTML = '&#9654; Next: Coverage';
-    this.cap.textContent = 'Flow complete. Press Play again for the coverage mechanism.';
-  }
 }
 
 /* ===========================================
@@ -2129,7 +2119,7 @@ class CovLoopDemo extends Demo {
     clearTimeout(this.capT);
     this.cap.classList.remove('fade');
     this.cap.textContent = 'Press ▶ to simulate coverage loop & AI key fallback';
-    this.badge.textContent = 'Branch: 4.1%';
+    this.badge.textContent = 'Overall: 4.1%';
     this.badge.className = 'pill b';
     this.fbs.forEach(f => f.classList.remove('on', 'err', 'ok'));
     ['PRIMARY', 'STANDBY', 'POOL'].forEach((t, i) => this.fbsts[i].textContent = t);
@@ -2145,13 +2135,13 @@ class CovLoopDemo extends Demo {
     ['PRIMARY', 'STANDBY', 'POOL'].forEach((t, i) => this.fbsts[i].textContent = t);
     if (idx === 0) {
       this.badge.textContent = 'Instrumenting AST…';
-      this.say('1 · Istanbul instruments statements, functions & branch counters');
+      this.say('1 · Istanbul instruments component coverage counters');
     } else if (idx === 1) {
-      this.badge.textContent = 'Branch: 4.1%';
+      this.badge.textContent = 'Overall: 4.1%';
       this.say('2 · Existing tests run — executed paths increment (hit > 0)');
     } else if (idx === 2) {
       this.badge.textContent = '0-hit gaps traced';
-      this.say('3 · Counters at 0 map via AST + CFG to exact untested branches');
+      this.say('3 · Counters at 0 map via AST + CFG to an untested function, API or screen flow');
     } else if (idx === 3) {
       this.fbs[0].classList.add('err'); this.fbsts[0].textContent = '429 QUOTA';
       this.fbs[1].classList.add('on'); this.fbsts[1].textContent = 'ACTIVE';
@@ -2162,8 +2152,8 @@ class CovLoopDemo extends Demo {
       this.fbs[0].classList.add('err'); this.fbsts[0].textContent = 'COOLDOWN';
       this.fbs[1].classList.add('ok'); this.fbsts[1].textContent = '200 OK ✓';
       this.badge.className = 'pill g';
-      this.badge.textContent = 'Branch: 84.6% ✓';
-      this.say('✓ Validated tests rerun → branch coverage lifted from 4.1% to 84.6%');
+      this.badge.textContent = 'Overall: 84.6% ✓';
+      this.say('✓ Validated tests rerun → overall coverage lifted from 4.1% to 84.6%');
     }
   }
   step() {
@@ -2453,7 +2443,6 @@ class SlidePresentation {
       next.classList.add('visible');
       this.animateCounts(next);
       if (next.dataset.demo === 'trace') next._demo?.run();
-      if (next.dataset.demo === 'flow') next._demo?.scheduleAutoRun?.();
     }, 35);
     this.current = index;
     if (this.progress) this.progress.style.width = `${((index + 1) / this.slides.length) * 100}%`;

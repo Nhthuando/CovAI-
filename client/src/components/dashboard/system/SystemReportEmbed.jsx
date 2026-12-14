@@ -66,6 +66,7 @@ export default function SystemReportEmbed({
   summary = null,
   telemetry = null,
   hasRun = false,
+  isPeakReport = false,
   canUseAi = true,
   canRunTests = true,
   fixingTarget = null,
@@ -208,6 +209,24 @@ export default function SystemReportEmbed({
     const makeKey = (file, title) =>
       `${String(file || "").replace(/\\/g, "/").trim().toLowerCase()}::${String(title || "").trim().toLowerCase()}`;
 
+    if (isPeakReport && summary && Number(summary.failedTests ?? 0) === 0 && Number(summary.flakyTests ?? 0) === 0) {
+      return items;
+    }
+
+    if (isPeakReport && Array.isArray(summary?.scenarios) && summary.scenarios.length > 0) {
+      for (const sc of summary.scenarios) {
+        if (isFailingStatus(sc.status)) {
+          const group = { filePath: sc.file || sc.testFile || "unknown", scenarios: summary.scenarios };
+          const key = makeKey(sc.file || sc.testFile, sc.title || sc.testName || sc.id);
+          if (!seen.has(key)) {
+            seen.add(key);
+            items.push({ group, sc });
+          }
+        }
+      }
+      return items;
+    }
+
     for (const group of specGroups) {
       for (const sc of group.scenarios || []) {
         if (isFailingStatus(sc.status)) {
@@ -237,7 +256,7 @@ export default function SystemReportEmbed({
     }
 
     return items;
-  }, [specGroups, executedTestFiles]);
+  }, [specGroups, executedTestFiles, isPeakReport, summary]);
 
   const handleDownloadPdf = async () => {
     if (!assessment?.id || !snapshotId) return;
@@ -265,6 +284,14 @@ export default function SystemReportEmbed({
             <h2 className="text-base font-semibold tracking-tight text-[var(--color-text)] m-0">
               System Test Report
             </h2>
+            {isPeakReport && stats.total > 0 && (
+              <span
+                className="px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"
+                title="Preserves the highest System Test run snapshot achieved for this workspace."
+              >
+                Peak snapshot{stats.codeAvgPct != null ? ` · ${Number(stats.codeAvgPct).toFixed(1)}% avg` : ` · ${stats.passRate}% pass`}
+              </span>
+            )}
             <span
               className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
                 verdict === "REGRESSION_DETECTED"

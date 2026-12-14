@@ -8,6 +8,7 @@ import {
   inspectWorkspaceDependency,
   ensureWorkspaceNodeModulesLinked,
   cleanupWorkspaceNodeModulesLinks,
+  publishWorkspaceNodeModulesToOriginal,
   NODE_BUILTINS,
 } from "../services/dependencyResolution.service.js";
 import fs from "fs";
@@ -321,6 +322,42 @@ Cannot find module 'path' from 'src/index.js'
       } finally {
         fs.rmSync(origRoot, { recursive: true, force: true });
         fs.rmSync(prepRoot, { recursive: true, force: true });
+      }
+    });
+
+    test("publishes root and subpackage node_modules back to origRootDir while skipping existing and symlinks", async () => {
+      const origRoot = fs.mkdtempSync(path.join(os.tmpdir(), "covai-orig-pub-"));
+      const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), "covai-work-pub-"));
+      try {
+        fs.writeFileSync(path.join(origRoot, "package.json"), JSON.stringify({ name: "root" }));
+        fs.writeFileSync(path.join(workRoot, "package.json"), JSON.stringify({ name: "root" }));
+
+        // root already has node_modules in origRoot -> linked as junction into workRoot
+        for (const pkg of ["pkg-a", "pkg-b", "pkg-c"]) {
+          fs.mkdirSync(path.join(origRoot, "node_modules", pkg), { recursive: true });
+        }
+        const origServer = path.join(origRoot, "server");
+        const workServer = path.join(workRoot, "server");
+        fs.mkdirSync(origServer, { recursive: true });
+        fs.mkdirSync(workServer, { recursive: true });
+        fs.writeFileSync(path.join(origServer, "package.json"), JSON.stringify({ name: "server" }));
+        fs.writeFileSync(path.join(workServer, "package.json"), JSON.stringify({ name: "server" }));
+        for (const pkg of ["express", "cors", "zod", ".prisma"]) {
+          fs.mkdirSync(path.join(workServer, "node_modules", pkg), { recursive: true });
+        }
+
+        const links = ensureWorkspaceNodeModulesLinked(origRoot, workRoot);
+        expect(links.length).toBe(1);
+
+        const published = await publishWorkspaceNodeModulesToOriginal(workRoot, origRoot, { move: true });
+        expect(published).toEqual(["server"]);
+        expect(fs.existsSync(path.join(origServer, "node_modules", "express"))).toBe(true);
+        expect(fs.existsSync(path.join(origServer, "node_modules", ".prisma"))).toBe(true);
+
+        cleanupWorkspaceNodeModulesLinks(links);
+      } finally {
+        fs.rmSync(origRoot, { recursive: true, force: true });
+        fs.rmSync(workRoot, { recursive: true, force: true });
       }
     });
   });

@@ -16,6 +16,7 @@ export {
   getFileUnitFunctionCoverage,
   annotateFileUnitTests,
   getFileUnitCaseCoverage,
+  getUnitFileRowStatus,
   summarizeUnitFailure,
   diagnoseUnitFailure,
 } from "../../../../../shared/unitTestCaseCoverage.js";

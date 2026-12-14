@@ -963,6 +963,7 @@ export const processSystemTestAnalysisJob = async (jobId) => {
         execution: runExecution,
         executionMode,
         measurementPreparation,
+        warmPoolKey: jobSnapshotId,
         onPreparing,
         onEvent: onLiveEvent,
         onReady: () =>

@@ -328,5 +328,20 @@ describe("Milestone 1 Step d (Challenger 2): Additional .env Permutations & Deep
         currentContent = updated;
       }
     });
+
+    it("STRESS-7.2: Does not auto-synthesize optional TEST_* DB override variables in hermetic env", () => {
+      expect(inferMockValue("TEST_DB_CONNECTION").startsWith("postgresql:")).toBe(true);
+      const env = generateHermeticMockEnvironment(["NODE_ENV", "DB_CONNECTION", "TEST_DB_CONNECTION", "TEST_MONGO_URI"], {});
+      expect(env.NODE_ENV).toBe("test");
+      expect(env.DB_CONNECTION).toBe("postgresql://mock_user:mock_pass@localhost:5432/mock_db");
+      expect(env.TEST_DB_CONNECTION).toBeUndefined();
+      expect(env.TEST_MONGO_URI).toBeUndefined();
+
+      const explicitEnv = generateHermeticMockEnvironment(
+        ["TEST_DB_CONNECTION"],
+        { TEST_DB_CONNECTION: "mongodb://127.0.0.1:27017/explicit-test" }
+      );
+      expect(explicitEnv.TEST_DB_CONNECTION).toBe("mongodb://127.0.0.1:27017/explicit-test");
+    });
   });
 });

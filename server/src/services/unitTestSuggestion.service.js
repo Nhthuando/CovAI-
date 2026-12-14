@@ -3046,6 +3046,7 @@ const suggestUnitTestcasesInternal = async ({
       coverageGoalStatus: batchValidation.coverageGoalStatus,
       measuredGain: batchValidation.measuredGain ?? null,
       draftCoverage: batchValidation.draftCoverage ?? null,
+      testResults: batchValidation.testResults ?? null,
       runId: batchValidation.runId,
       stopReason: batchValidation.stopReason,
       message: batchValidation.message,

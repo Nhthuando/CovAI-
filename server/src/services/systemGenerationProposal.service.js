@@ -2,6 +2,8 @@ import { measureSystemPlanCoverage } from '../../../shared/systemTestPlan.js';
 import { canApplySystemDraftRun } from '../../../shared/systemCaseCoverage.js';
 import { assertSystemSuiteStorage, systemSuiteError } from './systemSuiteAvailability.service.js';
 import { requireFullStackMode } from './systemExecutionPolicy.service.js';
+import fsSync from 'node:fs';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import prisma from '../config/prisma.js';
@@ -28,6 +30,15 @@ import { ensureFullSystemSetup } from './fullSystemSetup.service.js';
 import { inspectSystemSetup } from './systemSetupPreflight.service.js';
 import { startFullSystem } from './fullSystemLifecycle.service.js';
 import { captureLivePageSnapshots } from './livePageSnapshot.service.js';
+import { createAssessmentWorkspace } from './systemAssessmentWorkspace.service.js';
+import { discoverSystemAssessment } from './systemAssessmentDiscovery.service.js';
+import { prepareSystemCoverage } from './systemCoverageInstrumentation.service.js';
+import { collectSystemCoverage, readRuntimeCoverage } from './systemCoverageCollector.service.js';
+import { calculateSystemCoverage } from './systemCoverageEngine.service.js';
+import { runSystemTests } from './systemTestRunner.service.js';
+import { collectSystemGenerationContext } from './systemGenerationContext.service.js';
+import { redactDeep } from './systemTestSecrets.service.js';
+import { invalidateCoverageCache } from '../controllers/coverage.controller.js';
 import { clearAppliedSystemGenerationTask, enqueueSystemGenerationTask, startSystemGenerationTask } from './systemGenerationTask.service.js';
 
 export const systemDraftModuleExtension = code => {
@@ -318,12 +329,107 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
                 item.status === 'MISSING' ? updatedById.get(item.id) || item : item) : updatedItems;
             testPlan = {...(fill?.meta.testPlan || generated.testPlan),items,covered:items.filter(item => item.status === 'COVERED').length};
         }
-        const scenarios = (generated.generationMetadata?.scenarios||[]).filter(({title})=>!droppedTitles.has(title));
+        const scenarios = (generated.generationMetadata?.scenarios||[])
+            .filter(({title})=>!droppedTitles.has(title))
+            .map(s => {
+                if (fastGeneration || executionMode !== 'full' || framework === 'cypress') return s;
+                const matchedOutcome = (verification.outcomes || []).find(o => o?.title === s.title);
+                return {
+                    ...s,
+                    status: matchedOutcome?.status === 'passed' || verificationStatus === 'VERIFIED' || verificationStatus === 'PARTIAL'
+                        ? 'PASSED'
+                        : s.status || 'NOT_RUN',
+                    ...(matchedOutcome?.durationMs != null ? { durationMs: Number(matchedOutcome.durationMs) } : {}),
+                };
+            });
         const scenarioCount = survivingBlocks.length > 0
             ? survivingBlocks.length
             : Math.max(0, (generated.scenarioCount || 0) - droppedTitles.size);
         const filePath = framework==='cypress'?`cypress/e2e/covai-${suiteDigest(code).slice(0,12)}.cy.js`:`tests/e2e/covai-${suiteDigest(code).slice(0,12)}.spec.${systemDraftModuleExtension(code)}`;
         if(signal?.aborted)throw new ServiceError('Generation canceled',409);
+
+        // Measure real runtime coverage in Full mode when the verified draft has surviving passing scenarios
+        let measuredDraftCoverage = null;
+        let measuredSystemData = null;
+        let measuredDurationMs = Number(verification.durationMs || 0);
+        if (
+            !fastGeneration &&
+            executionMode === 'full' &&
+            framework !== 'cypress' &&
+            !dependencies.run &&
+            survivingBlocks.length > 0 &&
+            ['VERIFIED', 'PARTIAL', 'NEEDS_EXTERNAL_CONFIG'].includes(verificationStatus) &&
+            Date.now() + 45_000 < deadlineAt
+        ) {
+            let measurementWorkspace = null;
+            let measurementTempSpecDir = null;
+            try {
+                onProgress({ stage: 'MEASURING', message: 'Measuring verified coverage', percent: 88 });
+                measurementWorkspace = createAssessmentWorkspace({ rootDir });
+                measurementWorkspace.originalRoot = rootDir;
+                let discoveredScope = null;
+                try {
+                    discoveredScope = discoverSystemAssessment({
+                        rootDir,
+                        runner: 'playwright',
+                        executionMode: 'full',
+                    })?.coverageScope;
+                } catch {
+                    discoveredScope = {
+                        frontend: { root: '.', sourceDirectory: fsSync.existsSync(path.join(rootDir, 'src')) ? 'src' : '.' },
+                        backend: { root: '.', sourceDirectory: fsSync.existsSync(path.join(rootDir, 'src')) ? 'src' : '.' },
+                    };
+                }
+                const measurementId = crypto.randomUUID();
+                const measurementPreparation = prepareSystemCoverage({
+                    workspace: measurementWorkspace,
+                    coverageScope: discoveredScope,
+                    measurementId,
+                });
+                measurementTempSpecDir = fsSync.mkdtempSync(path.join(measurementWorkspace.rootDir, '.covai-measure-'));
+                const tempSpecFile = path.join(
+                    measurementTempSpecDir,
+                    `verified.spec.${systemDraftModuleExtension(code)}`,
+                );
+                await fs.writeFile(tempSpecFile, code, 'utf8');
+                const measureStart = Date.now();
+                const execResult = await runSystemTests({
+                    jobId: null,
+                    rootDir: measurementWorkspace.rootDir,
+                    executionMode: 'full',
+                    measurementPreparation,
+                    signal,
+                    execution: {
+                        runner: 'playwright',
+                        rootDir: measurementWorkspace.rootDir,
+                        testDirectory: 'tests/system',
+                        testFile: tempSpecFile,
+                    },
+                });
+                measuredDurationMs = Math.max(measuredDurationMs, Date.now() - measureStart);
+                const runtimeArtifacts = readRuntimeCoverage(measurementPreparation);
+                measuredSystemData = collectSystemCoverage({
+                    preparation: measurementPreparation,
+                    runtimeArtifacts,
+                });
+                let harvestedContext = {};
+                try { harvestedContext = collectSystemGenerationContext(rootDir); } catch (_) {}
+                measuredDraftCoverage = calculateSystemCoverage({
+                    rootDir,
+                    coverageDir: execResult?.coverageDir || null,
+                    scenarios: survivingBlocks.map(b => ({ title: b.title, status: 'passed' })),
+                    testFiles: [filePath],
+                    harvestedContext,
+                    measurement: measuredSystemData,
+                });
+            } catch (covMeasureErr) {
+                signal?.throwIfAborted?.();
+                console.warn('[systemGenerationProposal] Draft coverage measurement skipped:', covMeasureErr?.message || covMeasureErr);
+            } finally {
+                try { if (measurementTempSpecDir) fsSync.rmSync(measurementTempSpecDir, { recursive: true, force: true }); } catch {}
+                try { measurementWorkspace?.release?.(); } catch {}
+            }
+        }
         const setupChanges = [...previousSetup];
         if(setup?.generated && setup.config?.database?.initSql === '.covai/generated-schema.sql')setupChanges.push({path:path.relative(context.rootDir,path.join(rootDir,setup.config.database.initSql)).replaceAll('\\','/'),content:await fs.readFile(path.join(rootDir,setup.config.database.initSql),'utf8'),beforeHash:null});
         if (executionMode === 'full' && !systemConfigExisted) {
@@ -361,7 +467,30 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
         } : item);
     }
     const allExternalRequirements = [...requirementsById.values()];
-    const meta = {kind:'SYSTEM_GENERATION_DRAFT',framework,executionMode,generationMode:fastGeneration ? 'FAST_DRAFT' : 'VERIFIED',promptVersion:SYSTEM_PROMPT_VERSION,model:model||null,targetRoutes,contextHash:generated.contextHash||null,attempts:generated.generationAttempts||null,testDesign:generated.testDesign||null,testPlan,liveSnapshotCount:generated.liveSnapshotCount||0,aiUsage:currentAiJobBudget()?.snapshot()||null,sourceHash:baseline.sourceHash,suiteHash:baseline.suiteHash,workspaceRevision:project.workspaceRevision,setupChanges,scenarioCount,scenarios,metadataStatus:generated.generationMetadata?.metadataStatus||'CODE_ONLY',requirementRevisionId:revision?.id||null,applied:false,verificationStatus:allExternalRequirements.length ? 'NEEDS_EXTERNAL_CONFIG' : verificationStatus === 'VERIFIED' && retainedFailures.length ? 'PARTIAL' : verificationStatus,droppedScenarios:[...retainedFailures,...droppedScenarios],verificationError,externalRequirements:allExternalRequirements};
+    const resolvedVerificationStatus = allExternalRequirements.length
+        ? 'NEEDS_EXTERNAL_CONFIG'
+        : verificationStatus === 'VERIFIED' && retainedFailures.length
+            ? 'PARTIAL'
+            : verificationStatus;
+    const isFullVerifiedRun = !fastGeneration && executionMode === 'full' && framework !== 'cypress' && survivingBlocks.length > 0 && ['VERIFIED', 'PARTIAL', 'NEEDS_EXTERNAL_CONFIG'].includes(resolvedVerificationStatus);
+    const verifiedOutcomes = verification.outcomes || survivingBlocks.map(b => ({ title: b.title, status: 'passed', durationMs: 0 }));
+    const verifiedPassedCount = survivingBlocks.length > 0
+        ? survivingBlocks.length
+        : verifiedOutcomes.filter(o => o.status === 'passed').length;
+    const verifiedFailedCount = [...retainedFailures, ...droppedScenarios].length;
+    const runtimeVerification = isFullVerifiedRun ? {
+        status: verifiedFailedCount > 0 ? 'PARTIAL' : 'PASSED',
+        sourceHash: baseline.sourceHash,
+        suiteHash: baseline.suiteHash,
+        workspaceRevision: project.workspaceRevision,
+        requirementRevisionId: revision?.id || null,
+        passedTests: verifiedPassedCount,
+        failedTests: verifiedFailedCount,
+        durationMs: measuredDurationMs,
+        ...(measuredDraftCoverage?.summary ? { coverage: measuredDraftCoverage.summary } : {}),
+        completedAt: new Date().toISOString(),
+    } : undefined;
+    const meta = {kind:'SYSTEM_GENERATION_DRAFT',framework,executionMode,generationMode:fastGeneration ? 'FAST_DRAFT' : 'VERIFIED',promptVersion:SYSTEM_PROMPT_VERSION,model:model||null,targetRoutes,contextHash:generated.contextHash||null,attempts:generated.generationAttempts||null,testDesign:generated.testDesign||null,testPlan,liveSnapshotCount:generated.liveSnapshotCount||0,aiUsage:currentAiJobBudget()?.snapshot()||null,sourceHash:baseline.sourceHash,suiteHash:baseline.suiteHash,workspaceRevision:project.workspaceRevision,setupChanges,scenarioCount,scenarios,metadataStatus:generated.generationMetadata?.metadataStatus||'CODE_ONLY',requirementRevisionId:revision?.id||null,applied:false,verificationStatus:resolvedVerificationStatus,droppedScenarios:[...retainedFailures,...droppedScenarios],verificationError,externalRequirements:allExternalRequirements,...(runtimeVerification ? { runtimeVerification } : {})};
         onProgress({stage:'SAVING',message:'Saving the draft',percent:92});
         await stagePreparedPublication(async tx=>{
             signal?.throwIfAborted();
@@ -375,7 +504,58 @@ const prepareSystemGenerationDraft = async ({snapshotId,draftId,userId,framework
                 if (!count) throw new ServiceError('This proposal is no longer a generation draft',409);
             }
             draft=await saveSystemGenerationDraft(tx,{projectId:snapshot.projectId,snapshotId,filePath:relative,content:code,status:'DRAFT',mode:framework==='cypress'?'CYPRESS_E2E':'PLAYWRIGHT_E2E',metaJson:JSON.stringify(meta)});
+            if (isFullVerifiedRun && typeof tx.testRun?.create === 'function') {
+                const covSummary = measuredDraftCoverage?.summary || null;
+                const runNow = new Date();
+                const runId = crypto.randomUUID();
+                await tx.testRun.create({
+                    data: {
+                        id: runId,
+                        snapshotId,
+                        type: 'PLAYWRIGHT',
+                        executionMode,
+                        totalTests: verifiedPassedCount,
+                        passedTests: verifiedPassedCount,
+                        failedTests: 0,
+                        flakyTests: 0,
+                        skippedTests: 0,
+                        durationMs: measuredDurationMs,
+                        status: 'PASSED',
+                        startedAt: new Date(runNow.getTime() - measuredDurationMs),
+                        finishedAt: runNow,
+                        coverageLinesPct: covSummary?.linesPct ?? null,
+                        coverageBranchesPct: covSummary?.branchesPct ?? null,
+                        coverageStatementsPct: covSummary?.statementsPct ?? null,
+                        coverageFunctionsPct: covSummary?.functionsPct ?? null,
+                        ...(measuredSystemData ? { systemMeasurement: redactDeep(measuredSystemData) } : {}),
+                    },
+                    select: { id: true },
+                });
+                if (typeof tx.testScenario?.createMany === 'function') {
+                    const scenarioRows = survivingBlocks.map(b => {
+                        const out = verifiedOutcomes.find(o => o?.title === b.title);
+                        return {
+                            id: crypto.randomUUID(),
+                            testRunId: runId,
+                            title: b.title,
+                            suiteName: relative,
+                            status: 'passed',
+                            durationMs: out?.durationMs ?? null,
+                            failureMessages: [],
+                            testFile: relative,
+                            coverageLinesPct: measuredDraftCoverage?.scenarioContributions?.[b.title]?.linesPct ?? null,
+                            coverageBranchesPct: measuredDraftCoverage?.scenarioContributions?.[b.title]?.branchesPct ?? null,
+                        };
+                    });
+                    if (scenarioRows.length > 0) {
+                        await tx.testScenario.createMany({ data: scenarioRows });
+                    }
+                }
+            }
         });
+        if (isFullVerifiedRun) {
+            try { invalidateCoverageCache(snapshotId); } catch (_) {}
+        }
     });
     if(!draft)throw new ServiceError('The generated draft could not be saved. Retry generation.',500);
     const meta = JSON.parse(draft.metaJson);
@@ -586,6 +766,33 @@ export const removeSystemDraftScenarios = async ({
 
     if (superseded) {
         clearAppliedSystemGenerationTask(snapshotId, draft.id);
+    }
+
+    // Clean up executed TestScenario rows belonging to an unapplied covai-* AI draft file
+    // so previously run draft scenarios do not linger in the UI after deletion.
+    const rawTitles = (Array.isArray(titles) ? titles : [])
+        .map((t) => String(t || '').trim())
+        .filter(Boolean);
+    const draftBaseName = path.basename(String(draft.filePath || ''));
+    if (
+        rawTitles.length > 0 &&
+        /^covai-[a-f0-9]+\.(?:spec|cy)\.[cm]?[jt]sx?$/i.test(draftBaseName) &&
+        typeof db.testScenario?.deleteMany === 'function'
+    ) {
+        await db.testScenario
+            .deleteMany({
+                where: {
+                    title: { in: rawTitles },
+                    testFile: { endsWith: draftBaseName },
+                    testRun: { snapshotId },
+                },
+            })
+            .catch((err) => {
+                console.warn(
+                    '[removeSystemDraftScenarios] TestScenario cleanup warning:',
+                    err?.message || err,
+                );
+            });
     }
 
     return {

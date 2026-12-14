@@ -1202,11 +1202,12 @@ export const inferMockValue = (varName) => {
 
   // 2. Database connection strings (Check before URLs/URIs)
   if (
-    /^(?:DATABASE|DB|POSTGRES|PG|MONGO|MONGODB|MYSQL|REDIS|SQLITE|AMQP|RABBITMQ)_(?:URL|URI|CONNECTION|CONN|DSN)$/i.test(
+    /^(?:TEST_)?(?:DATABASE|DB|POSTGRES|PG|MONGO|MONGODB|MYSQL|REDIS|SQLITE|AMQP|RABBITMQ)_(?:URL|URI|CONNECTION|CONN|DSN)$/i.test(
       upper
     ) ||
     upper === "DATABASE_URL" ||
     upper === "DB_CONNECTION" ||
+    upper === "TEST_DB_CONNECTION" ||
     upper === "SQLITE_URL" ||
     upper === "SQLITE_CONNECTION"
   ) {
@@ -1281,6 +1282,11 @@ export const inferMockValue = (varName) => {
   return `mock_${name.toLowerCase()}`;
 };
 
+const isOptionalTestOverrideEnvVar = (varName = "") =>
+  /^TEST_(?:DB|DATABASE|MONGO|MONGODB|POSTGRES|PG|MYSQL|REDIS|SQLITE)(?:_|$)/i.test(
+    String(varName || "").trim()
+  );
+
 /**
  * Synthesizes a complete hermetic mock environment in RAM
  */
@@ -1291,6 +1297,10 @@ export const generateHermeticMockEnvironment = (detectedVariables = [], existing
   for (const v of vars) {
     const name = typeof v === "string" ? v : v?.name;
     if (!name || typeof name !== "string") continue;
+    // Never auto-populate optional TEST_* DB override flags (e.g. TEST_DB_CONNECTION)
+    // unless the project explicitly configured them; injecting a fake truthy string
+    // hijacks guards like `if (NODE_ENV !== "test" || TEST_DB_CONNECTION)`.
+    if (isOptionalTestOverrideEnvVar(name)) continue;
 
     if (mockEnv[name] === undefined || mockEnv[name] === null || mockEnv[name] === "") {
       mockEnv[name] = inferMockValue(name);

@@ -38,6 +38,7 @@ export default function SystemKpiCards({
     totalCases = 0,
     coveredScreens = 0,
     partialScreens = 0,
+    failedScreens = 0,
     totalSpecs = 0,
     failedScenarios = 0,
     flakyScenarios = 0,
@@ -119,6 +120,11 @@ export default function SystemKpiCards({
           <span className="text-[11px] text-[var(--color-text-muted)]">
             covered
           </span>
+          {failedScreens > 0 && (
+            <span className="text-[11px] text-rose-300/85">
+              · {failedScreens} failed
+            </span>
+          )}
           {partialScreens > 0 && (
             <span className="text-[11px] text-[var(--color-text-muted)]">
               · {partialScreens} partial

@@ -45,14 +45,14 @@ const FALLBACK_IGNORED_DIRS = /^(?:node_modules.*|coverage|dist|build|out|storag
 const FALLBACK_CACHE_TTL_MS = 5000;
 const fallbackCache = new Map();
 
-/**
- * A small project can consist only of entry files (server.js, public/app.js). The strict layer rules
- * reject all of them, which left such projects at 0% coverage with nothing to generate tests for.
- * When no file passes the strict rules, plain JS/TS sources are measured and tested instead.
- */
-const hasOnlyEntrySources = (rootDir, exclusions) => {
+const inspectProjectSourcePresence = (rootDir, exclusions = []) => {
+    const empty = { hasStrict: false, hasFallbackSources: false };
+    if (!rootDir || typeof rootDir !== "string" || !fs.existsSync(rootDir)) {
+        return empty;
+    }
     const root = path.resolve(rootDir);
-    const cached = fallbackCache.get(root);
+    const cacheKey = `${root}::${Array.isArray(exclusions) ? exclusions.join("|") : ""}`;
+    const cached = fallbackCache.get(cacheKey);
     if (cached && Date.now() - cached.at < FALLBACK_CACHE_TTL_MS) return cached.value;
     let sources = 0;
     const hasStrictSource = (dir, depth = 0) => {
@@ -76,10 +76,20 @@ const hasOnlyEntrySources = (rootDir, exclusions) => {
         }
         return false;
     };
-    const value = !hasStrictSource(root) && sources > 0;
+    const value = { hasStrict: hasStrictSource(root), hasFallbackSources: sources > 0 };
     if (fallbackCache.size >= 100) fallbackCache.clear();
-    fallbackCache.set(root, { at: Date.now(), value });
+    fallbackCache.set(cacheKey, { at: Date.now(), value });
     return value;
+};
+
+/**
+ * A small project can consist only of entry files (server.js, public/app.js). The strict layer rules
+ * reject all of them, which left such projects at 0% coverage with nothing to generate tests for.
+ * When no file passes the strict rules, plain JS/TS sources are measured and tested instead.
+ */
+const hasOnlyEntrySources = (rootDir, exclusions) => {
+    const { hasStrict, hasFallbackSources } = inspectProjectSourcePresence(rootDir, exclusions);
+    return !hasStrict && hasFallbackSources;
 };
 
 const isFallbackSourceFile = (filePath, exclusions) =>
@@ -96,6 +106,42 @@ const withSourceFallback = (exclusions, rootDir) => {
 /** Rules for one project without its runner exclusions: only the entry-source fallback applies. */
 export const projectSourceRules = (rootDir) =>
     rootDir && fs.existsSync(rootDir) ? withSourceFallback([], rootDir) : [];
+
+/**
+ * Resolves the Unit Test file filter for a project/snapshot: enforces strict
+ * business-logic boundaries whenever any strict business file exists in
+ * `candidatePaths` or on disk, and only falls back to `isUnitScanSourceFile`
+ * when no strict business-logic files exist.
+ */
+export const createUnitFileFilter = ({
+    rootDir = "",
+    candidatePaths = [],
+    configExclusions = null,
+    hasStrictFiles = null,
+} = {}) => {
+    const resolvedExclusions =
+        configExclusions ?? (rootDir ? extractProjectCoverageExclusions(rootDir) : []);
+    const strictInCandidates = (candidatePaths || []).some(
+        (fp) => fp && isBusinessLogicSourceFile(fp, resolvedExclusions),
+    );
+    const strictOnDisk =
+        typeof hasStrictFiles === "boolean"
+            ? hasStrictFiles
+            : strictInCandidates ||
+              Boolean(resolvedExclusions?.includeEntrySources) ||
+              inspectProjectSourcePresence(rootDir, resolvedExclusions).hasStrict;
+    const useBroadFallback = !strictInCandidates && !strictOnDisk;
+    const isEligible = (filePath) =>
+        useBroadFallback
+            ? isUnitScanSourceFile(filePath, resolvedExclusions)
+            : isBusinessLogicSourceFile(filePath, resolvedExclusions);
+
+    return {
+        configExclusions: resolvedExclusions,
+        useBroadFallback,
+        isEligible,
+    };
+};
 
 /**
  * Checks whether a given file path represents a unit, integration, e2e test,

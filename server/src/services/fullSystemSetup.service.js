@@ -357,13 +357,6 @@ export const inspectSystemSetupSource = (
       visitedEntries: visited,
     },
   };
-  if (cacheKey) {
-    if (setupSourceCache.size >= SETUP_SOURCE_CACHE_MAX) {
-      const oldestKey = setupSourceCache.keys().next().value;
-      if (oldestKey !== undefined) setupSourceCache.delete(oldestKey);
-    }
-    setupSourceCache.set(cacheKey, { createdAt: Date.now(), value: result });
-  }
   return result;
 };
 

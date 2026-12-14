@@ -677,6 +677,62 @@ export const publishInstalledNodeModulesInBackground = async (workNm, origNm) =>
 };
 
 /**
+ * Publishes every newly installed package `node_modules` tree (root + subpackages such as
+ * `server`, `backend`, `client`) from an operation workspace back into `origRootDir` so
+ * subsequent runs link them via zero-copy junctions.
+ *
+ * When `{ move: true }` is passed during workspace teardown, same-volume directories are
+ * moved atomically with `rename` (~1–5ms) instead of copying tens of thousands of files.
+ */
+export const publishWorkspaceNodeModulesToOriginal = async (
+  workRootDir,
+  origRootDir,
+  { move = false } = {},
+) => {
+  if (!workRootDir || !origRootDir) return [];
+  const resolvedWork = resolveProjectRoot(workRootDir) || path.resolve(workRootDir);
+  const resolvedOrig = resolveProjectRoot(origRootDir) || path.resolve(origRootDir);
+  if (!resolvedWork || !resolvedOrig || path.resolve(resolvedWork) === path.resolve(resolvedOrig)) {
+    return [];
+  }
+  if (!fs.existsSync(resolvedWork) || !fs.existsSync(resolvedOrig)) return [];
+
+  const published = [];
+  for (const workPkgDir of listWorkspacePackageDirs(resolvedWork)) {
+    const rel = path.relative(resolvedWork, workPkgDir);
+    const workNm = path.join(workPkgDir, "node_modules");
+    const origPkgDir = rel ? path.join(resolvedOrig, rel) : resolvedOrig;
+    const origNm = path.join(origPkgDir, "node_modules");
+    try {
+      if (!fs.existsSync(workNm) || !fs.existsSync(origPkgDir)) continue;
+      if (fs.lstatSync(workNm).isSymbolicLink()) continue;
+      if (fs.existsSync(origNm)) continue;
+      if (fs.readdirSync(workNm).length <= 2) continue;
+
+      if (move) {
+        try {
+          await fs.promises.rename(workNm, origNm);
+          published.push(rel || ".");
+          continue;
+        } catch (renameErr) {
+          if (fs.existsSync(origNm)) continue;
+          if (renameErr?.code !== "EXDEV" && renameErr?.code !== "EPERM" && renameErr?.code !== "EBUSY") {
+            console.warn(`[DependencyResolution] Rename publish skipped for ${rel || "."}:`, renameErr?.message || renameErr);
+            continue;
+          }
+        }
+      }
+
+      const ok = await publishInstalledNodeModulesInBackground(workNm, origNm);
+      if (ok) published.push(rel || ".");
+    } catch (err) {
+      console.warn(`[DependencyResolution] Could not publish node_modules for ${rel || "."}:`, err?.message || err);
+    }
+  }
+  return published;
+};
+
+/**
  * Installs a missing dependency into the workspace using dockerRunner (with shell fallback).
  * Updates package.json safely if npm did not persist changes.
  *

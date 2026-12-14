@@ -375,3 +375,32 @@ it('keeps workspace projects uncacheable with install scripts, local specs or ne
     });
     expect(installWorkspaces).toHaveBeenCalledTimes(2);
 });
+it('coalesces concurrent persistent cache builds across separate operation workspaces',async()=>{
+    const cacheRoot=fs.mkdtempSync(path.join(os.tmpdir(),'covai-persistent-coalesce-'));
+    roots.push(cacheRoot);
+    delete process.env.COVAI_DEPENDENCY_CACHE;
+    process.env.COVAI_DEPENDENCY_CACHE_DIR=cacheRoot;
+    const first=fixture({dependencies:{pkg:'1'}}),second=fixture({dependencies:{pkg:'1'}});
+    for(const dir of [first,second])fs.writeFileSync(path.join(dir,'package-lock.json'),'{"lockfileVersion":3}');
+    let releaseInstall;
+    const gate=new Promise(resolve=>{releaseInstall=resolve;});
+    let markStarted;
+    const started=new Promise(resolve=>{markStarted=resolve;});
+    const run=jest.fn(async({snapshotPath})=>{
+        markStarted();
+        await gate;
+        fs.mkdirSync(path.join(snapshotPath,'node_modules/pkg'),{recursive:true});
+        fs.writeFileSync(path.join(snapshotPath,'node_modules/pkg/package.json'),'{"name":"pkg"}');
+        return {success:true};
+    });
+    const verify=jest.fn(async plan=>{
+        expect(fs.existsSync(path.join(plan.installRoot,'node_modules/pkg/package.json'))).toBe(true);
+    });
+    const p1=prepareProjectDependencies({directory:first,repositoryRoot:first,dependencies:{run,verify}});
+    await started;
+    const p2=prepareProjectDependencies({directory:second,repositoryRoot:second,dependencies:{run,verify}});
+    releaseInstall();
+    await Promise.all([p1,p2]);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(verify).toHaveBeenCalledTimes(2);
+});

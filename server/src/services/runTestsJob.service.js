@@ -114,7 +114,7 @@ import {
   ensureWorkspaceNodeModulesLinked,
   cleanupWorkspaceNodeModulesLinks,
   detachNodeModulesLinksForWrite,
-  publishInstalledNodeModulesInBackground,
+  publishWorkspaceNodeModulesToOriginal,
 } from "./dependencyResolution.service.js";
 import {
   currentProjectOperation,
@@ -130,6 +130,7 @@ const JEST_TIMEOUT_MS = 5 * 60 * 1000;
 const PREPARED_STEP_TTL_MS = 5 * 60 * 1000;
 const preparedBuildCache = new Map();
 const preparedPrismaCache = new Map();
+const prismaGenerateInFlight = new Map();
 const logicFilesCache = new Map();
 const LOGIC_FILES_CACHE_TTL_MS = 60 * 1000;
 
@@ -916,7 +917,11 @@ export const detectAndRunPrismaGenerate = async (
     return false;
   const resolvedRoot = path.resolve(rootDir);
   const lastChecked = preparedPrismaCache.get(resolvedRoot);
-  if (lastChecked && Date.now() - lastChecked < PREPARED_STEP_TTL_MS) {
+  if (
+    lastChecked &&
+    Date.now() - lastChecked.checkedAt < PREPARED_STEP_TTL_MS &&
+    !options?.forceSchemaCheck
+  ) {
     return false;
   }
 
@@ -971,24 +976,30 @@ export const detectAndRunPrismaGenerate = async (
 
   const usesPrisma = schemaFiles.length > 0 || hasPrismaInPkg(rootDir);
   if (!usesPrisma) {
-    preparedPrismaCache.set(resolvedRoot, Date.now());
+    preparedPrismaCache.set(resolvedRoot, { checkedAt: Date.now(), schemaMtime: 0 });
     return false;
   }
 
-  // Helper: checks if .prisma/client exists and is NOT just the uninitialized placeholder stub
-  const isClientStub = (baseDir) => {
+  // Helper: checks if .prisma/client exists, is initialized, and is up to date for schemaMtime
+  const isClientUpToDate = (baseDir, schemaMtime = 0) => {
     const prismaDir = path.join(baseDir, "node_modules", ".prisma", "client");
     const defaultJs = path.join(prismaDir, "default.js");
     const indexJs = path.join(prismaDir, "index.js");
-    if (!fs.existsSync(defaultJs) && !fs.existsSync(indexJs)) return true;
+    const targetFile = fs.existsSync(defaultJs)
+      ? defaultJs
+      : fs.existsSync(indexJs)
+        ? indexJs
+        : null;
+    if (!targetFile) return false;
     try {
-      if (fs.existsSync(defaultJs)) {
-        const content = fs.readFileSync(defaultJs, "utf8");
-        if (content.includes("did not initialize yet")) return true;
+      const content = fs.readFileSync(targetFile, "utf8");
+      if (content.includes("did not initialize yet")) return false;
+      if (schemaMtime > 0 && fs.statSync(targetFile).mtimeMs < schemaMtime) {
+        return false;
       }
-      return false;
-    } catch (_) {
       return true;
+    } catch (_) {
+      return false;
     }
   };
 
@@ -1012,26 +1023,29 @@ export const detectAndRunPrismaGenerate = async (
   }
 
   let anySuccess = false;
+  let maxSchemaMtime = 0;
   for (const { schemaPath, targetDir } of targets) {
     const resolvedTarget = path.resolve(targetDir);
+    let schemaMtime = 0;
+    if (schemaPath && fs.existsSync(schemaPath)) {
+      try {
+        schemaMtime = fs.statSync(schemaPath).mtimeMs;
+        if (schemaMtime > maxSchemaMtime) maxSchemaMtime = schemaMtime;
+      } catch (_) {}
+    }
+
     let realNmKey = null;
     try {
       const nm = path.join(targetDir, "node_modules");
       if (fs.existsSync(nm)) realNmKey = `nm:${fs.realpathSync(nm)}`;
     } catch (_) {}
-    const targetCheckedAt = preparedPrismaCache.get(resolvedTarget);
-    const nmCheckedAt = realNmKey ? preparedPrismaCache.get(realNmKey) : null;
-    if (
-      (targetCheckedAt &&
-        Date.now() - targetCheckedAt < PREPARED_STEP_TTL_MS) ||
-      (nmCheckedAt && Date.now() - nmCheckedAt < PREPARED_STEP_TTL_MS)
-    ) {
-      continue;
-    }
-
-    if (!isClientStub(targetDir)) {
-      preparedPrismaCache.set(resolvedTarget, Date.now());
-      if (realNmKey) preparedPrismaCache.set(realNmKey, Date.now());
+    const targetEntry = preparedPrismaCache.get(resolvedTarget);
+    const nmEntry = realNmKey ? preparedPrismaCache.get(realNmKey) : null;
+    const isFreshEntry = (entry) =>
+      entry &&
+      Date.now() - entry.checkedAt < PREPARED_STEP_TTL_MS &&
+      (!schemaMtime || entry.schemaMtime >= schemaMtime);
+    if (isFreshEntry(targetEntry) || isFreshEntry(nmEntry)) {
       continue;
     }
 
@@ -1039,35 +1053,18 @@ export const detectAndRunPrismaGenerate = async (
       ? path.relative(rootDir, schemaPath).replace(/\\/g, "/")
       : "schema.prisma";
 
-    // Skip prisma generate when the generated client is already newer than schema.prisma.
-    if (schemaPath && fs.existsSync(schemaPath)) {
-      try {
-        const schemaMtime = fs.statSync(schemaPath).mtimeMs;
-        const generatedClients = [
-          path.join(targetDir, "node_modules", ".prisma", "client", "index.js"),
-          path.join(rootDir, "node_modules", ".prisma", "client", "index.js"),
-        ];
-        const upToDate = generatedClients.some(
-          (clientFile) =>
-            fs.existsSync(clientFile) &&
-            fs.statSync(clientFile).mtimeMs >= schemaMtime,
-        );
-        if (upToDate) {
-          if (jobId) {
-            await addJobLog(
-              jobId,
-              "INFO",
-              `[PRISMA] Prisma Client is already up to date for ${relSchema}; skipping generate.`,
-            ).catch(() => {});
-          }
-          return true;
-        }
-      } catch (mtimeErr) {
-        console.warn(
-          "[PRISMA] Up-to-date check skipped:",
-          mtimeErr?.message || mtimeErr,
-        );
-      }
+    const lockKey = realNmKey || resolvedTarget;
+    if (prismaGenerateInFlight.has(lockKey)) {
+      await prismaGenerateInFlight.get(lockKey).catch(() => {});
+    }
+
+    if (
+      isClientUpToDate(targetDir, schemaMtime) ||
+      isClientUpToDate(rootDir, schemaMtime)
+    ) {
+      preparedPrismaCache.set(resolvedTarget, { checkedAt: Date.now(), schemaMtime });
+      if (realNmKey) preparedPrismaCache.set(realNmKey, { checkedAt: Date.now(), schemaMtime });
+      continue;
     }
 
     if (jobId) {
@@ -1116,8 +1113,8 @@ export const detectAndRunPrismaGenerate = async (
       fs.existsSync(path.join(rootDir, "node_modules", ".bin", "prisma")) ||
       fs.existsSync(path.join(rootDir, "node_modules", ".bin", "prisma.cmd"));
     if (!hasLocalPrisma && options?.skipRemotePrismaCli) {
-      preparedPrismaCache.set(resolvedTarget, Date.now());
-      if (realNmKey) preparedPrismaCache.set(realNmKey, Date.now());
+      preparedPrismaCache.set(resolvedTarget, { checkedAt: Date.now(), schemaMtime });
+      if (realNmKey) preparedPrismaCache.set(realNmKey, { checkedAt: Date.now(), schemaMtime });
       continue;
     }
     const prismaBin = hasLocalPrisma ? "npx --no-install prisma" : "npx prisma";
@@ -1140,53 +1137,64 @@ export const detectAndRunPrismaGenerate = async (
         ? `cd "${relTargetFromRoot}" && ${cmd}`
         : cmd;
 
-    try {
-      const genRes = await dockerRunner.run({
-        snapshotPath: rootDir,
-        command: finalCmd,
-        timeoutMs: 60000,
-        jobId: jobId || "prisma-generate",
-        env: {
-          DATABASE_URL: resolvedDbUrl,
-          DIRECT_URL: resolvedDbUrl,
-          NODE_ENV: "test",
-          PRISMA_GENERATE_SKIP_AUTOINSTALL: "true",
-        },
-      });
+    const runGenerate = (async () => {
+      try {
+        const genRes = await dockerRunner.run({
+          snapshotPath: rootDir,
+          command: finalCmd,
+          timeoutMs: 60000,
+          jobId: jobId || "prisma-generate",
+          env: {
+            DATABASE_URL: resolvedDbUrl,
+            DIRECT_URL: resolvedDbUrl,
+            NODE_ENV: "test",
+            PRISMA_GENERATE_SKIP_AUTOINSTALL: "true",
+          },
+        });
 
-      if (genRes.success || genRes.exitCode === 0) {
-        anySuccess = true;
-        if (jobId) {
-          await addJobLog(
-            jobId,
-            "INFO",
-            `[PRISMA] Prisma Client generated successfully for ${relSchema}.`,
-          ).catch(() => {});
+        if (genRes.success || genRes.exitCode === 0) {
+          anySuccess = true;
+          if (jobId) {
+            await addJobLog(
+              jobId,
+              "INFO",
+              `[PRISMA] Prisma Client generated successfully for ${relSchema}.`,
+            ).catch(() => {});
+          }
+        } else {
+          if (jobId) {
+            await addJobLog(
+              jobId,
+              "WARN",
+              `[PRISMA] Prisma generate finished with code ${genRes.exitCode}: ${(genRes.stderr || genRes.stdout || "").slice(0, 200)}`,
+            ).catch(() => {});
+          }
         }
-      } else {
+      } catch (err) {
         if (jobId) {
           await addJobLog(
             jobId,
             "WARN",
-            `[PRISMA] Prisma generate finished with code ${genRes.exitCode}: ${(genRes.stderr || genRes.stdout || "").slice(0, 200)}`,
+            `[PRISMA] Prisma generate error: ${err.message}`,
           ).catch(() => {});
         }
+      } finally {
+        const record = { checkedAt: Date.now(), schemaMtime };
+        preparedPrismaCache.set(resolvedTarget, record);
+        if (realNmKey) preparedPrismaCache.set(realNmKey, record);
       }
-    } catch (err) {
-      if (jobId) {
-        await addJobLog(
-          jobId,
-          "WARN",
-          `[PRISMA] Prisma generate error: ${err.message}`,
-        ).catch(() => {});
-      }
+    })();
+    prismaGenerateInFlight.set(lockKey, runGenerate);
+    try {
+      await runGenerate;
     } finally {
-      preparedPrismaCache.set(resolvedTarget, Date.now());
-      if (realNmKey) preparedPrismaCache.set(realNmKey, Date.now());
+      if (prismaGenerateInFlight.get(lockKey) === runGenerate) {
+        prismaGenerateInFlight.delete(lockKey);
+      }
     }
   }
 
-  preparedPrismaCache.set(resolvedRoot, Date.now());
+  preparedPrismaCache.set(resolvedRoot, { checkedAt: Date.now(), schemaMtime: maxSchemaMtime });
   return anySuccess;
 };
 
@@ -2383,7 +2391,8 @@ export const resolveJestBin = (dir, isEsm = false, customCommand = null) => {
   if (!base) {
     try {
       const candidates = [];
-      if (typeof serverNodeModules === "string" && serverNodeModules) {
+      const serverNodeModules = path.resolve(process.cwd(), "node_modules");
+      if (fs.existsSync(serverNodeModules)) {
         candidates.push(path.join(serverNodeModules, "jest", "bin", "jest.js"));
       }
       try {
@@ -3976,11 +3985,6 @@ export const runJestCoverage = async (
             ...filteredSetupFilesAfterEnv,
             `<rootDir>/${tempSetupAfterEnvName}`,
           ],
-          coveragePathIgnorePatterns:
-            Array.isArray(cleanProjectJestConfig?.coveragePathIgnorePatterns) &&
-            cleanProjectJestConfig.coveragePathIgnorePatterns.length > 0
-              ? cleanProjectJestConfig.coveragePathIgnorePatterns
-              : coveragePathIgnorePatterns,
           moduleNameMapper: defaultModuleNameMapper,
           ...(Object.keys(mergedTransform).length > 0
             ? { transform: mergedTransform }
@@ -6505,6 +6509,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
   await addJobLog(jobId, "INFO", "RUN_TESTS pipeline started.").catch(() => {});
 
   const createdNodeModulesLinks = [];
+  let canPublishInstalledModules = false;
   try {
     // ── SCRUM-139: Install dependencies (Fast zero-copy link + check) ───
     await addJobLog(
@@ -6527,18 +6532,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       } catch (_) {}
     }
     await runNpmInstall(jobId, rootDir);
-    if (
-      origRootDir &&
-      path.resolve(origRootDir) !== path.resolve(rootDir) &&
-      fs.existsSync(origRootDir)
-    ) {
-      try {
-        const origNm = path.join(origRootDir, "node_modules");
-        const workNm = path.join(rootDir, "node_modules");
-        // Async + not awaited: a sync copy of node_modules blocked the event loop ~45s.
-        void publishInstalledNodeModulesInBackground(workNm, origNm);
-      } catch (_) {}
-    }
+    canPublishInstalledModules = true;
 
     // ── SCRUM-144: Progress 25% — sau install ─────────────────────────────
     await reportUnitProgress(
@@ -9214,6 +9208,21 @@ export const processRunTestsJob = async (jobId, options = {}) => {
           destroyErr.message,
         );
       }
+    }
+    if (
+      canPublishInstalledModules &&
+      origRootDir &&
+      path.resolve(origRootDir) !== path.resolve(rootDir) &&
+      fs.existsSync(origRootDir)
+    ) {
+      await publishWorkspaceNodeModulesToOriginal(rootDir, origRootDir, {
+        move: true,
+      }).catch((err) => {
+        console.warn(
+          `[RunTestsJob ${jobId}] Node modules publish skipped:`,
+          err?.message || err,
+        );
+      });
     }
     cleanupWorkspaceNodeModulesLinks(createdNodeModulesLinks);
   }

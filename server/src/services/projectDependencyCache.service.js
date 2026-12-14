@@ -141,7 +141,7 @@ export const copyDependencyTree = async (source, target, excluded = []) => {
         // Windows' native parallel copier avoids serial per-file metadata calls
         // through Node on large dependency trees. Codes 0-7 are success states.
         try {
-            await exec('robocopy.exe',[source,target,'/E','/COPY:DAT','/DCOPY:DAT','/R:1','/W:1','/MT:8','/SL','/NFL','/NDL','/NJH','/NJS','/NP',...(excludedPaths.length ? ['/XD',...excludedPaths] : [])],{windowsHide:true,timeout:180000,maxBuffer:1024*1024});
+            await exec('robocopy.exe',[source,target,'/E','/COPY:DAT','/DCOPY:DAT','/R:1','/W:1','/MT:4','/SL','/NFL','/NDL','/NJH','/NJS','/NP',...(excludedPaths.length ? ['/XD',...excludedPaths] : [])],{windowsHide:true,timeout:180000,maxBuffer:1024*1024});
             return;
         } catch (error) {
             if (Number.isInteger(error.code) && error.code >= 0 && error.code < 8) return;

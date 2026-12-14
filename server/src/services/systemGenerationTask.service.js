@@ -101,6 +101,8 @@ const persistedTaskView = job => {
             : {}),
         ...(result.coveredCases != null ? { coveredCases: result.coveredCases } : {}),
         ...(result.totalCases != null ? { totalCases: result.totalCases } : {}),
+        ...(result.coverage ? { coverage: result.coverage } : {}),
+        ...(result.runtimeVerification ? { runtimeVerification: result.runtimeVerification } : {}),
     };
 };
 
@@ -203,9 +205,9 @@ export async function processSystemGenerationJob(jobId) {
         const payload = parseJobPayload(job.payloadJson);
         const { createSystemGenerationDraft, applySystemGenerationDraft } = await import('./systemGenerationProposal.service.js');
         await addJobLog(jobId, 'INFO', 'Preparing your project for System Test generation');
-        const isFastFrontend = payload.fastGeneration === true && String(payload.executionMode || 'frontend').toLowerCase() !== 'full';
-        if (isFastFrontend) {
-            await addJobLog(jobId, 'INFO', 'Full-plan System Test generation enabled (auto-filling missing scenarios & auto-applying)');
+        const isFastDraft = payload.fastGeneration === true;
+        if (isFastDraft) {
+            await addJobLog(jobId, 'INFO', 'Fast System Test generation enabled (draft syntax check without live test execution)');
         } else {
             await addJobLog(jobId, 'INFO', 'Verified System Test generation enabled: live page inspection + real Playwright verification & auto-repair');
         }
@@ -218,7 +220,7 @@ export async function processSystemGenerationJob(jobId) {
             targetRoutes: Array.isArray(payload.targetRoutes) ? payload.targetRoutes : [],
             executionMode: payload.executionMode || 'frontend',
             model: payload.model || null,
-            fastGeneration: isFastFrontend,
+            fastGeneration: isFastDraft,
             signal,
             onProgress: async ({ stage, message, percent, attempt }) => {
                 if (signal.aborted || isJobCanceled(jobId)) return;
@@ -305,6 +307,8 @@ export async function processSystemGenerationJob(jobId) {
             filePath: draft.filePath || null,
             scenarioCount: draft.scenarioCount ?? null,
             verificationStatus: draft.verificationStatus || null,
+            ...(draft.runtimeVerification ? { runtimeVerification: draft.runtimeVerification } : {}),
+            ...(draft.runtimeVerification?.coverage ? { coverage: draft.runtimeVerification.coverage } : {}),
             ...(externalRequirements.length > 0 ? { externalRequirements, disabledControls: true } : {}),
             ...(outstanding.length > 0 ? {
                 incomplete: true,

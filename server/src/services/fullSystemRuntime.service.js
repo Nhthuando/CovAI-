@@ -79,7 +79,25 @@ export const prepareFullSystemPackage = async ({directory, repositoryRoot=direct
     if (isMockDb) return;
     const cli=resolveProjectPrismaCli(directory,repositoryRoot);
     const command=`"${process.execPath}" "${cli}"`;
-    await run(`${command} generate --schema "${schema}"`,'Prisma Client generation');
+    const isPrismaClientUpToDate = () => {
+        try {
+            const schemaMtime = fs.statSync(schema).mtimeMs;
+            const searchRoots = [directory, repositoryRoot].filter(Boolean);
+            for (const base of searchRoots) {
+                const defaultJs = path.join(base, 'node_modules', '.prisma', 'client', 'default.js');
+                const indexJs = path.join(base, 'node_modules', '.prisma', 'client', 'index.js');
+                const targetFile = fs.existsSync(defaultJs) ? defaultJs : fs.existsSync(indexJs) ? indexJs : null;
+                if (!targetFile) continue;
+                const content = fs.readFileSync(targetFile, 'utf8');
+                if (content.includes('did not initialize yet')) continue;
+                if (fs.statSync(targetFile).mtimeMs >= schemaMtime) return true;
+            }
+        } catch { /* fall through and regenerate */ }
+        return false;
+    };
+    if (!isPrismaClientUpToDate()) {
+        await run(`${command} generate --schema "${schema}"`,'Prisma Client generation');
+    }
     const migrations=path.join(path.dirname(schema),'migrations');
     const hasMigrations=fs.existsSync(migrations) && fs.readdirSync(migrations,{withFileTypes:true}).some(item=>item.isDirectory() && fs.existsSync(path.join(migrations,item.name,'migration.sql')));
     await run(`${command} ${hasMigrations && schemaStrategy!=='push' ? 'migrate deploy' : 'db push --accept-data-loss'} --schema "${schema}"`,'Isolated test database schema setup');

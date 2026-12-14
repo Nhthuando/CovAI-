@@ -122,7 +122,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     onGenerateSelected,
     onRunSelectedFiles,
     onRunSelectedScenarios,
-    onRunSpecFile,
     onOpenAddTest,
     onOpenEditScenario,
     onDeleteScenario,
@@ -421,13 +420,13 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
     [selectedScenarioEntries],
   );
 
-  // Two-step deletion: delete AI drafts first; once only project tests remain, hide them in draft view.
-  const selectedDeletableScenarioEntries =
-    selectedDraftScenarioEntries.length > 0
-      ? selectedDraftScenarioEntries
-      : selectedProjectScenarioEntries;
+  // Delete all selected scenarios in one action (AI drafts deleted; project tests hidden in view without mutating code).
+  const selectedDeletableScenarioEntries = selectedScenarioEntries;
   const isProjectOnlyBulkDelete =
     selectedDraftScenarioEntries.length === 0 &&
+    selectedProjectScenarioEntries.length > 0;
+  const hasMixedBulkDelete =
+    selectedDraftScenarioEntries.length > 0 &&
     selectedProjectScenarioEntries.length > 0;
 
   const selectedDraftCount = useMemo(() => {
@@ -744,10 +743,8 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
               onClick={() =>
                 onDeleteSelectedScenarios?.(selectedDeletableScenarioEntries, {
                   isProjectOnly: isProjectOnlyBulkDelete,
-                  protectedCount:
-                    selectedDraftScenarioEntries.length > 0
-                      ? selectedProjectScenarioEntries.length
-                      : 0,
+                  hasMixed: hasMixedBulkDelete,
+                  protectedCount: 0,
                 })
               }
               disabled={
@@ -762,7 +759,9 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
               title={
                 isProjectOnlyBulkDelete
                   ? `Remove ${selectedDeletableScenarioEntries.length} project test(s) from draft view (source files untouched)`
-                  : `Delete ${selectedDeletableScenarioEntries.length} AI-generated system test scenario(s)`
+                  : hasMixedBulkDelete
+                    ? `Delete ${selectedDraftScenarioEntries.length} AI draft(s) and hide ${selectedProjectScenarioEntries.length} project test(s) from view`
+                    : `Delete ${selectedDeletableScenarioEntries.length} AI-generated system test scenario(s)`
               }
             >
               <Trash2 size={12} />
@@ -831,7 +830,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                 filteredGroups.map((group) => {
                   const isExpanded = expandedKeys.has(group.key);
                   const isFileSelected = Boolean(group.filePath && selectedFiles.has(group.filePath));
-                  const isRunningGroup = runningTarget === group.filePath;
                   const featureName = group.featureName?.trim();
                   const compList = Array.isArray(group.components) ? group.components : [];
                   const apiList = Array.isArray(group.apis) ? group.apis : [];
@@ -854,7 +852,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                     subtitleParts.join(" · ") ||
                     (featureName && featureName !== "E2E Spec Flow" ? featureName : "");
                   const scenarioCount = group.annotatedScenarios.length;
-                  const hasRunnable = scenarioCount > 0;
                   const sourceToOpen = group.screenFile || (!group.isScreenRow ? group.filePath : null);
                   const passedCount = group.caseCov?.passedCount || 0;
                   const failedCount = group.caseCov?.failedCount || 0;
@@ -997,22 +994,6 @@ const SystemSpecMatrixTable = forwardRef(function SystemSpecMatrixTable(
                                 <span>Add</span>
                               </button>
                             )}
-                            {hasRunnable && onRunSpecFile ? (
-                              <button
-                                type="button"
-                                onClick={() => onRunSpecFile(group)}
-                                disabled={!canRunTests || isRunningGroup}
-                                title={
-                                  canRunTests
-                                    ? "Run this screen's System Tests"
-                                    : "You do not have permission to run tests"
-                                }
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none"
-                              >
-                                {isRunningGroup ? <Loader2 size={11} className="animate-spin" /> : <Play className="w-3 h-3" />}
-                                <span>Run</span>
-                              </button>
-                            ) : null}
                           </div>
                         </td>
                       </tr>

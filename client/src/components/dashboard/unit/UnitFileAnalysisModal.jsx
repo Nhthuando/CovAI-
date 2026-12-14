@@ -133,6 +133,7 @@ export default function UnitFileAnalysisModal({
             <FileBranchCFGView
               filePath={filePath}
               fileCoverage={fileCoverage || file}
+              unitFile={file}
               onOpenFile={onOpenFile}
               onSuggestTestcase={onSuggestTestcase}
             />

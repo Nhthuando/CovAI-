@@ -9,7 +9,11 @@ import {
   getFileCoverage,
   getIntegrationWorkspace,
 } from "../services/coverage.service.js";
-import { getProjectCfgApi, getProjectsApi, getProjectTreeApi } from "../services/project.service.js";
+import {
+  getProjectCfgApi,
+  getProjectsApi,
+  getProjectTreeApi,
+} from "../services/project.service.js";
 import { queryClient } from "../lib/queryClient.js";
 import { useAuth } from "./useAuth.js";
 
@@ -24,12 +28,23 @@ async function loadAllCoveragePages(loadPage, { concurrency = 4 } = {}) {
     : Array.isArray(firstData.files)
       ? [...firstData.files]
       : [];
-  const rowKey = (row) => isFunctionPage
-    ? String(row?.id || `${row?.filePath || ""}::${row?.functionName || ""}::${row?.startLine || ""}`)
-    : String(row?.filePath || row?.id || "");
+  const rowKey = (row) =>
+    isFunctionPage
+      ? String(
+          row?.id ||
+            `${row?.filePath || ""}::${row?.functionName || ""}::${row?.startLine || ""}`,
+        )
+      : String(row?.filePath || row?.id || "");
   const seenRows = new Set(rows.map(rowKey).filter(Boolean));
   const totalPages = Math.max(1, Number(firstData.pagination?.totalPages || 1));
-  if (totalPages <= 1) return { ...firstResponse, data: { ...firstData, [Array.isArray(firstData.functions) ? "functions" : "files"]: rows } };
+  if (totalPages <= 1)
+    return {
+      ...firstResponse,
+      data: {
+        ...firstData,
+        [Array.isArray(firstData.functions) ? "functions" : "files"]: rows,
+      },
+    };
 
   for (let start = 2; start <= totalPages; start += concurrency) {
     const pages = Array.from(
@@ -37,10 +52,15 @@ async function loadAllCoveragePages(loadPage, { concurrency = 4 } = {}) {
       (_, index) => start + index,
     );
     const responses = await Promise.all(
-      pages.map((page) => loadPage(page).catch((error) => {
-        console.warn(`[useCoverageQuery] Failed to load coverage page ${page}:`, error);
-        return null;
-      })),
+      pages.map((page) =>
+        loadPage(page).catch((error) => {
+          console.warn(
+            `[useCoverageQuery] Failed to load coverage page ${page}:`,
+            error,
+          );
+          return null;
+        }),
+      ),
     );
     for (const response of responses) {
       const data = response?.data || response;
@@ -65,7 +85,12 @@ async function loadAllCoveragePages(loadPage, { concurrency = 4 } = {}) {
 /**
  * Fetch all coverage data for a given snapshot and coverage type in parallel.
  */
-export async function fetchCoverageDashboardData({ snapshotId, type, projectId, inventoryMode = "all" }) {
+export async function fetchCoverageDashboardData({
+  snapshotId,
+  type,
+  projectId,
+  inventoryMode = "all",
+}) {
   if (!snapshotId) return null;
 
   const loadAll = inventoryMode === "all";
@@ -73,7 +98,8 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
   // A second bounded request fills the complete inventory in the background.
   const fetchFiles = () => {
     if (type === "unit") {
-      const loadPage = (page) => getCoverageFiles(snapshotId, {
+      const loadPage = (page) =>
+        getCoverageFiles(snapshotId, {
           page,
           sortBy: "linesPct",
           order: "asc",
@@ -81,15 +107,18 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
           type,
           skipAutoScan: true,
         });
-      return loadAll ? loadAllCoveragePages(loadPage, { concurrency: 4 }) : loadPage(1);
+      return loadAll
+        ? loadAllCoveragePages(loadPage, { concurrency: 4 })
+        : loadPage(1);
     }
-    const loadPage = (page) => getCoverageFiles(snapshotId, {
-      page,
-      sortBy: "linesPct",
-      order: "asc",
-      limit: loadAll ? 1000 : 100,
-      type,
-    });
+    const loadPage = (page) =>
+      getCoverageFiles(snapshotId, {
+        page,
+        sortBy: "linesPct",
+        order: "asc",
+        limit: loadAll ? 1000 : 100,
+        type,
+      });
     return loadAll ? loadAllCoveragePages(loadPage) : loadPage(1);
   };
 
@@ -101,24 +130,28 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
   ];
 
   if (type === "unit") {
-    const loadFunctions = (page) => getCoverageFunctions(snapshotId, {
-      page,
-      limit: loadAll ? 2000 : 200,
-      sortBy: "hit",
-      order: "asc",
-      type,
-    });
+    const loadFunctions = (page) =>
+      getCoverageFunctions(snapshotId, {
+        page,
+        limit: loadAll ? 2000 : 200,
+        sortBy: "hit",
+        order: "asc",
+        type,
+      });
     const functionsPromise = loadAll
       ? loadAllCoveragePages(loadFunctions)
       : loadFunctions(1);
     promises.push(
       functionsPromise.catch(() => ({ data: { functions: [] } })),
-      getCoverageTestSuites(snapshotId, type).catch(() => ({ data: { testSuites: [] } }))
+      getCoverageTestSuites(snapshotId, type).catch(() => ({
+        data: { testSuites: [] },
+      })),
     );
   }
 
   const results = await Promise.all(promises);
-  const [summaryRes, filesRes, execRes, frameworksRes, funcsRes, suitesRes] = results;
+  const [summaryRes, filesRes, execRes, frameworksRes, funcsRes, suitesRes] =
+    results;
 
   let mergedFiles = filesRes?.data?.files || [];
   if (type === "integration" && projectId) {
@@ -139,7 +172,10 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
         }
       }
     } catch (e) {
-      console.warn("Failed to fetch CFG for source files in integration view", e);
+      console.warn(
+        "Failed to fetch CFG for source files in integration view",
+        e,
+      );
     }
   }
 
@@ -147,7 +183,9 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
     summary: summaryRes?.data || null,
     files: mergedFiles,
     hasScannedUnit: Boolean(filesRes?.data?.hasScannedUnit),
-    unitScanStatus: filesRes?.data?.unitScanStatus || (filesRes?.data?.hasScannedUnit ? "SUCCESS" : "IDLE"),
+    unitScanStatus:
+      filesRes?.data?.unitScanStatus ||
+      (filesRes?.data?.hasScannedUnit ? "SUCCESS" : "IDLE"),
     executions: execRes?.data || {},
     frameworks: frameworksRes?.data || null,
     functionsList: funcsRes?.data?.functions || [],
@@ -163,7 +201,13 @@ export async function fetchCoverageDashboardData({ snapshotId, type, projectId, 
  */
 export function useCoverageDashboard(snapshotId, type, projectId) {
   const { userId } = useAuth();
-  const queryKey = ["coverageDashboard", snapshotId, type, projectId || null, userId];
+  const queryKey = [
+    "coverageDashboard",
+    snapshotId,
+    type,
+    projectId || null,
+    userId,
+  ];
   return useQuery({
     queryKey,
     queryFn: async () => {
@@ -186,7 +230,10 @@ export function useCoverageDashboard(snapshotId, type, projectId) {
             return fullData;
           })
           .catch((error) => {
-            console.warn("[useCoverageQuery] Background inventory load failed:", error);
+            console.warn(
+              "[useCoverageQuery] Background inventory load failed:",
+              error,
+            );
             return null;
           })
           .finally(() => backgroundCoverageLoads.delete(backgroundKey));
@@ -195,9 +242,12 @@ export function useCoverageDashboard(snapshotId, type, projectId) {
       return initial;
     },
     enabled: Boolean(snapshotId),
-    placeholderData: (previous, query) => query?.queryKey[1] === snapshotId && query?.queryKey.at(-1) === userId ? previous : undefined,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === snapshotId && query?.queryKey.at(-1) === userId
+        ? previous
+        : undefined,
     staleTime: 10 * 60 * 1000, // 10 minutes cache freshness
-    gcTime: 60 * 60 * 1000,    // 1 hour in memory
+    gcTime: 60 * 60 * 1000, // 1 hour in memory
     // Ingest now queues discovery in the background. Poll only while the
     // snapshot has not produced its unit inventory, then stop completely.
     // This keeps large projects from generating a permanent request loop.
@@ -233,11 +283,16 @@ export function useIntegrationWorkspace(snapshotId) {
   return useQuery({
     queryKey: ["integrationWorkspace", snapshotId, userId],
     queryFn: async () => {
-      const res = await getIntegrationWorkspace(snapshotId, { skipAutoScan: true });
+      const res = await getIntegrationWorkspace(snapshotId, {
+        skipAutoScan: true,
+      });
       return res?.data || null;
     },
     enabled: Boolean(snapshotId),
-    placeholderData: (previous, query) => query?.queryKey[1] === snapshotId && query?.queryKey.at(-1) === userId ? previous : undefined,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === snapshotId && query?.queryKey.at(-1) === userId
+        ? previous
+        : undefined,
     staleTime: 10 * 60 * 1000,
     gcTime: 60 * 60 * 1000,
   });
@@ -267,16 +322,47 @@ export function invalidateCoverageQueries(snapshotId = null) {
         cancelRefetch: false,
       })
       .catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ["projectsPortfolio"], cancelRefetch: false }).catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ["projects"], cancelRefetch: false }).catch(() => {});
+    queryClient
+      .invalidateQueries({
+        queryKey: ["projectsPortfolio"],
+        cancelRefetch: false,
+      })
+      .catch(() => {});
+    queryClient
+      .invalidateQueries({ queryKey: ["projects"], cancelRefetch: false })
+      .catch(() => {});
     queryClient.removeQueries({ queryKey: ["systemWorkspace", snapshotId] });
   } else {
-    queryClient.invalidateQueries({ queryKey: ["coverageDashboard"], cancelRefetch: false }).catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ["fileCoverage"], cancelRefetch: false }).catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ["integrationWorkspace"], cancelRefetch: false }).catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ["unifiedDashboard"], cancelRefetch: false }).catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ["projectsPortfolio"], cancelRefetch: false }).catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ["projects"], cancelRefetch: false }).catch(() => {});
+    queryClient
+      .invalidateQueries({
+        queryKey: ["coverageDashboard"],
+        cancelRefetch: false,
+      })
+      .catch(() => {});
+    queryClient
+      .invalidateQueries({ queryKey: ["fileCoverage"], cancelRefetch: false })
+      .catch(() => {});
+    queryClient
+      .invalidateQueries({
+        queryKey: ["integrationWorkspace"],
+        cancelRefetch: false,
+      })
+      .catch(() => {});
+    queryClient
+      .invalidateQueries({
+        queryKey: ["unifiedDashboard"],
+        cancelRefetch: false,
+      })
+      .catch(() => {});
+    queryClient
+      .invalidateQueries({
+        queryKey: ["projectsPortfolio"],
+        cancelRefetch: false,
+      })
+      .catch(() => {});
+    queryClient
+      .invalidateQueries({ queryKey: ["projects"], cancelRefetch: false })
+      .catch(() => {});
     queryClient.removeQueries({ queryKey: ["systemWorkspace"] });
     queryClient.removeQueries({ queryKey: ["systemFrameworks"] });
   }
@@ -286,15 +372,25 @@ export function invalidateCoverageQueries(snapshotId = null) {
  * Optimistically updates the CoverageFile percentages in query data for affected source files
  * so the dashboard table updates immediately without waiting for a full re-fetch.
  */
-export function updateCoverageFilesData(snapshotId, type, projectId, perFileResults) {
-  if (!snapshotId || !perFileResults || typeof perFileResults !== "object") return;
+export function updateCoverageFilesData(
+  snapshotId,
+  type,
+  projectId,
+  perFileResults,
+) {
+  if (!snapshotId || !perFileResults || typeof perFileResults !== "object")
+    return;
 
   queryClient.setQueriesData(
     {
       predicate: (query) => {
         const key = query.queryKey;
-        return Array.isArray(key) && key[0] === "coverageDashboard" && key[1] === snapshotId;
-      }
+        return (
+          Array.isArray(key) &&
+          key[0] === "coverageDashboard" &&
+          key[1] === snapshotId
+        );
+      },
     },
     (oldData) => {
       if (!oldData || !Array.isArray(oldData.files)) return oldData;
@@ -304,7 +400,11 @@ export function updateCoverageFilesData(snapshotId, type, projectId, perFileResu
           const normFile = (file.filePath || "").replace(/\\/g, "/");
           for (const [k, v] of Object.entries(perFileResults)) {
             const normK = k.replace(/\\/g, "/");
-            if (normK === normFile || normK.endsWith("/" + normFile) || normFile.endsWith("/" + normK)) {
+            if (
+              normK === normFile ||
+              normK.endsWith("/" + normFile) ||
+              normFile.endsWith("/" + normK)
+            ) {
               matchRes = v;
               break;
             }
@@ -327,7 +427,138 @@ export function updateCoverageFilesData(snapshotId, type, projectId, perFileResu
         ...oldData,
         files: updatedFiles,
       };
-    }
+    },
+  );
+}
+
+/**
+ * Optimistically hydrates coverage summary, file percentages, and test execution totals
+ * immediately after a Full-mode AI Unit Test generation run finishes verification.
+ */
+export function updateUnitDraftVerificationCache(snapshotId, validation) {
+  if (!snapshotId || !validation?.draftCoverage) return;
+
+  if (
+    validation.perFileResults &&
+    typeof validation.perFileResults === "object"
+  ) {
+    updateCoverageFilesData(
+      snapshotId,
+      "unit",
+      null,
+      validation.perFileResults,
+    );
+  }
+
+  const testResults = validation.testResults || {};
+  const draftCov = validation.draftCoverage;
+  const verifiedScenarios = Array.isArray(testResults.scenarios)
+    ? testResults.scenarios
+    : [];
+  const totalTests = Number(
+    testResults.totalTests ?? verifiedScenarios.length ?? 0,
+  );
+  const passedTests = Number(
+    testResults.passedTests ??
+      verifiedScenarios.filter(
+        (s) => String(s?.status).toLowerCase() === "passed",
+      ).length,
+  );
+  const failedTests = Number(
+    testResults.failedTests ??
+      verifiedScenarios.filter(
+        (s) => String(s?.status).toLowerCase() === "failed",
+      ).length,
+  );
+  const durationMs = Number(testResults.durationMs || 0);
+
+  queryClient.setQueriesData(
+    {
+      predicate: (query) => {
+        const key = query.queryKey;
+        return (
+          Array.isArray(key) &&
+          key[0] === "coverageDashboard" &&
+          key[1] === snapshotId
+        );
+      },
+    },
+    (oldData) => {
+      if (!oldData || typeof oldData !== "object") return oldData;
+      const oldExecs = oldData.executions || {};
+      const runnerKey = oldExecs.vitest && !oldExecs.jest ? "vitest" : "jest";
+      const prevRunner = oldExecs[runnerKey] || {};
+      const prevScenarios = Array.isArray(prevRunner.scenarios)
+        ? prevRunner.scenarios
+        : [];
+      const mergedScenMap = new Map();
+      for (const sc of prevScenarios) {
+        const k = `${String(sc?.testFile || "").toLowerCase()}::${String(
+          sc?.title || "",
+        )
+          .trim()
+          .toLowerCase()}`;
+        if (k !== "::") mergedScenMap.set(k, sc);
+      }
+      for (const sc of verifiedScenarios) {
+        const k = `${String(sc?.testFile || "").toLowerCase()}::${String(
+          sc?.title || "",
+        )
+          .trim()
+          .toLowerCase()}`;
+        if (k !== "::") mergedScenMap.set(k, sc);
+      }
+      const nextScenarios = Array.from(mergedScenMap.values());
+      const nextTotal =
+        totalTests > 0 ? totalTests : Number(prevRunner.totalTests || 0);
+      const nextPassed =
+        totalTests > 0 ? passedTests : Number(prevRunner.passedTests || 0);
+      const nextFailed =
+        totalTests > 0 ? failedTests : Number(prevRunner.failedTests || 0);
+      const nextDuration =
+        durationMs > 0 ? durationMs : Number(prevRunner.durationMs || 0);
+
+      return {
+        ...oldData,
+        summary: {
+          ...(oldData.summary || {}),
+          hasRun: true,
+          coverage: {
+            ...(oldData.summary?.coverage || {}),
+            ...draftCov,
+          },
+          ...(validation.rawTotals ? { rawTotals: validation.rawTotals } : {}),
+          testExecution: {
+            ...(oldData.summary?.testExecution || {}),
+            status: nextFailed > 0 ? "FAILED" : "PASSED",
+            totalTests: nextTotal,
+            passedTests: nextPassed,
+            failedTests: nextFailed,
+            durationMs: nextDuration,
+            coverageLinesPct: draftCov.lines,
+            coverageBranchesPct: draftCov.branches,
+            coverageFunctionsPct: draftCov.functions,
+            coverageStatementsPct: draftCov.statements,
+          },
+        },
+        ...(totalTests > 0
+          ? {
+              executions: {
+                ...oldExecs,
+                [runnerKey]: {
+                  ...prevRunner,
+                  status: nextFailed > 0 ? "FAILED" : "PASSED",
+                  totalTests: nextTotal,
+                  passedTests: nextPassed,
+                  failedTests: nextFailed,
+                  durationMs: nextDuration,
+                  scenarios: nextScenarios,
+                },
+              },
+            }
+          : {}),
+      };
+    },
   );
 }
 
@@ -356,15 +587,18 @@ export function useProjectTreeQuery(projectId) {
     queryKey: ["projectTree", userId, projectId],
     queryFn: async () => {
       const res = await getProjectTreeApi(projectId);
-      return { tree: res?.data || [], snapshotId: res.snapshotId, workspaceRevision: res.workspaceRevision };
+      return {
+        tree: res?.data || [],
+        snapshotId: res.snapshotId,
+        workspaceRevision: res.workspaceRevision,
+      };
     },
-    select: result => Array.isArray(result) ? result : result.tree,
+    select: (result) => (Array.isArray(result) ? result : result.tree),
     enabled: Boolean(projectId && userId),
     staleTime: 5 * 60 * 1000,
     gcTime: 60 * 60 * 1000,
   });
 }
-
 
 /**
  * Invalidate Project file tree queries so Explorer immediately refreshes.
@@ -380,7 +614,7 @@ export function invalidateProjectTree(projectId = null) {
     window.dispatchEvent(
       new CustomEvent("covai:project-event", {
         detail: { projectId, type: "file" },
-      })
+      }),
     );
   }
 }

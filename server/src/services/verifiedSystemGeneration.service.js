@@ -2429,6 +2429,7 @@ export const collectPlaywrightOutcomes = (report) => {
         outcomes.push({
           title: spec.title,
           status: result?.status || "didNotRun",
+          durationMs: Number(result?.duration || 0),
           error: stripVTControlCharacters(
             result?.errors?.[0]?.message || result?.error?.message || "",
           ).slice(0, 1500),
@@ -2570,6 +2571,8 @@ export const verifyAndRepairSystemDraft = async ({
   let candidate = code;
   let testedCode = code;
   let failures = [];
+  let lastOutcomes = [];
+  let lastDurationMs = 0;
   let skippedTitles = new Map();
   let externalFailures = [];
   let preservedTestFailed = false;
@@ -2624,6 +2627,11 @@ export const verifyAndRepairSystemDraft = async ({
         signal?.throwIfAborted();
         const parsed = readFailureFeedback(result.reportPath);
         const outcomes = collectPlaywrightOutcomes(parsed.report);
+        lastOutcomes = outcomes;
+        lastDurationMs = Number(
+          parsed?.report?.stats?.duration ??
+            outcomes.reduce((sum, item) => sum + Number(item?.durationMs || 0), 0),
+        );
         const reportedTitles = new Set(outcomes.map(({ title }) => title));
         const externalDependencies = classifyExternalDependencies({
           report: parsed.report,
@@ -2718,6 +2726,8 @@ export const verifyAndRepairSystemDraft = async ({
             verificationStatus: "NEEDS_EXTERNAL_CONFIG",
             droppedScenarios: [],
             externalRequirements: collectExternalRequirements(externalFailures),
+            outcomes: lastOutcomes,
+            durationMs: lastDurationMs,
             runs,
           };
         }
@@ -2725,6 +2735,8 @@ export const verifyAndRepairSystemDraft = async ({
           code: testedCode,
           verificationStatus: preservedTestFailed ? "PARTIAL" : "VERIFIED",
           droppedScenarios: [],
+          outcomes: lastOutcomes,
+          durationMs: lastDurationMs,
           runs,
         };
       }
@@ -2918,12 +2930,18 @@ ${JSON.stringify(scenarioFeedback)}${sourceSection}`;
     }
     validateGeneratedTestCode(pruned);
     validateFullSystemTest(pruned);
+    const survivingOutcomeTitles = new Set(remaining.map(({ title }) => title));
+    const survivingOutcomes = (lastOutcomes || []).filter(
+      (item) => survivingOutcomeTitles.has(item.title) && item.status === "passed",
+    );
     if (externalFailures.length) {
       return {
         code: pruned,
         verificationStatus: "NEEDS_EXTERNAL_CONFIG",
         droppedScenarios: allDropped,
         externalRequirements: collectExternalRequirements(externalFailures),
+        outcomes: survivingOutcomes,
+        durationMs: lastDurationMs,
         runs,
       };
     }
@@ -2931,6 +2949,8 @@ ${JSON.stringify(scenarioFeedback)}${sourceSection}`;
       code: pruned,
       verificationStatus: "PARTIAL",
       droppedScenarios: allDropped,
+      outcomes: survivingOutcomes,
+      durationMs: lastDurationMs,
       runs,
     };
   } finally {

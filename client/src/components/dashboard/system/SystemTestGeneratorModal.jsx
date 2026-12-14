@@ -53,13 +53,11 @@ export default function SystemTestGeneratorModal({
       frameworksData.recommendedFramework === "cypress")
       ? frameworksData.recommendedFramework
       : null;
-  const [frameworkMode, setFrameworkMode] = useState(() =>
-    detectedFramework ? "auto" : initialFramework || "playwright",
+  const [frameworkMode, setFrameworkMode] = useState(
+    () => detectedFramework || initialFramework || "playwright",
   );
   const resolvedFramework =
-    frameworkMode === "auto"
-      ? detectedFramework || initialFramework || "playwright"
-      : frameworkMode;
+    frameworkMode || detectedFramework || initialFramework || "playwright";
   const selectedRoutes =
     Array.isArray(initialRoutes) && initialRoutes.length > 0
       ? [...new Set(initialRoutes)]
@@ -214,41 +212,20 @@ export default function SystemTestGeneratorModal({
     access.can("evidence.approve") &&
     (!hasSetupChanges || setupApproved);
 
-  const frameworkOptions = detectedFramework
-    ? [
-        {
-          id: "auto",
-          title: "Auto",
-          badge: detectedFramework === "cypress" ? "Cypress" : "Playwright",
-          desc: `Matches your project's ${frameworksData?.detectionSource === "package_json" ? "installed library" : "existing spec files"}.`,
-        },
-        {
-          id: "playwright",
-          title: "Playwright",
-          badge: "Multi-Tab",
-          desc: "Generates Playwright E2E specs with auto-waiting & trace diagnostics.",
-        },
-        {
-          id: "cypress",
-          title: "Cypress",
-          badge: "DOM Runner",
-          desc: "Generates Cypress E2E specs for interactive browser execution.",
-        },
-      ]
-    : [
-        {
-          id: "playwright",
-          title: "Playwright",
-          badge: "Multi-Tab",
-          desc: "Standard Node/Chromium E2E runner with auto-waiting and full trace capture.",
-        },
-        {
-          id: "cypress",
-          title: "Cypress",
-          badge: "DOM Runner",
-          desc: "Interactive DOM-first E2E runner with time-travel spec debugging.",
-        },
-      ];
+  const frameworkOptions = [
+    {
+      id: "playwright",
+      title: "Playwright",
+      badge: "Multi-Tab",
+      desc: "Generates Playwright E2E specs with auto-waiting & trace diagnostics.",
+    },
+    {
+      id: "cypress",
+      title: "Cypress",
+      badge: "DOM Runner",
+      desc: "Generates Cypress E2E specs for interactive browser execution.",
+    },
+  ];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/65 font-sans">
@@ -509,9 +486,9 @@ export default function SystemTestGeneratorModal({
                     </span>
                   )}
                 </div>
-                <div className={`grid grid-cols-1 ${detectedFramework ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-2.5`}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {frameworkOptions.map((opt) => {
-                    const selected = (detectedFramework ? frameworkMode : resolvedFramework) === opt.id;
+                    const selected = resolvedFramework === opt.id;
                     return (
                       <button
                         key={opt.id}

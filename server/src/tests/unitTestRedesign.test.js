@@ -70,6 +70,7 @@ describe('shared/unitTestCaseCoverage', () => {
     const summary = summarizeUnitFailure([raw]);
     expect(summary).toContain("TypeError: Cannot read properties of undefined (reading 'id')");
     expect(summary).not.toContain('\u001b[');
+    expect(summarizeUnitFailure([])).toBe('Unit test failed without detailed assertion output.');
   });
 
   test('tracks business logic function coverage and preserves distinct function test scenarios without false duplicate labels', () => {

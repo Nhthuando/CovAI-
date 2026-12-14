@@ -387,11 +387,6 @@ export const detectIntegrationFrameworks = async (rootDir) => {
 
   return {
     ...rawResult,
-    summary: {
-      hasDependencies,
-      hasTestFiles,
-      missingPackages: permutationDetails?.missingPackages || [],
-    },
     framework:
       primaryFramework ||
       permutationDetails.targetFramework ||

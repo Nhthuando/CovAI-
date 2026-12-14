@@ -27,6 +27,7 @@ import {
   readRunCoverage,
 } from "./integrationCoverageRound.service.js";
 import { isWildcardRoute, routePathRegex } from "../utils/routePathMatcher.js";
+import { computeFilteredIntegrationCoverage } from "./integrationFileCoverage.service.js";
 import { repairLocalSpecifiers } from "../utils/localSpecifierRepair.js";
 import { safeSingletonSpies } from "../utils/singletonSpies.js";
 const invalidateAfterCommit = (snapshotId) =>
@@ -177,7 +178,10 @@ import {
   ensureProjectDependencies,
 } from "./supertestCoverageJob.service.js";
 import { runSupertest } from "./supertestRunner.service.js";
-import { parseJestResults } from "./testResultParser.service.js";
+import {
+  parseJestResults,
+  formatScenariosForPrisma,
+} from "./testResultParser.service.js";
 import { generateText as generateFeatureText } from "./gemini.service.js";
 import { withGeminiFeature } from "./geminiRouting.service.js";
 const generateText = (...args) =>
@@ -547,10 +551,12 @@ export const runIntegrationGenerationPipeline = async ({
     path.resolve(operationSnapshotRoot) !== path.resolve(originalSnapshotRoot)
   ) {
     try {
-      const { ensureWorkspaceNodeModulesLinked } = await import(
-        "./dependencyResolution.service.js"
+      const { ensureWorkspaceNodeModulesLinked } =
+        await import("./dependencyResolution.service.js");
+      ensureWorkspaceNodeModulesLinked(
+        originalSnapshotRoot,
+        operationSnapshotRoot,
       );
-      ensureWorkspaceNodeModulesLinked(originalSnapshotRoot, operationSnapshotRoot);
     } catch (linkError) {
       console.warn(
         "[Integration AI] Could not link existing project dependencies into the operation workspace:",
@@ -891,7 +897,10 @@ export const runIntegrationGenerationPipeline = async ({
     "INFO",
     `[Integration AI] Provider deadline: ${Math.ceil(integrationAiTotalTimeoutMs / 1000)}s total, ${integrationAiMaxAttempts} attempt(s).`,
   ).catch((logError) => {
-    console.warn("[Integration AI] Could not write provider deadline log:", logError?.message || logError);
+    console.warn(
+      "[Integration AI] Could not write provider deadline log:",
+      logError?.message || logError,
+    );
   });
 
   // One prompt covers every endpoint and returns a very long file. The fast Gemini
@@ -1062,7 +1071,10 @@ export const runIntegrationGenerationPipeline = async ({
     validateIntegrationTestCode(extracted, normFramework.toLowerCase());
     // A CommonJS project cannot load an ESM test file under Jest; send it
     // through the syntax-repair pass instead of saving a suite that never runs.
-    if (moduleSystem === "commonjs" && !normFramework.toLowerCase().includes("playwright")) {
+    if (
+      moduleSystem === "commonjs" &&
+      !normFramework.toLowerCase().includes("playwright")
+    ) {
       assertCommonJsCompatibleTest(extracted);
     }
     return extracted;
@@ -1280,6 +1292,8 @@ export const runIntegrationGenerationPipeline = async ({
     let bestFailureSummary = null;
     let bestFailures = [];
     let bestCoverage = null;
+    let bestScenarios = [];
+    let bestDurationMs = 0;
     const withheldScenarios = [];
 
     try {
@@ -1381,10 +1395,8 @@ export const runIntegrationGenerationPipeline = async ({
             ? allSuites.filter(
                 (s) =>
                   s?.name &&
-                  path
-                    .resolve(s.name)
-                    .replace(/\\/g, "/")
-                    .toLowerCase() === resolvedCandidateNorm,
+                  path.resolve(s.name).replace(/\\/g, "/").toLowerCase() ===
+                    resolvedCandidateNorm,
               )
             : allSuites;
         const effectiveSuites =
@@ -1395,7 +1407,11 @@ export const runIntegrationGenerationPipeline = async ({
             ? effectiveSuites.flatMap((suite) =>
                 (suite.assertionResults || []).map((item) => ({
                   title: item.title,
+                  suiteName: Array.isArray(item.ancestorTitles)
+                    ? item.ancestorTitles.join(" > ")
+                    : "",
                   status: item.status,
+                  durationMs: Number(item.duration || 0),
                   failureMessages: item.failureMessages || [],
                 })),
               )
@@ -1417,6 +1433,7 @@ export const runIntegrationGenerationPipeline = async ({
           // The next run writes to the same folder, so the numbers are read now.
           coverage: readRunCoverage(runResult?.coverageDir),
           scenarios: candidateScenarios,
+          durationMs: Number(parsedJest?.durationMs || 0),
           // Raw titles keep their describe() ancestors, which is what maps a failure back to its source.
           failures: effectiveSuites
             .flatMap((suite) => suite.assertionResults || [])
@@ -1443,7 +1460,10 @@ export const runIntegrationGenerationPipeline = async ({
         if (!candidateCov) return baseCov;
         const merged = {};
         const keyByNorm = new Map();
-        const normKey = (k) => String(k || "").replace(/\\/g, "/").toLowerCase();
+        const normKey = (k) =>
+          String(k || "")
+            .replace(/\\/g, "/")
+            .toLowerCase();
         for (const [k, entry] of Object.entries(candidateCov)) {
           if (!entry || typeof entry !== "object") continue;
           merged[k] = {
@@ -1477,7 +1497,9 @@ export const runIntegrationGenerationPipeline = async ({
           for (const [bk, barr] of Object.entries(extra.b || {})) {
             if (!Array.isArray(barr)) continue;
             const curArr = Array.isArray(cur.b[bk]) ? cur.b[bk] : [];
-            cur.b[bk] = barr.map((v, idx) => (Number(curArr[idx]) || 0) + (Number(v) || 0));
+            cur.b[bk] = barr.map(
+              (v, idx) => (Number(curArr[idx]) || 0) + (Number(v) || 0),
+            );
           }
         }
         return merged;
@@ -1496,8 +1518,14 @@ export const runIntegrationGenerationPipeline = async ({
           `[Integration AI] Chạy kiểm thử xác minh kịch bản sinh ra (lượt ${pass}/${maxVerifyPasses})...`,
         ).catch(() => {});
 
-        const { runResult, scenarios, failures, coverage, loadError } =
-          await runCandidate(cleanedCode);
+        const {
+          runResult,
+          scenarios,
+          failures,
+          coverage,
+          durationMs,
+          loadError,
+        } = await runCandidate(cleanedCode);
         const totalTests = scenarios.length;
         const passedTests = scenarios.filter(
           (s) => s.status === "passed",
@@ -1530,6 +1558,8 @@ export const runIntegrationGenerationPipeline = async ({
           bestFailed = failedTests;
           bestFailures = failures;
           bestCoverage = coverage;
+          bestScenarios = scenarios;
+          bestDurationMs = Number(durationMs || 0);
           suiteLoadError = loadError;
         }
 
@@ -1587,7 +1617,10 @@ export const runIntegrationGenerationPipeline = async ({
             bestFailed > 0 || bestPassed === 0 ? "WARN" : "INFO",
             `[Integration AI] Verified by running the generated suite: ${bestPassed}/${bestPassed + bestFailed} scenarios passed.`,
           ).catch((logError) => {
-            console.warn("[Integration AI] Could not write verification log:", logError?.message || logError);
+            console.warn(
+              "[Integration AI] Could not write verification log:",
+              logError?.message || logError,
+            );
           });
           break;
         }
@@ -1786,6 +1819,8 @@ export const runIntegrationGenerationPipeline = async ({
         bestFailed = confirmation.failures.length;
         bestPassed = confirmedPassed;
         bestCoverage = confirmation.coverage;
+        bestScenarios = confirmation.scenarios || bestScenarios;
+        bestDurationMs = Number(confirmation.durationMs || bestDurationMs || 0);
         cleanedCode = bestCode;
         const completeness = evaluateGeneratedCompleteness(
           cleanedCode,
@@ -1818,13 +1853,19 @@ export const runIntegrationGenerationPipeline = async ({
         });
         if (combinedBaseline.coverage) {
           extraSuitesCoverage = combinedBaseline.coverage;
-          bestCoverage = mergeIstanbulCoverage(extraSuitesCoverage, bestCoverage);
+          bestCoverage = mergeIstanbulCoverage(
+            extraSuitesCoverage,
+            bestCoverage,
+          );
         }
       }
 
       const coveragePhaseStart = Date.now();
       const maxCoverageRounds = 6;
-      const effectiveCoverageBudgetMs = Math.max(COVERAGE_ROUND_BUDGET_MS, 115_000);
+      const effectiveCoverageBudgetMs = Math.max(
+        COVERAGE_ROUND_BUDGET_MS,
+        115_000,
+      );
       for (
         let extension = 0, gained = true;
         extension < maxCoverageRounds &&
@@ -1837,7 +1878,10 @@ export const runIntegrationGenerationPipeline = async ({
       ) {
         gained = false;
         const coveredBefore = coveredStatements(bestCoverage);
-        const hitBefore = coverageHitMetrics(bestCoverage, resolvedSnapshotRoot);
+        const hitBefore = coverageHitMetrics(
+          bestCoverage,
+          resolvedSnapshotRoot,
+        );
         if (!coveredBefore && !hitBefore) break;
         const currentCompleteness = evaluateGeneratedCompleteness(
           bestCode,
@@ -1931,9 +1975,9 @@ export const runIntegrationGenerationPipeline = async ({
                 curHitBefore &&
                 (hitNow.totalCoveredUnits > curHitBefore.totalCoveredUnits ||
                   hitNow.avgPct > curHitBefore.avgPct)) ||
-                (coveredNow &&
-                  curCoveredBefore &&
-                  coveredNow.covered > curCoveredBefore.covered),
+              (coveredNow &&
+                curCoveredBefore &&
+                coveredNow.covered > curCoveredBefore.covered),
             );
             const nextCompleteness = evaluateGeneratedCompleteness(
               candidate,
@@ -1975,7 +2019,12 @@ export const runIntegrationGenerationPipeline = async ({
               );
               bestCode = candidate;
               bestPassed = passed;
+              bestFailed = 0;
               bestCoverage = mergedAttemptCoverage;
+              bestScenarios = attempt.scenarios || bestScenarios;
+              bestDurationMs = Number(
+                attempt.durationMs || bestDurationMs || 0,
+              );
               gained = true;
               verificationSummary = {
                 ...verificationSummary,
@@ -2093,8 +2142,8 @@ export const runIntegrationGenerationPipeline = async ({
   const originalTestRequests = extractTestRequests(cleanedCode, targetFilePath);
   const suiteWasVerifiedGreen = Boolean(
     verificationSummary &&
-      verificationSummary.passedTests > 0 &&
-      verificationSummary.failedTests === 0,
+    verificationSummary.passedTests > 0 &&
+    verificationSummary.failedTests === 0,
   );
   const existingTitleLookup = new Set(
     existingReqs
@@ -2169,31 +2218,96 @@ export const runIntegrationGenerationPipeline = async ({
   // project already owns the same required case. Falling back to the raw AI
   // output here was the last path that allowed duplicate scenarios back into
   // the persisted draft.
+  const verifiedScenarioByTitle = new Map();
+  for (const s of bestScenarios || []) {
+    const k = String(s?.title || "")
+      .trim()
+      .toLowerCase();
+    if (k && !verifiedScenarioByTitle.has(k)) {
+      verifiedScenarioByTitle.set(k, s);
+    }
+  }
+
+  let verifiedSummaryMap = null;
+  let verifiedEffectiveTotal = null;
+  if (
+    !fastGeneration &&
+    bestCoverage &&
+    typeof bestCoverage === "object" &&
+    Object.keys(bestCoverage).length > 0 &&
+    bestPassed + bestFailed > 0
+  ) {
+    try {
+      const requireCov = createRequire(import.meta.url);
+      const { createCoverageMap } = requireCov("istanbul-lib-coverage");
+      const covMap = createCoverageMap(bestCoverage);
+      const rawSummary = { total: covMap.getCoverageSummary().toJSON() };
+      for (const f of covMap.files()) {
+        rawSummary[f] = covMap.fileCoverageFor(f).toSummary().toJSON();
+      }
+      verifiedSummaryMap = rawSummary;
+      const filteredCov = computeFilteredIntegrationCoverage(
+        rawSummary,
+        resolvedSnapshotRoot,
+      );
+      verifiedEffectiveTotal = filteredCov?.total || rawSummary.total || null;
+    } catch (covSumErr) {
+      console.warn(
+        "[Integration AI] Non-fatal verified coverage summary error:",
+        covSumErr?.message || covSumErr,
+      );
+    }
+  }
+
+  const verifiedCoverageObj = verifiedEffectiveTotal
+    ? {
+        lines: Number(verifiedEffectiveTotal?.lines?.pct ?? 0),
+        branches: Number(verifiedEffectiveTotal?.branches?.pct ?? 0),
+        functions: Number(verifiedEffectiveTotal?.functions?.pct ?? 0),
+        statements: Number(verifiedEffectiveTotal?.statements?.pct ?? 0),
+      }
+    : null;
+
   const testRequests = keptRequests;
-  const requestsMeta = testRequests.map((r) => ({
-    scenarioId: crypto.randomUUID(),
-    testName: r.testName,
-    enabled: true,
-    userEdited: false,
-    origin: "AI_GENERATED",
-    method: r.method,
-    path: r.path,
-    ...(r.expectedStatus != null ? { expectedStatus: r.expectedStatus } : {}),
-    ...(Array.isArray(r.expectedStatuses) && r.expectedStatuses.length > 0
-      ? { expectedStatuses: r.expectedStatuses }
-      : {}),
-    createdAt: new Date().toISOString(),
-    telemetry: {
-      durationSeconds: Number(
-        (telemetry.durationSeconds / Math.max(1, testRequests.length)).toFixed(
-          2,
+  const requestsMeta = testRequests.map((r) => {
+    const matchedVerified = !fastGeneration
+      ? verifiedScenarioByTitle.get(
+          String(r.testName || "")
+            .trim()
+            .toLowerCase(),
+        )
+      : null;
+    return {
+      scenarioId: crypto.randomUUID(),
+      testName: r.testName,
+      enabled: true,
+      userEdited: false,
+      origin: "AI_GENERATED",
+      method: r.method,
+      path: r.path,
+      ...(matchedVerified?.status
+        ? {
+            status: matchedVerified.status,
+            durationMs: Number(matchedVerified.durationMs || 0),
+          }
+        : {}),
+      ...(r.expectedStatus != null ? { expectedStatus: r.expectedStatus } : {}),
+      ...(Array.isArray(r.expectedStatuses) && r.expectedStatuses.length > 0
+        ? { expectedStatuses: r.expectedStatuses }
+        : {}),
+      createdAt: new Date().toISOString(),
+      telemetry: {
+        durationSeconds: Number(
+          (
+            telemetry.durationSeconds / Math.max(1, testRequests.length)
+          ).toFixed(2),
         ),
-      ),
-      tokens: Math.round(
-        telemetry.tokens.total / Math.max(1, testRequests.length),
-      ),
-    },
-  }));
+        tokens: Math.round(
+          telemetry.tokens.total / Math.max(1, testRequests.length),
+        ),
+      },
+    };
+  });
 
   const existingProjectTitles = new Set(
     existingReqs
@@ -2324,7 +2438,7 @@ export const runIntegrationGenerationPipeline = async ({
       }
       if (requestsMeta.length === 0) return null;
 
-      return tx.aiTest.create({
+      const savedAiTest = await tx.aiTest.create({
         data: {
           id: plannedId,
           projectId,
@@ -2350,14 +2464,180 @@ export const runIntegrationGenerationPipeline = async ({
             ...(verificationSummary
               ? { verification: verificationSummary }
               : {}),
+            ...(verifiedCoverageObj ? { coverage: verifiedCoverageObj } : {}),
           }),
         },
       });
+
+      if (
+        !fastGeneration &&
+        verificationSummary &&
+        bestPassed + bestFailed > 0 &&
+        typeof tx.testRun?.create === "function"
+      ) {
+        const scenariosForRun = (
+          bestScenarios.length > 0
+            ? bestScenarios
+            : requestsMeta
+                .filter(
+                  (rm) => rm.status === "passed" || rm.status === "failed",
+                )
+                .map((rm) => ({
+                  title: rm.testName,
+                  suiteName: targetFilePath,
+                  status: rm.status,
+                  durationMs: rm.durationMs || 0,
+                  failureMessages: [],
+                }))
+        ).map((s) => ({
+          ...s,
+          testFile: targetFilePath,
+        }));
+        const formattedScenarios = formatScenariosForPrisma(scenariosForRun);
+        const passedCount =
+          scenariosForRun.filter((s) => s.status === "passed").length ||
+          bestPassed;
+        const failedCount =
+          scenariosForRun.filter((s) => s.status === "failed").length ||
+          bestFailed;
+        const verifiedRunId = crypto.randomUUID();
+        const runPayload = {
+          id: verifiedRunId,
+          snapshotId,
+          type: "SUPERTEST",
+          totalTests: passedCount + failedCount,
+          passedTests: passedCount,
+          failedTests: failedCount,
+          skippedTests: scenariosForRun.filter(
+            (s) => s.status !== "passed" && s.status !== "failed",
+          ).length,
+          durationMs: bestDurationMs,
+          status: failedCount > 0 ? "FAILED" : "PASSED",
+          startedAt: new Date(callStart),
+          finishedAt: new Date(),
+          coverageLinesPct: verifiedCoverageObj?.lines ?? null,
+          coverageBranchesPct: verifiedCoverageObj?.branches ?? null,
+          coverageStatementsPct: verifiedCoverageObj?.statements ?? null,
+          coverageFunctionsPct: verifiedCoverageObj?.functions ?? null,
+        };
+        await tx.testRun.create({ data: runPayload, select: { id: true } });
+        if (
+          formattedScenarios?.create?.length &&
+          typeof tx.testScenario?.createMany === "function"
+        ) {
+          await tx.testScenario.createMany({
+            data: formattedScenarios.create.map((row) => ({
+              ...row,
+              id: row.id || crypto.randomUUID(),
+              responseData: row.responseData ?? undefined,
+              testRunId: verifiedRunId,
+            })),
+          });
+        }
+
+        if (bestCoverage && Object.keys(bestCoverage).length > 0) {
+          try {
+            const { parseCoverageFilesForSnapshot } =
+              await import("./coverageFileParser.service.js");
+            const { parseCoverageFunctionsForSnapshot } =
+              await import("./coverageFunctionParser.service.js");
+            const existingUnitRun =
+              typeof tx.testRun?.findFirst === "function"
+                ? await tx.testRun
+                    .findFirst({
+                      where: { snapshotId, type: { in: ["JEST", "VITEST"] } },
+                      select: { id: true },
+                    })
+                    .catch(() => null)
+                : null;
+            const preserveUnitRows = Boolean(existingUnitRun);
+            await parseCoverageFilesForSnapshot({
+              projectId,
+              snapshotId,
+              coverageReport: bestCoverage,
+              userId,
+              testType: "INTEGRATION",
+              preserveUnitRows,
+              db: tx,
+            });
+            await parseCoverageFunctionsForSnapshot({
+              projectId,
+              snapshotId,
+              coverageReport: bestCoverage,
+              userId,
+              preserveUnitRows,
+              db: tx,
+            });
+          } catch (persistCovErr) {
+            console.warn(
+              "[Integration AI] Non-fatal verified coverage DB sync warning:",
+              persistCovErr?.message || persistCovErr,
+            );
+          }
+        }
+      }
+
+      return savedAiTest;
     },
     { id: plannedId },
   );
 
   invalidateAfterCommit(snapshotId);
+  if (
+    !fastGeneration &&
+    verifiedEffectiveTotal &&
+    bestPassed + bestFailed > 0
+  ) {
+    const syncAndCapturePeak = async () => {
+      try {
+        if (resolvedSnapshotRoot && fs.existsSync(resolvedSnapshotRoot)) {
+          const destIntCovDir = path.join(
+            resolvedSnapshotRoot,
+            "coverage",
+            "integration",
+          );
+          fs.mkdirSync(destIntCovDir, { recursive: true });
+          if (bestCoverage) {
+            fs.writeFileSync(
+              path.join(destIntCovDir, "coverage-final.json"),
+              JSON.stringify(bestCoverage, null, 2),
+              "utf8",
+            );
+          }
+          if (verifiedSummaryMap) {
+            fs.writeFileSync(
+              path.join(destIntCovDir, "coverage-summary.json"),
+              JSON.stringify(verifiedSummaryMap, null, 2),
+              "utf8",
+            );
+          }
+        }
+      } catch (syncErr) {
+        console.warn(
+          "[Integration AI] Non-fatal coverage artifact sync warning:",
+          syncErr?.message || syncErr,
+        );
+      }
+      try {
+        const { capturePeakIntegrationReportIfHigher } =
+          await import("./integrationReport.service.js");
+        await capturePeakIntegrationReportIfHigher(snapshotId, {
+          projectId,
+          coverageTotal: verifiedEffectiveTotal,
+        });
+      } catch (peakErr) {
+        console.warn(
+          "[Integration AI] Non-fatal peak report capture warning:",
+          peakErr?.message || peakErr,
+        );
+      }
+    };
+    if (currentProjectOperation()?.preparedPublications) {
+      deferPreparedCommit(syncAndCapturePeak);
+    } else {
+      void syncAndCapturePeak();
+    }
+  }
 
   await updateJobStatus({ jobId, progress: 100, status: "SUCCESS" }).catch(
     () => {},
@@ -2372,6 +2652,8 @@ export const runIntegrationGenerationPipeline = async ({
     aiTestId: createdAiTest?.id || null,
     filePath: targetFilePath,
     scenariosCount: requestsMeta.length,
+    ...(verifiedCoverageObj ? { coverage: verifiedCoverageObj } : {}),
+    ...(verificationSummary ? { verification: verificationSummary } : {}),
     telemetry,
   };
 };

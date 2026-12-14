@@ -17,6 +17,9 @@ export async function validateUnitTestDraft({ projectId, snapshotId, userId, wor
             expectedWorkspaceRevision: workspaceRevision, type: 'VALIDATE_UNIT_DRAFT', publish: false, input: operationInput },
         () => applyUnitTestSuggestion({ projectId, snapshotId, userId, suggestions, validationOnly: true, refineDrafts }));
         return { status: result.success ? 'VERIFIED_DRAFT' : result.status, draftCoverage: result.success ? result.newCoverage : null,
+            perFileResults: result.success ? (result.perFileResults || null) : null,
+            rawTotals: result.success ? (result.rawTotals || null) : null,
+            testResults: result.testResults || null,
             measuredGain: result.success && result.newCoverage ? Object.fromEntries(Object.entries(result.newCoverage).map(([key,value]) => [key,value - (result.previousCoverage?.[key] || 0)])) : null,
             coverageGoalStatus: result.coverageGoalStatus || 'UNAVAILABLE', runId: result.runId,
             validationState: result.success ? 'BATCH_VERIFIED' : result.status,

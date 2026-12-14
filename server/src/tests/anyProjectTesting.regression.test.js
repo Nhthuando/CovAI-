@@ -7,6 +7,7 @@ import { isWildcardRoute, routePathRegex } from "../utils/routePathMatcher.js";
 import { safeSingletonSpies } from "../utils/singletonSpies.js";
 import { stripNullBytes } from "../utils/stripNullBytes.js";
 import {
+  createUnitFileFilter,
   extractProjectCoverageExclusions,
   isBusinessLogicSourceFile,
   projectSourceRules,
@@ -146,5 +147,56 @@ describe("server bootstrap guidance", () => {
   it("is omitted when the entry exports its server or uses Express", () => {
     expect(buildSelfListeningEntryGuide([{ path: "server.js", content: `${source}export default s;` }])).toBe("");
     expect(buildSelfListeningEntryGuide([{ path: "server.js", content: `const app = express();\n${source}` }])).toBe("");
+  });
+});
+
+describe("unit test file eligibility filter", () => {
+  it("excludes app.js and routes/*.js when business-logic files exist", () => {
+    const root = project({
+      "backend/app.js": "export const app = () => {};",
+      "backend/db.js": "export const query = () => {};",
+      "backend/validation.js": "export const validate = () => {};",
+      "backend/routes/auth.js": "export const login = () => {};",
+      "backend/routes/product.js": "export const list = () => {};",
+      "backend/routes/users.js": "export const getUsers = () => {};",
+    });
+    const filter = createUnitFileFilter({ rootDir: root });
+    expect(filter.useBroadFallback).toBe(false);
+    expect(filter.isEligible("backend/db.js")).toBe(true);
+    expect(filter.isEligible("backend/validation.js")).toBe(true);
+    expect(filter.isEligible("backend/app.js")).toBe(false);
+    expect(filter.isEligible("backend/routes/auth.js")).toBe(false);
+    expect(filter.isEligible("backend/routes/product.js")).toBe(false);
+    expect(filter.isEligible("backend/routes/users.js")).toBe(false);
+  });
+
+  it("excludes routes/*.js from stale DB candidatePaths even when rootDir is absent", () => {
+    const filter = createUnitFileFilter({
+      candidatePaths: ["backend/db.js", "backend/routes/auth.js", "backend/app.js"],
+    });
+    expect(filter.useBroadFallback).toBe(false);
+    expect(filter.isEligible("backend/db.js")).toBe(true);
+    expect(filter.isEligible("backend/routes/auth.js")).toBe(false);
+    expect(filter.isEligible("backend/app.js")).toBe(false);
+  });
+
+  it("keeps entry files when project has only entry/route files", () => {
+    const root = project({
+      "server.js": "export const start = () => {};",
+      "public/app.js": "export const boot = () => {};",
+    });
+    const filter = createUnitFileFilter({ rootDir: root });
+    expect(filter.useBroadFallback).toBe(false);
+    expect(filter.isEligible("server.js")).toBe(true);
+    expect(filter.isEligible("public/app.js")).toBe(true);
+  });
+
+  it("falls back to broad scan only when project has no backend JS/TS sources", () => {
+    const root = project({
+      "client/src/App.jsx": "export const App = () => null;",
+    });
+    const filter = createUnitFileFilter({ rootDir: root });
+    expect(filter.useBroadFallback).toBe(true);
+    expect(filter.isEligible("client/src/App.jsx")).toBe(true);
   });
 });

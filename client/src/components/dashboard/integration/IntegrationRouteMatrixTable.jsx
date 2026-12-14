@@ -752,13 +752,13 @@ const IntegrationRouteMatrixTable = forwardRef(
       [selectedScenariosList],
     );
 
-    // Two-step deletion: delete AI drafts first; once only project tests remain, allow workspace-only deletion.
-    const deletableSelectedScenarios =
-      selectedDraftScenarios.length > 0
-        ? selectedDraftScenarios
-        : selectedProjectScenarios;
+    // Delete all selected scenarios in one action (AI drafts deleted; project tests hidden in view without mutating code).
+    const deletableSelectedScenarios = selectedScenariosList;
     const isProjectOnlyBulkDelete =
       selectedDraftScenarios.length === 0 &&
+      selectedProjectScenarios.length > 0;
+    const hasMixedBulkDelete =
+      selectedDraftScenarios.length > 0 &&
       selectedProjectScenarios.length > 0;
 
     const selectedHasScenarios = selectedEndpointsList.some(
@@ -1080,11 +1080,9 @@ const IntegrationRouteMatrixTable = forwardRef(
                   setPendingDelete({
                     kind: "bulk",
                     items: deletableSelectedScenarios,
-                    protectedCount:
-                      selectedDraftScenarios.length > 0
-                        ? selectedProjectScenarios.length
-                        : 0,
+                    protectedCount: 0,
                     isProjectOnly: isProjectOnlyBulkDelete,
+                    hasMixed: hasMixedBulkDelete,
                   })
                 }
                 disabled={
@@ -1097,7 +1095,9 @@ const IntegrationRouteMatrixTable = forwardRef(
                 title={
                   isProjectOnlyBulkDelete
                     ? `Remove ${deletableSelectedScenarios.length} project test${deletableSelectedScenarios.length === 1 ? "" : "s"} from draft view (source files untouched)`
-                    : `Delete ${deletableSelectedScenarios.length} AI-generated scenario${deletableSelectedScenarios.length === 1 ? "" : "s"}`
+                    : hasMixedBulkDelete
+                      ? `Delete ${selectedDraftScenarios.length} AI draft${selectedDraftScenarios.length === 1 ? "" : "s"} and hide ${selectedProjectScenarios.length} project test${selectedProjectScenarios.length === 1 ? "" : "s"} from view`
+                      : `Delete ${deletableSelectedScenarios.length} AI-generated scenario${deletableSelectedScenarios.length === 1 ? "" : "s"}`
                 }
                 className={TEST_UI.btnWhite}
               >
@@ -2322,37 +2322,18 @@ const IntegrationRouteMatrixTable = forwardRef(
             if (!pendingDelete) return;
             if (pendingDelete.kind === "bulk" && onDeleteSelectedScenarios) {
               const items = pendingDelete.items || [];
-              const keepRemaining =
-                !pendingDelete.isProjectOnly &&
-                Number(pendingDelete.protectedCount || 0) > 0;
               const ok = await onDeleteSelectedScenarios(items, {
-                includeProjectScenarios: Boolean(pendingDelete.isProjectOnly),
+                includeProjectScenarios: Boolean(
+                  pendingDelete.isProjectOnly || pendingDelete.hasMixed,
+                ),
               });
               setPendingDelete(null);
               if (ok !== false) {
-                if (keepRemaining) {
-                  const deletedKeys = new Set(
-                    items.flatMap((sc) => [
-                      getScenarioIdentityKey(
-                        sc,
-                        `${(sc.method || "GET").toUpperCase()}::${sc.path || "/"}`,
-                      ),
-                      getScenarioIdentityKey(sc, UNMAPPED_PARENT_KEY),
-                    ]),
-                  );
-                  setSelectedScenarioKeys((prev) => {
-                    const next = new Set(
-                      Array.from(prev).filter((key) => !deletedKeys.has(key)),
-                    );
-                    return next;
-                  });
-                } else {
-                  setSelectedEndpointKeys(new Set());
-                  setSelectedScenarioKeys(new Set());
-                }
+                setSelectedEndpointKeys(new Set());
+                setSelectedScenarioKeys(new Set());
               }
             } else if (pendingDelete.kind === "single" && onDeleteScenario) {
-              onDeleteScenario(pendingDelete.sc);
+              await onDeleteScenario(pendingDelete.sc);
               setPendingDelete(null);
             }
           }}
@@ -2368,13 +2349,15 @@ const IntegrationRouteMatrixTable = forwardRef(
           message={
             pendingDelete?.kind === "bulk"
               ? pendingDelete.isProjectOnly
-                ? `Hide ${pendingDelete.items?.length || 0} existing project test${pendingDelete.items?.length === 1 ? "" : "s"} from this workspace draft? Main repository test files will NOT be modified and will reappear on Rescan.`
-                : `Delete ${pendingDelete.items?.length || 0} AI-generated scenario${pendingDelete.items?.length === 1 ? "" : "s"}? Existing project tests will be kept${pendingDelete.protectedCount ? ` (${pendingDelete.protectedCount} protected scenario${pendingDelete.protectedCount === 1 ? "" : "s"} excluded)` : ""}.`
+                ? `Hide ${pendingDelete.items?.length || 0} existing project test${pendingDelete.items?.length === 1 ? "" : "s"} from this workspace view? Main repository test files will NOT be modified and will reappear on Rescan.`
+                : pendingDelete.hasMixed
+                  ? `Delete ${pendingDelete.items?.length || 0} selected integration test(s) from this workspace view? AI drafts will be deleted and existing project tests will stay untouched in your code (reappear on Rescan).`
+                  : `Delete ${pendingDelete.items?.length || 0} AI-generated scenario${pendingDelete.items?.length === 1 ? "" : "s"}?`
               : pendingDelete?.isProjectOnly ||
                   (pendingDelete?.sc &&
                     !isAiGeneratedScenario(pendingDelete.sc))
-                ? "Hide this existing project test from the workspace draft? Main repository test files will NOT be modified and will reappear on Rescan."
-                : "Delete this AI-generated integration test scenario? Existing project tests are protected."
+                ? "Hide this existing project test from the workspace view? Main repository test files will NOT be modified and will reappear on Rescan."
+                : "Delete this AI-generated integration test scenario?"
           }
           confirmText="Delete"
           variant="danger"

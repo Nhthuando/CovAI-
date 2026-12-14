@@ -1,4 +1,5 @@
 import { getAIModelHeaders } from "./aiModel.service.js";
+import { getTestGenerationMode } from "../lib/testGenerationPreferences.js";
 import axiosLibrary from "axios";
 import { prepareEditorRequest } from "./editorAwareRequest";
 import {
@@ -160,9 +161,15 @@ export const getSystemTestEvidence = async (
  */
 export const generateColdStartSystemTests = async (
   snapshotId,
-  { framework = "playwright", routes = ["/"], executionMode = "full" } = {},
+  {
+    framework = "playwright",
+    routes = ["/"],
+    executionMode = "full",
+    validationMode,
+  } = {},
 ) => {
   const headers = getAuthHeaders();
+  const resolvedValidationMode = validationMode || getTestGenerationMode();
   const admissionId = beginJobAdmission({
     type: "SYSTEM_TEST_GENERATION",
     label: "Submitting System Test generation",
@@ -170,7 +177,12 @@ export const generateColdStartSystemTests = async (
   try {
     const response = await axios.post(
       `${API_BASE}/coverage/${snapshotId}/system/generate-tests`,
-      { framework, routes, executionMode },
+      {
+        framework,
+        routes,
+        executionMode,
+        validationMode: resolvedValidationMode,
+      },
       { headers },
     );
     const task = response.data.data;
@@ -294,7 +306,7 @@ export const systemEvidenceRequest = async (
 };
 
 export const getSystemTestPlans = (snapshotId) =>
-  systemEvidenceRequest(snapshotId, 'test-plans');
+  systemEvidenceRequest(snapshotId, "test-plans");
 
 export const getSystemGenerationStatus = (snapshotId, signal) =>
   systemEvidenceRequest(snapshotId, "generate-tests/status", { signal });

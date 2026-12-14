@@ -11,7 +11,6 @@ import {
   saveStagedOps,
   stageAddOp,
   stageUpdateOp,
-  stageDeleteOp,
   countStagedOps,
   matchesStagedTarget,
   extractBlockTitle,
@@ -34,7 +33,11 @@ import {
   updateIntegrationScenario,
   scanIntegrationApisApi,
 } from "../../services/coverage.service.js";
-import { fetchIntegrationReport } from "../../services/report.service.js";
+import {
+  fetchIntegrationReport,
+  downloadIntegrationReportApi,
+} from "../../services/report.service.js";
+import { ExportTestReportModal } from "./modals/ExportTestReportModal.jsx";
 import { runProjectStructureAnalysisApi } from "../../services/project.service.js";
 import { cancelJobApi } from "../../services/job.service.js";
 import { getTestGenerationMode } from "../../lib/testGenerationPreferences.js";
@@ -353,6 +356,7 @@ export default function IntegrationWorkspace({
     useState("");
   const [selectedTestIds, setSelectedTestIds] = useState([]);
   const [pendingAction, setPendingAction] = useState(null);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Framework Installation & Banner
   const [isInstallingDeps, setIsInstallingDeps] = useState(false);
@@ -463,7 +467,11 @@ export default function IntegrationWorkspace({
         setRefreshing(false);
         return;
       }
-      if (inFlightLoadRef.current && !loadOptions.forceRefresh && !loadOptions.scan) {
+      if (
+        inFlightLoadRef.current &&
+        !loadOptions.forceRefresh &&
+        !loadOptions.scan
+      ) {
         return;
       }
       inFlightLoadRef.current = true;
@@ -475,12 +483,13 @@ export default function IntegrationWorkspace({
       const cached = getFreshIntegrationWorkspace(snapshotId);
       const forceRefresh = Boolean(loadOptions.forceRefresh);
       const useCachedWorkspace = loadOptions.useCache === true;
-      const workspaceRequest = useCachedWorkspace && !shouldScanNow && !forceRefresh && cached
-        ? Promise.resolve({ data: cached, fromCache: true })
-        : getIntegrationWorkspace(snapshotId, {
-            skipAutoScan: shouldSkipAutoScan,
-            scan: shouldScanNow,
-          });
+      const workspaceRequest =
+        useCachedWorkspace && !shouldScanNow && !forceRefresh && cached
+          ? Promise.resolve({ data: cached, fromCache: true })
+          : getIntegrationWorkspace(snapshotId, {
+              skipAutoScan: shouldSkipAutoScan,
+              scan: shouldScanNow,
+            });
 
       try {
         const [workspaceRes, detectionRes, reportRes] =
@@ -518,9 +527,11 @@ export default function IntegrationWorkspace({
             const execType = fetchedJobs.execute?.type;
             const isValidIntegrationExec =
               !execType ||
-              ["SUPERTEST_COVERAGE", "PLAYWRIGHT_API", "COVERAGE_PIPELINE"].includes(
-                execType,
-              );
+              [
+                "SUPERTEST_COVERAGE",
+                "PLAYWRIGHT_API",
+                "COVERAGE_PIPELINE",
+              ].includes(execType);
             let runningJobId = null;
             let runningJobType = null;
 
@@ -594,8 +605,12 @@ export default function IntegrationWorkspace({
         if (reportRes.status === "fulfilled" && reportRes.value?.data) {
           setReportData(reportRes.value.data);
         }
+        return workspaceRes.status === "fulfilled"
+          ? workspaceRes.value.data
+          : null;
       } catch (err) {
         setError(err.message || "Failed to load integration test workspace.");
+        return null;
       } finally {
         inFlightLoadRef.current = false;
         setLoading(false);
@@ -678,7 +693,8 @@ export default function IntegrationWorkspace({
     });
     try {
       const res = await scanIntegrationApisApi(snapshotId);
-      const jobId = res?.data?.jobId || res?.data?.job?.id || res?.jobId || null;
+      const jobId =
+        res?.data?.jobId || res?.data?.job?.id || res?.jobId || null;
       if (jobId) {
         setActiveJobId(jobId);
         setActiveJobType("ANALYZE");
@@ -703,7 +719,11 @@ export default function IntegrationWorkspace({
   useEffect(() => {
     if (!snapshotId || hasScannedRef.current) return undefined;
     const timer = window.setInterval(() => {
-      if (!activeJobIdRef.current && !hasScannedRef.current && !inFlightLoadRef.current) {
+      if (
+        !activeJobIdRef.current &&
+        !hasScannedRef.current &&
+        !inFlightLoadRef.current
+      ) {
         void load({ scan: false });
       }
     }, 4000);
@@ -760,7 +780,7 @@ export default function IntegrationWorkspace({
     setActiveJobStatus("SUCCESS");
     const completedType = activeJobType;
     try {
-      await load({ forceRefresh: true });
+      const reloadedWorkspace = await load({ forceRefresh: true });
       if (snapshotId) {
         invalidateCoverageQueries(snapshotId);
       }
@@ -775,10 +795,26 @@ export default function IntegrationWorkspace({
         setTimeout(() => {
           matrixRef.current?.selectAllEndpoints?.();
         }, 50);
+        const covObj = reloadedWorkspace?.codeCoverage;
+        const verifiedAvg =
+          covObj && (covObj.line != null || covObj.statement != null)
+            ? computeFourMetricAveragePct({
+                lines: Number(covObj.line ?? covObj.statement ?? 0),
+                branches: Number(covObj.branch ?? 0),
+                functions: Number(covObj.function ?? 0),
+                statements: Number(covObj.statement ?? covObj.line ?? 0),
+              })
+            : null;
         showToast({
           type: "success",
-          title: "100% API Test Suite Generated",
-          message: "New test scenarios generated and ready in Endpoints Matrix.",
+          title:
+            verifiedAvg !== null
+              ? "API Tests Generated & Verified"
+              : "100% API Test Suite Generated",
+          message:
+            verifiedAvg !== null
+              ? `Measured ${verifiedAvg.toFixed(1)}% backend HTTP coverage. Endpoints Matrix updated.`
+              : "New test scenarios generated and ready in Endpoints Matrix.",
         });
       } else if (completedType === "ANALYZE") {
         setIsScanningEndpoints(false);
@@ -836,7 +872,10 @@ export default function IntegrationWorkspace({
     const onIntegrationUpdated = (e) => {
       const targetSnap = e?.detail?.snapshotId;
       if (!targetSnap || targetSnap === snapshotId) {
-        void load({ scan: false, forceRefresh: e?.detail?.forceRefresh !== false });
+        void load({
+          scan: false,
+          forceRefresh: e?.detail?.forceRefresh !== false,
+        });
       }
     };
     window.addEventListener("covai:integration-updated", onIntegrationUpdated);
@@ -864,9 +903,15 @@ export default function IntegrationWorkspace({
       }
     };
 
-    window.addEventListener("covai:dashboard-run-status", onIntegrationRunStatus);
+    window.addEventListener(
+      "covai:dashboard-run-status",
+      onIntegrationRunStatus,
+    );
     return () =>
-      window.removeEventListener("covai:dashboard-run-status", onIntegrationRunStatus);
+      window.removeEventListener(
+        "covai:dashboard-run-status",
+        onIntegrationRunStatus,
+      );
   }, [load, snapshotId]);
 
   const handleCancelActiveJob = useCallback(
@@ -1711,34 +1756,13 @@ export default function IntegrationWorkspace({
     );
   };
 
-  const canWriteFiles = !projectAccess.access || projectAccess.can("files.write");
+  const canWriteFiles =
+    !projectAccess.access || projectAccess.can("files.write");
 
   const handleDeleteScenario = async (sc) => {
     if (!canWriteFiles || !snapshotId || !sc) return;
-    setError("");
-    const isAi = isAiGeneratedIntegrationScenario(sc);
-    const identity = editableScenario(sc);
-    const title = sc.title || sc.testName || sc.scenarioId || "Scenario";
-    setPendingOps((prev) =>
-      stageDeleteOp(prev, {
-        key:
-          sc.id ||
-          `${identity.aiTestId || "ep"}::${identity.scenarioId || title}`,
-        id: sc.id,
-        ...identity,
-        title,
-        testName: identity.testName || title,
-        testFile: identity.filePath,
-        endpointMethod: sc.method,
-        endpointPath: sc.path,
-      }),
-    );
-    showToast({
-      type: "info",
-      title: isAi ? "Removed (Temp)" : "Hidden in Draft (Temp)",
-      message: isAi
-        ? `Removed "${title}" from view. Click Apply Changes to save.`
-        : `Hid "${title}" from draft view (main code untouched; Rescan APIs to restore).`,
+    await handleDeleteSelectedScenarios([sc], {
+      includeProjectScenarios: true,
     });
   };
 
@@ -1760,20 +1784,14 @@ export default function IntegrationWorkspace({
         (sc) => !isAiGeneratedIntegrationScenario(sc),
       );
       const isProjectPass = aiList.length === 0 && projectList.length > 0;
-      if (isProjectPass && options.includeProjectScenarios === false) {
-        showToast({
-          type: "info",
-          title: "Project tests protected",
-          message: "No AI-generated drafts were selected for deletion.",
-        });
-        return false;
-      }
+      const includeProject =
+        projectList.length > 0 || options.includeProjectScenarios === true;
 
-      const targetList = aiList.length > 0 ? aiList : projectList;
+      const targetList = validList;
       const stagedOnly = targetList.filter((sc) => sc.stagedTemp);
       const persistedList = targetList.filter((sc) => !sc.stagedTemp);
       let deletedCount = stagedOnly.length;
-      let skippedExistingCount = aiList.length > 0 ? projectList.length : 0;
+      let skippedExistingCount = 0;
 
       if (persistedList.length > 0) {
         const payload = persistedList.map((sc) => ({
@@ -1783,7 +1801,7 @@ export default function IntegrationWorkspace({
         const res = await bulkDeleteIntegrationScenariosApi(
           snapshotId,
           payload,
-          { includeProjectScenarios: isProjectPass },
+          { includeProjectScenarios: includeProject },
         );
         deletedCount += res?.data?.deletedCount ?? payload.length;
         skippedExistingCount += res?.data?.skippedExistingCount ?? 0;
@@ -1816,7 +1834,9 @@ export default function IntegrationWorkspace({
           : "Scenarios Deleted",
         message: isProjectPass
           ? `Removed ${deletedCount} project test${deletedCount === 1 ? "" : "s"} from draft view (source files untouched; Rescan APIs to restore).`
-          : `Removed ${deletedCount} AI-generated scenario${deletedCount === 1 ? "" : "s"}${skippedExistingCount ? `; kept ${skippedExistingCount} existing project test${skippedExistingCount === 1 ? "" : "s"}.` : "."}`,
+          : aiList.length > 0 && projectList.length > 0
+            ? `Removed ${aiList.length} AI draft${aiList.length === 1 ? "" : "s"} and hid ${projectList.length} project test${projectList.length === 1 ? "" : "s"} from view (source files untouched; Rescan APIs to restore).`
+            : `Removed ${deletedCount} AI-generated scenario${deletedCount === 1 ? "" : "s"}${skippedExistingCount ? `; kept ${skippedExistingCount} existing project test${skippedExistingCount === 1 ? "" : "s"}.` : "."}`,
       });
       return true;
     } catch (err) {
@@ -2433,7 +2453,10 @@ export default function IntegrationWorkspace({
       });
     });
 
-    const uncoveredApis = Math.max(0, totalApis - testedApis);
+    const uncoveredApis = Math.max(
+      0,
+      totalApis - testedApis - partialApis - failedApis,
+    );
     const notFullyCoveredApis = Math.max(
       0,
       totalApis - testedApis - partialApis,
@@ -2602,13 +2625,15 @@ export default function IntegrationWorkspace({
             0,
         }
       : null;
-  const codeCovMetrics = peakCodeCov || summary?.codeCoverage || null;
+  const liveCodeCov = summary?.codeCoverage || null;
+  const codeCovMetrics =
+    activeTab === "report" ? peakCodeCov || liveCodeCov : liveCodeCov;
   const headlineCoverageAvg =
     computeFourMetricAveragePct(codeCovMetrics) ??
-    (summary?.codeCoverage ? averageCoverage : null);
-  const coveredApiFilesCount = apiFileCoverage.filter(
-    (file) => file.line > 0,
-  ).length;
+    (liveCodeCov ? averageCoverage : null);
+  const coveredApiFilesCount = overallStats.hasExecuted
+    ? apiFileCoverage.filter((file) => Number(file.line ?? 0) > 0).length
+    : 0;
 
   const suiteLoadErrors = Array.isArray(workspace?.suiteLoadErrors)
     ? workspace.suiteLoadErrors
@@ -2637,11 +2662,19 @@ export default function IntegrationWorkspace({
     if (!detectionInfo?.detected) return [];
     const detected = [];
     const runner = String(detectionInfo.runner || "").toLowerCase();
-    if (detectionInfo.supertest?.detected || detectionInfo.primaryFramework === "supertest") {
-      detected.push(runner === "vitest" ? "vitest" : runner === "mocha" ? "mocha" : "jest");
+    if (
+      detectionInfo.supertest?.detected ||
+      detectionInfo.primaryFramework === "supertest"
+    ) {
+      detected.push(
+        runner === "vitest" ? "vitest" : runner === "mocha" ? "mocha" : "jest",
+      );
       detected.push("supertest");
     }
-    if (detectionInfo.playwrightApi?.detected || detectionInfo.primaryFramework === "playwright") {
+    if (
+      detectionInfo.playwrightApi?.detected ||
+      detectionInfo.primaryFramework === "playwright"
+    ) {
       detected.push("playwright_api");
     }
     return detected;
@@ -2728,7 +2761,10 @@ export default function IntegrationWorkspace({
               className={TEST_UI.btnSecondary}
               title="Refresh the current API discovery and coverage data"
             >
-              <RefreshCw size={12} className={refreshing ? "animate-spin" : ""} />
+              <RefreshCw
+                size={12}
+                className={refreshing ? "animate-spin" : ""}
+              />
               <span>Refresh</span>
             </button>
 
@@ -2752,7 +2788,10 @@ export default function IntegrationWorkspace({
                   !projectAccess.can("tests.run") ||
                   isJobActive ||
                   pendingAction === "RUN" ||
-                  Boolean(detectionInfo?.generationSetup && !detectionInfo.generationSetup.readyForExecution)
+                  Boolean(
+                    detectionInfo?.generationSetup &&
+                    !detectionInfo.generationSetup.readyForExecution,
+                  )
                 }
                 className={TEST_UI.btnPrimary}
                 title="Select all API endpoints and run integration test coverage"
@@ -2770,6 +2809,19 @@ export default function IntegrationWorkspace({
                       ? "Running Coverage..."
                       : "Run Coverage"}
                 </span>
+              </button>
+            )}
+
+            {hasScanned && (
+              <button
+                type="button"
+                data-guide="int-export"
+                onClick={() => setIsExportModalOpen(true)}
+                className={TEST_UI.btnSecondary}
+                title="Export integration test report (PDF, JSON, or Print)"
+              >
+                <Download size={13} />
+                <span className="hidden md:inline">Export</span>
               </button>
             )}
 
@@ -2848,11 +2900,23 @@ export default function IntegrationWorkspace({
                     <span>Discovered</span>
                     {overallStats.totalApis > 0 && (
                       <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-muted)]">
-                        {overallStats.uncoveredApis === 0
+                        {overallStats.failedApis === 0 &&
+                        overallStats.partialApis === 0 &&
+                        overallStats.uncoveredApis === 0
                           ? "All covered"
-                          : overallStats.partialApis > 0
-                            ? `${overallStats.partialApis} partial · ${overallStats.notFullyCoveredApis} uncovered`
-                            : `${overallStats.uncoveredApis} uncovered`}
+                          : [
+                              overallStats.failedApis > 0
+                                ? `${overallStats.failedApis} failed`
+                                : null,
+                              overallStats.partialApis > 0
+                                ? `${overallStats.partialApis} partial`
+                                : null,
+                              overallStats.uncoveredApis > 0
+                                ? `${overallStats.uncoveredApis} uncovered`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                       </span>
                     )}
                   </div>
@@ -2958,7 +3022,11 @@ export default function IntegrationWorkspace({
 
         {/* ── 3. TWO-TAB NAVIGATION BAR (Underline Style) ── */}
         <div className="px-5 border-t border-[var(--color-border)] bg-[var(--color-surface)] flex items-center justify-between overflow-x-auto custom-scrollbar">
-          <div data-guide="int-tabs" className="flex items-center gap-5 text-xs" role="tablist">
+          <div
+            data-guide="int-tabs"
+            className="flex items-center gap-5 text-xs"
+            role="tablist"
+          >
             {WORKSPACE_TABS.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -3044,41 +3112,41 @@ export default function IntegrationWorkspace({
       {/* Suite-Level Load Failure Banner (Jest failed before scenarios ran) */}
       {suiteLoadErrors.length > 0 &&
         dismissedSuiteLoadErrorKey !== suiteLoadErrorKey && (
-        <div className="px-5 py-2.5 bg-rose-500/10 border-b border-rose-500/20 text-xs text-rose-200 space-y-1 no-print">
-          <div className="flex items-center justify-between gap-2 font-semibold text-rose-300">
-            <div className="flex items-center gap-2">
-              <AlertTriangle size={14} className="shrink-0" />
-              <span>
-                {suiteLoadErrors.length} test{" "}
-                {suiteLoadErrors.length === 1 ? "file" : "files"} failed to load
-                before executing scenarios:
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setDismissedSuiteLoadErrorKey(suiteLoadErrorKey)}
-              aria-label="Dismiss suite load errors"
-              title="Dismiss"
-              className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 active:scale-[0.98]"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="space-y-1 pl-5">
-            {suiteLoadErrors.slice(0, 4).map((errItem, idx) => (
-              <div
-                key={errItem.testFile || idx}
-                className="font-mono text-[11px] text-[var(--color-text-secondary)]"
-              >
-                <span className="text-[var(--color-text)] font-semibold">
-                  {errItem.testFile}:
-                </span>{" "}
-                <span className="text-rose-300/90">{errItem.summary}</span>
+          <div className="px-5 py-2.5 bg-rose-500/10 border-b border-rose-500/20 text-xs text-rose-200 space-y-1 no-print">
+            <div className="flex items-center justify-between gap-2 font-semibold text-rose-300">
+              <div className="flex items-center gap-2">
+                <AlertTriangle size={14} className="shrink-0" />
+                <span>
+                  {suiteLoadErrors.length} test{" "}
+                  {suiteLoadErrors.length === 1 ? "file" : "files"} failed to
+                  load before executing scenarios:
+                </span>
               </div>
-            ))}
+              <button
+                type="button"
+                onClick={() => setDismissedSuiteLoadErrorKey(suiteLoadErrorKey)}
+                aria-label="Dismiss suite load errors"
+                title="Dismiss"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors duration-150 active:scale-[0.98]"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="space-y-1 pl-5">
+              {suiteLoadErrors.slice(0, 4).map((errItem, idx) => (
+                <div
+                  key={errItem.testFile || idx}
+                  className="font-mono text-[11px] text-[var(--color-text-secondary)]"
+                >
+                  <span className="text-[var(--color-text)] font-semibold">
+                    {errItem.testFile}:
+                  </span>{" "}
+                  <span className="text-rose-300/90">{errItem.summary}</span>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       {/* ── 4. MAIN TAB CONTENT AREA ── */}
       <div className="flex-1 overflow-y-auto custom-scrollbar p-5">
@@ -3265,7 +3333,7 @@ export default function IntegrationWorkspace({
                 onRunSelectedScenarios={handleRunSelectedScenarios}
                 onRunScenario={handleRetryScenario}
                 onApplyScenario={
-                  (!projectAccess.access || projectAccess.can("files.write"))
+                  !projectAccess.access || projectAccess.can("files.write")
                     ? (sc) =>
                         handleOpenApplyModal(
                           sc.aiTestId ? [sc.aiTestId] : null,
@@ -3276,7 +3344,7 @@ export default function IntegrationWorkspace({
                     : null
                 }
                 onApplySelectedScenarios={
-                  (!projectAccess.access || projectAccess.can("files.write"))
+                  !projectAccess.access || projectAccess.can("files.write")
                     ? (selectedList = []) => {
                         const aiList = selectedList.filter(
                           (sc) => sc.aiTestId && sc.scenarioId,
@@ -3296,29 +3364,29 @@ export default function IntegrationWorkspace({
                     : null
                 }
                 onOpenAddScenario={
-                  (!projectAccess.access || projectAccess.can("files.write"))
+                  !projectAccess.access || projectAccess.can("files.write")
                     ? handleOpenAddScenario
                     : null
                 }
                 onOpenEditScenario={handleOpenEditScenario}
                 onDeleteScenario={
-                  (!projectAccess.access || projectAccess.can("files.write"))
+                  !projectAccess.access || projectAccess.can("files.write")
                     ? handleDeleteScenario
                     : null
                 }
                 onDeleteSelectedScenarios={
-                  (!projectAccess.access || projectAccess.can("files.write"))
+                  !projectAccess.access || projectAccess.can("files.write")
                     ? handleDeleteSelectedScenarios
                     : null
                 }
                 isDeletingSelected={pendingAction === "BULK_DELETE"}
                 onToggleScenario={
-                  (!projectAccess.access || projectAccess.can("files.write"))
+                  !projectAccess.access || projectAccess.can("files.write")
                     ? handleToggleScenario
                     : null
                 }
                 onAIFixScenario={
-                  (!projectAccess.access || projectAccess.can("ai.use"))
+                  !projectAccess.access || projectAccess.can("ai.use")
                     ? handleAIFixScenario
                     : null
                 }
@@ -3554,6 +3622,32 @@ export default function IntegrationWorkspace({
         message={`Discard ${pendingOpsCount} staged integration test ${pendingOpsCount === 1 ? "change" : "changes"}? This cannot be undone.`}
         confirmText="Discard Changes"
         variant="danger"
+      />
+
+      <ExportTestReportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        title="Export Integration Test Report"
+        subtitle="Download formatted A4 PDF, normalized JSON, or open printable report"
+        pdfAvailable={Boolean(projectId)}
+        jsonAvailable={Boolean(projectId)}
+        printAvailable={hasScanned}
+        onExportPdf={() =>
+          downloadIntegrationReportApi(projectId, {
+            snapshotId,
+            format: "pdf",
+          })
+        }
+        onExportJson={() =>
+          downloadIntegrationReportApi(projectId, {
+            snapshotId,
+            format: "json",
+          })
+        }
+        onPrintView={() => {
+          setActiveTab("report");
+          window.setTimeout(() => window.print(), 250);
+        }}
       />
     </div>
   );

@@ -1453,7 +1453,8 @@ const executeBuildIntegrationWorkspace = async (
   ]);
   const dbTime = Date.now() - startDb;
   const latestRun = (testRuns && testRuns[0]) || null;
-  const measuredIntegrationFiles = extractMeasuredIntegrationFileCoverages(jobs);
+  const measuredIntegrationFiles =
+    extractMeasuredIntegrationFileCoverages(jobs);
   const coverageFiles =
     measuredIntegrationFiles.length > 0
       ? measuredIntegrationFiles
@@ -3423,17 +3424,25 @@ const executeBuildIntegrationWorkspace = async (
       })(),
       endpointsTraceability: apiTraceResult?.endpointsTraceability || [],
       codeCoverage: (() => {
-        if (latestSuccessSupertestJob?.resultJson) {
+        const latestRunTs = latestRun?.finishedAt
+          ? new Date(latestRun.finishedAt).getTime()
+          : 0;
+        const latestJobTs = latestSuccessSupertestJob?.finishedAt
+          ? new Date(latestSuccessSupertestJob.finishedAt).getTime()
+          : 0;
+        const preferLatestRun =
+          latestRun &&
+          (latestRun.coverageLinesPct != null ||
+            latestRun.coverageStatementsPct != null) &&
+          latestRunTs >= latestJobTs;
+        if (!preferLatestRun && latestSuccessSupertestJob?.resultJson) {
           try {
             const parsedRes =
               typeof latestSuccessSupertestJob.resultJson === "string"
                 ? JSON.parse(latestSuccessSupertestJob.resultJson)
                 : latestSuccessSupertestJob.resultJson;
             const jobCov = parsedRes?.coverage;
-            if (
-              jobCov &&
-              (jobCov.lines != null || jobCov.statements != null)
-            ) {
+            if (jobCov && (jobCov.lines != null || jobCov.statements != null)) {
               return {
                 statement: Number(jobCov.statements ?? jobCov.lines ?? 0),
                 branch: Number(jobCov.branches ?? 0),
@@ -3450,12 +3459,16 @@ const executeBuildIntegrationWorkspace = async (
         ) {
           return {
             statement: Number(
-              latestRun.coverageStatementsPct ?? latestRun.coverageLinesPct ?? 0,
+              latestRun.coverageStatementsPct ??
+                latestRun.coverageLinesPct ??
+                0,
             ),
             branch: Number(latestRun.coverageBranchesPct ?? 0),
             function: Number(latestRun.coverageFunctionsPct ?? 0),
             line: Number(
-              latestRun.coverageLinesPct ?? latestRun.coverageStatementsPct ?? 0,
+              latestRun.coverageLinesPct ??
+                latestRun.coverageStatementsPct ??
+                0,
             ),
           };
         }

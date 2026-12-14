@@ -982,6 +982,16 @@ export function getFileUnitCaseCoverage(
  * concise human-readable summaries for Unit Tests.
  */
 export function summarizeUnitFailure(rawInput, parsedFailure = null) {
+  const rawJoined = Array.isArray(rawInput)
+    ? rawInput.filter(Boolean).join("\n")
+    : String(rawInput || "");
+  const cleanJoined = rawJoined
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replace(/\u001b/g, "")
+    .trim();
+  if (!cleanJoined) {
+    return "Unit test failed without detailed assertion output.";
+  }
   return summarizeIntegrationFailure(rawInput, parsedFailure);
 }
 
@@ -1152,4 +1162,64 @@ export function diagnoseUnitFailure(tc = null) {
     locationHint,
     rawExcerpt,
   };
+}
+
+/**
+ * Classifies a unit source file matrix row using the same rule across the table and KPI cards.
+ */
+export function getUnitFileRowStatus(entry = {}, caseCov = null) {
+  const effectiveCaseCov = caseCov || getFileUnitCaseCoverage(entry);
+  const hasFailures = (entry.testCases || []).some(isUnitTestFailed);
+  const linesPct = Number(entry.linesPct ?? 0);
+  const stmtsPct = Number(entry.stmtsPct ?? 0);
+  const funcsPct = Number(entry.funcsPct ?? 0);
+  const branchesPct = Number(entry.branchesPct ?? 0);
+  const branchesTotal = Number(entry.branchesTotal || 0);
+  const fnCov = effectiveCaseCov?.functionCoverage;
+  const funcsTotal = Number(
+    fnCov?.totalFunctions ?? entry.funcsTotal ?? (entry.functions || []).length ?? 0,
+  );
+  const funcsCovered = Number(
+    fnCov?.coveredFunctions ??
+      entry.funcsCovered ??
+      (entry.functions || []).filter((f) => Number(f.hit || 0) > 0).length ??
+      0,
+  );
+  const effectiveFuncsPct =
+    funcsTotal > 0 ? (funcsCovered / funcsTotal) * 100 : funcsPct;
+  const allFuncsCovered =
+    funcsTotal === 0 || funcsCovered >= funcsTotal || effectiveFuncsPct >= 100;
+
+  if (hasFailures) return "FAIL";
+  if (
+    linesPct >= 100 &&
+    allFuncsCovered &&
+    (branchesTotal === 0 || branchesPct >= 100)
+  ) {
+    return "PASS";
+  }
+  if (
+    funcsTotal > 0 &&
+    funcsCovered >= funcsTotal &&
+    (linesPct > 0 || Number(effectiveCaseCov?.passedCount || 0) > 0)
+  ) {
+    return "PASS";
+  }
+  if (
+    allFuncsCovered &&
+    linesPct >= 80 &&
+    (branchesTotal === 0 || branchesPct >= 80) &&
+    Number(effectiveCaseCov?.passedCount || 0) > 0
+  ) {
+    return "PASS";
+  }
+  if (
+    linesPct > 0 ||
+    stmtsPct > 0 ||
+    funcsCovered > 0 ||
+    Number(effectiveCaseCov?.passedCount || 0) > 0
+  ) {
+    return "PARTIAL";
+  }
+  return "UNCOVERED";
 }
