@@ -1603,11 +1603,45 @@ export default function SystemTestWorkspace({
     const countedFlaky = allScenarios.filter(
       (s) => String(s.status || "").toUpperCase() === "FLAKY",
     ).length;
-    // A selected run has its own denominator, independent of unselected drafts.
-    const totalScenarios = summaryData?.totalTests ?? allScenarios.length;
-    const passedScenarios = summaryData?.passedTests ?? countedPassed;
-    const failedScenarios = summaryData?.failedTests ?? countedFailed;
-    const flakyScenarios = summaryData?.flakyTests ?? countedFlaky;
+    // Top KPI denominator always spans the full committed System Test suite (plus any executed drafts),
+    // never shrinking to only the subset of scenarios selected in a partial run.
+    const suiteScenarios = allScenarios.filter((s) => {
+      const st = String(s?.status || "").toUpperCase();
+      const wasExecuted = [
+        "PASS",
+        "PASSED",
+        "FAIL",
+        "FAILED",
+        "ERROR",
+        "TIMEDOUT",
+        "INTERRUPTED",
+        "FLAKY",
+      ].includes(st);
+      const upperOrigin = String(s?.origin || "").toUpperCase();
+      const isUnappliedDraft =
+        Boolean(s?.stagedTemp) ||
+        upperOrigin === "AI_DRAFT" ||
+        String(s?.id || "").startsWith("ai::");
+      return !isUnappliedDraft || wasExecuted;
+    });
+    const suiteTotal = Math.max(
+      suiteScenarios.length,
+      summaryData?.totalTests ?? 0,
+    );
+    const isPartialSelectedRun =
+      summaryData?.totalTests != null &&
+      suiteScenarios.length > summaryData.totalTests;
+    const totalScenarios =
+      suiteTotal > 0 ? suiteTotal : (summaryData?.totalTests ?? allScenarios.length);
+    const passedScenarios = isPartialSelectedRun
+      ? Math.min(totalScenarios, Math.max(countedPassed, summaryData?.passedTests ?? 0))
+      : (summaryData?.passedTests ?? countedPassed);
+    const failedScenarios = isPartialSelectedRun
+      ? Math.min(totalScenarios, Math.max(countedFailed, summaryData?.failedTests ?? 0))
+      : (summaryData?.failedTests ?? countedFailed);
+    const flakyScenarios = isPartialSelectedRun
+      ? Math.min(totalScenarios, Math.max(countedFlaky, summaryData?.flakyTests ?? 0))
+      : (summaryData?.flakyTests ?? countedFlaky);
     const passRate =
       totalScenarios > 0
         ? Math.round((passedScenarios / totalScenarios) * 100)

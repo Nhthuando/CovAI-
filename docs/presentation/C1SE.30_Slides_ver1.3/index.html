@@ -261,6 +261,15 @@
           break-after: auto;
           page-break-after: auto;
         }
+        /* Keep the original image resolution when Chrome prints the cover. */
+        .s-title .hero-wrap {
+          perspective: none !important;
+        }
+        .s-title .hero-frame {
+          animation: none !important;
+          transform: none !important;
+          transform-style: flat !important;
+        }
         .r {
           opacity: 1 !important;
           transform: none !important;

@@ -83,7 +83,11 @@ export default function IntegrationReportEmbed({
           endpoints.length > 0,
         );
 
+  const hasLiveEndpoints =
+    (Array.isArray(endpoints) && endpoints.length > 0) ||
+    (Array.isArray(workspace?.endpoints) && workspace.endpoints.length > 0);
   const usePeakReport = Boolean(
+    !hasLiveEndpoints &&
     report?.isPeakCoverageReport &&
     report?.peakMeta?.schemaVersion === 2 &&
     Array.isArray(report?.routeMatrix) &&

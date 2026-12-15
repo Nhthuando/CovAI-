@@ -665,7 +665,7 @@ export const resolveCanonicalUnitCoverage = async ({
     : null;
   const peakScore = peakCov ? computeCompositeCoverageScore(peakCov) : -1;
 
-  if (peakUnitReport && peakScore > 0 && (!liveResult || peakScore > liveScore)) {
+  if (peakUnitReport && peakScore > 0 && !liveResult) {
     const rawPeakFiles = Array.isArray(peakUnitReport.fileCoverages)
       ? peakUnitReport.fileCoverages
       : [];

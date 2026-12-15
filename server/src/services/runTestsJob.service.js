@@ -8462,6 +8462,8 @@ export const processRunTestsJob = async (jobId, options = {}) => {
     // 1. Capture scoped metrics ONLY from the newly executed files.
     // 2. Keep all unselected business logic files untouched in DB (CoverageFile / CoverageFunction / TestRun).
     // 3. Preserve/merge non-target metrics from previous disk JSON or DB rows before updating full summary.
+    // Measure exact unit coverage across ALL unit source files in the project strictly from the tests executed in this run
+    // (unexecuted files receive a 0% AST baseline rather than inheriting stale coverage from prior/deleted runs).
     let scopedCoverageReport = null;
     const touchedTargetKeys = new Set(scopedSourceKeys);
     if (isTargetedUnitRun) {
@@ -8472,33 +8474,6 @@ export const processRunTestsJob = async (jobId, options = {}) => {
           (entry?.functions?.covered || 0) > 0
         ) {
           touchedTargetKeys.add(k);
-        }
-      }
-
-      for (const [prevKey, prevVal] of Object.entries(previousUnitSummary)) {
-        if (prevKey === "total" || !prevVal || typeof prevVal !== "object")
-          continue;
-        const canonPrev = canonicalizeFilePath(prevKey, rootDir);
-        if (!isEligibleUnitCoverageFile(canonPrev)) continue;
-        if (touchedTargetKeys.has(canonPrev)) continue;
-        const curEntry = currentSum[canonPrev];
-        const curHasHit =
-          curEntry &&
-          ((curEntry.lines?.covered || 0) > 0 ||
-            (curEntry.statements?.covered || 0) > 0 ||
-            (curEntry.functions?.covered || 0) > 0);
-        if (!curEntry || (curEntry._syntheticBaseline && !curHasHit)) {
-          currentSum[canonPrev] = prevVal;
-        }
-      }
-      for (const [prevKey, prevVal] of Object.entries(previousUnitFinal)) {
-        if (!prevVal || typeof prevVal !== "object") continue;
-        const canonPrev = canonicalizeFilePath(prevKey, rootDir);
-        if (!isEligibleUnitCoverageFile(canonPrev)) continue;
-        if (touchedTargetKeys.has(canonPrev)) continue;
-        const curFinal = finalCovData[canonPrev];
-        if (!curFinal || curFinal._syntheticBaseline) {
-          finalCovData[canonPrev] = { ...prevVal, path: canonPrev };
         }
       }
     }
@@ -8768,27 +8743,8 @@ export const processRunTestsJob = async (jobId, options = {}) => {
         }
       } catch {}
     }
-    const scopedOnlyFinalCovData = isTargetedUnitRun
-      ? Object.fromEntries(
-          Object.entries(finalCovData).filter(
-            ([k]) => touchedTargetKeys.has(k) || !existingDbUnitPaths.has(k),
-          ),
-        )
-      : finalCovData;
-    const scopedOnlyCoverageDir = isTargetedUnitRun
-      ? path.join(activeCoverageDir, "scoped-patch")
-      : coverageDir;
-
-    if (isTargetedUnitRun) {
-      try {
-        fs.mkdirSync(scopedOnlyCoverageDir, { recursive: true });
-        fs.writeFileSync(
-          path.join(scopedOnlyCoverageDir, "coverage-final.json"),
-          JSON.stringify(scopedOnlyFinalCovData, null, 2),
-          "utf8",
-        );
-      } catch {}
-    }
+    const scopedOnlyFinalCovData = finalCovData;
+    const scopedOnlyCoverageDir = coverageDir;
 
     const shouldUpdateFullProjectArtifacts =
       !isTargetedUnitRun ||
@@ -8841,7 +8797,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
     try {
       if (shouldUpdateFullProjectArtifacts) {
         summaryResult = await parseCoverageSummary(coverageDir, snapshotId, {
-          skipFileUpsert: isTargetedUnitRun,
+          skipFileUpsert: false,
         });
       } else if (scopedCoverageReport) {
         summaryResult = {
@@ -8850,10 +8806,7 @@ export const processRunTestsJob = async (jobId, options = {}) => {
         };
       }
       if (pendingTestRuns.length > 0) {
-        const runCoverageTotals =
-          isTargetedUnitRun && scopedCoverageReport?.total
-            ? scopedCoverageReport.total
-            : summaryResult?.total;
+        const runCoverageTotals = summaryResult?.total || cleanedSum?.total;
         try {
           await stagePreparedPublication(async (tx) => {
             const canBatchScenarios =
@@ -8923,25 +8876,24 @@ export const processRunTestsJob = async (jobId, options = {}) => {
       ).catch(() => {});
     }
 
-    // Parse coverage-final.json → CoverageFile (per-file detail, preserving unselected files on targeted runs)
-    if (!isTargetedUnitRun || Object.keys(scopedOnlyFinalCovData).length > 0) {
+    // Parse coverage-final.json → CoverageFile & CoverageFunction across all unit files in the project
+    if (Object.keys(scopedOnlyFinalCovData).length > 0) {
       await parseFinalCoverageFiles(
         jobId,
         snapshotId,
         projectId,
         userId,
         scopedOnlyCoverageDir,
-        { preserveOtherFiles: isTargetedUnitRun },
+        { preserveOtherFiles: false },
       );
 
-      // Parse coverage-final.json → CoverageFunction (preserving unselected files on targeted runs)
       await parseFinalCoverageFunctions(
         jobId,
         snapshotId,
         projectId,
         userId,
         scopedOnlyCoverageDir,
-        { preserveOtherFiles: isTargetedUnitRun },
+        { preserveOtherFiles: false },
       );
     }
 

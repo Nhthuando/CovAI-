@@ -603,6 +603,10 @@ async function cleanupDeletedUnitDbState({
           parsed.unitWorkspace.testSuites = filterSuiteList(parsed.unitWorkspace.testSuites);
           mutated = true;
         }
+        if (parsed?.peakUnitReport) {
+          delete parsed.peakUnitReport;
+          mutated = true;
+        }
         if (mutated) {
           await prisma.projectStructureAnalysis
             .update({
