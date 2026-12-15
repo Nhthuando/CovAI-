@@ -390,6 +390,38 @@ const test=base.extend({${liveStreamFixture}
     try {await use(request);} finally {await request.dispose();}
   }} : {}),
   _covaiRealBackend: [async ({page, context, request}, use) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+    await context.addInitScript(() => {
+      if (window.__covaiClipboardReady) return;
+      window.__covaiClipboardReady = true;
+      let fallbackText = '';
+      const nativeClip = navigator.clipboard;
+      const origWrite = nativeClip && typeof nativeClip.writeText === 'function' ? nativeClip.writeText.bind(nativeClip) : null;
+      const origRead = nativeClip && typeof nativeClip.readText === 'function' ? nativeClip.readText.bind(nativeClip) : null;
+      const shim = {
+        writeText: async (text) => {
+          const val = String(text ?? '');
+          fallbackText = val;
+          if (origWrite) {
+            try { await origWrite(val); } catch {}
+          }
+        },
+        readText: async () => {
+          if (origRead) {
+            try { return await origRead(); } catch {}
+          }
+          return fallbackText;
+        },
+      };
+      try {
+        if (nativeClip) {
+          Object.defineProperty(nativeClip, 'writeText', { value: shim.writeText, configurable: true });
+          Object.defineProperty(nativeClip, 'readText', { value: shim.readText, configurable: true });
+        } else {
+          Object.defineProperty(navigator, 'clipboard', { value: shim, configurable: true });
+        }
+      } catch {}
+    });
     if (backend) {
       const bindBackendRequest = target => {
         if (target) Object.defineProperty(target, 'request', { value: request, configurable: true });
@@ -626,9 +658,12 @@ const base={...original,globalSetup:rebase(original.globalSetup),globalTeardown:
     ? (fastFail ? '6000' : 'Math.max(base.expect?.timeout || 10000, 10000)')
     : 'Math.min(base.expect?.timeout || 5000, 5000)';
   fs.writeFileSync(config,`${inherited}
-const use={headless:${!isHeaded},...base.use,launchOptions:{...base.use?.launchOptions,slowMo:${slowMo}},${navTimeoutBlock}${!configPath || managedServer ? `baseURL:'http://127.0.0.1:${frontendPort}',` : ''}screenshot:${screenshotLiteral},trace:'${traceMode}'};
+const isChromiumUse=(u,projName='')=>{const bn=u?.browserName||u?.defaultBrowserType;return bn?bn==='chromium':!/firefox|webkit|safari/i.test(String(projName||''));};
+const withPerms=(u,projName='')=>isChromiumUse(u,projName)?{...u,permissions:Array.from(new Set([...(u?.permissions||[]),'clipboard-read','clipboard-write']))}:u;
+const rawUse={headless:${!isHeaded},...base.use,launchOptions:{...base.use?.launchOptions,slowMo:${slowMo}},${navTimeoutBlock}${!configPath || managedServer ? `baseURL:'http://127.0.0.1:${frontendPort}',` : ''}screenshot:${screenshotLiteral},trace:'${traceMode}'};
+const use=base.projects?.length?rawUse:withPerms(rawUse);
 export default {...base,testDir:'./specs',testMatch:'**/*.spec.*',grep:${grepPattern ? `new RegExp(${JSON.stringify(grepPattern)})` : 'base.grep'},workers:${workers},fullyParallel:${fullyParallel},retries:0,timeout:${timeoutScale > 1 ? '(' : ''}${timeoutExpr}${timeoutScale > 1 ? `)*${timeoutScale}` : ''},expect:{...base.expect,timeout:${expectTimeoutExpr}},outputDir:'./artifacts',use,
-projects:base.projects?.map(project=>({...project,testDir:${JSON.stringify(specs)},testMatch:'**/*.spec.*',${grepPattern ? `grep:new RegExp(${JSON.stringify(grepPattern)}),` : ''}use:{...use,...project.use,launchOptions:{...use.launchOptions,...project.use?.launchOptions,slowMo:${slowMo}},${managedServer ? `baseURL:'http://127.0.0.1:${frontendPort}',` : ''}screenshot:${screenshotLiteral},trace:'${traceMode}'}}))};`,'utf8');
+projects:base.projects?.map(project=>({...project,testDir:${JSON.stringify(specs)},testMatch:'**/*.spec.*',${grepPattern ? `grep:new RegExp(${JSON.stringify(grepPattern)}),` : ''}use:withPerms({...use,...project.use,launchOptions:{...use.launchOptions,...project.use?.launchOptions,slowMo:${slowMo}},${managedServer ? `baseURL:'http://127.0.0.1:${frontendPort}',` : ''}screenshot:${screenshotLiteral},trace:'${traceMode}'},project.name)}))};`,'utf8');
   const reportPath=path.join(directory,'results.json');
   const eventPath=path.join(directory,'events.jsonl');
   const reporterPath=path.join(directory,'live-reporter.cjs');

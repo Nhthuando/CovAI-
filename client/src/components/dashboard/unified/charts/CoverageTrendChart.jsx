@@ -24,7 +24,7 @@ export function CoverageTrendChart({
   const SERIES_DEFS = {
     coverage: [
       { key: "unit", label: "Unit Code Coverage", color: "var(--ud-unit)", get: (d) => d.unitCoverage, width: "2.5", r: "3.5" },
-      { key: "integration", label: "API Endpoint Coverage", color: "var(--ud-integration)", get: (d) => d.integrationCoverage, width: "2", r: "3" },
+      { key: "integration", label: "Integration Coverage", color: "var(--ud-integration)", get: (d) => d.integrationCoverage, width: "2", r: "3" },
       { key: "system", label: "System Flow Coverage", color: "var(--ud-system)", get: (d) => d.systemCoverage, width: "2", r: "3" },
     ],
     pass_rate: [
@@ -387,7 +387,7 @@ export function CoverageTrendChart({
                     color: "var(--ud-unit)",
                   },
                   {
-                    label: "API Endpoint Coverage",
+                    label: "Integration Coverage",
                     before: beforeAfter.before.integration ?? 0,
                     after: beforeAfter.after.integration ?? 0,
                     color: "var(--ud-integration)",

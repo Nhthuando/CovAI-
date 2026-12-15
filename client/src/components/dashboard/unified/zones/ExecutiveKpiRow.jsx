@@ -140,21 +140,21 @@ export function ExecutiveKpiRow({ vm, loading = false, onJumpToActions = null, c
           <div className="grid grid-cols-3 gap-2 pt-2 items-center text-center">
             <ProgressRing
               pct={coverage.codePct || 0}
-              label="Code"
+              label="Unit"
               tone="unit"
               loading={loading}
               size={42}
             />
             <ProgressRing
-              pct={coverage.apiPct || 0}
-              label="API"
+              pct={coverage.integrationPct ?? coverage.apiPct ?? 0}
+              label="Integration"
               tone="integration"
               loading={loading}
               size={42}
             />
             <ProgressRing
               pct={coverage.flowPct || 0}
-              label="Flow"
+              label="System"
               tone="system"
               loading={loading}
               size={42}

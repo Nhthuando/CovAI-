@@ -4,6 +4,7 @@ import { StackedBar } from "../primitives/StackedBar.jsx";
 import { MeterBar } from "../primitives/MeterBar.jsx";
 import { HorizontalBarList } from "../primitives/charts/HorizontalBarList.jsx";
 import { fmtPct } from "../../../../services/unifiedDashboard/format.js";
+import { computeFourMetricAveragePct } from "../../../../../../shared/coverageAverage.js";
 
 const FAILURE_LAYER_LABELS = {
   route: "Route / Endpoint",
@@ -144,17 +145,29 @@ export function IntegrationPillarCard({
       )}
 
       {/* Backend Code Coverage */}
-      {state !== "NOT_RUN" && (
-        <div className="rounded-[var(--radius-sm)] border border-[var(--ud-border)] bg-[var(--ud-surface-2)]/60 p-2.5 space-y-1">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[var(--ud-text-muted)] text-[11px]">Backend Code Coverage</span>
-            <span className="font-mono tabular-nums font-semibold text-[var(--ud-text)]">
-              {loading ? "--%" : fmtPct(cov.lines)}
-            </span>
+      {state !== "NOT_RUN" && (() => {
+        const backendCovAvg =
+          cov.codeAvg ??
+          computeFourMetricAveragePct({
+            branches: cov.branches,
+            lines: cov.lines,
+            functions: cov.functions,
+            statements: cov.statements,
+          }) ??
+          cov.lines ??
+          0;
+        return (
+          <div className="rounded-[var(--radius-sm)] border border-[var(--ud-border)] bg-[var(--ud-surface-2)]/60 p-2.5 space-y-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--ud-text-muted)] text-[11px]">Backend Code Coverage (B·L·F·S)</span>
+              <span className="font-mono tabular-nums font-semibold text-[var(--ud-text)]">
+                {loading ? "--%" : fmtPct(backendCovAvg)}
+              </span>
+            </div>
+            <MeterBar value={loading ? 0 : backendCovAvg} tone="integration" height={4} />
           </div>
-          <MeterBar value={loading ? 0 : cov.lines || 0} tone="integration" height={4} />
-        </div>
-      )}
+        );
+      })()}
 
       {state === "LOADING" && (
         <div className="mt-auto text-[11px] font-mono text-[var(--ud-text-muted)] p-2 rounded-[var(--radius-sm)] bg-[var(--ud-surface-2)]/50 text-center">

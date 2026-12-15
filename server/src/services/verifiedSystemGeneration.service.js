@@ -24,6 +24,7 @@ import { generateText as generateFeatureText } from "./gemini.service.js";
 import { providerRetrySeconds } from "./geminiRequestPolicy.service.js";
 import { withGeminiFeature } from "./geminiRouting.service.js";
 import { withGeminiChannel } from "./geminiTokenTracker.service.js";
+import { getOpenAiPoolKeys, isOpenAiPrimaryActive } from "./openaiPool.service.js";
 const generateText = (...args) =>
   withGeminiFeature("system-test", () => generateFeatureText(...args));
 import { withAgentContext } from "../agents/registry.js";
@@ -913,7 +914,10 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: {
+        ...devices['Desktop Chrome'],
+        permissions: ['clipboard-read', 'clipboard-write'],
+      },
     },
   ],
 });
@@ -1448,22 +1452,26 @@ Declare EVERY variable, constant, setup, and helper function INSIDE each individ
   const requestGeneration = (instruction, options = {}) => {
     signal?.throwIfAborted();
     generationAttempts++;
+    const openAiPrimary = isOpenAiPrimaryActive();
+    const openAiSlotCount = openAiPrimary ? Math.max(2, getOpenAiPoolKeys().length) : 1;
     return generate(redactSystemTestSecrets(instruction), null, {
-      requestTimeoutMs: fastGeneration ? 45000 : 60000,
-      totalTimeoutMs: fastGeneration ? 90000 : 120000,
+      requestTimeoutMs: fastGeneration ? (openAiPrimary ? 60000 : 45000) : 60000,
+      totalTimeoutMs: fastGeneration ? (openAiPrimary ? 120000 : 90000) : 120000,
       requestProfile: fastGeneration ? "system-fast" : "system-full",
       // One primary slot plus at most one fallback slot per AI request. This
       // prevents a single draft from walking the complete provider pool.
       ...(fastGeneration && {
-        providerSlotBudget: FAST_SYSTEM_PROVIDER_SLOTS,
-        maxOpenAiSlots: 1,
+        providerSlotBudget: openAiPrimary
+          ? Math.max(FAST_SYSTEM_PROVIDER_SLOTS, openAiSlotCount + 2)
+          : FAST_SYSTEM_PROVIDER_SLOTS,
+        maxOpenAiSlots: openAiSlotCount,
       }),
       responseMimeType: "application/json",
       responseSchema,
       temperature: 0.2,
       maxOutputTokens: fastGeneration ? 16000 : 32000,
       maxAttempts: fastGeneration ? 1 : 2,
-      preferGeminiPool: fastGeneration,
+      preferGeminiPool: fastGeneration && !openAiPrimary,
       returnTelemetry: true,
       taskType: "e2e",
       ...options,

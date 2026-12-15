@@ -405,7 +405,8 @@ async function withProviderFallback(generationConfig, send) {
   if (
     !generationConfig?.preferGeminiPool ||
     generationConfig.apiKey ||
-    !hasGeminiPoolKeys()
+    !hasGeminiPoolKeys() ||
+    isOpenAiPrimaryActive()
   ) {
     return send(generationConfig);
   }
@@ -697,9 +698,13 @@ export const generateMultimodalText = async (
 
   const createModelInstance = (mName, client = genAI) => {
     const modelOptions = { model: mName };
-    const specialist = ["general", "chatbox"].includes(configuration.feature)
-      ? ""
-      : buildAgentInstruction(configuration.feature);
+    const alreadyHasSpecialist = String(prompt || "").startsWith(
+      "COVAI SPECIALIST AGENT:",
+    );
+    const specialist =
+      alreadyHasSpecialist || ["general", "chatbox"].includes(configuration.feature)
+        ? ""
+        : buildAgentInstruction(configuration.feature);
     if (specialist || systemInstruction) {
       modelOptions.systemInstruction = [specialist, systemInstruction]
         .filter(Boolean)
@@ -882,7 +887,6 @@ export const generateMultimodalText = async (
 
   const resolvedOpenAiPrimary =
     !generationConfig.apiKey &&
-    !(generationConfig.preferGeminiPool && usePool) &&
     openAiPrimary;
   if (resolvedOpenAiPrimary) {
     const oaiKeys = getOpenAiPoolKeys();
@@ -901,9 +905,13 @@ export const generateMultimodalText = async (
       remainingProviderSlots,
     );
     const triedOpenAiSlots = new Set();
-    const specialist = ["general", "chatbox"].includes(configuration.feature)
-      ? ""
-      : buildAgentInstruction(configuration.feature);
+    const alreadyHasSpecialist = String(prompt || "").startsWith(
+      "COVAI SPECIALIST AGENT:",
+    );
+    const specialist =
+      alreadyHasSpecialist || ["general", "chatbox"].includes(configuration.feature)
+        ? ""
+        : buildAgentInstruction(configuration.feature);
     const fullSystemInstruction =
       [specialist, systemInstruction].filter(Boolean).join("\n") || null;
     const hasGeminiFallback = usePool || Boolean(resolvedApiKey);
@@ -928,19 +936,11 @@ export const generateMultimodalText = async (
       });
       if (healthy.length === 0) break;
 
-      const availableSlots = hasGeminiFallback
-        ? healthy.filter(
-            (s) =>
-              (inFlightOpenAiBySlot.get(s.id) || 0) <
-              (generationConfig.openAiRequestsPerKey || 1),
-          )
-        : healthy;
-      if (availableSlots.length === 0 && hasGeminiFallback) {
-        // All healthy OpenAI slots are currently serving an active request;
-        // overflow immediately to the Gemini key pool instead of queuing/timing out.
-        break;
-      }
-      const slot = availableSlots[0] || healthy[0];
+      const slot = [...healthy].sort(
+        (a, b) =>
+          (inFlightOpenAiBySlot.get(a.id) || 0) -
+          (inFlightOpenAiBySlot.get(b.id) || 0),
+      )[0];
       triedOpenAiSlots.add(slot.id);
       inFlightOpenAiBySlot.set(slot.id, (inFlightOpenAiBySlot.get(slot.id) || 0) + 1);
       remainingProviderSlots -= 1;
@@ -1127,6 +1127,9 @@ export const generateMultimodalText = async (
       throw (
         lastOpenAiError || new Error("OpenAI primary pool attempts exhausted")
       );
+    }
+    if (hasProviderSlotBudget && remainingProviderSlots <= 0) {
+      remainingProviderSlots = 2;
     }
     if (lastOpenAiError && triedOpenAiSlots.size === 0) {
       await notifyOpenAiFailover({

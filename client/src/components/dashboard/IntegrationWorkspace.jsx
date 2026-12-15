@@ -38,7 +38,7 @@ import {
   downloadIntegrationReportApi,
 } from "../../services/report.service.js";
 import { runProjectStructureAnalysisApi } from "../../services/project.service.js";
-import { cancelJobApi } from "../../services/job.service.js";
+import { cancelJobApi, getJobDetailApi } from "../../services/job.service.js";
 import { getTestGenerationMode } from "../../lib/testGenerationPreferences.js";
 import { invalidateCoverageQueries } from "../../hooks/useCoverageQuery.js";
 import UnifiedExecutionBanner from "./shared/UnifiedExecutionBanner.jsx";
@@ -237,66 +237,143 @@ function useLiveJobLogs(jobId, onComplete, onError, onCanceled) {
     }
 
     let isClosed = false;
-    const token = getAccessToken() || localStorage.getItem("token") || "";
-    const eventSource = new EventSource(
-      `${BASE_URL}/job/${jobId}/stream?token=${encodeURIComponent(token)}`,
-    );
+    let settled = false;
+    let sseDead = false;
+    let lastSseMessageAt = Date.now();
+    let consecutivePollErrors = 0;
+    let pollInFlight = false;
+    let eventSource = null;
 
-    eventSource.onmessage = (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        if (data.error) {
-          isClosed = true;
-          eventSource.close();
-          onErrorRef.current(new Error(data.error));
-          return;
-        }
+    const cleanupStream = () => {
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+    };
 
-        if (data.logs) {
-          const parsedLogs = data.logs.map((log) => {
-            try {
-              const parsedMsg = JSON.parse(log.message);
-              return { ...log, parsedMessage: parsedMsg };
-            } catch {
-              return log;
-            }
-          });
-          setLogs(parsedLogs);
-        }
+    const settleOnce = (fn) => {
+      if (settled || isClosed) return;
+      settled = true;
+      isClosed = true;
+      cleanupStream();
+      fn();
+    };
 
-        if (data.status === "SUCCESS") {
-          isClosed = true;
-          eventSource.close();
-          onCompleteRef.current();
-        } else if (data.status === "FAILED") {
-          isClosed = true;
-          eventSource.close();
-          onErrorRef.current(new Error(data.errorMessage || "Job failed"));
-        } else if (data.status === "CANCELED") {
-          isClosed = true;
-          eventSource.close();
+    const applyJobState = (data) => {
+      if (!data || settled || isClosed) return;
+      if (data.error) {
+        settleOnce(() => onErrorRef.current(new Error(data.error)));
+        return;
+      }
+
+      if (Array.isArray(data.logs)) {
+        const parsedLogs = data.logs.map((log) => {
+          try {
+            const parsedMsg = JSON.parse(log.message);
+            return { ...log, parsedMessage: parsedMsg };
+          } catch {
+            return log;
+          }
+        });
+        setLogs(parsedLogs);
+      }
+
+      if (data.status === "SUCCESS") {
+        settleOnce(() => onCompleteRef.current());
+      } else if (data.status === "FAILED") {
+        settleOnce(() =>
+          onErrorRef.current(new Error(data.errorMessage || "Job failed")),
+        );
+      } else if (data.status === "CANCELED") {
+        settleOnce(() => {
           if (onCanceledRef.current) {
             onCanceledRef.current();
           } else {
             onErrorRef.current(new Error("Job was canceled"));
           }
+        });
+      }
+    };
+
+    const token = getAccessToken() || localStorage.getItem("token") || "";
+    eventSource = new EventSource(
+      `${BASE_URL}/job/${jobId}/stream?token=${encodeURIComponent(token)}`,
+    );
+
+    eventSource.onmessage = (e) => {
+      if (isClosed || settled) return;
+      lastSseMessageAt = Date.now();
+      consecutivePollErrors = 0;
+      try {
+        const data = JSON.parse(e.data);
+        if (data?.type === "ACCESS_REVOKED") {
+          // Stream closed due to transient auth/guard issue; let authAwareFetch poller reconcile.
+          sseDead = true;
+          cleanupStream();
+          return;
         }
+        applyJobState(data);
       } catch (err) {
         console.error("Failed to parse SSE message:", err);
       }
     };
 
     eventSource.onerror = (err) => {
-      if (isClosed) return;
-      console.error("EventSource error:", err);
-      isClosed = true;
-      eventSource.close();
-      onErrorRef.current(new Error("Lost connection to job stream"));
+      if (isClosed || settled) return;
+      console.warn(
+        "[IntegrationWorkspace] SSE stream interrupted; switching to REST polling:",
+        err,
+      );
+      sseDead = true;
+      cleanupStream();
     };
+
+    // Reconciliation poller: guards against silent SSE stalls (proxy drop,
+    // backend restart, or expired query token) so the UI never freezes on a
+    // completed job and never blocks Run Tests.
+    const pollJob = async () => {
+      if (isClosed || settled || pollInFlight) return;
+      const sseSilentMs = Date.now() - lastSseMessageAt;
+      if (!sseDead && sseSilentMs < 6000) return;
+      pollInFlight = true;
+      try {
+        const detail = await getJobDetailApi(jobId, { includeLogs: true });
+        const job = detail?.job || detail?.data?.job || detail;
+        if (job && (job.status || Array.isArray(job.logs))) {
+          consecutivePollErrors = 0;
+          applyJobState({
+            status: job.status,
+            progress: job.progress ?? 0,
+            logs: job.logs || [],
+            errorMessage: job.errorMessage,
+          });
+        }
+      } catch (pollErr) {
+        consecutivePollErrors += 1;
+        console.warn(
+          `[IntegrationWorkspace] Job reconciliation poll failed (${consecutivePollErrors}):`,
+          pollErr?.message || pollErr,
+        );
+        if (pollErr?.status === 404 || consecutivePollErrors >= 15) {
+          settleOnce(() =>
+            onErrorRef.current(
+              new Error(pollErr?.message || "Lost connection to job status"),
+            ),
+          );
+        }
+      } finally {
+        pollInFlight = false;
+      }
+    };
+
+    const pollTimer = setInterval(() => {
+      void pollJob();
+    }, 3000);
 
     return () => {
       isClosed = true;
-      eventSource.close();
+      clearInterval(pollTimer);
+      cleanupStream();
     };
   }, [jobId]);
 

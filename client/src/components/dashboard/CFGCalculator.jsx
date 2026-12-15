@@ -496,12 +496,22 @@ export default function CFGCalculator({
     project?.latestSnapshotId ||
     "";
   const { isMobile } = useBreakpoints();
-  const projectId = project?.id;
+  const urlProjectId =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("projectId")
+      : null;
+  const urlSnapshotId =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("snapshotId")
+      : null;
+  const projectId = project?.id || urlProjectId || "";
   const snapshotId =
-    selectedSnapshotId ||
+    cleanPropSnapshotId ||
     project?.activeSnapshotId ||
     project?.latestSnapshotId ||
-    project?.snapshots?.[0]?.id;
+    project?.snapshots?.[0]?.id ||
+    urlSnapshotId ||
+    "";
   const [cfgs, setCfgs] = useState([]);
   const [ccs, setCcs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -607,12 +617,11 @@ export default function CFGCalculator({
         let files = [...new Set(currentCfgs.map((c) => c.filePath))];
 
         // If user requested a specific file (initialFile) without existing CFG,
-        // and auto-rebuild has not been attempted yet -> Trigger buildCfgApi once to fetch fresh CFG
+        // or the current snapshot has not built CFG/CC yet, trigger buildCfgApi once automatically.
         if (
-          initialFile &&
-          !hasCfgFileMatch(files, initialFile) &&
+          (currentCfgs.length === 0 || (initialFile && !hasCfgFileMatch(files, initialFile))) &&
           !autoRebuiltRef.current.has(snapshotId || projectId) &&
-          project?.id
+          projectId
         ) {
           autoRebuiltRef.current.add(snapshotId || projectId);
           setRebuilding(true);
@@ -663,7 +672,12 @@ export default function CFGCalculator({
         if (current) setLoading(false);
       }
     }
-    if (projectId) fetchData();
+    if (projectId) {
+      fetchData();
+    } else {
+      setLoading(false);
+      setError("Project context is unavailable. Reopen this view from an active project workspace.");
+    }
     return () => {
       current = false;
     };

@@ -3545,6 +3545,7 @@ export default function UnitTestWorkspace({
       <UnitFileAnalysisModal
         isOpen={Boolean(analysisFile)}
         onClose={() => setAnalysisFile(null)}
+        projectId={projectId}
         snapshotId={snapshotId}
         file={analysisFile}
         testSuites={testSuites}

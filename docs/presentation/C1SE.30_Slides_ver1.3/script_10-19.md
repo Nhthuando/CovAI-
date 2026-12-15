@@ -1,4 +1,6 @@
-# CovAI Speaker Script — Slides 10–19
+# COVAI — TEST COVERAGE ANALYSIS AND AI-DRIVEN TEST GENERATION SYSTEM
+
+## Speaker Script — Slides 10–19
 
 This part moves from the system design, to one complete execution flow, to the way CovAI measures coverage and evaluates a chatbot. It then defines the acceptance gates and closes with the team’s Scrum and QA results.
 
@@ -8,7 +10,7 @@ After identifying the problem, the users, and the solution, the next step is to 
 
 The main users are Developers and QA, who run tests and approve generated tests. The Manager has a read-only role and views dashboards and reports. The Domain Expert owns the chatbot rules and reviews whether the chatbot evaluation reflects the intended domain policy.
 
-All three roles enter through the React web application. The browser communicates with the Express API through HTTPS and REST, with Socket.IO providing live progress. The API sends heavy work to Redis and BullMQ, and workers then run tests, analyze the code, calculate coverage, and call the AI provider pool. PostgreSQL stores runs, coverage and scores; file storage keeps snapshots and artifacts. GitHub, the email service, the AI providers, and the target chatbot are the external systems around the boundary.
+All three roles enter through the React web application. The browser communicates with the Express API through HTTPS and REST, with Socket.IO providing live progress. The API sends heavy work to Redis and BullMQ, and workers then run tests, analyze the code, calculate coverage, and call the AI provider pool. PostgreSQL stores runs, coverage and scores; the local File Storage container keeps snapshots and artifacts inside the CovAI system. When the production storage driver is enabled, Firebase Storage is the external object-storage service outside the boundary. GitHub, the email service, the AI providers, the target chatbot, and Firebase Storage are the five external systems around the boundary.
 
 The important design decision is to keep the user interface separate from heavy processing. Users can continue working while queued workers handle analysis in the background. **Now that the system structure is clear, the next question is how one uploaded project moves through it.**
 

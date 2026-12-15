@@ -31,7 +31,7 @@ function TierComparisonBarChart({ vm, loading = false, onNavigateWorkspace }) {
       key: "unit",
       label: "Unit",
       subLabel: unitPillar.framework || "Jest",
-      coveragePct: Number(coverage.codePct ?? unitPillar.coverageMetrics?.lines ?? 0),
+      coveragePct: Number(coverage.codePct ?? unitPillar.coverageMetrics?.avg ?? unitPillar.coverageMetrics?.lines ?? 0),
       passRatePct: computePassRate(unitPillar),
       passed: Number(unitPillar.passedTests || 0),
       failed: Number(unitPillar.failedTests || 0),
@@ -43,7 +43,7 @@ function TierComparisonBarChart({ vm, loading = false, onNavigateWorkspace }) {
       key: "integration",
       label: "Integration",
       subLabel: intPillar.framework || "Supertest",
-      coveragePct: Number(coverage.apiPct ?? intPillar.coverageMetrics?.apiEndpoint ?? 0),
+      coveragePct: Number(coverage.integrationPct ?? coverage.apiPct ?? intPillar.coverageMetrics?.avg ?? intPillar.coverageMetrics?.apiEndpoint ?? 0),
       passRatePct: computePassRate(intPillar),
       passed: Number(intPillar.passedTests || 0),
       failed: Number(intPillar.failedTests || 0),
@@ -235,7 +235,7 @@ function TierComparisonBarChart({ vm, loading = false, onNavigateWorkspace }) {
                         fontFamily="var(--font-mono)"
                         fontWeight="600"
                       >
-                        {loading ? "--" : `${covVal.toFixed(0)}%`}
+                        {loading ? "--" : `${Number.isInteger(covVal) ? covVal.toFixed(0) : covVal.toFixed(1)}%`}
                       </text>
                     </g>
                   )}

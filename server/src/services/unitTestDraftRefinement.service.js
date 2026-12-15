@@ -4,6 +4,7 @@ import { parse } from '@babel/parser';
 import { jsonrepair } from 'jsonrepair';
 import { generateText } from './gemini.service.js';
 import { withGeminiChannel } from './geminiTokenTracker.service.js';
+import { getOpenAiPoolKeys, isOpenAiPrimaryActive } from './openaiPool.service.js';
 import { inspectUnitTestQuality } from './unitTestQualityGate.service.js';
 import { removeFailedTests, suiteForFile } from './unitTestPartialBatch.service.js';
 import { parseExistingTestAst } from './unitTestContextEngineering.service.js';
@@ -57,6 +58,9 @@ const REQUEST = {
     maxAttempts: 2,
     preferGeminiPool: true,
 };
+const requestOptions = () => isOpenAiPrimaryActive()
+    ? { ...REQUEST, requestTimeoutMs: 60000, totalTimeoutMs: 90000, preferGeminiPool: false }
+    : REQUEST;
 const REWRITE_SCHEMA = { type: 'OBJECT', properties: { file: { type: 'STRING' } }, required: ['file'] };
 const TESTS_SCHEMA = {
     type: 'OBJECT',
@@ -328,12 +332,12 @@ const refineOne = async ({ rootDir, draft: current, testResults, coverage, ask }
             ? failed.slice(0, 8).map(item => `${titleOf(item)}: ${String(item.failureMessages?.[0] || '').slice(0, 500)}`).join('\n')
             : String(suite?.message || 'No test in this file ran.').slice(0, 2500));
         const importPath = specifierFrom(draft.testFile, draft.sourceFile).replace(/\.(?:ts|tsx)$/, '');
-        const answer = readAnswer(await ask(rewritePrompt({ ...shared, problem, importPath }), { ...REQUEST, responseSchema: REWRITE_SCHEMA }));
+        const answer = readAnswer(await ask(rewritePrompt({ ...shared, problem, importPath }), { ...requestOptions(), responseSchema: REWRITE_SCHEMA }));
         return accept(typeof answer?.file === 'string' ? `${answer.file.trim()}\n` : null, { allowEsmConversion: true });
     }
     const failures = (placeholder ? [] : failed).slice(0, 15).map(item => ({ name: titleOf(item), error: String(item.failureMessages?.[0] || '').slice(0, 500) }));
     const parts = await Promise.allSettled(splitGap(gap).map(async (part, index) => {
-        const answer = readAnswer(await ask(additionPrompt({ ...shared, gap: part, failures: index ? [] : failures }), { ...REQUEST, responseSchema: TESTS_SCHEMA }));
+        const answer = readAnswer(await ask(additionPrompt({ ...shared, gap: part, failures: index ? [] : failures }), { ...requestOptions(), responseSchema: TESTS_SCHEMA }));
         return Array.isArray(answer?.tests) ? answer.tests : [];
     }));
     if (parts.every(part => part.status === 'rejected')) throw parts[0].reason;
@@ -366,8 +370,11 @@ export async function refineUnitTestDrafts({ rootDir, drafts, testResults, cover
     const answers = new Array(candidates.length);
     let next = 0;
     // The provider drops connections when a whole batch asks at once, and one slow answer must not hold up the rest.
-    const deadline = Date.now() + ROUND_LIMIT_MS;
-    await Promise.all(Array.from({ length: Math.min(REFINEMENT_CONCURRENCY, candidates.length) }, async () => {
+    const openAiPrimary = isOpenAiPrimaryActive();
+    const roundLimitMs = openAiPrimary ? 75000 : ROUND_LIMIT_MS;
+    const concurrency = openAiPrimary ? Math.max(12, getOpenAiPoolKeys().length * 10) : REFINEMENT_CONCURRENCY;
+    const deadline = Date.now() + roundLimitMs;
+    await Promise.all(Array.from({ length: Math.min(concurrency, candidates.length) }, async () => {
         while (next < candidates.length && Date.now() < deadline) {
             const index = next++;
             const run = () => refineOne({ rootDir, draft: candidates[index], testResults, coverage, ask });

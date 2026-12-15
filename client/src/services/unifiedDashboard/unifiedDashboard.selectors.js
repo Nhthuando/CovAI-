@@ -8,6 +8,27 @@ function toFiniteOrNull(val) {
 }
 
 /**
+ * Resolve the canonical 4-metric average (B·L·F·S) when all 4 metrics (or explicit avg)
+ * are present, matching Unit / Integration / System workspace headline cards.
+ * Falls back safely to `fallback` for partial/legacy fixtures that only provide one metric.
+ */
+function resolveFourMetricAvgOrFallback(cm, fallback = null) {
+  if (!cm || typeof cm !== "object") return fallback;
+  const explicitAvg = toFiniteOrNull(cm.avg);
+  if (explicitAvg !== null) return Number(explicitAvg.toFixed(1));
+  const hasFullFour =
+    toFiniteOrNull(cm.lines ?? cm.line ?? cm.linesPct) !== null &&
+    toFiniteOrNull(cm.branches ?? cm.branch ?? cm.branchesPct) !== null &&
+    toFiniteOrNull(cm.functions ?? cm.function ?? cm.funcsPct ?? cm.functionsPct) !== null &&
+    toFiniteOrNull(cm.statements ?? cm.statement ?? cm.stmtsPct ?? cm.statementsPct) !== null;
+  if (hasFullFour) {
+    const avg = computeFourMetricAveragePct(cm);
+    if (avg !== null) return avg;
+  }
+  return fallback;
+}
+
+/**
  * Resolve the canonical measured coverage percentage for a pillar without letting
  * unmeasured 0% code-line placeholders shadow primary layer metrics (e.g. apiEndpoint, flow).
  * Returns null when coverage was not measured so callers can fall back to passRate.
@@ -18,6 +39,19 @@ function resolvePillarCoverage(key, p) {
   const cm = p.coverageMetrics || {};
 
   if (pillarId === "integration") {
+    if (p.codeCoverageMeasured === true) {
+      const intCodeAvg = resolveFourMetricAvgOrFallback(
+        {
+          lines: cm.lines,
+          branches: cm.branches,
+          functions: cm.functions,
+          statements: cm.statements,
+          avg: cm.codeAvg,
+        },
+        null
+      );
+      if (intCodeAvg !== null) return intCodeAvg;
+    }
     const apiEndpointVal = toFiniteOrNull(cm.apiEndpoint);
     const totalApis = toFiniteOrNull(cm.totalApis);
     const hasMeasuredApi =
@@ -45,7 +79,8 @@ function resolvePillarCoverage(key, p) {
   if (p.coverageMeasured === false || p.coverageSource === "none") {
     return null;
   }
-  return toFiniteOrNull(cm.lines ?? cm.apiEndpoint ?? cm.flow);
+  const fallbackUnitCov = toFiniteOrNull(cm.lines ?? cm.apiEndpoint ?? cm.flow);
+  return resolveFourMetricAvgOrFallback(cm, fallbackUnitCov);
 }
 
 /**
@@ -347,12 +382,33 @@ export function computeCoverageIndex(pillars = {}) {
 
   const totalApis = Number(pillars.integration?.coverageMetrics?.totalApis ?? 0);
 
-  const codePct = unitTotal > 0 ? Number(pillars.unit?.coverageMetrics?.lines ?? 0) : 0;
-  const branchPct = unitTotal > 0 ? Number(pillars.unit?.coverageMetrics?.branches ?? 0) : 0;
+  const unitCm = pillars.unit?.coverageMetrics || {};
+  const unitLinesVal = toFiniteOrNull(unitCm.lines) ?? 0;
+  const codeAvgPct =
+    unitTotal > 0
+      ? (resolveFourMetricAvgOrFallback(unitCm, unitLinesVal) ?? unitLinesVal)
+      : 0;
+  const codePct = unitTotal > 0 ? codeAvgPct : 0;
+  const branchPct = unitTotal > 0 ? Number(unitCm.branches ?? 0) : 0;
   const apiPct =
     intTotal > 0 && totalApis > 0
       ? Number(pillars.integration?.coverageMetrics?.apiEndpoint ?? 0)
       : 0;
+  const intCm = pillars.integration?.coverageMetrics || {};
+  const intCodeAvgPct =
+    intTotal > 0 && pillars.integration?.codeCoverageMeasured === true
+      ? resolveFourMetricAvgOrFallback(
+          {
+            lines: intCm.lines,
+            branches: intCm.branches,
+            functions: intCm.functions,
+            statements: intCm.statements,
+            avg: intCm.codeAvg,
+          },
+          null
+        )
+      : null;
+  const integrationPct = intTotal > 0 ? (intCodeAvgPct ?? apiPct) : 0;
   const flowAvailable =
     sysTotal > 0 &&
     (typeof pillars.system?.coverageAvailable === "boolean"
@@ -366,7 +422,7 @@ export function computeCoverageIndex(pillars = {}) {
       ? Number(
           (
             codePct * weights.unit +
-            apiPct * weights.integration +
+            integrationPct * weights.integration +
             flowPct * weights.system
           ).toFixed(1)
         )
@@ -375,12 +431,10 @@ export function computeCoverageIndex(pillars = {}) {
   return {
     overall,
     codePct,
-    codeAvgPct:
-      unitTotal > 0
-        ? computeFourMetricAveragePct(pillars.unit?.coverageMetrics)
-        : 0,
+    codeAvgPct,
     branchPct,
     apiPct,
+    integrationPct,
     flowPct,
     flowAvailable,
   };

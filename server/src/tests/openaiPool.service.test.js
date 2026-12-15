@@ -29,7 +29,7 @@ await jest.unstable_mockModule('../services/aiQuota.service.js', () => ({
 
 const openaiPool = await import('../services/openaiPool.service.js');
 const geminiPool = await import('../services/geminiPool.service.js');
-const { generateTextWithTelemetry } = await import('../services/gemini.service.js');
+const { generateText, generateTextWithTelemetry } = await import('../services/gemini.service.js');
 const { dispatchValidatedGeminiJson } = await import('../services/aiEvaluation/judge.service.js');
 
 const originalEnv = { ...process.env };
@@ -244,5 +244,63 @@ describe('OpenAI primary pool with Gemini fallback', () => {
         });
         expect(fallbackRes.result.reason).toBe('Gemini fallback ok');
         expect(fallbackRes.evaluator.actualModel).toBe('gemini-3.5-flash-lite');
+    });
+
+    it('routes preferGeminiPool batch and concurrent requests to Codex primary first and only falls back to Gemini on Codex error', async () => {
+        process.env.AI_PRIMARY_PROVIDER = 'openai';
+        process.env.OPENAI_POOL_KEY_1 = 'sk-codex-a';
+        process.env.OPENAI_POOL_KEY_2 = 'sk-codex-b';
+        process.env.OPENAI_POOL_MODELS = 'gpt-6.1-terra';
+        process.env.GEMINI_POOL_KEY_1 = 'gem-batch-fallback';
+        process.env.GEMINI_POOL_MODELS = 'gemini-3.5-flash-lite';
+
+        const authSeen = [];
+        globalThis.fetch = jest.fn(async (_url, init) => {
+            authSeen.push(init.headers.Authorization);
+            await new Promise(resolve => setTimeout(resolve, 15));
+            return {
+                ok: true,
+                status: 200,
+                headers: new Map(),
+                json: async () => ({
+                    model: 'gpt-6.1-terra',
+                    choices: [{ message: { content: 'codex-batch-ok' }, finish_reason: 'stop' }],
+                    usage: { prompt_tokens: 10, completion_tokens: 8, total_tokens: 18 },
+                }),
+            };
+        });
+
+        const results = await Promise.all(
+            Array.from({ length: 4 }, (_, i) =>
+                generateText(`Batch file ${i}`, null, {
+                    preferGeminiPool: true,
+                    providerSlotBudget: 2,
+                    maxOpenAiSlots: 2,
+                }),
+            ),
+        );
+
+        expect(results).toEqual(['codex-batch-ok', 'codex-batch-ok', 'codex-batch-ok', 'codex-batch-ok']);
+        expect(authSeen).toHaveLength(4);
+        expect(geminiCalls).toHaveLength(0);
+
+        // Now simulate both Codex keys failing (quota exhausted) under a tight providerSlotBudget=2
+        globalThis.fetch = jest.fn().mockResolvedValue({
+            ok: false,
+            status: 429,
+            headers: new Map(),
+            text: async () => JSON.stringify({ error: { message: 'insufficient_quota' } }),
+        });
+        generateContent.mockResolvedValueOnce({
+            response: { text: () => 'gemini-after-codex-exhausted', candidates: [] },
+        });
+
+        const fallbackText = await generateText('Batch file after exhaustion', null, {
+            preferGeminiPool: true,
+            providerSlotBudget: 2,
+            maxOpenAiSlots: 2,
+        });
+        expect(fallbackText).toBe('gemini-after-codex-exhausted');
+        expect(geminiCalls).toHaveLength(1);
     });
 });

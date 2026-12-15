@@ -676,6 +676,8 @@ export const streamJobStatus = async (req, res) => {
   let access;
   try { access = await resolveJobAccess({jobId,userId,capability:'project.read'}); }
   catch (error) { return res.status(error.statusCode || 500).json({code:error.code,message:error.message}); }
+  req.setTimeout?.(0);
+  res.setTimeout?.(0);
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
