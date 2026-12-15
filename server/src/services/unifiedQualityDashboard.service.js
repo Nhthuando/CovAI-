@@ -37,6 +37,20 @@ function toFixedNum(val, fallback = 0) {
   return Number(num.toFixed(1));
 }
 
+function resolveRunFourMetricAvgPct(run) {
+  if (!run || typeof run !== "object") return null;
+  const hasFullFour =
+    run.coverageLinesPct != null &&
+    run.coverageBranchesPct != null &&
+    run.coverageFunctionsPct != null &&
+    run.coverageStatementsPct != null;
+  if (hasFullFour) {
+    const avg = computeFourMetricAveragePct(run);
+    if (avg !== null) return toFixedNum(avg);
+  }
+  return run.coverageLinesPct != null ? toFixedNum(run.coverageLinesPct) : null;
+}
+
 function getPassRate(passed = 0, failed = 0) {
   const executed = (Number(passed) || 0) + (Number(failed) || 0);
   if (executed <= 0) return null;
@@ -799,7 +813,9 @@ export function buildCausalTrendSeries({
   latestIntRunId = null,
   latestSysRunId = null,
   unitLinesPct = 0,
+  unitAvgPct = null,
   epCovPct = 0,
+  intHeadlineCovPct = null,
   sysFlowCoveragePct = 0,
   unitPassRate = 0,
   intPassRate = 0,
@@ -811,6 +827,12 @@ export function buildCausalTrendSeries({
   sysPassed = 0,
   sysFailed = 0,
 } = {}) {
+  const effectiveUnitCovPct =
+    unitAvgPct !== null && unitAvgPct !== undefined ? toFixedNum(unitAvgPct) : toFixedNum(unitLinesPct);
+  const effectiveIntCovPct =
+    intHeadlineCovPct !== null && intHeadlineCovPct !== undefined
+      ? toFixedNum(intHeadlineCovPct)
+      : toFixedNum(epCovPct);
   const activeSnapTs = snapshotCreatedAt ? new Date(snapshotCreatedAt).getTime() : Number.NaN;
   const chronologicalRuns = [...combinedHistoricalRuns]
     .reverse()
@@ -851,22 +873,27 @@ export function buildCausalTrendSeries({
     const rPassRate = getPassRate(rPassed, rFailed) ?? 0;
 
     if (tType === "JEST" || tType === "VITEST") {
-      if (run.coverageLinesPct != null) {
-        rollingUnitCov = toFixedNum(run.coverageLinesPct);
-      } else if (run.id === latestUnitRunId) {
-        rollingUnitCov = toFixedNum(unitLinesPct);
+      if (run.id === latestUnitRunId) {
+        rollingUnitCov = effectiveUnitCovPct;
+      } else {
+        const histUnitAvg = resolveRunFourMetricAvgPct(run);
+        if (histUnitAvg != null) {
+          rollingUnitCov = histUnitAvg;
+        }
       }
       rollingUnitPassed = rPassed;
       rollingUnitFailed = rFailed;
       rollingUnitPass = rPassRate;
     } else if (tType === "SUPERTEST" || tType === "PLAYWRIGHT_API") {
-      // Integration trend tracks API endpoint coverage strictly: use epCovPct only on
-      // latestIntRunId, or explicit run.endpointCoveragePct if persisted; never leak
-      // epCovPct backward and never mix Istanbul code coverageLinesPct into endpoint %.
       if (run.id === latestIntRunId) {
-        rollingIntCov = toFixedNum(epCovPct);
-      } else if (run.endpointCoveragePct != null) {
-        rollingIntCov = toFixedNum(run.endpointCoveragePct);
+        rollingIntCov = effectiveIntCovPct;
+      } else {
+        const histIntAvg = resolveRunFourMetricAvgPct(run);
+        if (histIntAvg != null) {
+          rollingIntCov = histIntAvg;
+        } else if (run.endpointCoveragePct != null) {
+          rollingIntCov = toFixedNum(run.endpointCoveragePct);
+        }
       }
       rollingIntPassed = rPassed;
       rollingIntFailed = rFailed;
@@ -886,8 +913,21 @@ export function buildCausalTrendSeries({
               sysCovSummary?.frontend?.counters?.lines?.pct ??
               sysCovSummary?.tiers?.frontend?.counters?.lines?.pct ??
               sysCovSummary?.linesPct;
-            if (feLinesPct !== undefined && feLinesPct !== null) {
-              histSysCov = toFixedNum(feLinesPct);
+            const sysAvg =
+              sysCovSummary?.linesPct != null &&
+              (sysCovSummary?.branchesPct != null ||
+                sysCovSummary?.functionsPct != null ||
+                sysCovSummary?.statementsPct != null)
+                ? computeFourMetricAveragePct({
+                    branches: sysCovSummary.branchesPct ?? 0,
+                    lines: sysCovSummary.linesPct,
+                    functions: sysCovSummary.functionsPct ?? 0,
+                    statements: sysCovSummary.statementsPct ?? 0,
+                  })
+                : null;
+            const resolvedHistSys = sysAvg ?? feLinesPct;
+            if (resolvedHistSys !== undefined && resolvedHistSys !== null) {
+              histSysCov = toFixedNum(resolvedHistSys);
             }
           } catch (err) {
             console.warn(
@@ -942,15 +982,15 @@ export function buildCausalTrendSeries({
         systemPassRate: rollingSysPass,
       });
     });
-  } else if (unitLinesPct > 0 || epCovPct > 0 || (sysFlowCoveragePct ?? 0) > 0) {
+  } else if (effectiveUnitCovPct > 0 || effectiveIntCovPct > 0 || (sysFlowCoveragePct ?? 0) > 0) {
     const overallCov = toFixedNum(
-      unitLinesPct * 0.5 + epCovPct * 0.3 + (sysFlowCoveragePct ?? 0) * 0.2
+      effectiveUnitCovPct * 0.5 + effectiveIntCovPct * 0.3 + (sysFlowCoveragePct ?? 0) * 0.2
     );
     trendSeries.push({
       runLabel: "#1 (Current)",
       timestamp: Date.now(),
-      unitCoverage: unitLinesPct,
-      integrationCoverage: epCovPct,
+      unitCoverage: effectiveUnitCovPct,
+      integrationCoverage: effectiveIntCovPct,
       systemCoverage: sysFlowCoveragePct,
       overallCoverage: overallCov,
       passRate: getPassRate(unitPassed + intPassed + sysPassed, unitFailed + intFailed + sysFailed) ?? 0,
@@ -1022,13 +1062,28 @@ export function aggregateIntegrationLayer({ integrationWs }) {
     rawIntLineCov !== undefined &&
     rawIntLineCov !== "" &&
     Number.isFinite(Number(rawIntLineCov));
+  const intLinesPct = intHasRuns ? toFixedNum(intCodeCov.line?.pct ?? intCodeCov.line ?? 0) : 0;
+  const intBranchesPct = intHasRuns ? toFixedNum(intCodeCov.branch?.pct ?? intCodeCov.branch ?? 0) : 0;
+  const intFuncsPct = intHasRuns ? toFixedNum(intCodeCov.function?.pct ?? intCodeCov.function ?? 0) : 0;
+  const intStmtsPct = intHasRuns ? toFixedNum(intCodeCov.statement?.pct ?? intCodeCov.statement ?? 0) : 0;
+  const intCodeAvgPct = intCodeCoverageMeasured
+    ? computeFourMetricAveragePct({
+        branches: intBranchesPct,
+        lines: intLinesPct,
+        functions: intFuncsPct,
+        statements: intStmtsPct,
+      })
+    : null;
+  const intHeadlineCovPct = intCodeAvgPct !== null ? toFixedNum(intCodeAvgPct) : epCovPct;
   const intCoverageMetrics = {
-    lines: intHasRuns ? toFixedNum(intCodeCov.line?.pct ?? intCodeCov.line ?? 0) : 0,
-    branches: intHasRuns ? toFixedNum(intCodeCov.branch?.pct ?? intCodeCov.branch ?? 0) : 0,
-    functions: intHasRuns ? toFixedNum(intCodeCov.function?.pct ?? intCodeCov.function ?? 0) : 0,
-    statements: intHasRuns ? toFixedNum(intCodeCov.statement?.pct ?? intCodeCov.statement ?? 0) : 0,
+    lines: intLinesPct,
+    branches: intBranchesPct,
+    functions: intFuncsPct,
+    statements: intStmtsPct,
+    codeAvg: intCodeAvgPct !== null ? toFixedNum(intCodeAvgPct) : null,
+    avg: intHeadlineCovPct,
     apiEndpoint: epCovPct,
-    coveragePct: epCovPct,
+    coveragePct: intHeadlineCovPct,
     coveredApis,
     partialApis,
     failedApis,
@@ -1129,6 +1184,8 @@ export function aggregateIntegrationLayer({ integrationWs }) {
     integrationPillar,
     endpoints,
     epCovPct,
+    intCodeAvgPct: intCodeAvgPct !== null ? toFixedNum(intCodeAvgPct) : null,
+    intHeadlineCovPct,
     totalApis,
     uncoveredApis,
     intTotalExecuted,
@@ -1797,6 +1854,17 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     hasUnitCoverage && canonicalUnit.coverageSource !== "none"
       ? toFixedNum(canonicalUnit.coverage.statements)
       : 0;
+  const unitAvgPct =
+    hasUnitCoverage && unitCoverageMeasured
+      ? toFixedNum(
+          computeFourMetricAveragePct({
+            branches: unitBranchesPct,
+            lines: unitLinesPct,
+            functions: unitFuncsPct,
+            statements: unitStmtsPct,
+          }) ?? unitLinesPct
+        )
+      : 0;
 
   const lowBranchFiles = unitFiles.filter((f) => Number(f.branchesPct ?? 100) < 80);
   const filesToDisplay = lowBranchFiles.length > 0 ? lowBranchFiles : unitFiles;
@@ -1878,6 +1946,7 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
       branches: unitBranchesPct,
       functions: unitFuncsPct,
       statements: unitStmtsPct,
+      avg: unitAvgPct,
       linesCovered: canonicalUnit.rawTotals?.lines?.covered ?? null,
       linesTotal: canonicalUnit.rawTotals?.lines?.total ?? null,
       branchesCovered: canonicalUnit.rawTotals?.branches?.covered ?? null,
@@ -1902,6 +1971,7 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     integrationPillar,
     endpoints,
     epCovPct,
+    intHeadlineCovPct,
     totalApis,
     uncoveredApis,
     intTotalExecuted,
@@ -1994,17 +2064,18 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
 
     let covPct = toFixedNum(run.coverageLinesPct ?? 0);
     if (pillarType === "unit") {
-      if (covPct === 0 && run.id === latestUnitRun?.id) {
-        covPct = toFixedNum(unitSummaryRecord?.linesPct ?? unitLinesPct ?? 0);
+      if (run.id === latestUnitRun?.id) {
+        covPct = unitAvgPct;
+      } else {
+        covPct = resolveRunFourMetricAvgPct(run) ?? covPct;
       }
     } else if (pillarType === "integration") {
       if (run.id === snapshotIntegrationRuns[0]?.id) {
+        covPct = intHeadlineCovPct;
+      } else {
         covPct =
-          epCovPct > 0 || totalApis > 0
-            ? epCovPct
-            : toFixedNum(run.endpointCoveragePct ?? covPct);
-      } else if (run.endpointCoveragePct != null) {
-        covPct = toFixedNum(run.endpointCoveragePct);
+          resolveRunFourMetricAvgPct(run) ??
+          (run.endpointCoveragePct != null ? toFixedNum(run.endpointCoveragePct) : covPct);
       }
     } else if (pillarType === "system") {
       if (run.id === latestSystemRun?.id) {
@@ -2021,8 +2092,21 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
               sysCovSummary?.frontend?.counters?.lines?.pct ??
               sysCovSummary?.tiers?.frontend?.counters?.lines?.pct ??
               sysCovSummary?.linesPct;
-            if (feLinesPct !== undefined && feLinesPct !== null) {
-              histSysCov = toFixedNum(feLinesPct);
+            const sysAvg =
+              sysCovSummary?.linesPct != null &&
+              (sysCovSummary?.branchesPct != null ||
+                sysCovSummary?.functionsPct != null ||
+                sysCovSummary?.statementsPct != null)
+                ? computeFourMetricAveragePct({
+                    branches: sysCovSummary.branchesPct ?? 0,
+                    lines: sysCovSummary.linesPct,
+                    functions: sysCovSummary.functionsPct ?? 0,
+                    statements: sysCovSummary.statementsPct ?? 0,
+                  })
+                : null;
+            const resolvedHistSys = sysAvg ?? feLinesPct;
+            if (resolvedHistSys !== undefined && resolvedHistSys !== null) {
+              histSysCov = toFixedNum(resolvedHistSys);
             }
           } catch (err) {
             console.warn(
@@ -2101,7 +2185,9 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     latestIntRunId: snapshotIntegrationRuns[0]?.id || null,
     latestSysRunId: latestSystemRun?.id || null,
     unitLinesPct,
+    unitAvgPct,
     epCovPct,
+    intHeadlineCovPct,
     sysFlowCoveragePct,
     unitPassRate,
     intPassRate,
@@ -2123,8 +2209,8 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
     systemPassRate: 0,
   };
   const lastPoint = trendSeries[trendSeries.length - 1] || {
-    unitCoverage: unitLinesPct,
-    integrationCoverage: epCovPct,
+    unitCoverage: unitAvgPct,
+    integrationCoverage: intHeadlineCovPct,
     systemCoverage: sysFlowCoveragePct,
     unitPassRate: unitPassRate,
     integrationPassRate: intPassRate,
@@ -2170,13 +2256,13 @@ async function executeBuildUnifiedQualityDashboard({ snapshotId, userId, bypassC
       totalTests: unitTotal,
       passedTests: unitPassed,
       failedTests: unitFailed,
-      coveragePct: unitTotal > 0 && unitCoverageMeasured ? unitLinesPct : null,
+      coveragePct: unitTotal > 0 && unitCoverageMeasured ? unitAvgPct : null,
     },
     integration: {
       totalTests: intTotalExecuted,
       passedTests: intPassed,
       failedTests: intFailed,
-      coveragePct: intHasRuns && totalApis > 0 ? epCovPct : null,
+      coveragePct: intHasRuns ? intHeadlineCovPct : null,
     },
     system: {
       totalTests: sysTotal,

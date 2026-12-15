@@ -77,8 +77,10 @@ export function ProgressRing({
 
         {/* Centered Percentage */}
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <span className="font-mono text-[11px] font-bold text-[var(--ud-text)] tabular-nums leading-none">
-            {loading ? "--%" : `${Math.round(safePct)}%`}
+          <span className="font-mono text-[10px] font-bold text-[var(--ud-text)] tabular-nums leading-none">
+            {loading
+              ? "--%"
+              : `${safePct >= 100 || Number.isInteger(safePct) ? safePct.toFixed(0) : safePct.toFixed(1)}%`}
           </span>
         </div>
       </div>

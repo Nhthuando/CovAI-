@@ -570,6 +570,8 @@ async function executeBuildPortfolioOverview({
             status: true,
             coverageLinesPct: true,
             coverageBranchesPct: true,
+            coverageFunctionsPct: true,
+            coverageStatementsPct: true,
             createdAt: true,
           },
         })
@@ -824,9 +826,26 @@ async function executeBuildPortfolioOverview({
       unitRun?.totalTests ?? unitPassed + unitFailed + unitSkipped,
     );
     const unitDurationMs = Number(unitRun?.durationMs ?? 0);
+    const unitFourAvg =
+      cov &&
+      cov.linesPct != null &&
+      cov.branchesPct != null &&
+      cov.funcsPct != null &&
+      cov.stmtsPct != null
+        ? computeFourMetricAveragePct(cov)
+        : unitRun &&
+            unitRun.coverageLinesPct != null &&
+            unitRun.coverageBranchesPct != null &&
+            unitRun.coverageFunctionsPct != null &&
+            unitRun.coverageStatementsPct != null
+          ? computeFourMetricAveragePct(unitRun)
+          : null;
     const unitCov =
       unitTotal > 0
-        ? roundMetric(cov?.linesPct ?? unitRun?.coverageLinesPct ?? null, 1)
+        ? roundMetric(
+            unitFourAvg ?? cov?.linesPct ?? unitRun?.coverageLinesPct ?? null,
+            1,
+          )
         : null;
     const unitBranchCov =
       unitTotal > 0
@@ -887,7 +906,13 @@ async function executeBuildPortfolioOverview({
           : 0;
       uncoveredApis = Math.max(0, totalApis - coveredApis);
       intDurationMs = Number(wsSummary.durationMs ?? intRun?.durationMs ?? 0);
-      if (intTotal > 0 && totalApis > 0) {
+      const warmIntCodeCov = wsSummary.codeCoverage || null;
+      const warmIntCodeAvg = warmIntCodeCov
+        ? computeFourMetricAveragePct(warmIntCodeCov)
+        : null;
+      if (intTotal > 0 && warmIntCodeAvg != null) {
+        intCov = roundMetric(warmIntCodeAvg, 1);
+      } else if (intTotal > 0 && totalApis > 0) {
         intCov =
           wsSummary.endpointCoverageMetrics?.endpointCoveragePct !== undefined
             ? roundMetric(
@@ -941,6 +966,14 @@ async function executeBuildPortfolioOverview({
         passedDistinctEndpoints,
       ).filter((ep) => !failedDistinctEndpoints.has(ep)).length;
 
+      const runIntCodeAvg =
+        intRun &&
+        intRun.coverageLinesPct != null &&
+        intRun.coverageBranchesPct != null &&
+        intRun.coverageFunctionsPct != null &&
+        intRun.coverageStatementsPct != null
+          ? computeFourMetricAveragePct(intRun)
+          : null;
       totalApis = Math.max(discoveredCount, distinctTargetEndpoints.size);
       if (intTotal > 0 && totalApis > 0) {
         const rawCovered =
@@ -948,9 +981,15 @@ async function executeBuildPortfolioOverview({
             ? fullyPassedDistinctEndpoints
             : Math.min(totalApis, intPassed);
         coveredApis = Math.min(totalApis, rawCovered);
-        intCov = roundMetric((coveredApis / totalApis) * 100, 1);
+        intCov =
+          runIntCodeAvg != null
+            ? roundMetric(runIntCodeAvg, 1)
+            : roundMetric((coveredApis / totalApis) * 100, 1);
       } else {
         coveredApis = 0;
+        if (intTotal > 0 && runIntCodeAvg != null) {
+          intCov = roundMetric(runIntCodeAvg, 1);
+        }
       }
       uncoveredApis = Math.max(0, totalApis - coveredApis);
     }
