@@ -803,11 +803,14 @@ export const runSystemTests = async ({ jobId, rootDir, execution, onReady, onPre
 import path from 'node:path';
 const root = ${JSON.stringify(path.dirname(configFile))};
 const managedServer = ${Boolean(autHandle?.started)};
-const use = {...config.use, ...(managedServer ? {baseURL: ${JSON.stringify(baseURL)}} : {}), screenshot: 'on'};
+const isChromiumUse = (u, projName = '') => { const bn = u?.browserName || u?.defaultBrowserType; return bn ? bn === 'chromium' : !/firefox|webkit|safari/i.test(String(projName || '')); };
+const withPerms = (u, projName = '') => isChromiumUse(u, projName) ? { ...u, permissions: Array.from(new Set([...(u?.permissions || []), 'clipboard-read', 'clipboard-write'])) } : u;
+const rawUse = {...config.use, ...(managedServer ? {baseURL: ${JSON.stringify(baseURL)}} : {}), screenshot: 'on'};
+const use = config.projects?.length ? rawUse : withPerms(rawUse);
 const server = item => ({...item, cwd: path.resolve(root, item.cwd || '.')});
 const webServer = managedServer ? undefined : (Array.isArray(config.webServer) ? config.webServer.map(server) : config.webServer ? server(config.webServer) : undefined);
 export default {...config, testDir: path.resolve(root, config.testDir || '.'), outputDir: path.resolve(root, config.outputDir || 'test-results'), webServer, use,
-  projects: config.projects?.map(project => ({...project, testDir: path.resolve(root, project.testDir || config.testDir || '.'), outputDir: path.resolve(root, project.outputDir || config.outputDir || 'test-results'), use: {...use, ...project.use, ...(managedServer ? {baseURL: ${JSON.stringify(baseURL)}} : {}), screenshot: 'on'}}))};`,
+  projects: config.projects?.map(project => ({...project, testDir: path.resolve(root, project.testDir || config.testDir || '.'), outputDir: path.resolve(root, project.outputDir || config.outputDir || 'test-results'), use: withPerms({...rawUse, ...project.use, ...(managedServer ? {baseURL: ${JSON.stringify(baseURL)}} : {}), screenshot: 'on'}, project.name)}))};`,
         "utf8",
       );
       command = command.replace(/ --config(?:=|\s+)(?:"[^"]*"|\S+)/g, "");

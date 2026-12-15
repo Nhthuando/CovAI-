@@ -8,6 +8,7 @@ import CFGCalculator from "../CFGCalculator.jsx";
 export default function UnitFileAnalysisModal({
   isOpen,
   onClose,
+  projectId,
   snapshotId,
   file,
   testSuites = [],
@@ -145,7 +146,13 @@ export default function UnitFileAnalysisModal({
               onSuggestTestcase={onSuggestTestcase}
             />
           ) : (
-            <CFGCalculator />
+            <CFGCalculator
+              project={projectId || file?.projectId ? { id: projectId || file?.projectId } : undefined}
+              snapshotId={snapshotId}
+              initialFile={filePath}
+              onOpenFile={onOpenFile}
+              onClose={() => setSubTab("cfg")}
+            />
           )}
         </div>
       </div>

@@ -121,6 +121,38 @@ describe('putting the answers into the draft', () => {
         expect(roundTrip.content).toBe(isolated);
     });
 
+    test('relocates top-level mutations on isolated dynamic-import mock bindings into beforeAll', () => {
+        const original = [
+            'import { jest, describe, it, expect } from "@jest/globals";',
+            'const mockArticleFindMany = jest.fn();',
+            'await jest.unstable_mockModule("../../src/config/prisma.js", () => ({ default: { article: { findMany: mockArticleFindMany } } }));',
+            'const { default: articleService } = await import("../../src/services/article.service.js");',
+            'describe("article.service partial", () => {',
+            '  it("lists articles", async () => { mockArticleFindMany.mockResolvedValue([]); expect(await articleService.getArticles()).toEqual([]); });',
+            '});',
+            '',
+        ].join('\n');
+        const proposed = [
+            original,
+            'const mockClient = {};',
+            'await jest.unstable_mockModule("../../src/config/prisma.js", () => ({ default: mockClient }));',
+            'const { default: mockPrisma } = await import("../../src/config/prisma.js");',
+            'mockPrisma.article.update = jest.fn();',
+            'mockPrisma.event = { findMany: jest.fn() };',
+            'describe("Additional article service tests", () => {',
+            '  it("updates article", async () => { expect(mockPrisma.article.update).toBeDefined(); });',
+            '});',
+            '',
+        ].join('\n');
+        const isolated = isolateAppendedEsmMocksInProposal({ original, proposed, testFile: 'server/tests/unit/article.service.partial.test.js' });
+        const beforeAppendedSuite = isolated.split('describe("Additional article service tests"')[0];
+        expect(beforeAppendedSuite).not.toContain('mockPrisma.article.update');
+        expect(beforeAppendedSuite).not.toContain('mockPrisma.event');
+        expect(isolated).toContain('let articleService, mockPrisma;');
+        expect(isolated).toContain('mockPrisma.article.update = jest.fn();');
+        expect(isolated).toContain('mockPrisma.event = { findMany: jest.fn() };');
+    });
+
     test('a repeated name gets a number, the same name in another block does not', () => {
         const result = uniqueTestNames("describe('A', () => { test('x', () => {}); test('x', () => {}); });\ndescribe('B', () => { test('x', () => {}); });");
         expect(result).toContain("test('x (2)'");

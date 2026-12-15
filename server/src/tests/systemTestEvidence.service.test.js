@@ -127,8 +127,13 @@ describe('real system execution and evidence',()=>{
       runKey: 'ws-redirect',
     });
     const fixture = fs.readFileSync(path.join(result.directory, 'fixture.mjs'), 'utf8');
+    const config = fs.readFileSync(path.join(result.directory, 'playwright.config.mjs'), 'utf8');
     expect(fixture).toContain('window.__covaiWsRouted');
     expect(fixture).toContain("parsed.pathname.startsWith('/socket.io/')");
+    expect(fixture).toContain("context.grantPermissions(['clipboard-read', 'clipboard-write'])");
+    expect(fixture).toContain('window.__covaiClipboardReady');
+    expect(config).toContain("'clipboard-read','clipboard-write'");
+    expect(config).toContain('isChromiumUse');
   });
   it('automatically records user-written steps in an execution copy and preserves config-owned servers',()=>{
     const directory=root();fs.mkdirSync(path.join(directory,'e2e'));

@@ -564,6 +564,22 @@ function extractTopLevelDynamicImports(stmt, source) {
  * This transformation preserves 100% of `original` bytes and existing test contracts
  * while giving newly appended suites a fresh module instance wired to expanded mocks.
  */
+function nodeReferencesAnyName(node, nameSet) {
+    if (!node || typeof node !== 'object' || !nameSet?.size) return false;
+    if (node.type === 'Identifier') return nameSet.has(node.name);
+    for (const [k, v] of Object.entries(node)) {
+        if (['loc', 'comments', 'leadingComments', 'trailingComments', 'start', 'end'].includes(k)) continue;
+        if (node.type === 'MemberExpression' && k === 'property' && !node.computed) continue;
+        if ((node.type === 'ObjectProperty' || node.type === 'ObjectMethod') && k === 'key' && !node.computed) continue;
+        if (Array.isArray(v)) {
+            if (v.some(item => nodeReferencesAnyName(item, nameSet))) return true;
+        } else if (v && typeof v === 'object' && nodeReferencesAnyName(v, nameSet)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 export function isolateAppendedEsmMocksInProposal({ original = '', proposed = '', testFile = '' } = {}) {
     if (!original || !original.trim() || !proposed || !proposed.trim()) return proposed;
     if (!original.includes('unstable_mockModule') || !proposed.includes('unstable_mockModule')) return proposed;
@@ -657,6 +673,7 @@ export function isolateAppendedEsmMocksInProposal({ original = '', proposed = ''
     const novelMocks = [];
     const novelDynImports = [];
     const novelSuites = [];
+    const otherNovelTopStmts = [];
     let hasBeforeAllImport = false;
     let jestGlobalsImportEnd = null;
 
@@ -695,6 +712,10 @@ export function isolateAppendedEsmMocksInProposal({ original = '', proposed = ''
             if (!/\bjest\.resetModules\s*\(/.test(suiteText)) {
                 novelSuites.push({ stmt, decl });
             }
+            continue;
+        }
+        if (!decl) {
+            otherNovelTopStmts.push(stmt);
         }
     }
 
@@ -821,6 +842,46 @@ export function isolateAppendedEsmMocksInProposal({ original = '', proposed = ''
         }
     }
 
+    const trackedIsolatedVars = new Set(uniqueVars);
+    const relocatedTopStmts = [];
+    const dependentSetupLines = [];
+    for (const stmt of otherNovelTopStmts) {
+        if (!nodeReferencesAnyName(stmt, trackedIsolatedVars)) continue;
+        if (stmt.type === 'ExpressionStatement') {
+            relocatedTopStmts.push(stmt);
+            dependentSetupLines.push(`    ${merged.slice(stmt.start, stmt.end).trim()}`);
+        } else if (stmt.type === 'VariableDeclaration') {
+            const extraAssigns = [];
+            let canRelocate = true;
+            for (const decl of stmt.declarations || []) {
+                const bound = collectBoundPatternNames(decl.id, []);
+                if (!bound.length) {
+                    canRelocate = false;
+                    break;
+                }
+                for (const name of bound) {
+                    if (!trackedIsolatedVars.has(name)) {
+                        trackedIsolatedVars.add(name);
+                        uniqueVars.push(name);
+                    }
+                }
+                if (decl.init) {
+                    const idCode = merged.slice(decl.id.start, decl.id.end);
+                    const initCode = merged.slice(decl.init.start, decl.init.end);
+                    extraAssigns.push(
+                        decl.id.type === 'ObjectPattern'
+                            ? `    (${idCode} = ${initCode});`
+                            : `    ${idCode} = ${initCode};`,
+                    );
+                }
+            }
+            if (canRelocate) {
+                relocatedTopStmts.push(stmt);
+                dependentSetupLines.push(...extraAssigns);
+            }
+        }
+    }
+
     const setupBlock = [
         `\n  let ${uniqueVars.join(', ')};`,
         `  beforeAll(async () => {`,
@@ -828,6 +889,7 @@ export function isolateAppendedEsmMocksInProposal({ original = '', proposed = ''
         ...autoMockHelper,
         ...mockRegistrations,
         ...[...assignByVarsKey.values()].map(code => `    ${code}`),
+        ...dependentSetupLines,
         `  });\n`,
     ].join('\n');
 
@@ -840,6 +902,9 @@ export function isolateAppendedEsmMocksInProposal({ original = '', proposed = ''
     }
     for (const d of novelDynImports) {
         edits.push({ start: d.stmt.start, end: d.stmt.end, text: '' });
+    }
+    for (const r of relocatedTopStmts) {
+        edits.push({ start: r.start, end: r.end, text: '' });
     }
     for (const s of novelSuites) {
         const insertPos = s.decl.callback.body.start + 1;

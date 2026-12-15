@@ -42,6 +42,7 @@ import {
 import { classifyFeasibleCoverage } from "./feasibleCoverageClassifier.service.js";
 import { validateUnitTestDraft } from "./unitTestDraftValidation.service.js";
 import { refineWithinTime } from "./unitTestDraftRefinement.service.js";
+import { getOpenAiPoolKeys, isOpenAiPrimaryActive } from "./openaiPool.service.js";
 import {
   classifyUnitTestPath,
   assertUnitTestTarget,
@@ -2976,13 +2977,16 @@ const suggestUnitTestcasesInternal = async ({
       process.env.UNIT_TEST_SUGGEST_CONCURRENCY || "",
       10,
     );
+    const defaultConcurrency = isOpenAiPrimaryActive()
+      ? Math.max(12, getOpenAiPoolKeys().length * 10)
+      : 24;
     const workerConcurrency = Math.min(
       scheduledFiles.length,
       Math.max(
         1,
         Number.isFinite(parsedConcurrency) && parsedConcurrency > 0
           ? parsedConcurrency
-          : 24,
+          : defaultConcurrency,
       ),
     );
     const prewarmPromise =

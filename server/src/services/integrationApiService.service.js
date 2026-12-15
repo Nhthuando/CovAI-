@@ -29,6 +29,7 @@ import {
 import { isWildcardRoute, routePathRegex } from "../utils/routePathMatcher.js";
 import { repairLocalSpecifiers } from "../utils/localSpecifierRepair.js";
 import { safeSingletonSpies } from "../utils/singletonSpies.js";
+import { isOpenAiPrimaryActive } from "./openaiPool.service.js";
 const invalidateAfterCommit = (snapshotId) =>
   currentProjectOperation()
     ? deferPreparedCommit(() => invalidateEndpointCache(snapshotId))
@@ -954,25 +955,26 @@ export const runIntegrationGenerationPipeline = async ({
 
   // Bound one provider generation. Otherwise the shared AI pool can retry
   // slow/overloaded slots for several minutes before verification starts.
+  const openAiPrimary = isOpenAiPrimaryActive();
   const configuredAiRequestTimeout = Number.parseInt(
-    process.env.COVAI_INTEGRATION_AI_REQUEST_TIMEOUT_MS || "45000",
+    process.env.COVAI_INTEGRATION_AI_REQUEST_TIMEOUT_MS || (openAiPrimary ? "90000" : "45000"),
     10,
   );
   const integrationAiRequestTimeoutMs = Number.isFinite(
     configuredAiRequestTimeout,
   )
-    ? Math.max(30000, Math.min(90000, configuredAiRequestTimeout))
-    : 45000;
+    ? Math.max(30000, Math.min(120000, configuredAiRequestTimeout))
+    : openAiPrimary ? 90000 : 45000;
   const configuredAiTotalTimeout = Number.parseInt(
-    process.env.COVAI_INTEGRATION_AI_TOTAL_TIMEOUT_MS || "90000",
+    process.env.COVAI_INTEGRATION_AI_TOTAL_TIMEOUT_MS || (openAiPrimary ? "180000" : "90000"),
     10,
   );
   const integrationAiTotalTimeoutMs = Number.isFinite(configuredAiTotalTimeout)
     ? Math.max(
         integrationAiRequestTimeoutMs,
-        Math.min(150000, configuredAiTotalTimeout),
+        Math.min(240000, configuredAiTotalTimeout),
       )
-    : 90000;
+    : openAiPrimary ? 180000 : 90000;
   const configuredAiAttempts = Number.parseInt(
     process.env.COVAI_INTEGRATION_AI_MAX_ATTEMPTS || "1",
     10,
@@ -990,12 +992,13 @@ export const runIntegrationGenerationPipeline = async ({
 
   // One prompt covers every endpoint and returns a very long file. The fast Gemini
   // pool answers it well within the deadline; the OpenAI slots time out first.
-  const preferGeminiPool = !model || /^gemini/i.test(String(model));
+  const preferGeminiPool = !openAiPrimary && (!model || /^gemini/i.test(String(model)));
   const callStart = Date.now();
   const aiResponse = await generateText(prompt, model || null, {
     taskType: "integration",
     temperature: 0.2,
     maxOutputTokens: 16384,
+    responseMimeType: "application/json",
     requestTimeoutMs: integrationAiRequestTimeoutMs,
     totalTimeoutMs: integrationAiTotalTimeoutMs,
     maxAttempts: integrationAiMaxAttempts,
@@ -1056,15 +1059,23 @@ export const runIntegrationGenerationPipeline = async ({
         }
       }
       const parsed = JSON.parse(jsonrepair(jsonStr));
-      if (Array.isArray(parsed?.tests) && parsed.tests.length > 0) {
-        extracted = parsed.tests
-          .map((t) => t.content)
-          .filter(Boolean)
-          .join("\n\n");
-      } else if (parsed?.content) {
-        extracted = parsed.content;
+      let parsedWasEmptyTestsJson = false;
+      if (Array.isArray(parsed?.tests)) {
+        if (parsed.tests.length > 0) {
+          extracted = parsed.tests
+            .map((t) => t?.content || t?.code || t?.testCode || "")
+            .filter(Boolean)
+            .join("\n\n");
+        } else {
+          parsedWasEmptyTestsJson = true;
+        }
+      } else if (parsed?.content || parsed?.code || parsed?.testCode) {
+        extracted = parsed.content || parsed.code || parsed.testCode;
       } else if (typeof parsed === "string") {
         extracted = parsed;
+      }
+      if (parsedWasEmptyTestsJson && !extracted) {
+        return "";
       }
     } catch (_) {
       // Fallback: extract raw markdown code block when response is not JSON
@@ -1072,10 +1083,13 @@ export const runIntegrationGenerationPipeline = async ({
 
     if (!extracted) {
       const codeMatch = String(rawResponseText || "").match(
-        /```(?:javascript|js|typescript|ts)?\s*([\s\S]*)```/i,
+        /```(?:javascript|js|typescript|ts)\s*([\s\S]*?)```/i,
       );
-      extracted =
-        codeMatch?.[1]?.trim() || String(rawResponseText || "").trim();
+      if (codeMatch?.[1]?.trim()) {
+        extracted = codeMatch[1].trim();
+      } else if (!/^\s*(?:```json\b|\{[\s\S]*"tests"\s*:)/i.test(String(rawResponseText || ""))) {
+        extracted = String(rawResponseText || "").trim();
+      }
     }
 
     const innerMatch = extracted.match(
@@ -1189,26 +1203,23 @@ export const runIntegrationGenerationPipeline = async ({
     const brokenCode = extractRawGeneratedCode(aiResponseText);
     const syntaxRepairPrompt = [
       `You are a Principal Node.js QA Engineer.`,
-      `The generated ${normFramework} integration test file below failed Babel AST parsing with:`,
+      `The previous ${normFramework} integration test response failed validation with:`,
       `\`${initialParseErr.message}\``,
       ``,
-      `Fix ONLY the JavaScript syntax error(s) so the entire file parses cleanly (ensure all blocks, parentheses, template literals, and strings are closed properly; do not drop endpoints).`,
-      `Return ONLY valid JSON inside \`\`\`json\`\`\`:`,
-      `\`\`\`json`,
+      `Generate or repair the COMPLETE runnable ${normFramework} integration test file covering ALL ${endpointsToGenerate.length} required endpoints using describe/it and request(app) assertions (NEVER return an empty file or comment-only placeholder).`,
+      `Return ONLY valid JSON:`,
       `{`,
-      `  "content": "// Complete, syntactically valid test file..."`,
+      `  "content": "// Complete, syntactically valid runnable test file..."`,
       `}`,
-      `\`\`\``,
-      ``,
-      `### BROKEN TEST FILE:`,
-      `\`\`\`javascript`,
-      brokenCode.slice(0, 32000),
-      `\`\`\``,
+      ...(brokenCode && brokenCode.trim()
+        ? [``, `### PREVIOUS BROKEN DRAFT:`, `\`\`\`javascript`, brokenCode.slice(0, 32000), `\`\`\``]
+        : [``, `### ORIGINAL GENERATION PROMPT:`, prompt.slice(0, 32000)]),
     ].join("\n");
     const repairedResp = await generateText(syntaxRepairPrompt, model || null, {
       taskType: "integration",
       temperature: 0.1,
       maxOutputTokens: 16384,
+      responseMimeType: "application/json",
       requestTimeoutMs: integrationAiRequestTimeoutMs,
       totalTimeoutMs: integrationAiTotalTimeoutMs,
       preferGeminiPool,

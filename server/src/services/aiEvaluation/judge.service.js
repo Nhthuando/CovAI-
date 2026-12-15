@@ -46,8 +46,15 @@ import { parse, caseSchema, assertDistinctGeneratorAndJudgeModels, normalizeMode
 const FALLBACK_ATTEMPTS = 3;
 // A case judgement is a short JSON answer (a few seconds). Waiting the generic 45-60 s on a
 // stuck key made one slow key stretch the whole run, so judge calls fail over much sooner.
-const JUDGE_REQUEST_TIMEOUT_MS = Number.parseInt(process.env.AI_EVALUATION_JUDGE_TIMEOUT_MS || '', 10) || 20_000;
-const requestTimeoutFor = (purpose, base) => (purpose === 'case_judge' ? Math.min(base, JUDGE_REQUEST_TIMEOUT_MS) : base);
+const EXPLICIT_JUDGE_TIMEOUT_MS = Number.parseInt(process.env.AI_EVALUATION_JUDGE_TIMEOUT_MS || '', 10);
+const JUDGE_REQUEST_TIMEOUT_MS = EXPLICIT_JUDGE_TIMEOUT_MS || 20_000;
+const requestTimeoutFor = (purpose, base, { openAiPrimary = false } = {}) => {
+    if (purpose !== 'case_judge') return base;
+    const judgeTimeout = openAiPrimary && !EXPLICIT_JUDGE_TIMEOUT_MS
+        ? Math.max(JUDGE_REQUEST_TIMEOUT_MS, 35_000)
+        : JUDGE_REQUEST_TIMEOUT_MS;
+    return Math.min(base, judgeTimeout);
+};
 const GEMINI_BREAKER_MS = 5 * 60 * 1000;
 const geminiBusyUntil = new Map();
 const providerBusyMessage = 'The AI service is busy right now. Wait a few minutes and try again.';
@@ -570,7 +577,7 @@ export async function dispatchValidatedGeminiJson({
                                 return rawResponse;
                             },
                             {
-                                requestTimeoutMs: Math.min(requestTimeoutFor(purpose, 60_000), remaining),
+                                requestTimeoutMs: Math.min(requestTimeoutFor(purpose, 60_000, { openAiPrimary: true }), remaining),
                                 totalTimeoutMs: remaining,
                                 maxAttempts: 1,
                                 retryBaseDelayMs: 0,

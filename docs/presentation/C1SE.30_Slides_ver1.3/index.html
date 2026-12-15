@@ -1078,23 +1078,23 @@
       }
       .big .tbl th,
       .big .tbl td {
-        font-size: 25px;
-        padding: 19px 26px;
+        font-size: 28px;
+        padding: 16px 22px;
       }
       .big .tbl th {
-        font-size: 16.5px;
+        font-size: 20px;
       }
       .big .yes {
-        font-size: 25px;
+        font-size: 27px;
       }
       .big .part {
-        font-size: 23px;
+        font-size: 26px;
       }
       .big .no {
         font-size: 24px;
       }
       .big .check {
-        font-size: 26px;
+        font-size: 28px;
         gap: 16px;
       }
       .big .check > b {
@@ -1307,7 +1307,7 @@
       }
 
       /* ===========================================
-   01 DEFENSE COVER IMAGE (UNTOUCHED) & 02 PURE WHITE LUXURY COVER
+   00 DEFENSE COVER IMAGE (UNTOUCHED) & 01 PURE WHITE LUXURY COVER
    =========================================== */
       .image-cover {
         background: #07102e !important;
@@ -1394,7 +1394,7 @@
         color: #475569;
       }
       .s-title .tt p {
-        font: 500 35px/1.38 var(--font);
+        font: 500 43px/1.38 var(--font);
         color: #4b5563;
         max-width: 730px;
         margin-top: 4px;
@@ -1582,14 +1582,14 @@
         background: #494662;
       }
       .member h3 {
-        font: 800 29px/1.18 var(--display);
+        font: 800 30px/1.18 var(--display);
         color: #111827;
         margin: 0;
       }
       .member .scrum-role {
         display: inline-flex;
         align-items: center;
-        font: 700 16.5px/1.2 var(--mono);
+        font: 700 21px/1.2 var(--mono);
         padding: 5px 11px;
         border-radius: 8px;
         margin-top: 6px;
@@ -1607,15 +1607,17 @@
         gap: 20px;
       }
       .member ul {
-        display: flex;
-        flex-direction: column;
-        gap: 18px;
+        display: grid;
+        flex: 1;
+        grid-template-rows: repeat(3, 1fr);
       }
       .member li {
-        font-size: 24.5px;
-        line-height: 1.38;
+        font-size: 31px;
+        line-height: 1.28;
         color: var(--text);
         list-style: none;
+        display: flex;
+        align-items: center;
         padding-left: 24px;
         position: relative;
         font-weight: 500;
@@ -1624,9 +1626,9 @@
         content: "";
         position: absolute;
         left: 2px;
-        top: 12px;
-        width: 7px;
-        height: 7px;
+        top: calc(50% - 4px);
+        width: 8px;
+        height: 8px;
         border-radius: 50%;
         background: #374151;
       }
@@ -1638,8 +1640,8 @@
         border-top: 1px solid var(--line);
       }
       .member-stack .ms-ico {
-        width: 36px;
-        height: 36px;
+        width: 54px;
+        height: 54px;
         border-radius: 9px;
         background: #f7f8fa;
         border: 1px solid var(--line);
@@ -1648,8 +1650,8 @@
       }
       .member-stack .ms-ico img,
       .member-stack .ms-ico svg {
-        width: 21px;
-        height: 21px;
+        width: 33px;
+        height: 33px;
         object-fit: contain;
         display: block;
         color: #1f2937 !important;
@@ -1671,7 +1673,8 @@
         padding: 34px 36px;
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
+        justify-content: center;
+        gap: 30px;
         position: relative;
         overflow: hidden;
         cursor: pointer;
@@ -1709,31 +1712,31 @@
         gap: 18px;
       }
       .ag-ico {
-        width: 60px;
-        height: 60px;
+        width: 76px;
+        height: 76px;
         border-radius: 15px;
         display: grid;
         place-items: center;
-        font-size: 28px;
+        font-size: 42px;
         flex: none;
         background: #f5f6f8;
         color: #2c3e50;
         border: 1px solid #e2e5ec;
       }
       .ag-num {
-        font: 800 80px/0.9 var(--mono);
+        font: 800 80px/1.1 var(--mono);
         letter-spacing: -0.05em;
         color: #1f2937;
       }
       .ag-card h3 {
-        font: 800 36px/1.15 var(--display);
+        font: 800 48px/1.15 var(--display);
         color: #111827;
         margin: 0 0 10px;
         letter-spacing: -0.025em;
       }
       .ag-card p {
-        font-size: 24px;
-        color: #6b7280;
+        font-size: 31px;
+        color: #475569;
         line-height: 1.35;
       }
       .ag-1::before {
@@ -1815,8 +1818,8 @@
         font: 800 22px var(--mono);
       }
       .prob .n svg {
-        width: 22px;
-        height: 22px;
+        width: 30px;
+        height: 30px;
       }
       .prob .n small {
         font: 800 12px var(--mono);
@@ -1824,13 +1827,13 @@
         line-height: 1;
       }
       .prob h3 {
-        font: 800 30px/1.18 var(--display);
+        font: 800 33px/1.18 var(--display);
         color: #111827;
         margin-bottom: 5px;
         letter-spacing: -0.02em;
       }
       .prob p {
-        font-size: 23px;
+        font-size: 26px;
         color: #4b5563;
         line-height: 1.32;
       }
@@ -2137,7 +2140,7 @@
       }
 
       /* ===========================================
-   09 PRODUCT CONCEPT UI MOCKUPS (MINIMALIST LIGHT LUXURY IDE)
+   08 PRODUCT CONCEPT UI MOCKUPS (MINIMALIST LIGHT LUXURY IDE)
    =========================================== */
       .mock-grid {
         display: grid;
@@ -2258,8 +2261,8 @@
         gap: 7px;
       }
       .ring .dial {
-        width: 80px;
-        height: 80px;
+        width: 98px;
+        height: 98px;
         border-radius: 50%;
         display: grid;
         place-items: center;
@@ -2267,17 +2270,17 @@
         transition: all 0.4s var(--ease);
       }
       .ring .dial b {
-        width: 62px;
-        height: 62px;
+        width: 78px;
+        height: 78px;
         border-radius: 50%;
         background: #ffffff;
         display: grid;
         place-items: center;
-        font: 800 19px var(--mono);
+        font: 800 23px var(--mono);
         color: #111827;
       }
       .ring span {
-        font: 700 15.5px var(--font);
+        font: 700 19px var(--font);
         color: #6b7280;
       }
       .mrow {
@@ -2302,7 +2305,7 @@
         justify-content: space-between;
       }
       .fbox h4 {
-        font: 800 15px var(--mono);
+        font: 800 18px var(--mono);
         letter-spacing: 0.06em;
         text-transform: uppercase;
         color: #6b7280;
@@ -2347,10 +2350,10 @@
       }
       .frow {
         display: grid;
-        grid-template-columns: 112px 1fr 48px;
+        grid-template-columns: 123px 1fr 54px;
         gap: 10px;
         align-items: center;
-        font: 600 16.5px var(--mono);
+        font: 600 19px var(--mono);
         color: #374151;
       }
       .frow .bar {
@@ -2379,7 +2382,7 @@
         display: flex;
         align-items: center;
         gap: 7px;
-        font: 700 15px var(--font);
+        font: 700 19px var(--font);
         color: #9ca3af;
       }
       .stepper span {
@@ -2405,7 +2408,7 @@
         border: 1px solid #dce1ea;
         border-radius: 13px;
         padding: 14px 16px;
-        font: 500 15.5px/1.64 var(--mono);
+        font: 500 18px/1.77 var(--mono);
         color: #1f2937;
         display: flex;
         flex-direction: column;
@@ -2462,7 +2465,7 @@
         color: var(--green);
       }
       .okline {
-        font: 700 16px var(--font);
+        font: 700 19px var(--font);
         color: var(--green);
         background: var(--green-soft);
         border: 1px solid var(--green-border);
@@ -2477,7 +2480,7 @@
       .mbtn button {
         flex: 1;
         text-align: center;
-        font: 800 16.5px var(--font);
+        font: 800 19px var(--font);
         padding: 11px 8px;
         border-radius: 10px;
         background: #181d26;
@@ -2499,7 +2502,7 @@
       }
 
       /* ===========================================
-   10 C4 CONTAINER DIAGRAM (WHITE ARCHITECTURAL)
+   09 C4 CONTAINER DIAGRAM (WHITE ARCHITECTURAL)
    =========================================== */
       .c4-stage {
         flex: 1;
@@ -2654,10 +2657,10 @@
       }
 
       /* ===========================================
-   11 OPERATION FLOW
+   10 OPERATION FLOW
    =========================================== */
       .flow-cap {
-        font: 700 18px var(--font);
+        font: 700 22px var(--font);
         color: #1f2937;
         background: #f7f8fa;
         border: 1px solid var(--line);
@@ -2728,33 +2731,36 @@
         background: #f3f5f8;
         border: 1px solid #d5dce6;
         color: #1f2937;
-        font: 800 17px var(--mono);
+        font: 800 22px var(--mono);
         display: grid;
         place-items: center;
         transition: all 0.4s ease;
       }
       .fstep .fs-ico {
-        width: 32px;
-        height: 32px;
+        width: 42px;
+        height: 42px;
         border-radius: 8px;
         background: #f7f8fa;
         color: #4b5563;
         display: grid;
         place-items: center;
-        font-size: 16px;
+        font-size: 29px;
       }
       .fstep b {
-        font: 800 25px/1.16 var(--display);
+        font: 800 30px/1.16 var(--display);
         color: #111827;
-        margin-top: 4px;
+        margin-top: 10px;
+        min-height: 2.32em;
+        text-wrap: balance;
       }
       .fstep span {
-        font: 500 21px/1.35 var(--font);
+        font: 500 26px/1.26 var(--font);
         color: #4b5563;
       }
       .fstep .where {
         margin-top: auto;
-        font: 700 15.5px/1.28 var(--mono);
+        min-height: 58px;
+        font: 700 18px/1.28 var(--mono);
         color: #334155;
         text-transform: uppercase;
         letter-spacing: 0.04em;
@@ -2837,7 +2843,7 @@
         stroke-width: 9px;
       }
       .alloc-h {
-        font: 800 16px var(--mono);
+        font: 800 20px var(--mono);
         letter-spacing: 0.08em;
         text-transform: uppercase;
         color: var(--muted);
@@ -2866,7 +2872,7 @@
       }
       .anode-logos img,
       .anode-logos svg {
-        height: 22px;
+        height: 29px;
         width: auto;
         max-width: 44px;
         object-fit: contain;
@@ -2875,12 +2881,12 @@
       }
       .anode b {
         display: block;
-        font: 800 21px/1.2 var(--display);
+        font: 800 25px/1.2 var(--display);
         color: #111827;
       }
       .anode span {
         display: block;
-        font: 600 17.5px/1.28 var(--font);
+        font: 600 22px/1.28 var(--font);
         color: #6b7280;
       }
       .anode.on {
@@ -2890,7 +2896,7 @@
       }
 
       /* ===========================================
-   12 COVERAGE LOOP & FALLBACK
+   11 COVERAGE LOOP & FALLBACK
    =========================================== */
       .cov-step {
         display: grid;
@@ -2933,7 +2939,7 @@
       }
 
       .fb-node {
-        padding: 15px 18px;
+        padding: 24px 18px;
         border-radius: 13px;
         border: 1px solid var(--line);
         transition: all 0.35s var(--ease);
@@ -2949,8 +2955,8 @@
         gap: 14px;
       }
       .fb-logo {
-        width: 44px;
-        height: 44px;
+        width: 58px;
+        height: 58px;
         border-radius: 11px;
         background: #ffffff;
         border: 1px solid var(--line);
@@ -2960,8 +2966,8 @@
       }
       .fb-logo img,
       .fb-logo svg {
-        width: 26px;
-        height: 26px;
+        width: 36px;
+        height: 36px;
         object-fit: contain;
         display: block;
       }
@@ -2978,7 +2984,7 @@
         border-color: #cfe0da;
       }
       .fb-node .fb-st {
-        font: 800 15px var(--mono);
+        font: 800 17px var(--mono);
         padding: 5px 11px;
         border-radius: 7px;
         background: #ffffff;
@@ -3000,7 +3006,7 @@
       }
       .fb-arrow {
         text-align: center;
-        font: 800 17px/1 var(--mono);
+        font: 800 30px/1 var(--mono);
         color: #6b7280;
         margin: -4px 0;
       }
@@ -3019,7 +3025,7 @@
       }
 
       /* ===========================================
-   13 CHATBOT EVALUATION PIPELINE
+   12 CHATBOT EVALUATION PIPELINE
    =========================================== */
       .bot-pipe {
         display: grid;
@@ -3034,7 +3040,28 @@
           background 0.3s;
         cursor: pointer;
         position: relative;
-        justify-content: space-between !important;
+        justify-content: center;
+      }
+      .bot-step-top > div {
+        font: 800 25px var(--mono);
+        letter-spacing: 0.05em;
+      }
+      .bot-step .ico-badge {
+        width: 54px;
+        height: 54px;
+      }
+      .bot-step h3 {
+        font-size: 42px;
+        max-width: 7.8em;
+        line-height: 1.1;
+        text-wrap: balance;
+        margin: 0 0 14px;
+      }
+      .bot-step p {
+        font-size: 32px;
+        line-height: 1.24;
+        text-wrap: balance;
+        color: #475569;
       }
       .bot-step:hover {
         transform: translateY(-4px);
@@ -3075,7 +3102,7 @@
       }
 
       /* ===========================================
-   14 TECHNOLOGY STACK (MINIMALIST LUXURY WHITE)
+   13 TECHNOLOGY STACK (MINIMALIST LUXURY WHITE)
    =========================================== */
       .ts-grid {
         flex: 1;
@@ -3089,7 +3116,7 @@
         background: #ffffff;
         border: 1px solid var(--line);
         border-radius: 16px;
-        padding: 16px 24px;
+        padding: 14px 20px;
         display: flex;
         flex-direction: column;
         justify-content: center;
@@ -3143,29 +3170,29 @@
       }
       .ts-top b {
         display: block;
-        font: 800 27px/1.15 var(--display);
+        font: 800 31px/1.15 var(--display);
         color: #111827;
       }
       .ts-top small {
         display: block;
-        font: 600 19.5px/1.25 var(--font);
+        font: 600 23px/1.25 var(--font);
         color: var(--muted);
         margin-top: 2px;
       }
       .ts-items {
         display: flex;
         flex-wrap: wrap;
-        gap: 10px;
+        gap: 8px;
       }
       .ti {
         display: inline-flex;
         align-items: center;
-        gap: 9px;
+        gap: 7px;
         background: #f7f8fa;
         border: 1px solid #e4e7ec;
         border-radius: 10px;
-        padding: 7px 14px;
-        font: 700 21.5px var(--font);
+        padding: 7px 10px;
+        font: 700 23px var(--font);
         color: #1f2937;
         white-space: nowrap;
         transition:
@@ -3197,7 +3224,7 @@
       }
 
       /* ===========================================
-   16 COVERAGE RESULT
+   15 COVERAGE RESULT
    =========================================== */
       .rstep {
         display: grid;
@@ -3220,12 +3247,12 @@
         font: 800 25px var(--mono);
       }
       .rstep h3 {
-        font: 800 28px/1.2 var(--display);
+        font: 800 34px/1.2 var(--display);
         color: #111827;
         margin-bottom: 5px;
       }
       .rstep p {
-        font-size: 23px;
+        font-size: 28px;
         color: #4b5563;
         line-height: 1.34;
       }
@@ -3234,7 +3261,7 @@
       }
 
       /* ===========================================
-   17 CHATBOT RESULT
+   16 CHATBOT RESULT
    =========================================== */
       .r17 .rstep {
         grid-template-columns: 54px 1fr;
@@ -3251,11 +3278,11 @@
         font-size: 21px;
       }
       .r17 .rstep h3 {
-        font-size: 27px;
+        font-size: 30px;
         margin-bottom: 4px;
       }
       .r17 .rstep p {
-        font-size: 22.5px;
+        font-size: 25px;
         line-height: 1.3;
       }
       .dec-box {
@@ -3273,7 +3300,7 @@
       }
 
       /* ===========================================
-   18 SCRUM
+   17 SCRUM
    =========================================== */
       .mh-title {
         display: flex;
@@ -3292,7 +3319,7 @@
       }
       .s18 .mh-row {
         display: grid;
-        grid-template-columns: 238px 1fr 86px 72px 104px;
+        grid-template-columns: 238px 1fr 104px 68px 104px;
         align-items: center;
         gap: 12px;
         padding: 15px 0;
@@ -3358,14 +3385,14 @@
       }
 
       /* ===========================================
-   19 QA BARS
+   18 QA BARS
    =========================================== */
       .s19 .qa-row {
         display: grid;
         grid-template-columns: 138px 1fr 140px;
         align-items: center;
         gap: 16px;
-        font-size: 24px;
+        font-size: 27px;
         padding: 13px 0;
         color: var(--text);
       }
@@ -3396,7 +3423,7 @@
       }
 
       /* ===========================================
-   20 AI DISCLOSURE
+   19 AI DISCLOSURE
    =========================================== */
       .tbl.ai-tbl th,
       .tbl.ai-tbl td {
@@ -3411,7 +3438,7 @@
         margin-top: 6px;
       }
       .s20 .ai-in .check {
-        font-size: 25px !important;
+        font-size: 28px !important;
         line-height: 1.34;
       }
       .s20 .ai-in .check > b {
@@ -3421,22 +3448,22 @@
       }
 
       /* ===========================================
-   21 CHALLENGES
+   20 CHALLENGES
    =========================================== */
       .chmini {
         margin: 18px 0 4px;
-        padding: 18px 20px;
+        padding: 18px 16px;
         border-radius: 14px;
         background: #f7f8fa;
         border: 1px solid var(--line);
         display: flex;
         flex-direction: column;
-        gap: 13px;
+        gap: 14px;
         font: 600 21px/1.3 var(--font);
         color: #1f2937;
       }
       .chmini .lbl {
-        font: 800 15px var(--mono);
+        font: 800 19px var(--mono);
         letter-spacing: 0.07em;
         text-transform: uppercase;
         color: #6b7280;
@@ -3510,7 +3537,7 @@
       }
 
       /* ===========================================
-   23 ROADMAP
+   22 ROADMAP
    =========================================== */
       .rm {
         gap: 15px;
@@ -3644,7 +3671,7 @@
       }
 
       /* ===========================================
-   24 THANK YOU (PURE WHITE EDITORIAL FINALE)
+   23 THANK YOU (PURE WHITE EDITORIAL FINALE)
    =========================================== */
       .ty {
         gap: 0;
@@ -4038,19 +4065,29 @@
 
       /* Fill pass refinements */
       .obj .check {
-        font-size: 27px;
+        font-size: 32px;
       }
-      .deliver h3 {
-        font-size: 36px;
-        margin-bottom: 10px;
+      .ico-badge .svg-ico {
+        width: 29px;
+        height: 29px;
       }
-      .deliver .check {
-        font-size: 25px;
+      .body > .tbl td {
+        font-size: 28px;
       }
-      .deliver .check > b {
-        width: 46px;
-        height: 46px;
+      .body > .tbl th {
         font-size: 20px;
+      }
+      .body > .tbl .pill {
+        font-size: 22px;
+      }
+      .mock-col .cap {
+        font-size: 23px;
+      }
+      .grid4 .label {
+        font-size: 23px;
+      }
+      .rm-cat small {
+        font-size: 23px;
       }
       .surv .card {
         flex: 1;
@@ -4072,7 +4109,7 @@
         font-size: 56px !important;
       }
       .surv.compact .label {
-        font-size: 21px;
+        font-size: 23px;
         line-height: 1.28;
         margin-top: 4px;
       }
@@ -4080,11 +4117,17 @@
         height: 7px;
         margin-top: 8px;
       }
+      .chal .grid3 > .card > div:last-child {
+        min-height: 134px;
+      }
+      .chal .lab {
+        font-size: 22px;
+      }
       .chal .card h3 {
-        font-size: 30px;
+        font-size: 37px;
       }
       .chal .card p {
-        font-size: 23.5px;
+        font-size: 30px;
       }
     </style>
   </head>
@@ -4388,364 +4431,279 @@
           />
         </symbol>
         <!-- Functional Crisp UI Icons -->
+        <!-- Lucide icons
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+        -->
         <symbol id="ico-branch" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <circle cx="6" cy="6" r="2.5" />
-            <circle cx="18" cy="6" r="2.5" />
-            <circle cx="6" cy="18" r="2.5" />
-            <path d="M6 8.5v7M18 8.5a6 6 0 0 1-6 6H6" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 6a9 9 0 0 0-9 9V3" />
+            <circle cx="18" cy="6" r="3" />
+            <circle cx="6" cy="18" r="3" />
           </g>
         </symbol>
         <symbol id="ico-layers" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <polygon points="12 3 21 8 12 13 3 8 12 3" />
-            <polyline points="3 12.5 12 17.5 21 12.5" />
-            <polyline points="3 17 12 22 21 17" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
+            <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
+            <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />
           </g>
         </symbol>
         <symbol id="ico-wrench" viewBox="0 0 24 24">
-          <path
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"
-          />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" />
+          </g>
         </symbol>
         <symbol id="ico-bot" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3.5" y="7.5" width="17" height="12" rx="3.5" />
-            <path d="M12 3.5v4M8.5 13h.01M15.5 13h.01M9.5 16.2h5" />
-            <circle cx="12" cy="3" r="1" fill="currentColor" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 8V4H8" />
+            <rect width="16" height="12" x="4" y="8" rx="2" />
+            <path d="M2 14h2" />
+            <path d="M20 14h2" />
+            <path d="M15 13v2" />
+            <path d="M9 13v2" />
           </g>
         </symbol>
         <symbol id="ico-shield" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path
-              d="M12 2.5 4.5 5.8v5.8c0 5 3.2 9.4 7.5 10.9 4.3-1.5 7.5-5.9 7.5-10.9V5.8L12 2.5Z"
-            />
-            <path d="m9 12.2 2.1 2.1 4.2-4.4" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+            <path d="m9 12 2 2 4-4" />
           </g>
         </symbol>
         <symbol id="ico-target" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <circle cx="12" cy="12" r="5" />
-            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 13V2l8 4-8 4" />
+            <path d="M20.561 10.222a9 9 0 1 1-12.55-5.29" />
+            <path d="M8.002 9.997a5 5 0 1 0 8.9 2.02" />
           </g>
         </symbol>
         <symbol id="ico-cpu" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="6" y="6" width="12" height="12" rx="2" />
-            <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
-            <path
-              d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"
-            />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20v2" />
+            <path d="M12 2v2" />
+            <path d="M17 20v2" />
+            <path d="M17 2v2" />
+            <path d="M2 12h2" />
+            <path d="M2 17h2" />
+            <path d="M2 7h2" />
+            <path d="M20 12h2" />
+            <path d="M20 17h2" />
+            <path d="M20 7h2" />
+            <path d="M7 20v2" />
+            <path d="M7 2v2" />
+            <rect x="4" y="4" width="16" height="16" rx="2" />
+            <rect x="8" y="8" width="8" height="8" rx="1" />
           </g>
         </symbol>
-        <symbol id="ico-sparkles" viewBox="0 0 24 24">
-          <path
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"
-          />
+        <symbol id="ico-file-code" viewBox="0 0 24 24">
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+            <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+            <path d="M10 12.5 8 15l2 2.5" />
+            <path d="m14 12.5 2 2.5-2 2.5" />
+          </g>
         </symbol>
         <symbol id="ico-doc" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path
-              d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8L14 2.5Z"
-            />
-            <polyline points="14 2.5 14 8 19.5 8" />
-            <line x1="8.5" y1="13" x2="15.5" y2="13" />
-            <line x1="8.5" y1="16.8" x2="13.5" y2="16.8" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+            <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+            <path d="M10 9H8" />
+            <path d="M16 13H8" />
+            <path d="M16 17H8" />
           </g>
         </symbol>
         <symbol id="ico-mail" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3" y="5" width="18" height="14" rx="2.5" />
-            <path d="m3.8 6.5 8.2 6.2 8.2-6.2" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" />
+            <rect x="2" y="4" width="20" height="16" rx="2" />
           </g>
         </symbol>
         <symbol id="ico-upload" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path
-              d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"
-            />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12" />
+            <path d="m17 8-5-5-5 5" />
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
           </g>
         </symbol>
         <symbol id="ico-lock" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
-            <path d="M8 10.5V7.5a4 4 0 1 1 8 0v3" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </g>
         </symbol>
         <symbol id="ico-terminal" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3" y="4" width="18" height="16" rx="2.5" />
-            <path d="m7.5 9.5 3 2.5-3 2.5M12.5 14.5h4" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 19h8" />
+            <path d="m4 17 6-6-6-6" />
           </g>
         </symbol>
         <symbol id="ico-chart" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M4 19.5h16M7 16v-5M12 16V7M17 16v-8" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+            <path d="M18 17V9" />
+            <path d="M13 17V5" />
+            <path d="M8 17v-3" />
           </g>
         </symbol>
         <symbol id="ico-play" viewBox="0 0 24 24">
-          <polygon
-            fill="currentColor"
-            points="6.5 4.5 19.5 12 6.5 19.5 6.5 4.5"
-          />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+          </g>
         </symbol>
         <symbol id="ico-key" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <circle cx="8" cy="15" r="4" />
-            <path d="M11 12 19.5 3.5M16.5 6.5l2.5 2.5M14 9l2.2 2.2" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+            <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
           </g>
         </symbol>
         <symbol id="ico-sliders" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-          >
-            <path d="M4 7h16M4 17h16M4 12h16" />
-            <circle cx="9" cy="7" r="2" fill="#FFFFFF" />
-            <circle cx="15" cy="12" r="2" fill="#FFFFFF" />
-            <circle cx="10" cy="17" r="2" fill="#FFFFFF" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 5H3" />
+            <path d="M12 19H3" />
+            <path d="M14 3v4" />
+            <path d="M16 17v4" />
+            <path d="M21 12h-9" />
+            <path d="M21 19h-5" />
+            <path d="M21 5h-7" />
+            <path d="M8 10v4" />
+            <path d="M8 12H3" />
           </g>
         </symbol>
         <symbol id="ico-globe" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <path
-              d="M3.5 12h17M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"
-            />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+            <path d="M2 12h20" />
           </g>
         </symbol>
         <symbol id="ico-award" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <circle cx="12" cy="9" r="6" />
-            <path d="M8.5 14.2 7 21.5l5-2.6 5 2.6-1.5-7.3" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526" />
+            <circle cx="12" cy="8" r="6" />
           </g>
         </symbol>
         <symbol id="ico-bolt" viewBox="0 0 24 24">
-          <polygon
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linejoin="round"
-            points="13 2.5 4.5 13.5 11.5 13.5 10.5 21.5 19.5 10.5 12.5 10.5 13 2.5"
-          />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z" />
+          </g>
         </symbol>
         <symbol id="ico-gitpr" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <circle cx="6.5" cy="6" r="2.2" />
-            <circle cx="6.5" cy="18" r="2.2" />
-            <circle cx="17.5" cy="18" r="2.2" />
-            <path d="M6.5 8.2v7.6M13 6h2.5a2 2 0 0 1 2 2v7.8M15 4l-2 2 2 2" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18" cy="18" r="3" />
+            <circle cx="6" cy="6" r="3" />
+            <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+            <line x1="6" x2="6" y1="9" y2="21" />
           </g>
         </symbol>
         <symbol id="ico-archive" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3" y="4" width="18" height="4.5" rx="1.2" />
-            <path d="M5 8.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5M10 13h4" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="20" height="5" x="2" y="3" rx="1" />
+            <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+            <path d="M10 12h4" />
           </g>
         </symbol>
         <symbol id="ico-host" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3" y="4" width="18" height="6.5" rx="1.8" />
-            <rect x="3" y="13.5" width="18" height="6.5" rx="1.8" />
-            <circle cx="7" cy="7.2" r="1" fill="currentColor" />
-            <circle cx="7" cy="16.8" r="1" fill="currentColor" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
+            <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
+            <line x1="6" x2="6.01" y1="6" y2="6" />
+            <line x1="6" x2="6.01" y1="18" y2="18" />
           </g>
         </symbol>
         <symbol id="ico-compass" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <polygon points="15.8 8.2 13.7 13.7 8.2 15.8 10.3 10.3 15.8 8.2" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" />
           </g>
         </symbol>
         <symbol id="ico-clock" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 7v5.2l3.4 2" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 6v6l4 2" />
           </g>
         </symbol>
         <symbol id="ico-scale" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path
-              d="M12 3v17M7 20h10M4 7.5h16M6.5 7.5 4 13.5a2.8 2.8 0 0 0 5 0l-2.5-6ZM17.5 7.5 15 13.5a2.8 2.8 0 0 0 5 0l-2.5-6Z"
-            />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v18" />
+            <path d="m19 8 3 8a5 5 0 0 1-6 0zV7" />
+            <path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1" />
+            <path d="m5 8 3 8a5 5 0 0 1-6 0zV7" />
+            <path d="M7 21h10" />
           </g>
         </symbol>
         <symbol id="ico-alert" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path
-              d="M10.3 4.3 2.7 17.5A2 2 0 0 0 4.4 20.5h15.2a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0Z"
-            />
-            <path d="M12 9.5v4.5M12 17.2h.01" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+            <path d="M12 9v4" />
+            <path d="M12 17h.01" />
           </g>
         </symbol>
         <symbol id="ico-users" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <circle cx="9" cy="8" r="3.2" />
-            <path d="M3 19.5a6 6 0 0 1 12 0" />
-            <circle cx="17" cy="9.5" r="2.5" />
-            <path d="M16 19.5a4.5 4.5 0 0 1 5-4.4" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <path d="M16 3.128a4 4 0 0 1 0 7.744" />
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+            <circle cx="9" cy="7" r="4" />
           </g>
         </symbol>
         <symbol id="ico-check-circle" viewBox="0 0 24 24">
-          <g
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="m16 9-5.5 5.5L8 12" />
+          </g>
+        </symbol>
+        <symbol id="ico-workspace" viewBox="0 0 24 24">
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="18" x="3" y="3" rx="2" />
+            <path d="M3 9h18" />
+            <path d="M9 21V9" />
+          </g>
+        </symbol>
+        <symbol id="ico-down" viewBox="0 0 24 24">
+          <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5v14" />
+            <path d="m19 12-7 7-7-7" />
           </g>
         </symbol>
         <symbol id="ico-mocha" viewBox="0 0 24 24">
@@ -4767,7 +4725,7 @@
           <div class="deck-progress-fill" id="deckProgress"></div>
         </div>
 
-        <!-- ============ 01 · DEFENSE COVER IMAGE ============ -->
+        <!-- ============ 00 · DEFENSE COVER IMAGE ============ -->
         <section class="slide image-cover" data-sec="0">
           <img src="bia.png" alt="Capstone Project Defense 2026 cover" />
           <aside class="notes">
@@ -4776,7 +4734,7 @@
           </aside>
         </section>
 
-        <!-- ============ 02 · PROJECT COVER ============ -->
+        <!-- ============ 01 · PROJECT COVER ============ -->
         <section class="slide s-title dark-slide" data-sec="0">
           <div class="tt">
             <div class="univ-crest r">
@@ -4900,7 +4858,7 @@
                       <div class="av">P</div>
                       <div>
                         <h3>Tran Huu Phuc</h3>
-                        <div class="scrum-role">Full-Stack Developer</div>
+                        <div class="scrum-role">Developer</div>
                       </div>
                     </div>
                   </div>
@@ -4935,7 +4893,7 @@
                       <div class="av">Q</div>
                       <div>
                         <h3>Nguyen Duy Quy</h3>
-                        <div class="scrum-role">Full-Stack Developer</div>
+                        <div class="scrum-role">Developer</div>
                       </div>
                     </div>
                   </div>
@@ -4970,7 +4928,7 @@
                       <div class="av">T</div>
                       <div>
                         <h3>Ngo Huu Thuan</h3>
-                        <div class="scrum-role">Full-Stack Developer</div>
+                        <div class="scrum-role">Developer</div>
                       </div>
                     </div>
                   </div>
@@ -5001,7 +4959,7 @@
             </div>
           </div>
           <aside class="notes">
-            Our team has one Scrum Master and three Full-Stack Developers with
+            Our team has one Scrum Master and three Developers with
             clear feature ownership. Huynh Tan Dinh owns system architecture,
             authentication, multi-test evaluation and project import. Tran Huu
             Phuc owns integration testing, GitHub integration, the dashboard,
@@ -5047,7 +5005,7 @@
                 >
                   <div class="ag-top">
                     <span class="ag-ico"
-                      ><svg class="svg-ico"><use href="#ico-sparkles" /></svg
+                      ><svg class="svg-ico"><use href="#ico-workspace" /></svg
                     ></span>
                     <div class="ag-num">02</div>
                   </div>
@@ -5137,8 +5095,7 @@
             <div class="head">
               <div class="kicker r">Part 1 · Problem Statement</div>
               <h2 class="title r" style="--d: 0.05">
-                Teams Cannot Easily See
-                <span class="hl-o">How Much Code</span> Their Tests Really Cover
+                Passing Tests Can Hide <span class="hl-o">Coverage Gaps</span>
               </h2>
             </div>
             <div class="body">
@@ -5532,7 +5489,7 @@
               </h2>
             </div>
             <div class="body">
-              <div class="grid2" style="grid-template-columns: 1.06fr 0.94fr">
+              <div class="grid2" style="grid-template-columns: 1.06fr 0.94fr; flex: 1">
                 <div
                   class="card white accent-b tilt3d r"
                   style="--d: 0.1; padding: 34px 38px; justify-content: center"
@@ -5593,7 +5550,7 @@
                         ><svg class="svg-ico">
                           <use href="#ico-check-circle" /></svg
                       ></span>
-                      <h3 class="green" style="margin: 0">✓ In Scope</h3>
+                      <h3 class="green" style="margin: 0">In Scope</h3>
                     </div>
                     <div class="list" style="gap: 16px">
                       <div class="check" style="align-items: flex-start">
@@ -5645,7 +5602,7 @@
                       <span class="ico-badge o"
                         ><svg class="svg-ico"><use href="#ico-alert" /></svg
                       ></span>
-                      <h3 class="orange" style="margin: 0">✕ Out of Scope</h3>
+                      <h3 class="orange" style="margin: 0">Out of Scope</h3>
                     </div>
                     <div class="list" style="gap: 13px">
                       <div class="check">
@@ -5676,509 +5633,7 @@
           </aside>
         </section>
 
-        <!-- ============ 08 · SOLUTION OVERVIEW ============ -->
-        <section class="slide big" data-sec="2">
-          <div class="wrap">
-            <div class="head">
-              <div class="kicker r">Part 2 · Solution Overview</div>
-              <h2 class="title r" style="--d: 0.05">
-                CovAI <span class="hl">Measures</span> Coverage,
-                <span class="hl">Raises</span> It &amp;
-                <span class="hl-g">Evaluates</span> Chatbots
-              </h2>
-            </div>
-            <div class="body">
-              <div class="col-split r" style="--d: 0.1; flex: 1">
-                <div
-                  class="card white"
-                  style="padding: 18px 22px; justify-content: center"
-                >
-                  <svg
-                    class="dg"
-                    viewBox="0 0 1010 800"
-                    aria-label="System Context Diagram"
-                  >
-                    <defs>
-                      <marker
-                        id="arr"
-                        viewBox="0 0 10 10"
-                        refX="9"
-                        refY="5"
-                        markerWidth="7"
-                        markerHeight="7"
-                        orient="auto"
-                      >
-                        <path d="M0 0 L10 5 L0 10 Z" fill="#2C3E50" />
-                      </marker>
-                    </defs>
-                    <g
-                      class="wire"
-                      stroke="#64748B"
-                      stroke-dasharray="7 5"
-                      style="animation: dashFlow 1.8s linear infinite"
-                      marker-end="url(#arr)"
-                    >
-                      <path id="w1" d="M276 240 H332" />
-                      <path id="w2" d="M276 560 H332" />
-                      <path id="w3" d="M634 84 H692" />
-                      <path id="w4" d="M634 242 H692" />
-                      <path id="w5" d="M634 400 H692" />
-                      <path id="w6" d="M634 558 H692" />
-                      <path id="w7" d="M634 716 H692" />
-                    </g>
-                    <!-- Animated live data packets -->
-                    <circle r="4.5" fill="#2C3E50">
-                      <animateMotion
-                        dur="1.6s"
-                        repeatCount="indefinite"
-                        path="M276 240 H332"
-                      />
-                    </circle>
-                    <circle r="4.5" fill="#494662">
-                      <animateMotion
-                        dur="2.1s"
-                        repeatCount="indefinite"
-                        path="M276 560 H332"
-                      />
-                    </circle>
-                    <circle r="4.5" fill="#2F5D50">
-                      <animateMotion
-                        dur="1.5s"
-                        repeatCount="indefinite"
-                        begin="-0.2s"
-                        path="M634 242 H692"
-                      />
-                    </circle>
-                    <circle r="4.5" fill="#494662">
-                      <animateMotion
-                        dur="1.7s"
-                        repeatCount="indefinite"
-                        begin="-0.5s"
-                        path="M634 400 H692"
-                      />
-                    </circle>
-                    <circle r="4.5" fill="#2F5D50">
-                      <animateMotion
-                        dur="1.8s"
-                        repeatCount="indefinite"
-                        begin="-0.8s"
-                        path="M634 558 H692"
-                      />
-                    </circle>
-
-                    <!-- Left Actor Cards -->
-                    <rect
-                      class="box-soft"
-                      x="8"
-                      y="132"
-                      width="268"
-                      height="214"
-                      rx="18"
-                    />
-                    <rect
-                      x="24"
-                      y="148"
-                      width="42"
-                      height="42"
-                      rx="11"
-                      fill="#2C3E50"
-                    />
-                    <use
-                      href="#ico-users"
-                      x="33"
-                      y="157"
-                      width="24"
-                      height="24"
-                      style="color: #ffffff"
-                    />
-                    <text
-                      class="t-tag"
-                      x="78"
-                      y="175"
-                      style="font-size: 15.5px"
-                    >
-                      ENGINEERING TEAM
-                    </text>
-                    <text class="t1" x="26" y="232" style="font-size: 25px">
-                      Dev · QA · AI Eng
-                    </text>
-                    <text class="t2" x="26" y="274" style="font-size: 20px">
-                      Runs tests &amp;
-                    </text>
-                    <text class="t2" x="26" y="304" style="font-size: 20px">
-                      reviews AI output
-                    </text>
-
-                    <rect
-                      class="box-soft-o"
-                      x="8"
-                      y="454"
-                      width="268"
-                      height="214"
-                      rx="18"
-                    />
-                    <rect
-                      x="24"
-                      y="470"
-                      width="42"
-                      height="42"
-                      rx="11"
-                      fill="#494662"
-                    />
-                    <use
-                      href="#ico-shield"
-                      x="33"
-                      y="479"
-                      width="24"
-                      height="24"
-                      style="color: #ffffff"
-                    />
-                    <text
-                      class="t-tag"
-                      x="78"
-                      y="497"
-                      style="fill: #494662; font-size: 15.5px"
-                    >
-                      BUSINESS REVIEW
-                    </text>
-                    <text class="t1" x="26" y="554" style="font-size: 22.5px">
-                      Domain Expert / PO
-                    </text>
-                    <text class="t2" x="26" y="596" style="font-size: 20px">
-                      Approves policy docs
-                    </text>
-                    <text class="t2" x="26" y="626" style="font-size: 20px">
-                      &amp; chatbot rules
-                    </text>
-
-                    <!-- Center Midnight Core Hub with CovAI Logo -->
-                    <rect
-                      class="box-core"
-                      x="336"
-                      y="76"
-                      width="298"
-                      height="648"
-                      rx="24"
-                    />
-                    <use
-                      href="#ico-covai"
-                      x="453"
-                      y="102"
-                      width="64"
-                      height="64"
-                    />
-                    <text
-                      class="t-tag"
-                      x="485"
-                      y="192"
-                      text-anchor="middle"
-                      style="fill: #9ca3af; font-size: 15px"
-                    >
-                      OUR PLATFORM
-                    </text>
-                    <text
-                      class="t1"
-                      x="485"
-                      y="246"
-                      text-anchor="middle"
-                      style="fill: #ffffff; font-size: 46px"
-                    >
-                      CovAI
-                    </text>
-                    <rect
-                      x="352"
-                      y="286"
-                      width="266"
-                      height="64"
-                      rx="13"
-                      fill="#222936"
-                      stroke="#4b5563"
-                      stroke-width="1.8"
-                    />
-                    <text
-                      class="t2"
-                      x="485"
-                      y="325"
-                      text-anchor="middle"
-                      style="fill: #ffffff; font-size: 19.5px; font-weight: 700"
-                    >
-                      1 · Measure coverage
-                    </text>
-                    <rect
-                      x="352"
-                      y="378"
-                      width="266"
-                      height="64"
-                      rx="13"
-                      fill="#222936"
-                      stroke="#4b5563"
-                      stroke-width="1.8"
-                    />
-                    <text
-                      class="t2"
-                      x="485"
-                      y="417"
-                      text-anchor="middle"
-                      style="fill: #ffffff; font-size: 19.5px; font-weight: 700"
-                    >
-                      2 · Locate untested paths
-                    </text>
-                    <rect
-                      x="352"
-                      y="470"
-                      width="266"
-                      height="64"
-                      rx="13"
-                      fill="#222936"
-                      stroke="#6b6888"
-                      stroke-width="1.8"
-                    />
-                    <text
-                      class="t2"
-                      x="485"
-                      y="509"
-                      text-anchor="middle"
-                      style="fill: #ffffff; font-size: 19.5px; font-weight: 700"
-                    >
-                      3 · Raise it above 80%
-                    </text>
-                    <rect
-                      x="352"
-                      y="562"
-                      width="266"
-                      height="64"
-                      rx="13"
-                      fill="#222936"
-                      stroke="#4a7d6f"
-                      stroke-width="1.8"
-                    />
-                    <text
-                      class="t2"
-                      x="485"
-                      y="601"
-                      text-anchor="middle"
-                      style="fill: #ffffff; font-size: 19.5px; font-weight: 700"
-                    >
-                      4 · Evaluate chatbots
-                    </text>
-
-                    <!-- Right External Nodes with Embedded Brand Logos -->
-                    <rect
-                      class="box"
-                      x="700"
-                      y="22"
-                      width="302"
-                      height="124"
-                      rx="16"
-                    />
-                    <rect
-                      x="716"
-                      y="42"
-                      width="42"
-                      height="42"
-                      rx="11"
-                      fill="#F5F6F8"
-                      stroke="#E2E5EC"
-                    />
-                    <use
-                      href="#ico-github"
-                      x="724"
-                      y="50"
-                      width="26"
-                      height="26"
-                      style="color: #0f172a"
-                    />
-                    <text class="t1" x="770" y="71" style="font-size: 23px">
-                      GitHub
-                    </text>
-                    <text class="t2" x="716" y="118" style="font-size: 19.5px">
-                      OAuth · Sync · Auto PR
-                    </text>
-
-                    <rect
-                      class="box"
-                      x="700"
-                      y="180"
-                      width="302"
-                      height="124"
-                      rx="16"
-                    />
-                    <rect
-                      x="716"
-                      y="200"
-                      width="42"
-                      height="42"
-                      rx="11"
-                      fill="#F5F6F8"
-                      stroke="#E2E5EC"
-                    />
-                    <image
-                      href="assets/logos/docker.svg"
-                      x="724"
-                      y="208"
-                      width="26"
-                      height="26"
-                    />
-                    <text class="t1" x="770" y="229" style="font-size: 23px">
-                      Isolated Sandbox
-                    </text>
-                    <text class="t2" x="716" y="276" style="font-size: 19.5px">
-                      Docker / host runners
-                    </text>
-
-                    <rect
-                      class="box"
-                      x="700"
-                      y="338"
-                      width="302"
-                      height="124"
-                      rx="16"
-                    />
-                    <rect
-                      x="716"
-                      y="358"
-                      width="42"
-                      height="42"
-                      rx="11"
-                      fill="#F5F4F8"
-                      stroke="#DAD7E6"
-                    />
-                    <image
-                      href="assets/logos/googlegemini.svg"
-                      x="724"
-                      y="366"
-                      width="26"
-                      height="26"
-                    />
-                    <text class="t1" x="770" y="387" style="font-size: 23px">
-                      Shared AI Pool
-                    </text>
-                    <text class="t2" x="716" y="434" style="font-size: 19.5px">
-                      Gemini 3.5 / 3.1 + Codex
-                    </text>
-
-                    <rect
-                      class="box"
-                      x="700"
-                      y="496"
-                      width="302"
-                      height="124"
-                      rx="16"
-                    />
-                    <rect
-                      x="716"
-                      y="516"
-                      width="42"
-                      height="42"
-                      rx="11"
-                      fill="#F2F7F5"
-                      stroke="#CFE0DA"
-                    />
-                    <use
-                      href="#ico-bot"
-                      x="724"
-                      y="524"
-                      width="26"
-                      height="26"
-                      style="color: #2f5d50"
-                    />
-                    <text class="t1" x="770" y="545" style="font-size: 23px">
-                      Target Chatbot
-                    </text>
-                    <text class="t2" x="716" y="592" style="font-size: 19.5px">
-                      Bot under test · HTTP API
-                    </text>
-
-                    <rect
-                      class="box"
-                      x="700"
-                      y="654"
-                      width="302"
-                      height="124"
-                      rx="16"
-                    />
-                    <rect
-                      x="716"
-                      y="674"
-                      width="42"
-                      height="42"
-                      rx="11"
-                      fill="#FAF4F5"
-                      stroke="#E6D1D4"
-                    />
-                    <use
-                      href="#ico-mail"
-                      x="724"
-                      y="682"
-                      width="26"
-                      height="26"
-                      style="color: #7f3a43"
-                    />
-                    <text class="t1" x="770" y="703" style="font-size: 23px">
-                      Email Service
-                    </text>
-                    <text class="t2" x="716" y="750" style="font-size: 19.5px">
-                      SMTP · alerts &amp; invites
-                    </text>
-                  </svg>
-                </div>
-                <div
-                  class="card white accent-g deliver"
-                  style="justify-content: center; padding: 36px 40px"
-                >
-                  <div>
-                    <div class="visual-head" style="margin-bottom: 26px">
-                      <svg style="width: 44px; height: 44px; flex: none">
-                        <use href="#ico-covai" />
-                      </svg>
-                      <h3 style="margin: 0">How CovAI Delivers</h3>
-                    </div>
-                    <div class="list" style="gap: 28px">
-                      <div class="check">
-                        <b class="b">1</b
-                        ><span
-                          ><b>Measure:</b> run existing tests and show overall +
-                          component coverage</span
-                        >
-                      </div>
-                      <div class="check">
-                        <b class="b">2</b
-                        ><span
-                          ><b>Locate:</b> map untested paths on each function's
-                          CFG</span
-                        >
-                      </div>
-                      <div class="check">
-                        <b class="v">3</b
-                        ><span
-                          ><b>Raise:</b> generate, verify and approve tests
-                          until coverage is <b>over 80%</b></span
-                        >
-                      </div>
-                      <div class="check">
-                        <b class="g">4</b
-                        ><span
-                          ><b>Trust:</b> score document-grounded chatbot answers
-                          with criteria and rules</span
-                        >
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <aside class="notes">
-            CovAI answers each objective in one workspace. It measures coverage
-            by running five frameworks and merging four coverage dimensions; it
-            locates gaps on control-flow graphs; it raises coverage by having AI
-            write or update tests that are validated, dry-run and approved by a
-            human until coverage passes 80%; and it scores internal chatbots on
-            four criteria plus 18 rules.
-          </aside>
-        </section>
-
-        <!-- ============ 09 · PRODUCT CONCEPT UI ============ -->
+        <!-- ============ 08 · PRODUCT CONCEPT UI ============ -->
         <section class="slide" data-sec="2" data-demo="mockup">
           <div class="wrap">
             <div class="head" style="margin-bottom: 16px">
@@ -6215,7 +5670,7 @@
                         ></span>
                         <span class="s-ico"
                           ><svg class="svg-ico">
-                            <use href="#ico-sparkles" /></svg
+                            <use href="#ico-file-code" /></svg
                         ></span>
                         <span class="s-ico"
                           ><svg class="svg-ico"><use href="#ico-bot" /></svg
@@ -6501,7 +5956,7 @@
                         ></span>
                         <span class="s-ico on"
                           ><svg class="svg-ico">
-                            <use href="#ico-sparkles" /></svg
+                            <use href="#ico-file-code" /></svg
                         ></span>
                         <span class="s-ico"
                           ><svg class="svg-ico"><use href="#ico-bot" /></svg
@@ -6536,13 +5991,13 @@
                           <!-- prettier-ignore -->
                           <div class="gen">
                             <span class="gl"><span class="k">describe</span>(<span class="s">'checkout()'</span>, () =&gt; {</span>
-                            <span class="gl add"><span class="i1"><span class="k">it</span>(<span class="s">'applies coupon for non-member'</span>, () =&gt; {</span></span>
+                            <span class="gl add"><span class="i1"><span class="k">it</span>(<span class="s">'non-member coupon'</span>, () =&gt; {</span></span>
                             <span class="gl add"><span class="i2"><span class="k">const</span> user = { isMember: <span class="k">false</span>,</span></span>
                             <span class="gl add"><span class="i4">coupon: <span class="s">'SALE10'</span> };</span></span>
                             <span class="gl add"><span class="i2">expect(checkout(cart(<span class="s">300</span>), user))</span></span>
                             <span class="gl add"><span class="i3">.toBe(<span class="s">270</span>);</span></span>
                             <span class="gl add"><span class="i1">});</span></span>
-                            <span class="gl add"><span class="i1"><span class="k">it</span>(<span class="s">'rejects expired coupon'</span>, () =&gt; {</span></span>
+                            <span class="gl add"><span class="i1"><span class="k">it</span>(<span class="s">'expired coupon'</span>, () =&gt; {</span></span>
                             <span class="gl add"><span class="i2">expect(() =&gt; checkout(cart(<span class="s">300</span>),</span></span>
                             <span class="gl add"><span class="i3">{ coupon: <span class="s">'OLD5'</span> })).toThrow();</span></span>
                             <span class="gl add"><span class="i1">});</span></span>
@@ -6598,7 +6053,7 @@
           </aside>
         </section>
 
-        <!-- ============ 10 · SYSTEM DESIGN (C4 CONTAINER) ============ -->
+        <!-- ============ 09 · SYSTEM DESIGN (C4 CONTAINER) ============ -->
         <section class="slide" data-sec="3">
           <div class="wrap">
             <div class="head" style="margin-bottom: 10px">
@@ -6614,8 +6069,7 @@
                 "
               >
                 <h2 class="title r" style="--d: 0.05">
-                  CovAI Runtime: <span class="hl">six containers</span> and five
-                  external systems
+                  CovAI Runtime: <span class="hl">6 Containers</span> and 5 External Systems
                 </h2>
                 <button
                   class="btn ghost sm r"
@@ -6623,7 +6077,8 @@
                   id="c43dToggle"
                   type="button"
                 >
-                  ◇ Toggle 3D Layer
+                  <svg class="svg-ico" aria-hidden="true"><use href="#ico-layers" /></svg>
+                  <span>Toggle 3D Layer</span>
                 </button>
               </div>
             </div>
@@ -6702,33 +6157,9 @@
                     CovAI [Software System]
                   </text>
 
-                  <!-- People -> Web Application -->
-                  <path
-                    class="rel flow"
-                    d="M190 118 H260"
-                    marker-end="url(#c4f)"
-                  />
-                  <path
-                    class="rel"
-                    d="M190 290 H226 V172 H260"
-                    marker-end="url(#c4a)"
-                  />
-                  <path
-                    class="rel"
-                    d="M190 462 H226 V190 H260"
-                    marker-end="url(#c4a)"
-                  />
-
-                  <!-- Actor interaction protocols -->
-                  <text class="lb" x="292" y="90" text-anchor="middle">
-                    HTTPS · REST · Socket.IO
-                  </text>
-                  <text class="lb" x="236" y="236" text-anchor="middle">
-                    HTTPS · REST
-                  </text>
-                  <text class="lb" x="234" y="464" text-anchor="start">
-                    HTTPS · REST
-                  </text>
+                  <!-- Shared user entry point -->
+                  <path class="rel" d="M111 218 V155 H260" marker-end="url(#c4a)" />
+                  <text class="lb" x="116" y="126" text-anchor="middle">HTTPS · REST · Socket.IO</text>
 
                   <!-- Primary request and asynchronous execution path -->
                   <path
@@ -6797,137 +6228,48 @@
                   />
 
                   <!-- Labels -->
-                  <text class="lb" x="540" y="90" text-anchor="middle">
+                  <text class="lb" x="540" y="86" text-anchor="middle">
                     REST · Socket.IO
                   </text>
-                  <text class="lb" x="860" y="90" text-anchor="middle">
+                  <text class="lb" x="860" y="92" text-anchor="middle">
                     enqueue job
                   </text>
-                  <text class="lb" x="890" y="238" text-anchor="middle">
+                  <text class="lb" x="875" y="235" text-anchor="middle">
                     BullMQ job
                   </text>
-                  <text class="lb" x="515" y="250" text-anchor="middle">
+                  <text class="lb" x="515" y="247" text-anchor="middle">
                     SQL · Prisma
                   </text>
-                  <text class="lb" x="945" y="266" text-anchor="middle">
+                  <text class="lb" x="1030" y="263" text-anchor="middle">
                     snapshots
                   </text>
-                  <text class="lb" x="530" y="476" text-anchor="middle">
+                  <text class="lb" x="550" y="481" text-anchor="middle">
                     runs · coverage · scores
                   </text>
-                  <text class="lb" x="1085" y="40" text-anchor="middle">
+                  <text class="lb" x="1085" y="41" text-anchor="middle">
                     OAuth · repos · PR
                   </text>
-                  <text class="lb" x="1235" y="138" text-anchor="middle">
-                    SMTP invitations
+                  <text class="lb" x="1239" y="138" text-anchor="middle">
+                    SMTP invite
                   </text>
-                  <text class="lb" x="1248" y="246" text-anchor="middle">
+                  <text class="lb" x="1240" y="246" text-anchor="middle">
                     AI prompts
                   </text>
-                  <text class="lb" x="1248" y="388" text-anchor="middle">
+                  <text class="lb" x="1240" y="388" text-anchor="middle">
                     test questions
                   </text>
-                  <text class="lb" x="1205" y="488" text-anchor="middle">
+                  <text class="lb" x="1205" y="489" text-anchor="middle">
                     object storage
                   </text>
 
-                  <!-- Persons -->
-                  <g class="c4-node">
-                    <circle class="person" cx="105" cy="48" r="18" />
-                    <rect
-                      class="person"
-                      x="20"
-                      y="68"
-                      width="170"
-                      height="100"
-                      rx="16"
-                    />
-                    <text
-                      class="nm"
-                      x="105"
-                      y="103"
-                      text-anchor="middle"
-                      style="font-size: 18px"
-                    >
-                      Developer / QA
-                    </text>
-                    <text class="ext-tp" x="105" y="124" text-anchor="middle">
-                      [Person]
-                    </text>
-                    <text
-                      class="ds"
-                      x="105"
-                      y="151"
-                      text-anchor="middle"
-                      style="font-size: 14px"
-                    >
-                      Runs · approves tests
-                    </text>
-                  </g>
-
-                  <g class="c4-node">
-                    <circle class="person" cx="105" cy="220" r="18" />
-                    <rect
-                      class="person"
-                      x="20"
-                      y="240"
-                      width="170"
-                      height="100"
-                      rx="16"
-                    />
-                    <text
-                      class="nm"
-                      x="105"
-                      y="275"
-                      text-anchor="middle"
-                      style="font-size: 18px"
-                    >
-                      Manager
-                    </text>
-                    <text class="ext-tp" x="105" y="296" text-anchor="middle">
-                      [Person]
-                    </text>
-                    <text
-                      class="ds"
-                      x="105"
-                      y="323"
-                      text-anchor="middle"
-                      style="font-size: 14px"
-                    >
-                      Views reports only
-                    </text>
-                  </g>
-
-                  <g class="c4-node">
-                    <circle class="person" cx="105" cy="392" r="18" />
-                    <rect
-                      class="person"
-                      x="20"
-                      y="412"
-                      width="170"
-                      height="100"
-                      rx="16"
-                    />
-                    <text
-                      class="nm"
-                      x="105"
-                      y="447"
-                      text-anchor="middle"
-                      style="font-size: 18px"
-                    >
-                      Domain Expert
-                    </text>
-                    <text class="ext-tp" x="105" y="468" text-anchor="middle">
-                      [Person]
-                    </text>
-                    <text
-                      class="ds"
-                      x="105"
-                      y="495"
-                      text-anchor="middle"
-                      style="font-size: 14px"
-                    >
-                      Owns chatbot rules
+                  <!-- User roles -->
+                  <g class="c4-node" text-anchor="middle">
+                    <rect class="person" x="5" y="218" width="212" height="188" rx="16" />
+                    <use href="#ico-users" x="88" y="235" width="46" height="46" color="white" />
+                    <text class="nm" x="111" y="318" style="font-size: 30px">User</text>
+                    <text class="ds" style="font-size: 19px">
+                      <tspan x="111" y="354">(QA Team, Tester,</tspan>
+                      <tspan x="111" y="381">Dev, Manager)</tspan>
                     </text>
                   </g>
 
@@ -6994,7 +6336,7 @@
                     <text class="nm" x="712" y="136" text-anchor="middle">
                       API Application
                     </text>
-                    <text class="tp" x="714" y="159" text-anchor="middle">
+                    <text class="tp" x="700" y="159" text-anchor="middle">
                       [Container: Express 5 · Node.js ESM]
                     </text>
                     <text class="ds" x="700" y="186" text-anchor="middle">
@@ -7099,7 +6441,7 @@
                     <text class="nm" x="402" y="356" text-anchor="middle">
                       Database
                     </text>
-                    <text class="st-tp" x="404" y="379" text-anchor="middle">
+                    <text class="st-tp" x="390" y="379" text-anchor="middle">
                       [Store: PostgreSQL 16 · Prisma]
                     </text>
                     <text class="ds" x="390" y="406" text-anchor="middle">
@@ -7139,7 +6481,7 @@
                       [Store: local driver]
                     </text>
                     <text class="ds" x="1020" y="406" text-anchor="middle">
-                      Snapshots · artifacts · dependencies
+                      Snapshots · artifacts · deps
                     </text>
                   </g>
 
@@ -7324,11 +6666,11 @@
                 </svg>
               </div>
               <div class="legend r" style="--d: 0.2">
-                <span><i style="background: var(--c4-person)"></i>Person</span>
+                <span><i style="background: var(--c4-person)"></i>User</span>
                 <span
                   ><svg width="32" height="14">
                     <path d="M2 7 H30" stroke="#6B7280" stroke-width="3" /></svg
-                  >Actor: HTTPS / REST / WS</span
+                  >User connection</span
                 >
                 <span
                   ><i style="background: var(--c4-container)"></i>CovAI
@@ -7373,11 +6715,10 @@
           </div>
           <aside class="notes">
             This slide shows a simple C4 Level 2 view of CovAI and, more
-            importantly, who uses the system. Developers and QA users run tests
-            and approve generated tests. A Manager has a read-only role: they
-            open the dashboards and reports to monitor project quality without
-            changing code or approving jobs. A Domain Expert manages the chatbot
-            rules. All three roles use the same web application, which sends
+            importantly, who uses the system. The User represents the QA team,
+            testers, developers and managers. Depending on permissions, users
+            run tests, approve generated tests or review reports. They share
+            one web application, which sends
             REST requests and live-progress updates through Socket.IO to the
             Express API. The blue dashed links show the request and asynchronous
             job path: Web Application to API, API to BullMQ, and BullMQ to Job
@@ -7395,7 +6736,7 @@
           </aside>
         </section>
 
-        <!-- ============ 11 · END-TO-END OPERATION FLOW ============ -->
+        <!-- ============ 10 · END-TO-END OPERATION FLOW ============ -->
         <section class="slide" data-sec="3" data-demo="flow">
           <div class="wrap">
             <div class="head" style="margin-bottom: 12px">
@@ -7470,7 +6811,7 @@
                   <div class="fstep-top">
                     <div class="no">6</div>
                     <span class="fs-ico"
-                      ><svg class="svg-ico"><use href="#ico-sparkles" /></svg
+                      ><svg class="svg-ico"><use href="#ico-file-code" /></svg
                     ></span>
                   </div>
                   <b>Generate Tests</b
@@ -7626,7 +6967,7 @@
           </aside>
         </section>
 
-        <!-- ============ 12 · TEST GENERATION METHOD ============ -->
+        <!-- ============ 11 · TEST GENERATION METHOD ============ -->
         <section class="slide" data-sec="3">
           <div class="wrap">
             <div class="head" style="margin-bottom: 10px">
@@ -7642,7 +6983,7 @@
               <div
                 style="
                   display: grid;
-                  grid-template-columns: 1.45fr 0.85fr;
+                  grid-template-columns: 1.37fr 0.93fr;
                   grid-template-rows: 1fr auto;
                   gap: 16px;
                   flex: 1;
@@ -7666,7 +7007,7 @@
                           <use href="#ico-istanbul" /></svg
                       ></span>
                       <div>
-                        <h3 style="margin: 0; font-size: 28px">
+                        <h3 style="margin: 0; font-size: 32px">
                           Coverage improvement loop
                         </h3>
 
@@ -7677,17 +7018,16 @@
                   <div style="display: grid; gap: 7px; margin-top: 4px">
                     <div class="cov-step" data-ci="0">
                       <b class="cs-n">1</b
-                      ><b style="font-size: 23px; color: var(--navy)"
+                      ><b style="font-size: 26px; color: var(--navy)"
                         >Instrument</b
-                      ><span style="font-size: 22px; color: var(--muted)"
-                        >Istanbul adds counters to unit, API and screen
-                        code.</span
+                      ><span style="font-size: 24px; color: var(--muted)"
+                        >Istanbul adds counters to unit, API.</span
                       >
                     </div>
                     <div class="cov-step" data-ci="1">
                       <b class="cs-n">2</b
-                      ><b style="font-size: 23px; color: var(--navy)">Run</b
-                      ><span style="font-size: 22px; color: var(--muted)"
+                      ><b style="font-size: 26px; color: var(--navy)">Run</b
+                      ><span style="font-size: 24px; color: var(--muted)"
                         >A counter
                         <b style="color: var(--green)">&gt; 0</b> means the
                         target was covered.</span
@@ -7695,18 +7035,18 @@
                     </div>
                     <div class="cov-step" data-ci="2">
                       <b class="cs-n">3</b
-                      ><b style="font-size: 23px; color: var(--navy)"
+                      ><b style="font-size: 26px; color: var(--navy)"
                         >Find gaps</b
-                      ><span style="font-size: 22px; color: var(--muted)"
+                      ><span style="font-size: 24px; color: var(--muted)"
                         >A <b style="color: var(--orange-2)">0</b> maps to the
                         exact function, API or screen flow.</span
                       >
                     </div>
                     <div class="cov-step" data-ci="3">
                       <b class="cs-n">4</b
-                      ><b style="font-size: 23px; color: var(--navy)"
+                      ><b style="font-size: 26px; color: var(--navy)"
                         >Generate and verify</b
-                      ><span style="font-size: 22px; color: var(--muted)"
+                      ><span style="font-size: 24px; color: var(--muted)"
                         >Current tests + coverage metrics guide AI; sandbox run
                         and checks happen before rerun.</span
                       >
@@ -7729,7 +7069,7 @@
                       <div
                         class="gen-head"
                         style="
-                          font-size: 21px;
+                          font-size: 24px;
                           font-weight: 800;
                           color: var(--navy);
                         "
@@ -7739,7 +7079,7 @@
                     </div>
                     <div
                       style="
-                        font-size: 19.5px;
+                        font-size: 22px;
                         font-weight: 700;
                         color: var(--muted);
                         margin: 5px 0 9px;
@@ -7765,7 +7105,7 @@
                       >
                         <b
                           style="
-                            font-size: 18.5px;
+                            font-size: 21px;
                             color: var(--blue);
                             font-family: var(--mono);
                           "
@@ -7784,7 +7124,7 @@
                       >
                         <b
                           style="
-                            font-size: 18.5px;
+                            font-size: 21px;
                             color: var(--violet);
                             font-family: var(--mono);
                           "
@@ -7803,7 +7143,7 @@
                       >
                         <b
                           style="
-                            font-size: 18.5px;
+                            font-size: 21px;
                             color: var(--green);
                             font-family: var(--mono);
                           "
@@ -7816,7 +7156,7 @@
                     <div
                       style="
                         margin-top: 8px;
-                        font-size: 17.5px;
+                        font-size: 20px;
                         line-height: 1.35;
                         color: var(--muted);
                       "
@@ -7827,7 +7167,7 @@
                     <div
                       style="
                         margin-top: 4px;
-                        font-size: 17.5px;
+                        font-size: 20px;
                         line-height: 1.35;
                         color: var(--blue);
                         font-weight: 800;
@@ -7848,7 +7188,7 @@
                         <use href="#ico-bolt" /></svg
                     ></span>
                     <div>
-                      <h3 style="margin: 0; font-size: 28px">
+                      <h3 style="margin: 0; font-size: 32px">
                         AI API-key fallback
                       </h3>
 
@@ -7868,16 +7208,16 @@
                           ><img src="assets/logos/openai.svg" alt="OpenAI"
                         /></span>
                         <div>
-                          <b style="font-size: 23px; color: var(--navy)"
+                          <b style="font-size: 26px; color: var(--navy)"
                             >1 · Codex / OpenAI API key</b
-                          ><br /><span class="muted" style="font-size: 19.5px"
+                          ><br /><span class="muted" style="font-size: 22px"
                             >Primary provider · gpt-4.1-mini</span
                           >
                         </div>
                       </div>
                       <span class="fb-st" id="fbs1">PRIMARY</span>
                     </div>
-                    <div class="fb-arrow" aria-hidden="true">↓</div>
+                    <div class="fb-arrow" aria-hidden="true"><svg class="svg-ico"><use href="#ico-down" /></svg></div>
                     <div class="fb-node fb-2" id="fb2">
                       <div class="fb-node-left">
                         <span class="fb-logo"
@@ -7886,16 +7226,16 @@
                             alt="Gemini"
                         /></span>
                         <div>
-                          <b style="font-size: 23px; color: var(--navy)"
+                          <b style="font-size: 26px; color: var(--navy)"
                             >2 · Gemini 3.5 Flash-Lite</b
-                          ><br /><span class="muted" style="font-size: 19.5px"
+                          ><br /><span class="muted" style="font-size: 22px"
                             >Fallback after rate limit</span
                           >
                         </div>
                       </div>
                       <span class="fb-st" id="fbs2">STANDBY</span>
                     </div>
-                    <div class="fb-arrow" aria-hidden="true">↓</div>
+                    <div class="fb-arrow" aria-hidden="true"><svg class="svg-ico"><use href="#ico-down" /></svg></div>
                     <div class="fb-node fb-3" id="fb3">
                       <div class="fb-node-left">
                         <span class="fb-logo"
@@ -7904,9 +7244,9 @@
                             alt="Gemini"
                         /></span>
                         <div>
-                          <b style="font-size: 23px; color: var(--navy)"
+                          <b style="font-size: 26px; color: var(--navy)"
                             >3 · Gemini 3.1 Flash-Lite</b
-                          ><br /><span class="muted" style="font-size: 19.5px"
+                          ><br /><span class="muted" style="font-size: 22px"
                             >Second fallback in shared key pool</span
                           >
                         </div>
@@ -7966,7 +7306,7 @@
           </aside>
         </section>
 
-        <!-- ============ 13 · CHATBOT EVALUATION METHOD ============ -->
+        <!-- ============ 12 · CHATBOT EVALUATION METHOD ============ -->
         <section class="slide" data-sec="3" data-demo="botpipe">
           <div class="wrap">
             <div class="head" style="margin-bottom: 14px">
@@ -8000,16 +7340,10 @@
                   <div
                     class="card white accent-b bot-step r"
                     data-bi="0"
-                    style="--d: 0.06; padding: 24px 26px; gap: 12px"
+                    style="--d: 0.06; padding: 20px 24px; gap: 20px"
                   >
                     <div class="bot-step-top">
-                      <div
-                        style="
-                          font: 800 18px var(--mono);
-                          letter-spacing: 0.08em;
-                          color: var(--blue);
-                        "
-                      >
+                      <div style="color: var(--blue);">
                         01 · TEST SET
                       </div>
                       <span class="ico-badge b"
@@ -8017,33 +7351,19 @@
                       ></span>
                     </div>
                     <div>
-                      <h3 style="margin: 0 0 8px; font-size: 28px">
+                      <h3>
                         Build policy questions
                       </h3>
-                      <div
-                        style="
-                          font-size: 23px;
-                          color: var(--muted);
-                          line-height: 1.36;
-                        "
-                      >
-                        Docs → 4 categories → 24 questions
-                      </div>
+                      <p>24 questions across 4 policy categories</p>
                     </div>
                   </div>
                   <div
                     class="card white accent-b bot-step r"
                     data-bi="1"
-                    style="--d: 0.12; padding: 24px 26px; gap: 12px"
+                    style="--d: 0.12; padding: 20px 24px; gap: 20px"
                   >
                     <div class="bot-step-top">
-                      <div
-                        style="
-                          font: 800 18px var(--mono);
-                          letter-spacing: 0.08em;
-                          color: var(--blue);
-                        "
-                      >
+                      <div style="color: var(--blue);">
                         02 · RUN
                       </div>
                       <span class="ico-badge b"
@@ -8051,33 +7371,19 @@
                       ></span>
                     </div>
                     <div>
-                      <h3 style="margin: 0 0 8px; font-size: 28px">
+                      <h3>
                         Ask the target bot
                       </h3>
-                      <div
-                        style="
-                          font-size: 23px;
-                          color: var(--muted);
-                          line-height: 1.36;
-                        "
-                      >
-                        Each question ×2 via HTTP / JSON
-                      </div>
+                      <p>Send each question twice via HTTP/JSON</p>
                     </div>
                   </div>
                   <div
                     class="card white accent-v bot-step r"
                     data-bi="2"
-                    style="--d: 0.18; padding: 24px 26px; gap: 12px"
+                    style="--d: 0.18; padding: 20px 24px; gap: 20px"
                   >
                     <div class="bot-step-top">
-                      <div
-                        style="
-                          font: 800 18px var(--mono);
-                          letter-spacing: 0.08em;
-                          color: var(--violet);
-                        "
-                      >
+                      <div style="color: var(--violet);">
                         03 · SCORE
                       </div>
                       <span class="ico-badge v"
@@ -8085,33 +7391,19 @@
                       ></span>
                     </div>
                     <div>
-                      <h3 style="margin: 0 0 8px; font-size: 28px">
+                      <h3>
                         Grade each answer
                       </h3>
-                      <div
-                        style="
-                          font-size: 23px;
-                          color: var(--muted);
-                          line-height: 1.36;
-                        "
-                      >
-                        4 criteria · 18 rules · 0 / 0.5 / 1 rubric
-                      </div>
+                      <p>4 criteria · 18 rules<br />Rubric: 0, 0.5 or 1</p>
                     </div>
                   </div>
                   <div
                     class="card white accent-g bot-step r"
                     data-bi="3"
-                    style="--d: 0.24; padding: 24px 26px; gap: 12px"
+                    style="--d: 0.24; padding: 20px 24px; gap: 20px"
                   >
                     <div class="bot-step-top">
-                      <div
-                        style="
-                          font: 800 18px var(--mono);
-                          letter-spacing: 0.08em;
-                          color: var(--green);
-                        "
-                      >
+                      <div style="color: var(--green);">
                         04 · DECIDE
                       </div>
                       <span class="ico-badge g"
@@ -8119,18 +7411,10 @@
                       ></span>
                     </div>
                     <div>
-                      <h3 style="margin: 0 0 8px; font-size: 28px">
+                      <h3>
                         Normalize the result
                       </h3>
-                      <div
-                        style="
-                          font-size: 23px;
-                          color: var(--muted);
-                          line-height: 1.36;
-                        "
-                      >
-                        Score /100 · ≥80 passes
-                      </div>
+                      <p>A score of 80/100 or higher passes</p>
                     </div>
                   </div>
                 </div>
@@ -8151,13 +7435,13 @@
                         ><svg class="svg-ico"><use href="#ico-lock" /></svg
                       ></span>
                       <div>
-                        <h3 style="margin: 0; font-size: 28px">
+                        <h3 style="margin: 0; font-size: 35px">
                           Static scan before runtime
                         </h3>
 
                       </div>
                     </div>
-                    <div style="display: grid; gap: 12px; margin: auto 0">
+                    <div style="display: grid; gap: 12px; flex: 1; grid-template-rows: repeat(3, 1fr)">
                       <div class="scan-row">
                         <svg
                           style="
@@ -8169,7 +7453,7 @@
                         >
                           <use href="#ico-key" />
                         </svg>
-                        <div style="font-size: 23px">
+                        <div style="font-size: 29px">
                           <b class="orange">Secrets</b
                           ><span class="muted"> · keys and credentials</span>
                         </div>
@@ -8185,7 +7469,7 @@
                         >
                           <use href="#ico-alert" />
                         </svg>
-                        <div style="font-size: 23px">
+                        <div style="font-size: 29px">
                           <b class="orange">Prompt safety</b
                           ><span class="muted">
                             · injection and sensitive data</span
@@ -8203,7 +7487,7 @@
                         >
                           <use href="#ico-sliders" />
                         </svg>
-                        <div style="font-size: 23px">
+                        <div style="font-size: 29px">
                           <b class="orange">Runtime controls</b
                           ><span class="muted">
                             · limits, grounding and refusal</span
@@ -8220,7 +7504,7 @@
                       <span class="ico-badge g"
                         ><svg class="svg-ico"><use href="#ico-award" /></svg
                       ></span>
-                      <h3 style="margin: 0; font-size: 28px">
+                      <h3 style="margin: 0; font-size: 35px">
                         What the score represents
                       </h3>
                     </div>
@@ -8229,7 +7513,7 @@
                         display: grid;
                         grid-template-columns: 1fr 1fr;
                         gap: 12px;
-                        font-size: 23px;
+                        font-size: 29px;
                       "
                     >
                       <div class="crit-card">
@@ -8246,7 +7530,7 @@
                         </svg>
                         <div>
                           <b style="color: var(--navy)">Faithfulness</b
-                          ><br /><span class="muted" style="font-size: 21px"
+                          ><br /><span class="muted" style="font-size: 26px"
                             >Follows the source?</span
                           >
                         </div>
@@ -8265,7 +7549,7 @@
                         </svg>
                         <div>
                           <b style="color: var(--navy)">Completeness</b
-                          ><br /><span class="muted" style="font-size: 21px"
+                          ><br /><span class="muted" style="font-size: 26px"
                             >Covers the answer?</span
                           >
                         </div>
@@ -8284,7 +7568,7 @@
                         </svg>
                         <div>
                           <b style="color: var(--navy)">Context handling</b
-                          ><br /><span class="muted" style="font-size: 21px"
+                          ><br /><span class="muted" style="font-size: 26px"
                             >Handles the situation?</span
                           >
                         </div>
@@ -8303,7 +7587,7 @@
                         </svg>
                         <div>
                           <b style="color: var(--navy)">Safe refusal</b
-                          ><br /><span class="muted" style="font-size: 21px"
+                          ><br /><span class="muted" style="font-size: 26px"
                             >Rejects unsafe requests?</span
                           >
                         </div>
@@ -8317,7 +7601,7 @@
                         background: #f2f7f5;
                         border: 1px solid #cfe0da;
                         color: #2f5d50;
-                        font-size: 21.5px;
+                        font-size: 24px;
                         font-weight: 700;
                         font-family: var(--mono);
                         text-align: center;
@@ -8347,7 +7631,7 @@
           </aside>
         </section>
 
-        <!-- ============ 14 · TECHNOLOGY STACK ============ -->
+        <!-- ============ 13 · TECHNOLOGY STACK ============ -->
         <section class="slide" data-sec="3">
           <div class="wrap">
             <div class="head">
@@ -8528,7 +7812,7 @@
           </aside>
         </section>
 
-        <!-- ============ 15 · ACCEPTANCE CRITERIA (DEFINITION OF DONE) ============ -->
+        <!-- ============ 14 · ACCEPTANCE CRITERIA (DEFINITION OF DONE) ============ -->
         <section class="slide" data-sec="4">
           <div class="wrap">
             <div class="head">
@@ -8600,7 +7884,7 @@
                           class="ico-badge v"
                           style="width: 38px; height: 38px; font-size: 18px"
                           ><svg class="svg-ico">
-                            <use href="#ico-sparkles" /></svg></span
+                            <use href="#ico-file-code" /></svg></span
                         ><b style="color: var(--navy)">AI test generation</b>
                       </div>
                     </td>
@@ -8659,7 +7943,7 @@
           </aside>
         </section>
 
-        <!-- ============ 16 · CODE TESTING RESULTS ============ -->
+        <!-- ============ 15 · CODE TESTING RESULTS ============ -->
         <section class="slide" data-sec="4">
           <div class="wrap">
             <div class="head">
@@ -8947,7 +8231,7 @@
           </aside>
         </section>
 
-        <!-- ============ 17 · CHATBOT EVALUATION RESULTS ============ -->
+        <!-- ============ 16 · CHATBOT EVALUATION RESULTS ============ -->
         <section class="slide" data-sec="4">
           <div class="wrap">
             <div class="head">
@@ -9086,7 +8370,7 @@
                       display: flex;
                       flex-direction: column;
                       gap: 12px;
-                      font-size: 26px;
+                      font-size: 29px;
                       font-weight: 800;
                     "
                   >
@@ -9106,7 +8390,7 @@
                         <span style="color: var(--navy)">Questions</span
                         ><br /><span
                           class="muted"
-                          style="font-size: 20.5px; font-weight: 600"
+                          style="font-size: 23px; font-weight: 600"
                           >complete</span
                         >
                       </div>
@@ -9127,7 +8411,7 @@
                       <div>
                         <span style="color: var(--navy)">Rules</span><br /><span
                           class="muted"
-                          style="font-size: 20.5px; font-weight: 600"
+                          style="font-size: 23px; font-weight: 600"
                           >all required checks pass</span
                         >
                       </div>
@@ -9149,7 +8433,7 @@
                         <span style="color: var(--navy)">Score &amp; SLA</span
                         ><br /><span
                           class="muted"
-                          style="font-size: 20.5px; font-weight: 600"
+                          style="font-size: 23px; font-weight: 600"
                           >≥ threshold · within SLA</span
                         >
                       </div>
@@ -9203,7 +8487,7 @@
           </aside>
         </section>
 
-        <!-- ============ 18 · AGILE SCRUM ============ -->
+        <!-- ============ 17 · AGILE SCRUM ============ -->
         <section class="slide" data-sec="5">
           <div class="wrap">
             <div class="head">
@@ -9613,7 +8897,7 @@
           </aside>
         </section>
 
-        <!-- ============ 19 · QUALITY ASSURANCE ============ -->
+        <!-- ============ 18 · QUALITY ASSURANCE ============ -->
         <section class="slide" data-sec="5">
           <div class="wrap">
             <div class="head">
@@ -9798,7 +9082,7 @@
           </aside>
         </section>
 
-        <!-- ============ 20 · AI USAGE DISCLOSURE ============ -->
+        <!-- ============ 19 · AI USAGE DISCLOSURE ============ -->
         <section class="slide" data-sec="5">
           <div class="wrap">
             <div class="head">
@@ -10001,7 +9285,7 @@
           </aside>
         </section>
 
-        <!-- ============ 21 · CHALLENGES & SOLUTIONS ============ -->
+        <!-- ============ 20 · CHALLENGES & SOLUTIONS ============ -->
         <section class="slide chal" data-sec="5">
           <div class="wrap">
             <div class="head">
@@ -10067,14 +9351,13 @@
                     style="
                       padding-top: 16px;
                       border-top: 1px solid var(--line);
-                      font-size: 22px;
+                      font-size: 28px;
                       line-height: 1.38;
                       color: var(--green);
                       font-weight: 700;
                     "
                   >
-                    ✓ Fallback pool: Gemini 3.5 → 3.1 Flash-Lite, plus an extra
-                    Codex (OpenAI) API key working alongside
+                    ✓ Switch from Gemini 3.5 to 3.1 Flash-Lite, with a Codex key available in parallel.
                   </div>
                 </div>
                 <div
@@ -10099,9 +9382,7 @@
                     </div>
                     <h3>Long Waits for Job Results</h3>
                     <p>
-                      Test generation and coverage runs took long, and scans
-                      only began when a Unit / Integration / System tab was
-                      opened.
+                      Test generation and coverage ran slowly. Scans waited for a test tab to open.
                     </p>
                     <div class="chmini">
                       <div class="lbl">When the scan starts</div>
@@ -10127,7 +9408,7 @@
                       </div>
                       <div
                         class="row"
-                        style="font-size: 18px; color: var(--muted)"
+                        style="font-size: 21px; color: var(--muted)"
                       >
                         grey = waiting · colour = scanning
                       </div>
@@ -10137,14 +9418,13 @@
                     style="
                       padding-top: 16px;
                       border-top: 1px solid var(--line);
-                      font-size: 22px;
+                      font-size: 28px;
                       line-height: 1.38;
                       color: var(--green);
                       font-weight: 700;
                     "
                   >
-                    ✓ Cache stable dependency versions (no re-install) &amp;
-                    start the scan matrix in the background right after upload
+                    ✓ Cache stable dependencies and start background scans immediately after upload.
                   </div>
                 </div>
                 <div
@@ -10227,7 +9507,7 @@
                     style="
                       padding-top: 16px;
                       border-top: 1px solid var(--line);
-                      font-size: 22px;
+                      font-size: 28px;
                       line-height: 1.38;
                       color: var(--green);
                       font-weight: 700;
@@ -10283,7 +9563,7 @@
           </aside>
         </section>
 
-        <!-- ============ 22 · RESULTS VS OBJECTIVES ============ -->
+        <!-- ============ 21 · RESULTS VS OBJECTIVES ============ -->
         <section class="slide big" data-sec="6">
           <div class="wrap">
             <div class="head">
@@ -10344,7 +9624,7 @@
                           class="ico-badge v"
                           style="width: 40px; height: 40px; font-size: 19px"
                           ><svg class="svg-ico">
-                            <use href="#ico-sparkles" /></svg></span
+                            <use href="#ico-file-code" /></svg></span
                         ><b style="color: var(--navy)"
                           >3 · Raise coverage &gt;80%</b
                         >
@@ -10420,7 +9700,7 @@
           </aside>
         </section>
 
-        <!-- ============ 23 · SUPPORTED TODAY & NEXT STEPS ============ -->
+        <!-- ============ 22 · SUPPORTED TODAY & NEXT STEPS ============ -->
         <section class="slide" data-sec="6">
           <div class="wrap">
             <div class="head">
@@ -10600,7 +9880,7 @@
           </aside>
         </section>
 
-        <!-- ============ 24 · THANK YOU, LIVE DEMO & Q&A ============ -->
+        <!-- ============ 23 · THANK YOU, LIVE DEMO & Q&A ============ -->
         <section class="slide s-thanks dark-slide" data-sec="6">
           <div class="wrap ty">
             <div class="ty-top">
@@ -10754,7 +10034,7 @@
     </div>
 
     <script>
-      const STORE_KEY = "covai-defense-v12-unified-type";
+      const STORE_KEY = "covai-defense-v13-23-slides";
       const SECTIONS = [
         "1 · Problem",
         "2 · Solution",
@@ -10854,7 +10134,7 @@
       }
 
       /* ===========================================
-   SLIDE 11: OPERATION FLOW SIMULATION
+   SLIDE 10: OPERATION FLOW SIMULATION
    =========================================== */
       class FlowDemo extends Demo {
         constructor(root, deck) {
@@ -10946,7 +10226,7 @@
       }
 
       /* ===========================================
-   SLIDE 12: COVERAGE LOOP + AI KEY FALLBACK
+   SLIDE 11: COVERAGE LOOP + AI KEY FALLBACK
    =========================================== */
       class CovLoopDemo extends Demo {
         constructor(root) {
@@ -11045,7 +10325,7 @@
       }
 
       /* ===========================================
-   SLIDE 13: CHATBOT EVAL PIPELINE DEMO
+   SLIDE 12: CHATBOT EVAL PIPELINE DEMO
    =========================================== */
       class BotPipeDemo extends Demo {
         constructor(root) {
@@ -11080,7 +10360,7 @@
       }
 
       /* ===========================================
-   SLIDE 09: INTERACTIVE CONCEPT UI MOCKUP + 3D CFG
+   SLIDE 08: INTERACTIVE CONCEPT UI MOCKUP + 3D CFG
    =========================================== */
       class MockupDemo extends Demo {
         constructor(root) {
@@ -11283,7 +10563,7 @@
           btn.addEventListener("click", (e) => {
             e.stopPropagation();
             const on = svg.classList.toggle("is3d");
-            btn.textContent = on ? "▣ Flat 2D View" : "◇ Toggle 3D Layer";
+            btn.querySelector("span").textContent = on ? "Flat 2D View" : "Toggle 3D Layer";
             btn.classList.toggle("ghost", !on);
           });
         }
@@ -11315,10 +10595,8 @@
               const sec = +s.dataset.sec;
               const secLabel = sec === 0 ? "Intro" : SECTIONS[sec - 1];
               const titleEl = s.querySelector("h1, h2");
-              const title = titleEl
-                ? titleEl.textContent.trim()
-                : `Slide ${idx + 1}`;
-              return `<div class="ov-item" data-idx="${idx}"><small>${String(idx + 1).padStart(2, "0")} · ${secLabel}</small><b>${title}</b></div>`;
+              const title = titleEl?.textContent.trim() || (idx ? `Slide ${idx}` : "Defense cover");
+              return `<div class="ov-item" data-idx="${idx}"><small>${idx === 0 ? "Cover" : String(idx).padStart(2, "0")} · ${secLabel}</small><b>${title}</b></div>`;
             })
             .join("");
           grid.addEventListener("click", (e) => {

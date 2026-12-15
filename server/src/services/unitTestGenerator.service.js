@@ -16,6 +16,7 @@ import { withAgentContext } from "../agents/registry.js";
 import path from "path";
 import { generateText as generateFeatureText } from "./gemini.service.js";
 import { withGeminiFeature } from "./geminiRouting.service.js";
+import { getOpenAiPoolKeys, isOpenAiPrimaryActive } from "./openaiPool.service.js";
 const generateText = (...args) =>
   measureUnitTestPhase("ai", () =>
     withGeminiFeature("unit-test", () => generateFeatureText(...args)),
@@ -1783,25 +1784,44 @@ export const generateAiUnitTestSuite = async ({
         : `${prompt}\n\nYOUR PREVIOUS ANSWER WAS REJECTED: ${String(aiGenerationError).slice(0, 600)}\nReturn the JSON again with syntactically valid JavaScript. Keep the suite concise: one focused test per uncovered branch.`;
     try {
       const callStart = Date.now();
-      const useFastPool = Boolean(preferGeminiPool && !selectedAiModel);
+      const openAiPrimary = isOpenAiPrimaryActive();
+      const useFastPool = Boolean(preferGeminiPool && !selectedAiModel && !openAiPrimary);
       const isFullGeneration = validationMode === "full";
+      const openAiSlotCount = openAiPrimary ? Math.max(2, getOpenAiPoolKeys().length) : 1;
       const requestTimeoutMs = useFastPool
         ? 24000
-        : positiveTimeout(
-            isFullGeneration
-              ? UNIT_TEST_FULL_AI_REQUEST_TIMEOUT_MS
-              : UNIT_TEST_FAST_AI_REQUEST_TIMEOUT_MS,
-            isFullGeneration ? 60000 : 15000,
-          );
+        : openAiPrimary
+          ? positiveTimeout(
+              isFullGeneration
+                ? UNIT_TEST_FULL_AI_REQUEST_TIMEOUT_MS
+                : UNIT_TEST_AI_REQUEST_TIMEOUT_MS,
+              60000,
+            )
+          : positiveTimeout(
+              isFullGeneration
+                ? UNIT_TEST_FULL_AI_REQUEST_TIMEOUT_MS
+                : UNIT_TEST_FAST_AI_REQUEST_TIMEOUT_MS,
+              isFullGeneration ? 60000 : 15000,
+            );
       // The long answer for a large file takes up to twenty seconds, and the provider often refuses the first request.
       const totalTimeoutMs = useFastPool
         ? Math.max(15000, 38000 - (callStart - generationStart))
-        : positiveTimeout(
-            isFullGeneration
-              ? UNIT_TEST_FULL_AI_TOTAL_TIMEOUT_MS
-              : UNIT_TEST_FAST_AI_TOTAL_TIMEOUT_MS,
-            isFullGeneration ? 300000 : 45000,
-          );
+        : openAiPrimary
+          ? Math.max(
+              requestTimeoutMs,
+              positiveTimeout(
+                isFullGeneration
+                  ? UNIT_TEST_FULL_AI_TOTAL_TIMEOUT_MS
+                  : UNIT_TEST_AI_TOTAL_TIMEOUT_MS,
+                180000,
+              ) - (callStart - generationStart),
+            )
+          : positiveTimeout(
+              isFullGeneration
+                ? UNIT_TEST_FULL_AI_TOTAL_TIMEOUT_MS
+                : UNIT_TEST_FAST_AI_TOTAL_TIMEOUT_MS,
+              isFullGeneration ? 300000 : 45000,
+            );
       generationController = new AbortController();
       const aiResponse = await Promise.race([
         generateText(attemptPrompt, selectedAiModel, {
@@ -1815,8 +1835,8 @@ export const generateAiUnitTestSuite = async ({
             ? { maxAttempts: 2, preferGeminiPool: true }
             : {
                 maxAttempts: isFullGeneration ? 2 : 1,
-                providerSlotBudget: isFullGeneration ? 8 : 2,
-                maxOpenAiSlots: isFullGeneration ? 6 : 1,
+                providerSlotBudget: isFullGeneration ? 8 : Math.max(2, openAiSlotCount + 2),
+                maxOpenAiSlots: isFullGeneration ? 6 : openAiSlotCount,
               }),
         }),
         new Promise((_, reject) => {
