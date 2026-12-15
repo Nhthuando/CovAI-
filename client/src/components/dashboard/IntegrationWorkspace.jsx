@@ -2481,19 +2481,6 @@ export default function IntegrationWorkspace({
       }
 
       epScenarios.forEach((s, idx) => {
-        const scStatusUpper = String(s.status || "").toUpperCase();
-        const isExecuted =
-          scStatusUpper === "PASSED" ||
-          scStatusUpper === "PASS" ||
-          scStatusUpper === "FAILED" ||
-          scStatusUpper === "FAIL";
-        const isRepoTest =
-          !s.aiTestId ||
-          String(s.aiTestId).startsWith("existing_test_") ||
-          s.origin === "PROJECT_EXISTING";
-        const isUnrunRepoTest = isRepoTest && !isExecuted;
-        if (isUnrunRepoTest) return;
-
         const scenarioId = s.id || `${epKey}::scenario_${idx}`;
         const sTitle = s.title || s.testName || `Scenario ${idx + 1}`;
         const existingIdx = scenariosByEndpointMap[epKey].findIndex(
@@ -2695,7 +2682,7 @@ export default function IntegrationWorkspace({
             0,
         }
       : null;
-  const codeCovMetrics = peakCodeCov || summary?.codeCoverage || null;
+  const codeCovMetrics = summary?.codeCoverage || peakCodeCov || null;
   const headlineCoverageAvg =
     computeFourMetricAveragePct(codeCovMetrics) ??
     (summary?.codeCoverage ? averageCoverage : null);

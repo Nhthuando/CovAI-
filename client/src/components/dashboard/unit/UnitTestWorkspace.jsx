@@ -761,28 +761,13 @@ export default function UnitTestWorkspace({
                 )} draft file(s), but executed no draft scenarios. Coverage was not attributed to the selected drafts.`,
               );
             }
-            if (resultData?.scopedCoverage?.files?.length > 0) {
-              setLastScopedAnalysis(resultData.scopedCoverage);
-              const avgPct =
-                computeFourMetricAveragePct(resultData.scopedCoverage.total) ??
-                Number(resultData.scopedCoverage.total?.lines?.pct ?? 0);
-              const draftNotice =
-                draftExecution &&
+            setLastScopedAnalysis(null);
+            setNotice(
+              draftExecution &&
                 Number(draftExecution.executedScenarios || 0) > 0
-                  ? ` ${draftExecution.executedScenarios} draft scenario(s) executed.`
-                  : "";
-              setNotice(
-                `Scoped coverage analysis completed for ${resultData.scopedCoverage.files.length} selected file(s): ${avgPct.toFixed(1)}% avg (B·L·F·S).${draftNotice}`,
-              );
-            } else {
-              setLastScopedAnalysis(null);
-              setNotice(
-                draftExecution &&
-                  Number(draftExecution.executedScenarios || 0) > 0
-                  ? `${draftExecution.executedScenarios} draft scenario(s) executed. Unit test coverage analysis completed.`
-                  : "Unit test coverage analysis completed.",
-              );
-            }
+                ? `${draftExecution.executedScenarios} draft scenario(s) executed. Unit test coverage analysis completed.`
+                : "Unit test coverage analysis completed.",
+            );
           } else {
             setLastScopedAnalysis(null);
             setNotice("Unit test coverage analysis completed.");
@@ -2442,19 +2427,7 @@ export default function UnitTestWorkspace({
   const rawTotals = summary?.rawTotals || null;
 
   const peakUnitReport = summary?.peakReport || null;
-  const liveCompositeScore =
-    linesPct * 0.4 + branchesPct * 0.25 + funcsPct * 0.2 + stmtsPct * 0.15;
-  const peakCompositeScore = peakUnitReport?.peakMeta
-    ? Number(peakUnitReport.peakMeta.linesPct || 0) * 0.4 +
-      Number(peakUnitReport.peakMeta.branchesPct || 0) * 0.25 +
-      Number(peakUnitReport.peakMeta.funcsPct || 0) * 0.2 +
-      Number(peakUnitReport.peakMeta.stmtsPct || 0) * 0.15
-    : -1;
-  const usePeakUnitReport = Boolean(
-    peakUnitReport &&
-    peakCompositeScore > 0 &&
-    peakCompositeScore >= liveCompositeScore,
-  );
+  const usePeakUnitReport = false;
   const reportCoverageSummary = usePeakUnitReport
     ? {
         lines: Number(
@@ -2551,35 +2524,52 @@ export default function UnitTestWorkspace({
 
   // Header telemetry ALWAYS shows real project-wide Unit Coverage across ALL business logic files
   // consistently across both "Files & Tests Matrix" and "Executive Report" tabs.
-  const isScopedHeaderActive = Boolean(lastScopedAnalysis?.files?.length > 0);
-  const isCumulativeReportStrip = !isScopedHeaderActive && usePeakUnitReport;
+  const isScopedHeaderActive = false;
+  const isCumulativeReportStrip = usePeakUnitReport;
   const reportCoveredFilesCount = reportFileEntries.filter(
     (f) => Number(f.linesPct ?? 0) > 0,
   ).length;
 
   const displayHasExecuted = isCumulativeReportStrip
     ? hasExecuted || usePeakUnitReport
-    : hasExecuted || isScopedHeaderActive;
-  const displayLinesPct = isCumulativeReportStrip
+    : hasExecuted;
+  const hasUncoveredMatrixFiles =
+    totalFilesCount > 0 && coveredFilesCount < totalFilesCount;
+  const matrixAvgMetric = (key) =>
+    totalFilesCount > 0
+      ? fileEntries.reduce((sum, f) => sum + Number(f?.[key] ?? 0), 0) /
+        totalFilesCount
+      : 0;
+  const rawDisplayLinesPct = isCumulativeReportStrip
     ? reportCoverageSummary.lines
-    : isScopedHeaderActive
-      ? Number(lastScopedAnalysis.total?.lines?.pct ?? linesPct)
-      : linesPct;
-  const displayBranchesPct = isCumulativeReportStrip
+    : linesPct;
+  const rawDisplayBranchesPct = isCumulativeReportStrip
     ? reportCoverageSummary.branches
-    : isScopedHeaderActive
-      ? Number(lastScopedAnalysis.total?.branches?.pct ?? branchesPct)
-      : branchesPct;
-  const displayFuncsPct = isCumulativeReportStrip
+    : branchesPct;
+  const rawDisplayFuncsPct = isCumulativeReportStrip
     ? reportCoverageSummary.functions
-    : isScopedHeaderActive
-      ? Number(lastScopedAnalysis.total?.functions?.pct ?? funcsPct)
-      : funcsPct;
-  const displayStmtsPct = isCumulativeReportStrip
+    : funcsPct;
+  const rawDisplayStmtsPct = isCumulativeReportStrip
     ? reportCoverageSummary.statements
-    : isScopedHeaderActive
-      ? Number(lastScopedAnalysis.total?.statements?.pct ?? stmtsPct)
-      : stmtsPct;
+    : stmtsPct;
+  const shouldReconcileFromMatrix =
+    totalFilesCount > 0 &&
+    (coveredFilesCount === 0 ||
+      (hasUncoveredMatrixFiles &&
+        rawDisplayLinesPct >= 99.9 &&
+        rawDisplayStmtsPct >= 99.9));
+  const displayLinesPct = shouldReconcileFromMatrix
+    ? matrixAvgMetric("linesPct")
+    : rawDisplayLinesPct;
+  const displayBranchesPct = shouldReconcileFromMatrix
+    ? matrixAvgMetric("branchesPct")
+    : rawDisplayBranchesPct;
+  const displayFuncsPct = shouldReconcileFromMatrix
+    ? matrixAvgMetric("funcsPct")
+    : rawDisplayFuncsPct;
+  const displayStmtsPct = shouldReconcileFromMatrix
+    ? matrixAvgMetric("stmtsPct")
+    : rawDisplayStmtsPct;
   const displayAvgCoveragePct =
     computeFourMetricAveragePct({
       branches: displayBranchesPct,
@@ -2589,24 +2579,73 @@ export default function UnitTestWorkspace({
     }) ?? 0;
   const displayCoveredFilesCount = isCumulativeReportStrip
     ? reportCoveredFilesCount
-    : isScopedHeaderActive
-      ? Number(
-          lastScopedAnalysis.coveredFilesCount ??
-            lastScopedAnalysis.files.filter(
-              (sf) => Number(sf.linesPct || 0) > 0 || Number(sf.stmtsPct || 0) > 0,
-            ).length,
+    : coveredFilesCount;
+  const displayTotalFilesCount = totalFilesCount;
+  const matrixFunctionsCount = useMemo(
+    () =>
+      fileEntries.reduce(
+        (sum, entry) =>
+          sum + (Array.isArray(entry?.functions) ? entry.functions.length : 0),
+        0,
+      ),
+    [fileEntries],
+  );
+  const matrixSuitesCount = useMemo(() => {
+    const suitePaths = new Set();
+    for (const ts of testSuites || []) {
+      const p = cleanDisplayPath(ts?.filePath || ts?.path || "").toLowerCase();
+      if (p) suitePaths.add(p);
+    }
+    for (const entry of fileEntries || []) {
+      if (!Array.isArray(entry?.testCases) || entry.testCases.length === 0)
+        continue;
+      for (const tc of entry.testCases) {
+        const tf = cleanDisplayPath(
+          tc?.testFile || entry?.associatedTestFile || "",
+        ).toLowerCase();
+        if (tf) suitePaths.add(tf);
+      }
+    }
+    return suitePaths.size;
+  }, [testSuites, fileEntries]);
+  const displayFunctionsCount =
+    matrixFunctionsCount > 0 ? matrixFunctionsCount : functionsList.length;
+  const displaySuitesCount =
+    matrixSuitesCount > 0 ? matrixSuitesCount : testSuites.length;
+  const suiteUnitTestStats = useMemo(() => {
+    const seen = new Set();
+    let total = 0;
+    let passed = 0;
+    let failed = 0;
+    for (const entry of fileEntries || []) {
+      for (const tc of entry?.testCases || []) {
+        const statusLower = String(tc?.status || "").toLowerCase();
+        const key = `${cleanDisplayPath(tc?.testFile || entry?.associatedTestFile || entry?.filePath || "").toLowerCase()}::${String(
+          tc?.title || tc?.testName || "",
         )
-      : coveredFilesCount;
-  const displayTotalFilesCount = isScopedHeaderActive
-    ? lastScopedAnalysis.files.length
-    : totalFilesCount;
-  const displayFunctionsCount = functionsList.length;
-  const displaySuitesCount = testSuites.length;
+          .trim()
+          .toLowerCase()}`;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        total += 1;
+        if (statusLower === "passed" || statusLower === "pass") passed += 1;
+        else if (statusLower === "failed" || statusLower === "fail") failed += 1;
+      }
+    }
+    return { total, passed, failed };
+  }, [fileEntries]);
   const baseDisplayTestTotals = isCumulativeReportStrip
     ? reportTestStats
     : testTotals;
-  const displayTestTotals =
-    baseDisplayTestTotals.total === 0 && preRunSuiteTestCount > 0
+  const hasMatrixTestInventory = (fileEntries || []).length > 0;
+  const displayTestTotals = hasMatrixTestInventory
+    ? {
+        ...baseDisplayTestTotals,
+        total: suiteUnitTestStats.total,
+        passed: suiteUnitTestStats.passed,
+        failed: suiteUnitTestStats.failed,
+      }
+    : baseDisplayTestTotals.total === 0 && preRunSuiteTestCount > 0
       ? { ...baseDisplayTestTotals, total: preRunSuiteTestCount }
       : baseDisplayTestTotals;
   const passRate =
